@@ -1,0 +1,183 @@
+{
+  "build_id": "thingdaq-e0c750868be7c5c2",
+  "compiler": "arm-none-eabi-g++ (Arm GNU Toolchain 15.2.Rel1 (Build arm-15.86)) 15.2.1 20251203",
+  "firmware_pytest": {
+    "passed": 1458,
+    "skipped": 12,
+    "subtests_passed": 838
+  },
+  "firmware_source_id": "e0c750868be7c5c29915dfd9a9e7ed614920e7ab614dbc9ca7a380bb0f488fe1",
+  "host_sanitizers": [
+    "pressure_recovery_test None: exit 0",
+    "firmware pressure and recovery tests passed",
+    "v3_portable_regressions_test bytes: exit 0",
+    "v3_portable_regressions_test shapes: exit 0",
+    "v3_portable_regressions_test pressure: exit 0",
+    "v3_portable_regressions_test leases: exit 0",
+    "v3_portable_regressions_test maximum: exit 0",
+    "v3_portable_regressions_test fixed-clock: exit 0"
+  ],
+  "kernel_comparison": [
+    {
+      "code_bytes": 214,
+      "language": "c",
+      "machine_code_sha256": "f9ef468edb83f3bf053678bdae0f6e3a17f3fd2bc96e58533baeda40769ebc25",
+      "optimization": "Os",
+      "placement": "flash"
+    },
+    {
+      "code_bytes": 214,
+      "language": "c++",
+      "machine_code_sha256": "f9ef468edb83f3bf053678bdae0f6e3a17f3fd2bc96e58533baeda40769ebc25",
+      "optimization": "Os",
+      "placement": "flash"
+    },
+    {
+      "code_bytes": 214,
+      "language": "c",
+      "machine_code_sha256": "f9ef468edb83f3bf053678bdae0f6e3a17f3fd2bc96e58533baeda40769ebc25",
+      "optimization": "Os",
+      "placement": "itcm"
+    },
+    {
+      "code_bytes": 214,
+      "language": "c++",
+      "machine_code_sha256": "f9ef468edb83f3bf053678bdae0f6e3a17f3fd2bc96e58533baeda40769ebc25",
+      "optimization": "Os",
+      "placement": "itcm"
+    },
+    {
+      "code_bytes": 206,
+      "language": "c",
+      "machine_code_sha256": "8b9f8abc007bbe9d83a256520f923ccd7240d096586214e63e4a193eeac94d64",
+      "optimization": "O1",
+      "placement": "flash"
+    },
+    {
+      "code_bytes": 206,
+      "language": "c++",
+      "machine_code_sha256": "8b9f8abc007bbe9d83a256520f923ccd7240d096586214e63e4a193eeac94d64",
+      "optimization": "O1",
+      "placement": "flash"
+    },
+    {
+      "code_bytes": 206,
+      "language": "c",
+      "machine_code_sha256": "8b9f8abc007bbe9d83a256520f923ccd7240d096586214e63e4a193eeac94d64",
+      "optimization": "O1",
+      "placement": "itcm"
+    },
+    {
+      "code_bytes": 206,
+      "language": "c++",
+      "machine_code_sha256": "8b9f8abc007bbe9d83a256520f923ccd7240d096586214e63e4a193eeac94d64",
+      "optimization": "O1",
+      "placement": "itcm"
+    },
+    {
+      "code_bytes": 218,
+      "language": "c",
+      "machine_code_sha256": "51e022f1249de0f9235b72aefa0ada0ae7972963c4e457a4911d09c04a7dbdc4",
+      "optimization": "O2",
+      "placement": "flash"
+    },
+    {
+      "code_bytes": 218,
+      "language": "c++",
+      "machine_code_sha256": "51e022f1249de0f9235b72aefa0ada0ae7972963c4e457a4911d09c04a7dbdc4",
+      "optimization": "O2",
+      "placement": "flash"
+    },
+    {
+      "code_bytes": 218,
+      "language": "c",
+      "machine_code_sha256": "51e022f1249de0f9235b72aefa0ada0ae7972963c4e457a4911d09c04a7dbdc4",
+      "optimization": "O2",
+      "placement": "itcm"
+    },
+    {
+      "code_bytes": 218,
+      "language": "c++",
+      "machine_code_sha256": "51e022f1249de0f9235b72aefa0ada0ae7972963c4e457a4911d09c04a7dbdc4",
+      "optimization": "O2",
+      "placement": "itcm"
+    },
+    {
+      "code_bytes": 218,
+      "language": "c",
+      "machine_code_sha256": "51e022f1249de0f9235b72aefa0ada0ae7972963c4e457a4911d09c04a7dbdc4",
+      "optimization": "O3",
+      "placement": "flash"
+    },
+    {
+      "code_bytes": 218,
+      "language": "c++",
+      "machine_code_sha256": "51e022f1249de0f9235b72aefa0ada0ae7972963c4e457a4911d09c04a7dbdc4",
+      "optimization": "O3",
+      "placement": "flash"
+    },
+    {
+      "code_bytes": 218,
+      "language": "c",
+      "machine_code_sha256": "51e022f1249de0f9235b72aefa0ada0ae7972963c4e457a4911d09c04a7dbdc4",
+      "optimization": "O3",
+      "placement": "itcm"
+    },
+    {
+      "code_bytes": 218,
+      "language": "c++",
+      "machine_code_sha256": "51e022f1249de0f9235b72aefa0ada0ae7972963c4e457a4911d09c04a7dbdc4",
+      "optimization": "O3",
+      "placement": "itcm"
+    }
+  ],
+  "memory_usage": {
+    "flash": {
+      "code_bytes": 149132,
+      "data_bytes": 28036,
+      "free_for_files_bytes": 1845252,
+      "headers_bytes": 9196
+    },
+    "ram1": {
+      "code_bytes": 32504,
+      "free_for_locals_bytes": 33024,
+      "padding_bytes": 264,
+      "variables_bytes": 458496
+    },
+    "ram2": {
+      "free_for_heap_bytes": 4096,
+      "variables_bytes": 520192
+    }
+  },
+  "physical_validation": "NOT_RUN",
+  "probes": {
+    "dma_error_without_completion": {
+      "dma_errors_recorded": 0,
+      "faulted": 0,
+      "service_success": 1
+    },
+    "failed_arm_cleanup": {
+      "arm_success": 0,
+      "cleanup_retry_calls": 0,
+      "ready_after_failed_cleanup": 1,
+      "stop_success": 1
+    },
+    "gpio_stop": {
+      "esg_preserved": 0,
+      "stop_success": 1
+    },
+    "trailing_adc_loss": {
+      "dma_errors": 0,
+      "invariant_errors": 0,
+      "raw_pairs_captured": 10080,
+      "raw_pairs_lost": 2016,
+      "stop_discarded_pairs": 0,
+      "wire_frames_dropped": 0,
+      "wire_items_dropped": 0,
+      "wire_items_produced": 8064
+    }
+  },
+  "project_vtable_bytes": 780,
+  "project_vtable_count": 23,
+  "reviewed_revision": "251a3c58a0a23435631cabaff6c1063995d10d12"
+}
