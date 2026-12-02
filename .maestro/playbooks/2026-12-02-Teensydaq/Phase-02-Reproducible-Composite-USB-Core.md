@@ -66,6 +66,8 @@ Build a reproducible experimental Teensy core with CDC on Interfaces 0/1 and a c
   - Built pristine Serial and experimental composite at source `0fc171e`. The default Serial HEX matched staged Serial. The composite ELF and HEX matched the earlier `5c1951f` build. The linked FS/HS interface map matched the experiment configuration, and all 12 artifact hashes verified. All 70 focused tests and 15 subtests passed.
   - Both builds retained 33,024 bytes of RAM1 headroom. Composite EP0 used 128 more aligned bytes of RAM2, leaving 3,968 bytes free. [[composite-usb-descriptor-build]] and its adjacent JSON record identities, commands, descriptor maps and memory deltas. Local builds are in `Working/descriptor-build-TVJIs5/`. `hardware_enumeration=unverified`.
 
-- [ ] Commit and push the completed descriptor/build checkpoint:
+- [x] Commit and push the completed descriptor/build checkpoint:
   - Inspect the diff, keep generated build/cache/core copies in `Working/` or ignored build directories, and stage only intentional patch, helper, configuration, test, and compact evidence changes.
   - Commit validated work and push to `origin/experiment/composite-webusb` without force; verify the remote checkpoint and update the session record. Do not label successful compilation as real Windows/Linux enumeration or promote this profile to main.
+
+  - Verified the evidence commit `6ce3118219e77240a81dfb2eb4c9414029daeed6` on `origin/experiment/composite-webusb`. Rechecked all three manifest hashes, all 12 artifact hashes and a fresh descriptor dump from the composite ELF. Generated builds and staged cores remain in ignored directories. The Phase 03 handoff uses `Working/composite-webusb-session.json`. Hardware enumeration remains unverified.
