@@ -1,0 +1,14 @@
+:root { font: 16px/1.45 "IBM Plex Sans", system-ui, sans-serif; color: #1c2930; background: #f2f4f3; }
+main { max-width: 64rem; margin: clamp(1rem, 5vw, 4rem) auto; padding: 0 1rem; }
+header span, dt, small { color: #475c62; }
+h1 { font-size: clamp(2rem, 5vw, 3.5rem); line-height: 1.1; margin: .3rem 0 1.5rem; }
+section, dl { padding: 1rem; background: #fff; border: 1px solid #cbd5d4; }
+button, select { font: inherit; padding: .35rem .65rem; margin: .15rem; }
+button:enabled { cursor: pointer; }
+figure { margin: 1.25rem 0; }
+figcaption { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .35rem; }
+canvas { display: block; width: 100%; background: #14262a; }
+dl { display: flex; gap: 1.5rem; flex-wrap: wrap; }
+dd { margin: .25rem 0 0; font: 1.2rem ui-monospace, monospace; }
+#error { color: #9f321e; }
+p:empty { display: none; }
