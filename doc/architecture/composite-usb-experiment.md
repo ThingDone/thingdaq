@@ -57,3 +57,30 @@ Each of the eight acquisition settings has a native Serial/vendor pair and a bro
 Each arm gets an excluded **5-second warmup** after START, then a **30-second screen** or a **60-second measurement** in the same acquisition. Take counter and monotonic-time snapshots at both window boundaries. Exclude setup, STOP and drain from throughput. Report the screen independently. Use all three measured repetitions and identify each by its scheduled pair and repetition. Alternate which arm goes first across repetitions and settings.
 
 Record the policy's required observations on the executing host. Pair arms only when all required fields are known and equal, and each arm used its assigned verified build. Use the stable board serial, controller and physical port path across re-enumeration. Record negotiated speed independently of descriptors. The shared host-controls hash covers effective common and host-family parser/consumer settings. Track intentional differences (transport, driver, transfer layout, browser display) per arm. Record the observed host load and temperatures alongside the controlled load condition. A missing or differing match field leaves the runs reportable individually. Native transport and browser display answer separate comparison questions.
+
+### Shared-rig preflight and recovery
+
+Set `FW_RIG_SERVICE` to the configured rig URL. The client reads `FW_RIG_AUTH` or the private `~/.fw_api_key` file. Use the expected board's decimal hardware serial. The rig performs its normal flash and power cycle on the Teensy 4.0 target.
+
+```sh
+python firmware/tools/run_composite_preflight.py --profile composite \
+  --hardware-serial "$BOARD_SERIAL" --firmware-directory "$WORKING/phase06-baseline" \
+  --evidence-dir "$WORKING/composite-preflight"
+```
+
+After an interruption, use the same service and evidence directory. The runner follows the saved job ID or reconciles the submission tag before retrying admission. Queue residence is unlimited. The planned worker budget is 55 seconds plus the existing 90-second execution margin. [[soak-harness]]
+
+```sh
+python firmware/tools/run_composite_preflight.py --resume \
+  --evidence-dir "$WORKING/composite-preflight"
+```
+
+The worker checks CDC INFO against the exact serial and build, then opens and releases vendor interface 2 on that board. It records the negotiated speed. On Linux it also checks the current USB device node from inside the worker. Missing worker capabilities produce `UNVERIFIED` (exit 2). A preflight pass covers enumeration and access. Platform binding and acquisition have separate qualification steps.
+
+The composite evidence directory also retains the verified Serial HEX and manifest. When restoring Serial, use them for a separate job. The worker waits for the same serial under PID `0483` and verifies the rollback build over its current CDC path.
+
+```sh
+python firmware/tools/run_composite_preflight.py --profile serial \
+  --hardware-serial "$BOARD_SERIAL" --firmware-directory "$WORKING/composite-preflight" \
+  --evidence-dir "$WORKING/serial-rollback"
+```

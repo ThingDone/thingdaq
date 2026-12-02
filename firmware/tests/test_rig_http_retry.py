@@ -309,6 +309,9 @@ def test_unknown_start_cannot_bypass_reconciliation(monkeypatch):
         (255, "SSH failed", "", False),
         (0, "Permission denied", "", False),
         (1, "", "partial output", False),
+        (0, "", "", False),
+        (0, "", "{}", False),
+        (0, "", '{"MESSAGE":"unrecognized unique-token"}', False),
     ],
 )
 def test_journal_absence_is_distinct_from_failed_read(
@@ -343,3 +346,38 @@ def test_successful_http_latency_counts_toward_execution_budget(
         rig.wait_for_result("http://rig", "key", "job", tmp_path, 3)
     assert len(calls) == 2
     assert clock.now == 11
+
+
+@pytest.mark.parametrize("journal_job", ["recovered", None])
+def test_torn_acceptance_receipt_only_follows_known_job(
+    monkeypatch, clock, tmp_path, journal_job
+):
+    (tmp_path / "submission.json").write_text(
+        json.dumps(
+            {
+                "service": "http://rig",
+                "agent_name": "saved",
+                "firmware_sha256": rig.digest(b"hex"),
+                "program_sha256": rig.digest(b"pass"),
+            }
+        )
+    )
+    (tmp_path / "start.json").write_text("{")
+    monkeypatch.setattr(
+        rig,
+        "recover_submission",
+        lambda *_: {"test_id": journal_job} if journal_job else None,
+    )
+
+    def post(url, **kwargs):
+        assert url.endswith(("/status", "/results"))
+        assert kwargs["json"]["test_id"] == journal_job
+        return reply(body={"status": "success"})
+
+    monkeypatch.setattr(requests, "post", post)
+    if journal_job:
+        assert rig.submit_program("http://rig", "secret", b"hex", "pass", tmp_path, 5)
+    else:
+        with pytest.raises(RuntimeError, match="missing from rig journal"):
+            rig.submit_program("http://rig", "secret", b"hex", "pass", tmp_path, 5)
+        assert clock.now == 600

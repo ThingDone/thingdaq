@@ -107,6 +107,13 @@ def service_preflight(service: str) -> dict:
     return health
 
 
+def save_record(path, value):
+    """Publish a complete JSON record, including across client interruption."""
+    staging = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    staging.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
+    staging.replace(path)
+
+
 def recover_submission(service, submission, evidence_dir):
     """Find this submission's unique agent tag in the rig's admission journal.
 
@@ -156,9 +163,14 @@ def recover_submission(service, submission, evidence_dir):
         or (journal.returncode == 1 and journal.stdout.strip())
     ):
         raise RuntimeError("rig journal read was incomplete")
+    if journal.returncode == 1:
+        return None
     matches = set()
     for line in journal.stdout.splitlines():
-        message = json.loads(line).get("MESSAGE", "")
+        entry = json.loads(line)
+        message = entry.get("MESSAGE") if isinstance(entry, dict) else None
+        if not isinstance(message, str) or not message:
+            raise RuntimeError("rig journal read was incomplete")
         if f"(agent {submission['agent_name']})" in message:
             match = re.search(r"Starting new test ([0-9a-f-]{36}) for board", message)
             if not match:
@@ -167,9 +179,11 @@ def recover_submission(service, submission, evidence_dir):
     if len(matches) > 1:
         raise RuntimeError("multiple accepted jobs for submission; inspect journal")
     if not matches:
-        return None
+        # A successful --grep claims to have found the tag. Missing or
+        # unrecognized records cannot authorize another potentially accepted POST.
+        raise RuntimeError("rig journal read was incomplete")
     accepted = {"test_id": matches.pop(), "recovered_from": "journal"}
-    (evidence_dir / "start.json").write_text(json.dumps(accepted, indent=2) + "\n")
+    save_record(evidence_dir / "start.json", accepted)
     return accepted
 
 
@@ -235,41 +249,52 @@ def submit_program(
 ) -> dict:
     """Submit or recover one job; persist its identity before network activity."""
 
-    def save(name, value):
-        (evidence_dir / name).write_text(
-            json.dumps(value, indent=2, sort_keys=True) + "\n"
-        )
-
     identity = {
         "service": service,
         "firmware_sha256": digest(firmware),
         "program_sha256": digest(program.encode()),
     }
     submission_path = evidence_dir / "submission.json"
+    start_path = evidence_dir / "start.json"
     resumed = submission_path.exists()
     if resumed:
         submission = json.loads(submission_path.read_text())
         if any(submission.get(key) != value for key, value in identity.items()):
             raise ValueError("saved submission does not match this request")
-    else:
+    elif not start_path.exists():
         submission = {
             **identity,
             "agent_name": f"teensy_daq-{uuid.uuid4().hex}",
             "created_at": time.time(),
             "execution_timeout_seconds": timeout_seconds,
         }
-        save("submission.json", submission)
+        save_record(submission_path, submission)
 
     def recover():
         return recover_submission(service, submission, evidence_dir)
 
-    start_path = evidence_dir / "start.json"
     if start_path.exists():
-        started = json.loads(start_path.read_text())
+        try:
+            started = json.loads(start_path.read_text())
+            if not isinstance(started, dict) or not started.get("test_id"):
+                raise ValueError("missing job ID")
+        except ValueError:
+            # Older clients could leave a torn receipt. Its existence indicates
+            # acceptance, so even an empty journal must never lead to replay.
+            if not resumed:
+                raise ValueError("unreadable start receipt without a retained tag")
+
+            def recover_receipt():
+                accepted = recover()
+                if accepted is None:
+                    raise RuntimeError("accepted job ID missing from rig journal")
+                return accepted
+
+            started = reconcile_start(recover_receipt)
     else:
         started = reconcile_start(recover) if resumed else None
         if started is None:
-            save("preflight.json", service_preflight(service))
+            save_record(evidence_dir / "preflight.json", service_preflight(service))
             archive_bytes = io.BytesIO()
             with zipfile.ZipFile(archive_bytes, "w", zipfile.ZIP_DEFLATED) as archive:
                 # Stable bytes when recovering a process interrupted during /start.
@@ -288,7 +313,7 @@ def submit_program(
                     "agent_name": submission["agent_name"],
                 },
             )
-            save("start.json", started)
+            save_record(start_path, started)
     test_id = started["test_id"]
     print(f"Following {test_id}: {evidence_dir.name}", flush=True)
     options = {} if on_active is None else {"on_active": on_active}

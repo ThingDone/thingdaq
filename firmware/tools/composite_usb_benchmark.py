@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 from pathlib import Path
 
 from thingdone_daq._generated import protocol_v3_constants as v3
@@ -91,25 +93,33 @@ def make_plan():
     }
 
 
+def read_frozen_build(directory, identity):
+    """Verify the exact bytes that will be retained or sent to a worker."""
+    manifest_path = directory / "build-manifest.json"
+    firmware_path = directory / "firmware.ino.hex"
+    manifest, firmware = manifest_path.read_bytes(), firmware_path.read_bytes()
+    for path, data, key in (
+        (manifest_path, manifest, "manifest_sha256"),
+        (firmware_path, firmware, "firmware_sha256"),
+    ):
+        if hashlib.sha256(data).hexdigest() != identity[key]:
+            raise ValueError(f"frozen SHA-256 mismatch: {path}")
+    return manifest, firmware
+
+
 def verify_retained_builds(plan, directory):
     """Bind the three local HEX files and advertised settings to their frozen manifests."""
     required = {cell["v3_settings_hex"] for cell in plan["cells"].values()}
     profiles = {**plan["matched_builds"], "release-reference": plan["reference_only"]}
     for name, identity in profiles.items():
-        manifest_path = directory / name / "build-manifest.json"
-        for path, expected in (
-            (manifest_path, identity["manifest_sha256"]),
-            (directory / name / "firmware.ino.hex", identity["firmware_sha256"]),
-        ):
-            if evidence.sha256_file(path) != expected:
-                raise ValueError(f"frozen SHA-256 mismatch: {path}")
-        manifest = evidence.load_json_object(manifest_path)
+        manifest_bytes, _ = read_frozen_build(directory / name, identity)
+        manifest = json.loads(manifest_bytes)
         supported = {
             V3Settings(**row).to_bytes().hex()
             for row in manifest["public_protocol"]["configurations"]
         }
         if required - supported:
-            raise ValueError(f"planned settings absent from {manifest_path}")
+            raise ValueError(f"planned settings absent from {name}/build-manifest.json")
 
 
 def main():
