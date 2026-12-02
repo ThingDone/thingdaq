@@ -11,13 +11,8 @@ from struct import Struct
 from typing import Protocol, cast
 
 from . import _usb_contract as usb
+from . import discovery
 from ._generated.protocol_constants import UINT32_MAX
-from .discovery import (
-    DeviceNotFoundError,
-    PortEnumerator,
-    SerialPortCandidate,
-    enumerate_candidates,
-)
 from .transport import TransportDisconnectedError, TransportOpenError
 
 
@@ -169,6 +164,10 @@ class UsbDescriptorError(TransportOpenError):
     """The selected device does not implement the experiment's USB contract."""
 
 
+class UsbLeaseLostError(TransportDisconnectedError):
+    """The vendor generation can no longer authorize bulk I/O."""
+
+
 class UsbSessionError(TransportOpenError):
     """The firmware session handshake failed."""
 
@@ -180,7 +179,7 @@ class VendorDevice:
     locator: str | None
     speed: str | None
     packet_bytes: int
-    cdc_ports: tuple[SerialPortCandidate, ...]
+    cdc_ports: tuple[discovery.SerialPortCandidate, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,9 +245,11 @@ def _matches(
     backend: UsbBackend,
     hardware_serial: str | None,
     locator: str | None,
-    port_enumerator: PortEnumerator | None,
+    port_enumerator: discovery.PortEnumerator | None,
 ) -> Iterator[tuple[VendorDevice, _Device]]:
-    ports = enumerate_candidates(port_enumerator=port_enumerator, composite_cdc=True)
+    ports = discovery.enumerate_candidates(
+        port_enumerator=port_enumerator, composite_cdc=True
+    )
     for device in context.getDeviceIterator():
         if (device.getVendorID(), device.getProductID()) != (usb.VID, usb.PID):
             continue
@@ -284,7 +285,9 @@ def _matches(
 
 
 def discover_vendor_devices(
-    *, backend: UsbBackend | None = None, port_enumerator: PortEnumerator | None = None
+    *,
+    backend: UsbBackend | None = None,
+    port_enumerator: discovery.PortEnumerator | None = None,
 ) -> tuple[VendorDevice, ...]:
     """Inspect vendor descriptors and pair CDC metadata by serial without claiming either."""
     backend = _resolve_backend(backend)
@@ -297,7 +300,9 @@ def discover_vendor_devices(
 class _Request(IntEnum):
     QUERY = 0x30
     OPEN = 0x31
+    KEEPALIVE = 0x32
     CLOSE = 0x33
+    DIAGNOSTICS = 0x35
 
 
 _STATUS = Struct("<BBHHH")
@@ -316,6 +321,74 @@ def _status(handle: UsbHandle, request: _Request, token: int) -> tuple[int, int]
     if state not in (0, 1, 2) or reserved or previous != finalized:
         raise UsbSessionError(f"Malformed {request.name} session status.")
     return state, generation
+
+
+def renew_vendor_session(session: VendorSession) -> None:
+    if _status(session.handle, _Request.KEEPALIVE, session.generation) != (
+        1,
+        session.generation,
+    ):
+        raise UsbLeaseLostError("KEEPALIVE returned a stale or closed USB session")
+
+
+# Phase 03 diagnostic v1: header, BulkProgress, RunProgress and bulk I/O cycles.
+_DIAGNOSTICS = Struct("<BBHHBBQ7Q2H4B2I7Q4IQ")
+_DIAGNOSTIC_FIELDS = [
+    "version",
+    "state",
+    "generation",
+    "previous_generation",
+    "previous_reason",
+    "run_valid",
+    "usb_irq_cycles",
+    "accepted_bytes",
+    "completed_bytes",
+    "unconfirmed_bytes",
+    "accepted_transfers",
+    "completed_transfers",
+    "short_writes",
+    "busy_observations",
+    "pending_bytes",
+    "peak_pending_bytes",
+    "pending_transfers",
+    "peak_pending_transfers",
+    "peak_ready_rx",
+    "reserved",
+    "run_id",
+    "statistics_generation",
+    "adc_captured",
+    "gpio_captured",
+    "adc_queued",
+    "gpio_queued",
+    "adc_accepted",
+    "gpio_accepted",
+    "pressure_evictions",
+    "adc_dma_peak",
+    "gpio_dma_peak",
+    "packet_owned_peak",
+    "pool_exhaustions",
+    "bulk_io_cycles",
+]
+
+
+def read_vendor_diagnostics(session: VendorSession) -> dict[str, int]:
+    data = session.handle.controlRead(
+        0xC1, _Request.DIAGNOSTICS, 1, usb.INTERFACE, _DIAGNOSTICS.size, timeout=500
+    )
+    if len(data) != _DIAGNOSTICS.size:
+        raise UsbSessionError("Short firmware USB diagnostic snapshot")
+    snapshot = dict(zip(_DIAGNOSTIC_FIELDS, _DIAGNOSTICS.unpack(data), strict=True))
+    if snapshot["version"] != 1 or snapshot["reserved"] or snapshot["run_valid"] > 1:
+        raise UsbSessionError("Invalid USB diagnostic snapshot")
+    if (
+        snapshot["state"] != 1
+        or snapshot["generation"] != session.generation
+        or snapshot["previous_generation"] != session.generation - 1
+    ):
+        raise UsbLeaseLostError(
+            "Firmware diagnostics reported a closed or stale USB session"
+        )
+    return snapshot
 
 
 def _open_generation(handle: UsbHandle, backend: UsbBackend) -> int:
@@ -355,7 +428,7 @@ def open_vendor_session(
     hardware_serial: str | int | None = None,
     locator: str | None = None,
     backend: UsbBackend | None = None,
-    port_enumerator: PortEnumerator | None = None,
+    port_enumerator: discovery.PortEnumerator | None = None,
 ) -> Iterator[VendorSession]:
     """Select exactly one device and compare-and-open the next generation on interface 2."""
     backend = _resolve_backend(backend)
@@ -363,7 +436,7 @@ def open_vendor_session(
     with usb_context(backend) as context:
         matches = list(_matches(context, backend, serial, locator, port_enumerator))
         if not matches:
-            raise DeviceNotFoundError(
+            raise discovery.DeviceNotFoundError(
                 "No matching composite USB device. Rescan and verify its identity."
             )
         if len(matches) != 1:

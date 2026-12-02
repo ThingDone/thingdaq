@@ -13,15 +13,16 @@ from .reader import BackgroundReader, ProtocolVersionRejected, RequestTimeoutErr
 class InfoNegotiation:
     """Prefer v3; retain historical v1 defaults before trying v2-only releases.
 
-    Only a correlated UNSUPPORTED_VERSION advances the probe order (3, 1, 2).
+    Composite interfaces probe only v3. On legacy-capable transports,
+    only a correlated UNSUPPORTED_VERSION advances the probe order (3, 1, 2).
     Firmware's generic legacy rejection echoes request ID, kind and version;
     no timeout, checksum, malformed-metadata or INVALID_LENGTH exception is
     permitted. Each exchange has one overall deadline and at most three writes.
     Retries retain the current version. No transport is reopened by this policy.
     """
 
-    def __init__(self) -> None:
-        self._versions = iter((3, 1, 2))
+    def __init__(self, *, v3_only: bool = False) -> None:
+        self._versions = iter((3,) if v3_only else (3, 1, 2))
         self.version = next(self._versions)
 
     def probe(

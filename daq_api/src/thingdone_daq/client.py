@@ -12,6 +12,7 @@ from time import sleep
 from types import TracebackType
 from typing import Literal, TypeAlias
 
+from . import _usb_contract
 from ._generated import protocol_constants as constants
 from ._generated import protocol_v2_constants as v2_constants
 from ._generated import protocol_v3_constants as v3_constants
@@ -23,6 +24,7 @@ from .discovery import (
     DiscoveredDevice,
     HardwareSerial,
     SerialPortCandidate,
+    enumerate_candidates,
     select_device,
 )
 from .discovery import (
@@ -90,6 +92,8 @@ from .synthetic import (
     validate_synthetic_block,
 )
 from .transport import ByteTransport, InMemoryTransport, SerialTransport
+from .usb_bulk import DEFAULT_IN_TRANSFERS, DEFAULT_TRANSFER_BYTES, UsbBulkTransport
+from .usb_transport import UsbBackend, VendorDevice
 
 DataBlock: TypeAlias = ADCBlock | GPIOBlock
 LossReport: TypeAlias = StreamGap | HostQueueLoss | StreamAnomaly
@@ -345,6 +349,7 @@ class ThingDAQ:
         operation_byte_budget: int | None = None,
         expected_identity: ExpectedDeviceIdentity | None = None,
         reopened_identity: DeviceIdentitySnapshot | None = None,
+        _composite_cdc: bool = False,
         _expected_usb_serial: str | None = None,
         session_policy: SessionRecoveryPolicy | str = SessionRecoveryPolicy.ADOPT,
         synthetic_gpio_pattern: SyntheticGPIOPattern | str = (
@@ -378,17 +383,24 @@ class ThingDAQ:
 
         self._v3: V3Session | None = None
         self._transport = transport
+        self._composite_cdc = _composite_cdc
+        self._vendor = isinstance(transport, UsbBulkTransport)
+        self._vendor_configured = False
         self._strict = strict
         self._max_buffered_blocks = max_buffered_blocks
         self._command_timeout = float(command_timeout)
         self._block_timeout = float(block_timeout)
         self._expected_identity = expected_identity
         self._reopened_identity = reopened_identity
-        self._expected_usb_serial = _expected_usb_serial
+        self._expected_usb_serial = (
+            transport.device.hardware_serial
+            if isinstance(transport, UsbBulkTransport)
+            else _expected_usb_serial
+        )
         self._session_policy = selected_session_policy
         self._session_policy_applied = False
         self._synthetic_gpio_pattern = selected_gpio_pattern
-        self._negotiation = InfoNegotiation()
+        self._negotiation = InfoNegotiation(v3_only=self._vendor or self._composite_cdc)
         self._wire_protocol_version = constants.PROTOCOL_VERSION
         self._verified_identity: DeviceIdentitySnapshot | None = None
         self._reader = BackgroundReader(
@@ -437,11 +449,17 @@ class ThingDAQ:
     def open(
         cls,
         device: ByteTransport
+        | VendorDevice
         | DiscoveredDevice
         | SerialPortCandidate
         | str
         | None = None,
         *,
+        transport: Literal["serial", "composite-cdc", "usb"] | None = None,
+        usb_backend: UsbBackend | None = None,
+        usb_locator: str | None = None,
+        usb_in_transfers: int = DEFAULT_IN_TRANSFERS,
+        usb_transfer_bytes: int = DEFAULT_TRANSFER_BYTES,
         hardware_serial: HardwareSerial | None = None,
         discovery_timeout: float = DEFAULT_DISCOVERY_TIMEOUT,
         serial_transport_factory: SerialTransportFactory | None = None,
@@ -474,6 +492,10 @@ class ThingDAQ:
         directly; multiple results require ``hardware_serial`` so a transient
         COM or ``/dev`` path is never treated as device identity. Every open
         performs INFO through the same reader used for subsequent operations.
+        Select transport="usb" for vendor acquisition or "composite-cdc" for
+        read-only status. A VendorDevice returned by discover(transport="usb")
+        selects its vendor interface directly. Configure each new USB session
+        before START, including after lease loss or disconnect.
         """
 
         if device is not None and hardware_serial is not None:
@@ -482,8 +504,47 @@ class ThingDAQ:
         selected: DiscoveredDevice | SerialPortCandidate | str | None = None
         expected_serial: int | str | None = None
         reopened_identity: DeviceIdentitySnapshot | None = None
-        if device is None:
-            devices = discover_devices(timeout=discovery_timeout)
+        if transport is None:
+            transport = "usb" if isinstance(device, VendorDevice) else "serial"
+        composite_cdc = transport == "composite-cdc"
+        connection: ByteTransport
+        usb_serial: str | None = None
+        if transport not in ("usb", "serial", "composite-cdc"):
+            raise ValueError("unknown transport")
+        if transport == "usb":
+            if (
+                device is not None and not isinstance(device, VendorDevice)
+            ) or serial_transport_factory:
+                raise ValueError(
+                    "USB requires a vendor device, hardware serial or USB locator"
+                )
+            if isinstance(device, VendorDevice):
+                if usb_locator is not None:
+                    raise ValueError("pass either a vendor device or USB locator")
+                hardware_serial, usb_locator = device.hardware_serial, device.locator
+                if hardware_serial is None and not usb_locator:
+                    raise ValueError("vendor device lacks a stable selector")
+            connection = UsbBulkTransport(
+                hardware_serial=hardware_serial,
+                locator=usb_locator,
+                backend=usb_backend,
+                in_transfers=usb_in_transfers,
+                transfer_bytes=usb_transfer_bytes,
+                close_timeout=shutdown_timeout,
+            )
+        elif (
+            usb_backend is not None
+            or usb_locator is not None
+            or (usb_in_transfers, usb_transfer_bytes)
+            != (DEFAULT_IN_TRANSFERS, DEFAULT_TRANSFER_BYTES)
+        ):
+            raise ValueError("USB options require USB transport selection")
+        elif device is None:
+            devices = (
+                discover_devices(timeout=discovery_timeout, transport="composite-cdc")
+                if composite_cdc
+                else discover_devices(timeout=discovery_timeout)
+            )
             if hardware_serial is not None:
                 chosen = select_device(devices, hardware_serial=hardware_serial)
             elif not devices:
@@ -515,9 +576,17 @@ class ThingDAQ:
             selected = device
             expected_serial = _decimal_hardware_serial(device.serial_number)
         elif isinstance(device, str):
-            selected = device
+            # A raw path may identify the composite read-only CDC function.
+            selected = next(
+                (
+                    p
+                    for p in enumerate_candidates(composite_cdc=True)
+                    if p.port == device
+                ),
+                device,
+            )
         elif isinstance(device, ByteTransport):
-            transport = device
+            connection = device
         else:
             raise TypeError(
                 "device must be a byte transport, discovered device, candidate, "
@@ -539,9 +608,18 @@ class ThingDAQ:
             )
 
         if selected is not None:
+            if not isinstance(selected, str):
+                is_composite = (selected.vid, selected.pid) == (
+                    _usb_contract.VID,
+                    _usb_contract.PID,
+                )
+                if composite_cdc and not is_composite:
+                    raise ValueError("selected port is not a composite CDC function")
+                composite_cdc = is_composite
+                usb_serial = selected.serial_number
             port = selected.port if not isinstance(selected, str) else selected
             if serial_transport_factory is None:
-                transport = SerialTransport(
+                connection = SerialTransport(
                     port,
                     open_timeout=serial_open_timeout,
                     read_timeout=serial_read_timeout,
@@ -550,11 +628,11 @@ class ThingDAQ:
                     close_timeout=serial_close_timeout,
                 )
             else:
-                transport = serial_transport_factory(port)
+                connection = serial_transport_factory(port)
 
         try:
             daq = cls(
-                transport,
+                connection,
                 strict=strict,
                 read_size=read_size,
                 max_buffered_blocks=max_buffered_blocks,
@@ -567,15 +645,14 @@ class ThingDAQ:
                 operation_byte_budget=operation_byte_budget,
                 expected_identity=expected_identity,
                 reopened_identity=reopened_identity,
-                _expected_usb_serial=selected.serial_number
-                if isinstance(selected, (DiscoveredDevice, SerialPortCandidate))
-                else None,
+                _expected_usb_serial=usb_serial,
+                _composite_cdc=composite_cdc,
                 session_policy=session_policy,
                 synthetic_gpio_pattern=synthetic_gpio_pattern,
             )
         except BaseException:
             try:
-                transport.close()
+                connection.close()
             except Exception:  # noqa: BLE001, S110 - preserve construction failure
                 pass
             raise
@@ -849,7 +926,18 @@ class ThingDAQ:
                             snapshot = self._v3.status()
                             self._run_id = snapshot.run_id
                             self._state = constants.DeviceState.CONFIGURED
-                            if snapshot.state != v3_constants.DeviceState.STOPPED:
+                            if (
+                                self._vendor
+                                and not self._session_policy_applied
+                                and snapshot.state != v3_constants.DeviceState.STOPPED
+                            ):
+                                raise DeviceSynchronizationError(
+                                    "Fresh USB session requires stopped firmware"
+                                )
+                            if (
+                                not self._composite_cdc
+                                and snapshot.state != v3_constants.DeviceState.STOPPED
+                            ):
                                 if self._session_policy is SessionRecoveryPolicy.STOP:
                                     self.stop()
                                 elif snapshot.state == v3_constants.DeviceState.RUNNING:
@@ -951,6 +1039,12 @@ class ThingDAQ:
                 )
             return self._v3.get_settings()
 
+    def _require_acquisition_transport(self) -> None:
+        if self._composite_cdc:
+            raise DeviceCapabilityError(
+                "Composite CDC is read-only. Select transport='usb' for acquisition."
+            )
+
     def configure(
         self,
         configuration: DAQConfiguration | V3Settings | None = None,
@@ -984,6 +1078,7 @@ class ThingDAQ:
         """
 
         with self._lock:
+            self._require_acquisition_transport()
             self._ensure_open()
             if self._v3 is not None:
                 assert self._v3.capabilities is not None
@@ -1030,7 +1125,9 @@ class ThingDAQ:
                         )
                     except V3FrameValidationError as error:
                         raise DeviceCapabilityError(str(error)) from error
+                self._vendor_configured = False
                 applied = self._v3.configure(settings)
+                self._vendor_configured = True
                 self._state = constants.DeviceState.CONFIGURED
                 self._run_id = self._v3.run_id
                 return applied
@@ -1242,8 +1339,13 @@ class ThingDAQ:
         """Start a configured acquisition and return its nonzero run ID."""
 
         with self._lock:
+            self._require_acquisition_transport()
             self._ensure_open()
             if self._v3 is not None:
+                if self._vendor and not self._vendor_configured:
+                    raise DeviceCapabilityError(
+                        "Configure a fresh run in this USB session before START"
+                    )
                 baseline = self.host_counters
                 parser_baseline = self.parser_counters.corruption_events
                 try:
@@ -1393,6 +1495,7 @@ class ThingDAQ:
         """Reset firmware counters in IDLE/CONFIGURED and return the generation."""
 
         with self._lock:
+            self._require_acquisition_transport()
             self._require_verified_identity()
             self._require_state(
                 "reset_stats",
@@ -1495,6 +1598,7 @@ class ThingDAQ:
         """Stop to legacy IDLE or v3 STOPPED after bounded drain."""
 
         with self._lock:
+            self._require_acquisition_transport()
             self._ensure_open()
             if self._v3 is not None:
                 result = self._v3.stop()
@@ -1534,6 +1638,7 @@ class ThingDAQ:
         selected_timeout = float(selected_timeout)
 
         with self._lock:
+            self._require_acquisition_transport()
             self._require_state("read_block", constants.DeviceState.RUNNING)
             if self._reader.active_run_id != self._run_id:
                 raise UnexpectedMessageError(
@@ -1800,6 +1905,7 @@ class ThingDAQ:
             stop_error: BaseException | None = None
             if (
                 stop
+                and not self._composite_cdc
                 and self._reader.is_running
                 and self._state
                 in {
@@ -1940,6 +2046,8 @@ class ThingDAQ:
             self._v3.identity = response.value
             self._wire_protocol_version = 3
             return response.value, identity
+        if self._vendor or self._composite_cdc:
+            raise DeviceSynchronizationError("Composite USB requires protocol v3 INFO")
         if not isinstance(response, CommandResponse):
             raise UnexpectedMessageError("INFO response has no identity")
         self._wire_protocol_version = self._negotiation.version
@@ -2615,6 +2723,9 @@ class ThingDAQ:
                 "ThingDAQ reader is not running; close this session and reopen"
             )
         if not self._transport.is_open:
+            if isinstance(self._transport, UsbBulkTransport):
+                # The event worker may fail just before the reader observes it.
+                self._transport.check_open()
             raise DAQClosedError(
                 "ThingDAQ transport is closed; rediscover the device and reopen"
             )

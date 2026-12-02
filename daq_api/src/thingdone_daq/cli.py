@@ -41,6 +41,7 @@ from .discovery import (
     DiscoveryError,
     DiscoveryProbeError,
     SerialPortCandidate,
+    discover,
     enumerate_candidates,
 )
 from .identity import ExpectedDeviceIdentity
@@ -75,6 +76,8 @@ from .transport import (
     TransportOpenError,
     TransportTimeoutError,
 )
+from .usb_bulk import DEFAULT_IN_TRANSFERS, DEFAULT_TRANSFER_BYTES, UsbBulkTransport
+from .usb_transport import UsbBusyError, UsbLeaseLostError
 
 
 class CliExitCode(IntEnum):
@@ -150,7 +153,26 @@ def _add_output_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_transport_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--transport",
+        choices=("serial", "composite-cdc", "usb"),
+        default="serial",
+        help="connection to use (default: serial)",
+    )
+
+
 def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
+    _add_transport_argument(parser)
+    parser.add_argument(
+        "--usb-locator", help="USB bus and physical port path from list --transport usb"
+    )
+    parser.add_argument(
+        "--usb-in-transfers", type=int, help="number of bulk IN slots (default: 4)"
+    )
+    parser.add_argument(
+        "--usb-transfer-bytes", type=int, help="bytes per bulk slot (default: 16384)"
+    )
     parser.add_argument("--port", help="current COM or /dev path")
     parser.add_argument(
         "--hardware-serial",
@@ -310,8 +332,9 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
 
     list_parser = commands.add_parser(
-        "list", help="list metadata-filtered Teensy USB Serial candidates"
+        "list", help="list matching device metadata for the selected transport"
     )
+    _add_transport_argument(list_parser)
     _add_output_arguments(list_parser)
     list_parser.set_defaults(action="list")
 
@@ -376,6 +399,19 @@ def _candidate_for_port(port: str) -> SerialPortCandidate | str:
 
 
 def _open_device(arguments: argparse.Namespace) -> ThingDAQ:
+    if arguments.transport != "usb" and any(
+        option is not None
+        for option in (
+            arguments.usb_locator,
+            arguments.usb_in_transfers,
+            arguments.usb_transfer_bytes,
+        )
+    ):
+        raise ValueError("USB options require --transport usb")
+    if arguments.transport == "usb" and arguments.port is not None:
+        raise ValueError("Use --hardware-serial or --usb-locator with --transport usb")
+    if arguments.simulate and arguments.transport != "serial":
+        raise ValueError("--simulate cannot select a physical transport")
     if arguments.timeout <= 0:
         raise ValueError("timeout must be positive")
     if arguments.sync_attempts < 2:
@@ -430,6 +466,14 @@ def _open_device(arguments: argparse.Namespace) -> ThingDAQ:
     return ThingDAQ.open(
         device,
         hardware_serial=(arguments.hardware_serial if device is None else None),
+        transport=arguments.transport,
+        usb_locator=arguments.usb_locator,
+        usb_in_transfers=DEFAULT_IN_TRANSFERS
+        if arguments.usb_in_transfers is None
+        else arguments.usb_in_transfers,
+        usb_transfer_bytes=DEFAULT_TRANSFER_BYTES
+        if arguments.usb_transfer_bytes is None
+        else arguments.usb_transfer_bytes,
         expected_identity=expected,
         discovery_timeout=arguments.timeout,
         serial_open_timeout=arguments.timeout,
@@ -1261,7 +1305,16 @@ def _run_monitor(
             "created_at": calibration.created_at.isoformat(),
             "provenance": calibration.provenance,
         }
+    usb_metadata: dict[str, object] = {}
+    if arguments.transport == "usb" and isinstance(daq.transport, UsbBulkTransport):
+        usb_metadata = {
+            "usb_transfer_stats": daq.transport.transfer_stats,
+            "firmware_usb_diagnostics": daq.transport.firmware_diagnostics(),
+        }
+        if not json_output:
+            _print_metadata(usb_metadata, output)
     return {
+        **usb_metadata,
         "command": arguments.command,
         "configuration": _configuration_details(configuration, daq.capabilities),
         "run_id": run_id,
@@ -1280,7 +1333,28 @@ def _run_monitor(
 def _execute(arguments: argparse.Namespace, output: TextIO) -> CliExitCode:
     json_output = bool(getattr(arguments, "json", False))
     if arguments.action == "list":
-        candidates = enumerate_candidates()
+        transport = getattr(arguments, "transport", "serial")
+        if transport == "usb":
+            vendors = discover(transport="usb")
+            metadata = {
+                "command": "list",
+                "transport": "usb",
+                "metadata_only": True,
+                "candidate_count": len(vendors),
+                "candidates": vendors,
+            }
+            if json_output:
+                _print_json(metadata, output)
+            else:
+                print(f"candidate_count={len(vendors)}", file=output)
+                for vendor in vendors:
+                    _print_metadata(vendor, output)
+            return CliExitCode.OK
+        candidates = (
+            enumerate_candidates(composite_cdc=True)
+            if transport == "composite-cdc"
+            else enumerate_candidates()
+        )
         if json_output:
             _print_json(
                 {
@@ -1478,6 +1552,8 @@ def _diagnostic(error: BaseException) -> tuple[CliExitCode, str]:
         for item in causes
     ):
         return CliExitCode.COUNTER_INCONSISTENCY, "loss-detected"
+    if any(isinstance(item, UsbLeaseLostError) for item in causes):
+        return CliExitCode.DISCONNECTED, "usb-lease-lost"
     if any(isinstance(item, CalibrationError) for item in causes):
         return CliExitCode.DEVICE_ERROR, "calibration"
     if any(isinstance(item, DAQStateError) for item in causes):
@@ -1499,6 +1575,8 @@ def _diagnostic(error: BaseException) -> tuple[CliExitCode, str]:
         for item in causes
     ):
         return CliExitCode.TIMEOUT, "timeout"
+    if any(isinstance(item, UsbBusyError) for item in causes):
+        return CliExitCode.BUSY_PORT, "device-busy"
     if any(isinstance(item, SerialPortBusyError) for item in causes):
         return CliExitCode.BUSY_PORT, "busy-port"
     if any(
@@ -1547,6 +1625,7 @@ def _diagnostic_hint(category: str) -> str:
         "invalid-state": "run INFO/STATUS and complete the required lifecycle step",
         "loss-detected": "inspect firmware and host loss counters before retrying",
         "no-device": "connect the device, check permissions, or pass --hardware-serial",
+        "usb-lease-lost": "open a new USB session and configure a fresh run",
         "open-failed": "check the port path, permissions, and USB connection",
         "synchronization": "allow the device to finish booting and retry INFO",
         "timeout": "check the connection or increase --timeout",

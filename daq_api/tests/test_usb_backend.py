@@ -414,3 +414,65 @@ def test_failed_close_still_releases_owned_claim(backend):
         pass
     handle.claimInterface.return_value.__exit__.assert_called_once()
     handle.close.assert_called_once()
+
+
+def test_composite_cdc_rejects_acquisition_and_context_close_preserves_running_owner():
+    from test_version_negotiation import PhysicalV3Device, RecordingTransport
+    from thingdone_daq import DeviceCapabilityError, SerialPortCandidate, ThingDAQ
+
+    device = PhysicalV3Device()
+    peer = RecordingTransport(device)
+    port = SerialPortCandidate("COM8", contract.VID, contract.PID, "123456")
+    with ThingDAQ.open(RecordingTransport(device)) as owner:
+        owner.configure()
+        run_id = owner.start()
+        with ThingDAQ.open(
+            port, serial_transport_factory=lambda _: peer, session_policy="stop"
+        ) as daq:
+            assert daq.status().run_id == run_id
+            before = len(peer.requests)
+            for mutator in (
+                daq.configure,
+                daq.start,
+                daq.stop,
+                daq.reset_stats,
+                daq.read_block,
+            ):
+                with pytest.raises(DeviceCapabilityError, match="read-only"):
+                    mutator()
+        assert len(peer.requests) == before
+        assert owner.status().state.name == "RUNNING"
+
+
+def test_usb_sdk_and_cli_select_vendor_without_serial_fallback(backend, capsys):
+    from thingdone_daq import DeviceNotFoundError, ThingDAQ, discover
+    from thingdone_daq.cli import CliExitCode, main
+
+    device, _, _, _ = _device()
+    _scan(backend, device)
+    (found,) = discover(transport="usb", usb_backend=backend)
+    assert (found.hardware_serial, found.locator) == ("1234", "1-2.6")
+    _scan(backend)
+    with (
+        patch("thingdone_daq.client.discover_devices", side_effect=AssertionError),
+        pytest.raises(DeviceNotFoundError),
+    ):
+        ThingDAQ.open(found, usb_backend=backend)
+    with patch("thingdone_daq.usb_transport._resolve_backend", return_value=backend):
+        assert main(["list", "--transport", "usb", "--json"]) == CliExitCode.OK
+        assert json.loads(capsys.readouterr().out)["candidate_count"] == 0
+        assert main(["monitor", "--transport", "usb"]) == CliExitCode.NO_DEVICE
+        assert main(["status", "--simulate", "--transport", "usb"]) != CliExitCode.OK
+
+
+def test_composite_cdc_requires_v3_on_the_wire():
+    from test_version_negotiation import RecordingTransport
+    from thingdone_daq import SerialPortCandidate, ThingDAQ
+    from thingdone_daq.reader import ProtocolVersionRejected
+
+    peer = RecordingTransport()
+    port = SerialPortCandidate("COM8", contract.VID, contract.PID)
+    with pytest.raises(ProtocolVersionRejected):
+        ThingDAQ.open(port, serial_transport_factory=lambda _: peer)
+    assert [request.header.version for request in peer.requests] == [3]
+    assert not peer.is_open

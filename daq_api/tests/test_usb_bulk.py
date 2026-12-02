@@ -1,5 +1,7 @@
 """Drive real vendor discovery/claim and the bulk engine with scheduled USB callbacks."""
 
+import json
+import struct
 from concurrent.futures import ThreadPoolExecutor
 from queue import Empty, Queue
 from threading import Event, get_ident
@@ -384,3 +386,187 @@ def test_invalid_out_count_prevents_retry_and_stops_reader():
     finally:
         transport.close()
     bus.assert_released()
+
+
+def test_keepalive_with_full_pool_and_stale_generation(monkeypatch):
+    from test_usb_backend import _reply
+
+    monkeypatch.setattr(usb, "KEEPALIVE_MS", 30)
+    renewed = Event()
+    stale = Event()
+    bus = Bus()
+
+    def control(request_type, request, token, interface, length, *, timeout):
+        assert (request_type, interface, length) == (0xC1, 2, 8)
+        if request == 0x32:
+            assert token == 8
+            renewed.set()
+            return _reply(1, 9 if stale.is_set() else 8)
+        return {0x30: _reply(0, 7), 0x31: _reply(1, 8), 0x33: _reply(2, 8)}[request]
+
+    bus.handle.controlRead.side_effect = control
+    transport = bus.open(in_transfers=1)
+    try:
+        assert bus.submitted().complete(b"full slot", status=2).wait(1)
+        assert renewed.wait(1)
+        stats = transport.transfer_stats
+        assert (
+            stats.generation,
+            stats.in_completions,
+            stats.in_bytes,
+            stats.in_timeouts,
+        ) == (8, 1, 9, 1)
+        assert stats.in_short_completions == 1
+        stale.set()
+        transport._worker.join(1)
+        assert not transport._worker.is_alive()
+        with pytest.raises(TransportDisconnectedError, match="Lost USB lease"):
+            transport.read(1)
+    finally:
+        transport.close()
+    bus.assert_released()
+
+
+@pytest.mark.parametrize("generation", [8, 7])
+def test_firmware_diagnostics_checked_separately_from_transfer_stats(generation):
+    from test_usb_backend import _reply
+
+    bus = Bus()
+
+    def control(_, request, token, interface, length, *, timeout):
+        if request == 0x35:
+            assert (token, interface, length) == (1, 2, 168)
+            payload = bytearray(length)
+            struct.pack_into(
+                "<BBHHBBQ", payload, 0, 1, 1, generation, generation - 1, 0, 1, 123
+            )
+            struct.pack_into("<IQ", payload, 84, 3, 321)
+            struct.pack_into("<Q", payload, 160, 987)
+            return payload
+        return {0x30: _reply(0, 7), 0x31: _reply(1, 8), 0x33: _reply(2, 8)}[request]
+
+    bus.handle.controlRead.side_effect = control
+    transport = bus.open(in_transfers=1)
+    try:
+        assert bus.submitted().complete(b"x").wait(1)
+        if generation == 8:
+            snapshot = transport.firmware_diagnostics()
+            assert (
+                snapshot["adc_captured"],
+                snapshot["usb_irq_cycles"],
+                snapshot["bulk_io_cycles"],
+            ) == (321, 123, 987)
+            assert transport.transfer_stats.in_bytes == 1
+        else:
+            with pytest.raises(TransportError, match="stale"):
+                transport.firmware_diagnostics()
+            assert not transport.is_open
+    finally:
+        transport.close()
+    bus.assert_released()
+
+
+@pytest.fixture
+def streaming_bus():
+    from test_version_negotiation import PhysicalV3Device, RecordingTransport
+
+    peer = RecordingTransport(
+        PhysicalV3Device(), demand_driven=False, stream_interval=0.02
+    )
+    bus = Bus()
+    # Match the physical persona's INFO to both USB descriptor reads.
+    (device,) = bus.context.getDeviceIterator.return_value
+    probe, handle = list(device.open.side_effect)
+    device.open.side_effect = [probe, handle]
+    for instance in (probe, handle):
+        instance.getSerialNumber.return_value = "123456"
+
+    def dispatch(timeout):
+        if bus.events.empty():
+            if not bus.submits[usb.BULK_OUT].empty():
+                out = bus.submitted(usb.BULK_OUT)
+                out.complete(actual=peer.write(out.buffer))
+            elif not bus.submits[usb.BULK_IN].empty():
+                data = peer.read(1024)
+                if data:
+                    bus.submitted().complete(data)
+        bus.handle_events(timeout)
+
+    bus.context.handleEventsTimeout.side_effect = dispatch
+    yield bus
+    peer.close()
+    bus.assert_released()
+
+
+def test_public_usb_open_runs_shared_v3_stream_and_requires_configuration(
+    streaming_bus,
+):
+    from thingdone_daq import DeviceCapabilityError, ThingDAQ, V3DeviceState
+
+    with ThingDAQ.open(
+        transport="usb",
+        usb_backend=streaming_bus.backend,
+        hardware_serial=123456,
+        usb_in_transfers=2,
+        usb_transfer_bytes=1024,
+        strict=True,
+    ) as daq:
+        assert daq.verified_identity.hardware_serial == 123456
+        with pytest.raises(DeviceCapabilityError, match="Configure a fresh run"):
+            daq.start()
+        daq.configure()
+        assert daq.start() > 0
+        assert daq.read_block().protocol_version == 3
+        assert daq.stop() == V3DeviceState.STOPPED
+        daq.validate_stream_health(daq.status())
+        assert daq.transport.transfer_stats.in_bytes > 0
+    assert not daq.reader.is_running
+    assert not daq.transport._worker.is_alive()
+    assert streaming_bus.handle.controlRead.call_args.args[1:3] == (0x33, 8)
+
+
+def test_cli_vendor_capture_reports_transfer_and_firmware_measurements(
+    streaming_bus, monkeypatch, capsys
+):
+    from test_usb_backend import _reply
+    from thingdone_daq.cli import main
+
+    def control(_, request, token, interface, length, *, timeout):
+        if request == 0x35:
+            return struct.pack("<BBHHBB", 1, 1, 8, 7, 0, 1).ljust(168, b"\0")
+        return {
+            0x30: _reply(0, 7),
+            0x31: _reply(1, 8),
+            0x32: _reply(1, 8),
+            0x33: _reply(2, 8),
+        }[request]
+
+    streaming_bus.handle.controlRead.side_effect = control
+    monkeypatch.setattr(
+        "thingdone_daq.usb_transport.import_module", lambda _: streaming_bus.backend
+    )
+    result = main(
+        [
+            "capture",
+            "--transport",
+            "usb",
+            "--usb-locator",
+            "1-2.6",
+            "--usb-in-transfers",
+            "2",
+            "--usb-transfer-bytes",
+            "1024",
+            "--duration",
+            "0.15",
+            "--strict-loss",
+            "--json",
+        ]
+    )
+    output = capsys.readouterr()
+    assert result == 0, output.err
+    capture = json.loads(output.out)
+    assert capture["final_state"] == "STOPPED"
+    assert capture["summary"]["adc_blocks"] + capture["summary"]["gpio_blocks"] > 0
+    assert capture["usb_transfer_stats"]["in_bytes"] > 0
+    assert capture["usb_transfer_stats"]["in_transfers"] == 2
+    assert capture["firmware_usb_diagnostics"]["generation"] == 8

@@ -23,10 +23,18 @@ from .transport import (
 from .usb_transport import (
     UsbBackend,
     UsbContext,
+    UsbLeaseLostError,
     UsbTransfer,
+    VendorDevice,
+    VendorSession,
     _resolve_backend,
     open_vendor_session,
+    read_vendor_diagnostics,
+    renew_vendor_session,
 )
+
+DEFAULT_IN_TRANSFERS = 4
+DEFAULT_TRANSFER_BYTES = 16 * 1024
 
 
 class _Status(IntEnum):
@@ -57,6 +65,23 @@ class _Write:
     actual: int | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class UsbTransferStats:
+    """Successful and timed-out bulk completions in this vendor generation."""
+
+    generation: int
+    in_transfers: int
+    transfer_bytes: int
+    in_completions: int
+    out_completions: int
+    in_bytes: int
+    out_bytes: int
+    in_timeouts: int
+    out_timeouts: int
+    in_short_completions: int
+    out_short_completions: int
+
+
 class UsbBulkTransport:
     """Own one vendor session, a fixed IN pool, and one reusable OUT transfer.
 
@@ -79,8 +104,8 @@ class UsbBulkTransport:
         locator: str | None = None,
         backend: UsbBackend | None = None,
         port_enumerator: PortEnumerator | None = None,
-        in_transfers: int = 4,
-        transfer_bytes: int = 16 * 1024,
+        in_transfers: int = DEFAULT_IN_TRANSFERS,
+        transfer_bytes: int = DEFAULT_TRANSFER_BYTES,
         read_timeout: float = 0.05,
         write_timeout: float = 0.25,
         close_timeout: float = 1.0,
@@ -107,6 +132,15 @@ class UsbBulkTransport:
         self._free: deque[_Input] = deque()
         self._ordered: deque[_Input] = deque()
         self._active: set[UsbTransfer] = set()
+        self.device: VendorDevice
+        self.generation: int
+        self._depth = in_transfers
+        self._in_completions = self._out_completions = 0
+        self._in_bytes = self._out_bytes = 0
+        self._in_timeouts = self._out_timeouts = 0
+        self._in_short = self._out_short = 0
+        self._diagnostic_requested = False
+        self._diagnostic: dict[str, int] | None = None
         self._ready = False
         self._stopping = False
         self._error: Exception | None = None
@@ -149,6 +183,9 @@ class UsbBulkTransport:
                 ) as session,
                 ExitStack() as pool,
             ):
+                opened_at = monotonic()
+                self.device = session.device
+                self.generation = session.generation
                 size = len(self._out_buffer)
                 if size % session.device.packet_bytes:
                     raise ValueError(
@@ -169,7 +206,7 @@ class UsbBulkTransport:
                     self._inputs[transfer] = slot
                     self._free.append(slot)
                 try:
-                    self._pump(session.context, out)
+                    self._pump(session, out, opened_at)
                 except Exception as exc:  # noqa: BLE001 - the stream must stop before draining
                     with self._cv:
                         self._fail(self._io_error(exc))
@@ -189,8 +226,36 @@ class UsbBulkTransport:
                 self._out_buffer = bytearray()
                 self._out_request = None
 
-    def _pump(self, context: UsbContext, out: UsbTransfer) -> None:
+    def _pump(self, session: VendorSession, out: UsbTransfer, renewed: float) -> None:
+        interval = usb.KEEPALIVE_MS / 1000
         while True:
+            with self._cv:
+                if self._stopping:
+                    return
+                diagnostic_requested = self._diagnostic_requested
+            now = monotonic()
+            if now >= renewed + interval:
+                if now >= renewed + usb.LEASE_MS / 1000:
+                    raise UsbLeaseLostError(
+                        "USB lease expired. Reopen and configure a fresh run."
+                    )
+                try:
+                    renew_vendor_session(session)
+                except self._backend.USBErrorNoDevice as exc:
+                    raise TransportDisconnectedError(
+                        "USB device disconnected during KEEPALIVE"
+                    ) from exc
+                except Exception as exc:
+                    raise UsbLeaseLostError(
+                        f"Lost USB lease for generation {session.generation}. Reopen and configure a fresh run."
+                    ) from exc
+                renewed = now
+            if diagnostic_requested:
+                snapshot = read_vendor_diagnostics(session)
+                with self._cv:
+                    self._diagnostic = snapshot
+                    self._diagnostic_requested = False
+                    self._cv.notify_all()
             # Reserve one submission under the lock. A stalled backend call
             # cannot hold a caller past its deadline or reserve another slot
             # after close. Only this thread dispatches callbacks.
@@ -211,7 +276,8 @@ class UsbBulkTransport:
                     if not self._active:
                         # All slots contain unread data. Wait for a reader,
                         # writer or close without spinning the event loop.
-                        self._cv.wait()
+                        if not self._diagnostic_requested:
+                            self._cv.wait(renewed + interval - monotonic())
                         continue
             if slot is not None:
                 slot.transfer.submit()
@@ -232,7 +298,7 @@ class UsbBulkTransport:
                 self._active.add(out)
             else:
                 try:
-                    context.handleEventsTimeout(self._POLL_SECONDS)
+                    session.context.handleEventsTimeout(self._POLL_SECONDS)
                 except self._backend.USBErrorInterrupted:
                     continue
 
@@ -258,9 +324,17 @@ class UsbBulkTransport:
                 if slot is not None:
                     if not 0 <= actual <= len(slot.buffer):
                         raise TransportBufferError("Invalid USB IN actual length")
+                    self._in_completions += 1
+                    self._in_timeouts += status == _Status.TIMED_OUT
+                    self._in_short += actual < len(slot.buffer)
+                    self._in_bytes += actual
                     slot.length = actual
                     self._recycle_consumed()
                 elif request is not None and 0 <= actual <= request.length:
+                    self._out_completions += 1
+                    self._out_timeouts += status == _Status.TIMED_OUT
+                    self._out_short += actual < request.length
+                    self._out_bytes += actual
                     request.actual = actual
                     self._out_request = None
                 else:
@@ -321,6 +395,45 @@ class UsbBulkTransport:
     def is_open(self) -> bool:
         with self._cv:
             return self._ready and not self._stopping
+
+    def check_open(self) -> None:
+        """Raise the terminal USB error, including its lease/disconnect reason."""
+        with self._cv:
+            self._require_open()
+
+    @property
+    def transfer_stats(self) -> UsbTransferStats:
+        with self._cv:
+            return UsbTransferStats(
+                generation=self.generation,
+                in_transfers=self._depth,
+                transfer_bytes=self._capacity // self._depth,
+                in_completions=self._in_completions,
+                out_completions=self._out_completions,
+                in_bytes=self._in_bytes,
+                out_bytes=self._out_bytes,
+                in_timeouts=self._in_timeouts,
+                out_timeouts=self._out_timeouts,
+                in_short_completions=self._in_short,
+                out_short_completions=self._out_short,
+            )
+
+    def firmware_diagnostics(self, timeout: float = 1.0) -> dict[str, int]:
+        """Request a fresh generation-checked EP0 snapshot on the USB worker."""
+        if not isfinite(timeout) or not 0 < timeout <= TIMEOUT_MAX:
+            raise ValueError("invalid USB diagnostic timeout")
+        with self._cv:
+            self._require_open()
+            previous = self._diagnostic
+            self._diagnostic_requested = True
+            self._cv.notify_all()
+            if not self._cv.wait_for(
+                lambda: self._stopping or self._diagnostic is not previous, timeout
+            ):
+                raise TransportTimeoutError("USB diagnostic snapshot timed out")
+            self._require_open()
+            assert self._diagnostic is not None
+            return self._diagnostic.copy()
 
     def read(self, size: int) -> bytes:
         if not isinstance(size, int) or size <= 0:
