@@ -33,6 +33,8 @@ class TeensyCdcByteStream final : public ByteStream {
 #if defined(USB_THINGDAQ_COMPOSITE)
 class TeensyVendorByteStream final : public ByteStream {
  public:
+  bool recoveryPending() override;
+  void finishRecovery(const SessionRunSummary &summary) override;
   bool sessionOpen() const override;
   IoCount available() override;
   IoCount read(std::uint8_t *destination, std::size_t capacity) override;

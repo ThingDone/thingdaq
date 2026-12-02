@@ -11,6 +11,7 @@
 #include "packet_buffer_pipeline.h"
 #include "synthetic_source.h"
 #include "usb_transport.h"
+#include "vendor_session.h"
 
 namespace thingdaq::runtime {
 
@@ -93,6 +94,7 @@ class FirmwareRuntime {
   }
 
  private:
+  bool endAcquisitionSession(usb::SessionRunSummary &summary, LoopReport &report);
   void applyPendingEvents(const control::PendingEvents &events,
                           std::uint64_t now_ticks, LoopReport &report);
   void recoverResponsePath(const protocol::Request &request,

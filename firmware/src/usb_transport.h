@@ -18,6 +18,8 @@ using IoCount = std::int32_t;
 // offered to the backend; retry later without counting a backend timeout.
 inline constexpr IoCount kWriteWouldBlock = -2;
 
+struct SessionRunSummary;
+
 class ByteStream {
  public:
   virtual ~ByteStream() = default;
@@ -25,6 +27,9 @@ class ByteStream {
   // Always-open streams need no session signal. Target adapters report their
   // own session state without waiting for a host.
   virtual bool sessionOpen() const { return true; }
+  // Lease-owning streams fence a new open until foreground teardown completes.
+  virtual bool recoveryPending() { return false; }
+  virtual void finishRecovery(const SessionRunSummary &) {}
   virtual IoCount available() = 0;
   virtual IoCount read(std::uint8_t *destination, std::size_t capacity) = 0;
   virtual IoCount availableForWrite() = 0;
@@ -219,6 +224,7 @@ class FrameTransport {
         statistics_(statistics),
         lower_priority_(lower_priority) {}
 
+  ByteStream &stream() { return stream_; }
   ServiceReport serviceReceive();
   ServiceReport serviceTransmit();
 

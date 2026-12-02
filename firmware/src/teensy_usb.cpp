@@ -43,6 +43,7 @@ bool parseDecimalHardwareSerial(const std::uint16_t *code_units,
 #include <usb_serial.h>
 #if defined(USB_THINGDAQ_COMPOSITE)
 #include "vendor_bulk.h"
+#include "vendor_session.h"
 #endif
 
 static_assert(VENDOR_ID == thingdaq::usb::kTeensyUsbSerialVendorId,
@@ -162,27 +163,37 @@ IoCount TeensyCdcByteStream::write(const std::uint8_t *source,
 }
 
 #if defined(USB_THINGDAQ_COMPOSITE)
-bool TeensyVendorByteStream::sessionOpen() const {
+FLASHMEM bool TeensyVendorByteStream::recoveryPending() {
+  UsbIrqGuard guard;
+  return vendor::recoveryPending();
+}
+
+FLASHMEM void TeensyVendorByteStream::finishRecovery(const SessionRunSummary &summary) {
+  UsbIrqGuard guard;
+  vendor::finishRecovery(summary);
+}
+
+FLASHMEM bool TeensyVendorByteStream::sessionOpen() const {
   UsbIrqGuard guard;
   return vendor::bulkActive();
 }
 
-IoCount TeensyVendorByteStream::available() {
+FLASHMEM IoCount TeensyVendorByteStream::available() {
   UsbIrqGuard guard;
   return static_cast<IoCount>(vendor::available());
 }
 
-IoCount TeensyVendorByteStream::read(std::uint8_t *destination, std::size_t size) {
+FLASHMEM IoCount TeensyVendorByteStream::read(std::uint8_t *destination, std::size_t size) {
   UsbIrqGuard guard;
   return static_cast<IoCount>(vendor::read(destination, size));
 }
 
-IoCount TeensyVendorByteStream::availableForWrite() {
+FLASHMEM IoCount TeensyVendorByteStream::availableForWrite() {
   UsbIrqGuard guard;
   return static_cast<IoCount>(vendor::capacity());
 }
 
-IoCount TeensyVendorByteStream::write(const std::uint8_t *source, std::size_t size) {
+FLASHMEM IoCount TeensyVendorByteStream::write(const std::uint8_t *source, std::size_t size) {
   UsbIrqGuard guard;
   return static_cast<IoCount>(vendor::write(source, size));
 }

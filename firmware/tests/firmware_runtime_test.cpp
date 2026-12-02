@@ -189,6 +189,15 @@ wire::CommandFrame gpioClockDiagnosticRequest(std::uint32_t request_id,
 
 class FakeCdcStream final : public usb::CdcByteStream {
  public:
+  bool session_open = true;
+  bool closing = false;
+  usb::SessionRunSummary final_run{};
+  bool recoveryPending() override { return closing; }
+  void finishRecovery(const usb::SessionRunSummary &summary) override {
+    final_run = summary;
+    closing = false;
+  }
+  bool sessionOpen() const override { return session_open; }
   usb::IoCount available() override {
     const std::size_t remaining = input_.size() - input_offset_;
     const std::size_t bounded =
@@ -2304,6 +2313,56 @@ void testHealthTraversesParserRuntimeAndUsbQueue() {
   }
 }
 
+void testVendorRecoveryDuringV3Data() {
+  namespace v3 = thingdaq::protocol_v3;
+  FakeCdcStream stream;
+  FakeTickClock clock;
+  packet::OwnedPacketBufferStorage storage;
+  app::FirmwareRuntime firmware{stream, storage, clock};
+  expect(firmware.begin(1717), "vendor recovery boots");
+  auto settings = thingdaq::settings::kBuildDefaults;
+  settings[v3::kSettingsSourceOffset] = 1;  // synthetic
+  auto send = [&](v3::CommandKind kind, std::uint32_t id, wire::ByteView payload = {}) {
+    wire::FrameFields fields{};
+    fields.version = 3;
+    fields.kind = static_cast<constants::FrameKind>(kind);
+    fields.request_id = id;
+    wire::CommandFrame frame;
+    expect(wire::encodeFrame(fields, payload, frame).ok(), "encode vendor command");
+    stream.appendInput(frame);
+  };
+  send(v3::CommandKind::kConfigure, 1, {settings.data(), settings.size()});
+  send(v3::CommandKind::kStart, 2);
+  expect(drain(firmware, stream).quiescent && firmware.runId() == 1, "start vendor run");
+  clock.ticks += 64000;
+  for (unsigned i = 0; i < 5; ++i) firmware.service();
+  const auto before = firmware.packetSnapshot();
+  expect(before.pending_frames && firmware.transportSnapshot().active_frame_bytes_sent,
+         "disconnect during a partially accepted v3 frame");
+  stream.session_open = false;
+  const auto end_of_output = stream.output.size();
+  stream.closing = true;
+  for (unsigned i = 0; i < board::kPacketBufferCount && stream.closing; ++i)
+    firmware.service();
+  const auto summary = stream.final_run;
+  expect(!stream.closing && firmware.state() == constants::DeviceState::kIdle &&
+         firmware.packetSnapshot().ready_for_start && !firmware.syntheticSnapshot().running,
+         "vendor close stops acquisition and releases all pages");
+  expect(summary.run_id == 1 && summary.adc_pairs_accepted + summary.adc_pairs_dropped ==
+         before.sources[0].items_produced && summary.gpio_samples_accepted +
+         summary.gpio_samples_dropped == before.sources[1].items_produced &&
+         summary.adc_pairs_dropped + summary.gpio_samples_dropped > 0,
+         "closed run accounts for accepted and abandoned logical samples");
+  expect(stream.output.size() == end_of_output, "no old bytes during cleanup");
+  stream.output.clear();
+  stream.session_open = true;
+  send(v3::CommandKind::kInfo, 1);
+  expect(drain(firmware, stream).quiescent, "new owner reuses a request ID");
+  const auto frames = decodeOutput(stream.output);
+  expect(frames.size() == 1 && frames[0].header.request_id == 1 &&
+         frames[0].payload.data[0] == 0, "new session starts at a clean frame boundary");
+}
+
 void testV3ControlsTraverseRuntimeAndUsbQueue() {
   namespace v3 = thingdaq::protocol_v3;
   FakeCdcStream stream{};
@@ -2347,6 +2406,7 @@ void testV3ControlsTraverseRuntimeAndUsbQueue() {
 
 int main() {
   testV3ControlsTraverseRuntimeAndUsbQueue();
+  testVendorRecoveryDuringV3Data();
   testHealthTraversesParserRuntimeAndUsbQueue();
   testTemperatureTraversesParserRuntimeAndUsbQueue();
   testCompleteControlPlane();

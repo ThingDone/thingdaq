@@ -22,8 +22,9 @@ PATCHES = (
 )
 # build_firmware.source_fingerprint over boards.txt, platform.txt and cores/teensy4.
 UPSTREAM_SHA256 = "36a34f2bc489ed39eafee2e760191ada53fc69e522b28dff8a6eb1aa2008d29e"
-PATCHED_SHA256 = "876636c31c2c6ca983c96d3f12dfe58e676a37b5154f57c7cb5930bcaee1229d"
+PATCHED_SHA256 = "6aecd139776868d626a5f664df69e7b8688f7b63411c06a689dd6953fd532f0e"
 PATCH_HASHES = {
+    "0004-thingdaq-session.patch": "b9ba2e0d0fba3e6c57016c96b8fb8c48e8dc149fd1ff0d842f6b42d1b500a61a",
     "0003-thingdaq-bulk.patch": "4db03f6e24eaca72b6cd25b86d1c570360a983e2d440138391591defd8dba0d0",
     "0001-thingdaq-descriptors.patch": "16b98895783f43ece1bf716ab2979dbfa3f6ead07a8f0dec62383a0678f0fe1b",
     "0002-thingdaq-ep0.patch": "59bf2544e38a0a0e209995c7eb36545a5b75c02fb78724b7a11aa459cecaa495",
@@ -166,14 +167,22 @@ def build_profile(workspace: Path, installed: Path, name: str) -> base.StagedUsb
         "patches": PATCH_HASHES if composite else {},
     }
     if composite:
+        config = json.loads(DESCRIPTOR_CONFIG.read_text())
+        session = config["vendor_session"]
+        keepalive, lease = session["host_keepalive_ms"], session["lease_ms"]
+        if not (
+            type(keepalive) is int
+            and type(lease) is int
+            and 0 < keepalive < lease < 2**31
+        ):
+            raise base.BuildError("invalid vendor keepalive/lease intervals")
         return base.StagedUsbProfile(
             name=name,
             fqbn=base.FQBN.replace("usb=serial", "usb=thingdaq"),
             usb_type="USB_THINGDAQ_COMPOSITE",
             platform=provenance,
-            descriptor_contract=json.loads(DESCRIPTOR_CONFIG.read_text())[
-                "usb_descriptors"
-            ],
+            descriptor_contract=config["usb_descriptors"],
+            session_lease_ms=lease,
             extra_inputs=(Path(__file__).resolve(), DESCRIPTOR_CONFIG, PATCHES),
             # The Serial EP0 array occupies 128 bytes after DMA alignment, composite 256.
             minimum_heap_bytes=base.MINIMUM_RAM2_FREE_FOR_HEAP_BYTES - 128,

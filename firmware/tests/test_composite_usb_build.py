@@ -167,6 +167,7 @@ def test_build_entry_selects_profile(tmp_path, installation, monkeypatch, name):
         else builder.base.FQBN
     )
     assert profile.usb_type == ("USB_THINGDAQ_COMPOSITE" if composite else "USB_SERIAL")
+    assert profile.session_lease_ms == (5000 if composite else None)
     assert profile.platform["patches"] == (builder.PATCH_HASHES if composite else {})
     platform = workspace / "data" / builder.PLATFORM
     expected_hash = builder.PATCHED_SHA256 if composite else builder.UPSTREAM_SHA256
@@ -181,6 +182,20 @@ def test_build_entry_selects_profile(tmp_path, installation, monkeypatch, name):
         builder.platform_hash(installation / builder.PLATFORM)
         == builder.UPSTREAM_SHA256
     )
+
+
+@pytest.mark.parametrize(("keepalive", "lease"), [(0, 5000), (1000, 1000), (1, 2**31)])
+def test_invalid_session_timing_rejected(
+    tmp_path, installation, monkeypatch, keepalive, lease
+):
+    config = json.loads(builder.DESCRIPTOR_CONFIG.read_text())
+    config["vendor_session"].update(host_keepalive_ms=keepalive, lease_ms=lease)
+    invalid = tmp_path / "experiment.json"
+    invalid.write_text(json.dumps(config))
+    monkeypatch.setattr(builder, "DESCRIPTOR_CONFIG", invalid)
+    workspace = builder.stage_workspace(tmp_path / "Working", installation)
+    with pytest.raises(builder.base.BuildError, match="keepalive/lease"):
+        builder.build_profile(workspace, installation, "composite")
 
 
 @pytest.mark.parametrize(

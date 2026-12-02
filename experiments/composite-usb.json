@@ -11,6 +11,11 @@
     "usb_stack": "patched-teensy-core",
     "cpu_clock_hz": 600000000
   },
+  "vendor_session": {
+    "version": 1,
+    "host_keepalive_ms": 1000,
+    "lease_ms": 5000
+  },
   "usb_descriptors": {
     "revision": 1,
     "identity_scope": "internal-experiment",

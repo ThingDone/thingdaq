@@ -116,7 +116,12 @@ class SyntheticPipelineTests(unittest.TestCase):
 
         packet_header = sources[FIRMWARE_SOURCE / "packet_buffer_pipeline.h"]
         source_header = sources[FIRMWARE_SOURCE / "synthetic_source.h"]
-        runtime = sources[FIRMWARE_SOURCE / "firmware_runtime.cpp"]
+        # Count normal service visits separately from the closed-session drain.
+        runtime = (
+            sources[FIRMWARE_SOURCE / "firmware_runtime.cpp"]
+            .split("LoopReport FirmwareRuntime::service() {", 1)[1]
+            .split("\n}\n", 1)[0]
+        )
         sketch = (FIRMWARE_DIRECTORY / "firmware.ino").read_text(encoding="utf-8")
         self.assertIn("std::array", packet_header)
         self.assertIn("PacketBufferStorage", packet_header)

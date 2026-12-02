@@ -6,7 +6,8 @@
 // Called from USB1 or with USB1 masked. Acquisition DMA IRQs remain enabled.
 namespace thingdaq::usb::vendor {
 enum class EndReason : std::uint8_t {
-  kNone, kClose, kExpired, kBusReset, kConfiguration, kDisconnect, kHalt, kTransferError
+  kNone = 0, kClose = 1, kExpired = 2, kBusReset = 3,
+  kConfiguration = 4, kDisconnect = 5, kHalt = 6, kTransferError = 7
 };
 
 bool startBulk();

@@ -148,6 +148,10 @@ class ControlState {
   // reopen clears this bounded replay window without changing acquisition
   // state, run identity, configuration, or counters.
   void beginHostSession();
+  void endHostSession() {
+    beginHostSession();
+    negotiated_version_ = 0U;
+  }
 
   DispatchResult dispatch(
       const protocol::Request &request, protocol::ControlFrame &response,

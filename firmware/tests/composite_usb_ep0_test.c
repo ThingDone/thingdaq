@@ -4,10 +4,29 @@
 
 static volatile uint32_t *prime_register(void);
 static void record_flush(const void *buffer, uint32_t length);
-static uint32_t control[8], complete, interrupts, usb_status;
+static uint32_t control[8], complete, interrupts, usb_status, ep_status;
+static volatile uint32_t ep_flush;
+static int flush_stuck;
+static volatile uint32_t *flush_register(void)
+{
+	if (!flush_stuck) ep_flush = 0;
+	return &ep_flush;
+}
 
 #undef USB1_ENDPTPRIME
 #undef USB1_ENDPTCOMPLETE
+#undef USB1_ENDPTSTATUS
+#define USB1_ENDPTSTATUS ep_status
+#undef USB1_ENDPTFLUSH
+#define USB1_ENDPTFLUSH (*flush_register())
+#undef USB1_ENDPTCTRL2
+#undef USB1_ENDPTCTRL3
+#undef USB1_ENDPTCTRL4
+#define USB1_ENDPTCTRL2 control[2]
+#define USB1_ENDPTCTRL3 control[3]
+#define USB1_ENDPTCTRL4 control[4]
+#undef USB1_ENDPTCTRL5
+#define USB1_ENDPTCTRL5 control[5]
 #undef USB1_ENDPTCTRL0
 #undef USB1_USBINTR
 #undef USB1_USBSTS
@@ -27,8 +46,17 @@ static uint32_t control[8], complete, interrupts, usb_status;
 volatile uint32_t systick_millis_count, usb_cdc_line_rtsdtr_millis;
 volatile uint8_t usb_cdc_line_rtsdtr;
 uint32_t usb_cdc_line_coding[2];
-void usb_serial_configure(void) {}
-void thingdaq_vendor_bus_event(unsigned reason) { (void)reason; }
+static unsigned configurations;
+void usb_serial_configure(void) { ++configurations; }
+static unsigned vendor_calls, last_bus_event;
+void thingdaq_vendor_bus_event(unsigned reason) { last_bus_event = reason; }
+unsigned thingdaq_vendor_request(unsigned code, unsigned token, unsigned length, void *data)
+{
+	++vendor_calls;
+	if (code != 0x30 || token != 0 || length != 8) return 0;
+	memset(data, 0x5A, length);
+	return length;
+}
 
 // Exercise both ZLP decisions with a real, max-packet-sized string override.
 struct usb_string_descriptor_struct usb_string_product_name = {64, 3, {[30] = 'X'}};
@@ -102,6 +130,33 @@ static void check_descriptor(uint16_t type, uint16_t value, uint16_t index,
 
 int main(void)
 {
+	expect_stall(0x30C0, 0, 2, 8);
+	expect_stall(0x3041, 0, 2, 8);
+	expect_stall(0x30C1, 0, 1, 8);
+	expect_stall(0x30C1, 0, 0x102, 8);
+	expect_stall(0x30C1, 0, 2, 257);
+	assert(vendor_calls == 0);
+	request(0x30C1, 0, 2, 8);
+	assert(vendor_calls == 1 && flushed == 8 && lengths[0] == 8);
+	expect_stall(0x31C1, 2, 2, 8);
+	flush_stuck = 1;
+	expect_stall(0x0900, 1, 0, 0);
+	flush_stuck = 0;
+	assert(!configurations && !usb_configuration);
+	ep_status = 1 << 5;
+	expect_stall(0x0900, 1, 0, 0);
+	assert(!configurations && !usb_configuration);
+	ep_status = 0;
+	request(0x0900, 1, 0, 0);
+	assert(configurations == 1 && usb_configuration == 1);
+	request(0x0900, 0, 0, 0);
+	assert(last_bus_event == 4 && !usb_configuration && !control[5]);
+	request(0x0900, 1, 0, 0);
+	assert(configurations == 2 && usb_configuration == 1);
+	request(0x0302, 0, 0x85, 0);
+	assert(last_bus_event == 6 && (control[5] & USB_ENDPTCTRL_TXS));
+	request(0x0102, 0, 0x85, 0);
+	assert(!(control[5] & USB_ENDPTCTRL_TXS) && (control[5] & USB_ENDPTCTRL_TXR));
 	request(0x0680, 0x0F00, 0, 65535);
 	assert(flushed == 57 && usb_descriptor_buffer[1] == 15);
 	// Issue the same setup packets a host constructs from the two BOS capabilities.

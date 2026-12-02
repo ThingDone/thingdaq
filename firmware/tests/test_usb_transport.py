@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import tempfile
@@ -20,6 +21,10 @@ PORTABLE_SOURCES = (
 
 class FirmwareUsbTransportTests(unittest.TestCase):
     def test_target_adapter_defers_usb_autoflush_without_masking_dma(self) -> None:
+        config = json.loads(
+            (REPOSITORY_ROOT / "experiments/composite-usb.json").read_text()
+        )
+        lease_ms = config["vendor_session"]["lease_ms"]
         with tempfile.TemporaryDirectory(dir=FIRMWARE_DIRECTORY / "build") as directory:
             executable = Path(directory) / "teensy-usb-test"
             for profile in ("USB_SERIAL", "USB_THINGDAQ_COMPOSITE"):
@@ -39,12 +44,14 @@ class FirmwareUsbTransportTests(unittest.TestCase):
                             "-D__IMXRT1062__",
                             "-DTHINGDAQ_HOST_REGISTER_TEST",
                             "-D" + profile,
+                            f"-DTHINGDAQ_VENDOR_LEASE_MS={lease_ms}",
                             f"-I{FIRMWARE_DIRECTORY / 'tests/fakes/usb'}",
                             f"-I{FIRMWARE_DIRECTORY / 'tests/fakes/teensy40'}",
                             f"-I{FIRMWARE_SOURCE}",
                             str(FIRMWARE_DIRECTORY / "tests/teensy_usb_test.cpp"),
                             str(FIRMWARE_SOURCE / "teensy_usb.cpp"),
                             str(FIRMWARE_SOURCE / "vendor_bulk.cpp"),
+                            str(FIRMWARE_SOURCE / "vendor_session.cpp"),
                             str(FIRMWARE_DIRECTORY / "tests/vendor_bulk_fake.cpp"),
                             "-o",
                             str(executable),

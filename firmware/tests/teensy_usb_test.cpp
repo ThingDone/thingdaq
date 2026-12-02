@@ -63,11 +63,13 @@ void testAcquisitionProfile() {
 }
 
 void testVendorBulk();
+void testVendorLease();
 
 int main() {
   testAcquisitionProfile();
 #if defined(USB_THINGDAQ_COMPOSITE)
   testVendorBulk();
+  testVendorLease();
 #endif
   thingdaq::usb::TeensyCdcByteStream stream;
   std::array<std::uint8_t, 1025U> bytes{};

@@ -59,6 +59,14 @@ bool FirmwareRuntime::begin(std::uint32_t hardware_serial) {
 THINGDAQ_RUNTIME_COLD_CODE(".flashmem.runtime.service")
 LoopReport FirmwareRuntime::service() {
   LoopReport report{};
+#if defined(USB_THINGDAQ_COMPOSITE) || !defined(ARDUINO_TEENSY40)
+  auto &stream = transport_.stream();
+  if (stream.recoveryPending()) {
+    usb::SessionRunSummary summary;
+    if (endAcquisitionSession(summary, report)) stream.finishRecovery(summary);
+    return report;
+  }
+#endif
   report.receive = transport_.serviceReceive();
   if (transport_.takeSessionStarted()) {
     control_.beginHostSession();
@@ -344,6 +352,30 @@ LoopReport FirmwareRuntime::service() {
       [](void *context) { return static_cast<FirmwareRuntime *>(context)->clock_.nowTicks(); }, this);
   return report;
 }
+
+#if defined(USB_THINGDAQ_COMPOSITE) || !defined(ARDUINO_TEENSY40)
+THINGDAQ_RUNTIME_COLD_CODE(".flashmem.runtime.end_session")
+bool FirmwareRuntime::endAcquisitionSession(usb::SessionRunSummary &summary, LoopReport &report) {
+  // The adapter holds the port closed until both runtime and USB DMA retire.
+  // Observe close even if it and the last write happened in the same visit.
+  report.receive = transport_.serviceReceive();
+  if (!control_.recoverToIdle()) return false;
+  applyPendingEvents(control_.takePendingEvents(), clock_.nowTicks(), report);
+  acquisition_controller_.service(report);
+  packet_pipeline_.discardSessionFrames();
+  if (!dataPathQuiescent() || packet_pipeline_.acceptingFrames()) return false;
+
+  control_.endHostSession();
+  publishPacketStatistics();
+  const auto final = control_.statistics().snapshot();
+  summary = {control_.runId(), 0, final.data_path.adc.items_transmitted,
+             final.data_path.gpio.items_transmitted, final.adc_items_dropped,
+             final.gpio_items_dropped, final.adc_capture.stop_discarded_pairs,
+             final.gpio_raw_capture.stop_discarded_samples};
+  return true;
+}
+
+#endif
 
 THINGDAQ_RUNTIME_COLD_CODE(".flashmem.runtime.physical_fault")
 void FirmwareRuntime::recoverPhysicalFault(std::uint64_t now_ticks,

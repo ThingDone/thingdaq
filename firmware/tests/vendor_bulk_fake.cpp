@@ -6,9 +6,12 @@
 
 #include "teensy_usb.h"
 #include "vendor_bulk.h"
+#include "vendor_session.h"
 
 extern "C" {
 volatile std::uint8_t usb_configuration, usb_high_speed;
+volatile std::uint32_t systick_millis_count;
+unsigned thingdaq_vendor_request(unsigned, unsigned, unsigned, void *);
 void thingdaq_vendor_bus_event(unsigned);
 }
 
@@ -94,6 +97,49 @@ void testVendorBulk() {
     USB1_ENDPTCTRL5 = USB_ENDPTCTRL_TXS;
     assert(!startBulk());
     USB1_ENDPTCTRL5 = 0;
+  }
+}
+
+void testVendorLease() {
+  using namespace thingdaq::usb;
+  TeensyVendorByteStream stream;
+  std::array<std::uint8_t, 64> reply{};
+  auto request = [&](unsigned code, unsigned token, unsigned size = 8) {
+    return thingdaq_vendor_request(code, token, size, reply.data()) == size;
+  };
+  assert(!request(0x30, 0));  // boot not complete
+  assert(!stream.recoveryPending() && request(0x30, 0) && !reply[1]);
+  assert(!request(0x31, 0) && !request(0x31, 1, 7) && !stream.sessionOpen());
+  systick_millis_count = 0xFFFFFF00U;
+  assert(request(0x31, 1) && reply[1] == 1 && reply[2] == 1);
+  assert(!request(0x31, 1) && !request(0x31, 2) && !request(0x33, 2));
+  for (unsigned i = 0; i < 10; ++i) {
+    systick_millis_count += 1000;
+    assert(request(0x32, 1) && !stream.recoveryPending());
+  }
+  systick_millis_count += 4999;
+  assert(!stream.recoveryPending());
+  ++systick_millis_count;
+  assert(!request(0x32, 1) && stream.recoveryPending() && !stream.sessionOpen());
+  SessionRunSummary run{37, 0, 8, 16, 2, 3, 1, 0};
+  stream.finishRecovery(run);  // DMA flush not done
+  assert(!request(0x31, 2) && !request(0x34, 1, 64));
+  USB1_ENDPTFLUSH = 0;
+  stream.finishRecovery(run);
+  assert(request(0x31, 2) && !request(0x32, 1) && !request(0x33, 1));
+  assert(request(0x34, 1, 64) && reply[0] == 1 && reply[1] == 2 && reply[8] == 37);
+  assert(reply[16] == 8 && reply[24] == 16 && reply[32] == 2 && reply[40] == 3);
+  assert(request(0x33, 2) && reply[1] == 2);
+  USB1_ENDPTFLUSH = 0;
+  stream.finishRecovery(run);  // no run in generation 2
+  assert(request(0x34, 2, 64) && reply[1] == 1 && reply[8] == 0);
+  for (unsigned event = 3; event <= 6; ++event) {
+    assert(request(0x31, event));
+    thingdaq_vendor_bus_event(event);
+    assert(!stream.sessionOpen() && stream.recoveryPending() && !request(0x32, event));
+    USB1_ENDPTFLUSH = 0;
+    stream.finishRecovery(run);
+    assert(request(0x34, event, 64) && reply[1] == event);
   }
 }
 #endif

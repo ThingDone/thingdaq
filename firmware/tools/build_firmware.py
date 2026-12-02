@@ -204,6 +204,7 @@ class StagedUsbProfile:
     extra_inputs: tuple[Path, ...]
     minimum_heap_bytes: int
     descriptor_buffer_bytes: int
+    session_lease_ms: int | None = None
 
 
 def run_command(
@@ -1680,6 +1681,8 @@ def build(
     output_directory.mkdir(parents=True, exist_ok=True)
     (output_directory / LINKER_MAP_NAME).unlink(missing_ok=True)
     compiler_flags = properties["build.flags.defs"]
+    if profile and profile.session_lease_ms is not None:
+        compiler_flags += f" -DTHINGDAQ_VENDOR_LEASE_MS={profile.session_lease_ms}"
     if workspace is not None and profile is not None:
         # Keep DWARF paths stable across private build roots and source checkouts.
         for path, prefix in ((REPOSITORY_ROOT, "/thingdaq"), (workspace, "/arduino")):

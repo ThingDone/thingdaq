@@ -1,4 +1,4 @@
-#if defined(USB_THINGDAQ_COMPOSITE) && defined(__IMXRT1062__)
+#if defined(ARDUINO_TEENSY40) && defined(__IMXRT1062__) && defined(USB_THINGDAQ_COMPOSITE)
 
 #include "vendor_bulk.h"
 #include <Arduino.h>
@@ -70,9 +70,9 @@ void advanceRx() {
 }
 }  // namespace
 
-bool bulkActive() { return active; }
-EndReason endReason() { return reason; }
-std::uint32_t unconfirmedTxBytes() { return unconfirmed; }
+FLASHMEM bool bulkActive() { return active; }
+FLASHMEM EndReason endReason() { return reason; }
+FLASHMEM std::uint32_t unconfirmedTxBytes() { return unconfirmed; }
 
 FLASHMEM void cancelBulk(EndReason why) {
   if (!active) return;
@@ -106,6 +106,7 @@ FLASHMEM bool finishCancel() {
 
 FLASHMEM bool startBulk() {
   if (active || !finishCancel() || usb_configuration != 1 ||
+      ((USB1_ENDPTFLUSH | USB1_ENDPTPRIME | USB1_ENDPTSTATUS) & kDirections) ||
       (USB1_ENDPTCTRL5 & (USB_ENDPTCTRL_RXS | USB_ENDPTCTRL_TXS))) return false;
   packet_size = usb_high_speed ? kRxSize : 64;
   rx_head = rx_offset = tx_head = unconfirmed = 0;
@@ -138,7 +139,7 @@ FLASHMEM std::size_t read(std::uint8_t *destination, std::size_t size) {
   return count;
 }
 
-std::size_t capacity() {
+FLASHMEM std::size_t capacity() {
   return active && !tx_length[tx_head] ? kTxSize : 0;
 }
 

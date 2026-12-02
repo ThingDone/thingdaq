@@ -156,6 +156,24 @@ StopReport PacketBufferPipeline::stopProduction() {
   return report;
 }
 
+#if defined(USB_THINGDAQ_COMPOSITE) || !defined(ARDUINO_TEENSY40)
+// The stream has already released its partial frame. Retire at most one
+// promotion budget per visit, including complete pages awaiting a codec.
+THINGDAQ_PACKET_COLD_CODE(".flashmem.packet.discard_session")
+void PacketBufferPipeline::discardSessionFrames() {
+  for (std::size_t n = 0; n < board::kPacketPromotionsPerLoop; ++n) {
+    BufferIndex index;
+    if (transmit_queue_.pop(index)) {
+      --transmit_depth_by_source_[streamIndex(records_[index].stream)];
+    } else if (!ready_queues_[0].pop(index) && !ready_queues_[1].pop(index)) {
+      return;
+    }
+    dropBuffer(index, false);
+  }
+}
+
+#endif
+
 BeginFillResult PacketBufferPipeline::beginFill(Stream stream) {
   BeginFillResult result{};
   result.handle.stream = stream;

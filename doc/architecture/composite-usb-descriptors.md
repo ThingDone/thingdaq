@@ -51,7 +51,7 @@ PJRC's `teensy:avr@1.62.0` package has archive SHA-256 `472d0a66708e366bf447c787
 
 ## Building and inspecting a profile
 
-From the experiment checkout, pass a writable staging directory to the build helper. Each invocation creates a private core, build cache and artifact directory. The default profile uses the pristine Serial core. The composite profile verifies both patches and the complete staged Teensy 4 core before compilation.
+From the experiment checkout, pass a writable staging directory to the build helper. Each invocation creates a private core, build cache and artifact directory. The default profile uses the pristine Serial core. The composite profile verifies the patch series and the complete staged Teensy 4 core before compilation.
 
 ```bash
 python3 firmware/tools/build_composite_usb.py --working "$working" --profile serial
@@ -60,3 +60,23 @@ python3 firmware/tools/dump_usb_descriptors.py "$manifest"
 ```
 
 Set `manifest` to the printed build-manifest path. The dump verifies the ELF hash and reads its device, qualifier, speed configurations and composite discovery descriptors. The manifest records core and patch hashes, the compile definitions used for the sketch and core, and the linked EP0 allocation. Each profile requires 32 KiB free in RAM1. The Serial RAM2 heap floor is 4,096 bytes. Composite reserves another 128 aligned bytes for EP0 and requires 3,968 bytes free.
+
+## Vendor session control (experiment version 1)
+
+After claiming interface 2 exclusively, use EP0 vendor IN requests with `bmRequestType=0xC1` and `wIndex=2`. Request codes below are hexadecimal. Fields are little-endian. The firmware stalls malformed requests, stale tokens and conflicting opens. Configuration alone leaves EP5 closed. Host software must cancel and join its outstanding bulk transfers before releasing the interface or opening a new generation. The device fences its own queues and DMA independently.
+
+| bRequest | Operation | wValue | Exact wLength |
+|---|---|---|---|
+| 30 | Query state | 0 | 8 |
+| 31 | Open | Last issued generation + 1 | 8 |
+| 32 | Keepalive | Active generation | 8 |
+| 33 | Close | Active generation | 8 |
+| 34 | Read previous stopped summary | Previous generation | 64 |
+
+The eight-byte reply contains version (u8), state (u8, 0 closed, 1 open, 2 closing), last issued generation (u16), last finalized generation (u16), and two reserved zero bytes. Generation starts at zero. Only a successful OPEN advances it. Query after an interrupted control transfer to reconcile state. Tokens are scoped to one powered device lifetime. At generation 65,535 further opens require a device reboot.
+
+Send a keepalive every 1,000 ms. Firmware checks the 5,000 ms lease in the foreground and on each session request using unsigned elapsed milliseconds. Bulk transfers do not renew it. CLOSE, expiry, bus reset, deconfiguration, disconnect, halt and transfer errors close both EP5 directions. During closing, capture stops, outstanding packet pages are loss-accounted and the host can poll QUERY until cleanup completes. Read the retained summary before the next session finishes. Resetting USB preserves it while firmware remains powered.
+
+The 64-byte reply contains version and close reason (one byte each), generation (u16), unconfirmed bulk IN bytes (u32), final run ID (u32), and a reserved zero u32. The six u64 values at offsets 16 through 56 give ADC pairs accepted into USB storage, GPIO samples accepted, ADC pairs dropped, GPIO samples dropped, raw ADC STOP-tail pairs and raw GPIO STOP-tail samples. The tail counters break out raw STOP losses. The run ID is zero for a session without a run. The loss and sample counters describe the final run. Unconfirmed bytes cover the entire session, including control responses. A canceled dTD with uncertain progress contributes its whole write. Close reasons are 1 explicit, 2 expired, 3 bus reset, 4 configuration change, 5 disconnect, 6 endpoint halt and 7 transfer error.
+
+Bulk OUT and IN carry ordinary v3 byte streams. A host must carry parser state across short transfers and ignore empty transfers. EP5 posts two single-packet OUT buffers at the negotiated speed. Each IN write copies up to 1,024 bytes into one of two DMA buffers and immediately submits it, with automatic ZLP termination enabled. Composite CDC retains two 512-byte RX pages. The six pages reclaimed from the pinned eight-page CDC RX pool fund EP5's two 512-byte OUT and two 1,024-byte IN buffers.
