@@ -24,6 +24,7 @@ unsigned mps;
 transfer_t *rx[2], *tx[2];
 void *last_cache;
 unsigned last_size;
+bool cache_cleaned;
 }  // namespace
 
 void usb_config_rx(unsigned ep, unsigned size, int zlp, UsbCallback cb) {
@@ -45,14 +46,20 @@ void arm_dcache_delete(void *data, unsigned size) {
   assert(reinterpret_cast<uintptr_t>(data) % 32 == 0 && size > 0);
   last_cache = data;
   last_size = size;
+  cache_cleaned = false;
 }
-void arm_dcache_flush_delete(void *data, unsigned size) { arm_dcache_delete(data, size); }
+void arm_dcache_flush_delete(void *data, unsigned size) {
+  arm_dcache_delete(data, size);
+  cache_cleaned = true;
+}
 void usb_receive(unsigned ep, transfer_t *td) {
-  assert(ep == 5 && td->payload == last_cache && last_size == mps);
+  assert(ep == 5 && !cache_cleaned && td->payload == last_cache && last_size == mps);
+  last_cache = nullptr;
   rx[td->callback_param] = td;
 }
 void usb_transmit(unsigned ep, transfer_t *td) {
-  assert(ep == 5 && td->payload == last_cache && last_size == (td->status >> 16));
+  assert(ep == 5 && cache_cleaned && td->payload == last_cache && last_size == (td->status >> 16));
+  last_cache = nullptr;
   ARM_DWT_CYCCNT += 11U;
   tx[td->callback_param] = td;
 }
@@ -195,6 +202,95 @@ void testVendorLease() {
     USB1_ENDPTFLUSH = 0;
     stream.finishRecovery(run);
     assert(request(0x34, event, 64) && reply[1] == event);
+  }
+}
+
+// Deliver a delayed USB1 notification the way the core does: consult the
+// current endpoint-complete bits before dispatching a retired descriptor.
+void testVendorReconnectWithPendingIrq() {
+  using namespace vendor;
+  constexpr unsigned rx_bit = 1U << 5, tx_bit = 1U << 21, other_ep = 1U << 3;
+  TeensyVendorByteStream stream;
+  std::array<std::uint8_t, 8> reply{};
+  auto request = [&](unsigned code, unsigned token) {
+    return thingdaq_vendor_request(code, token, reply.size(), reply.data()) == reply.size();
+  };
+  assert(request(0x30, 0));
+  unsigned token = reply[2] + (static_cast<unsigned>(reply[3]) << 8);
+  std::array<std::uint8_t, 1024> payload{}, observed{};
+  for (unsigned speed : {0U, 1U}) {
+    usb_high_speed = static_cast<std::uint8_t>(speed);
+    assert(request(0x31, ++token));
+    const auto before = bulkProgress();
+    const unsigned count = 2 * mps;
+    payload.fill(0x3A);
+    assert(stream.write(payload.data(), count) == static_cast<IoCount>(count));
+    payload.fill(0xC5);
+    assert(stream.write(payload.data(), 1) == 1 && !stream.availableForWrite());
+    assert(tx[0]->payload != tx[1]->payload);
+    const auto *first = static_cast<const std::uint8_t *>(tx[0]->payload);
+    for (unsigned i = 0; i < count; ++i) assert(first[i] == 0x3A);
+
+    // Both directions retired while USB1 was masked. Slot 1 is still in flight.
+    tx[0]->status = 0;
+    rx[0]->status = (mps - 1U) << 16;
+    static_cast<std::uint8_t *>(rx[0]->payload)[0] = 0xEE;
+    USB1_ENDPTCOMPLETE.pending |= rx_bit | tx_bit | other_ep;
+    if (speed == 0) {
+      systick_millis_count += THINGDAQ_VENDOR_LEASE_MS;  // host died
+    } else {
+      thingdaq_vendor_bus_event(static_cast<unsigned>(EndReason::kBusReset));
+    }
+    assert(stream.recoveryPending() && !request(0x31, token + 1));
+    USB1_ENDPTFLUSH = 0;
+    USB1_ENDPTSTATUS = tx_bit;
+    stream.finishRecovery({});
+    assert(USB1_ENDPTFLUSH && !request(0x31, token + 1));
+    USB1_ENDPTSTATUS = USB1_ENDPTFLUSH = 0;
+    stream.finishRecovery({});
+    assert(!rx_callback && !tx_callback && request(0x31, ++token));
+    assert(!request(0x32, token - 1));
+    assert(stream.write(payload.data(), count) == static_cast<IoCount>(count));
+    const unsigned pending = USB1_ENDPTCOMPLETE.pending;
+    USB1_ENDPTCOMPLETE = pending;
+    if (pending & tx_bit) tx_callback(tx[0]);
+    if (pending & rx_bit) rx_callback(rx[0]);
+    assert(pending == other_ep && stream.sessionOpen() && !stream.available());
+    const auto reopened = bulkProgress();
+    assert(reopened.completed_bytes == before.completed_bytes + count);
+    assert(reopened.unconfirmed_bytes == before.unconfirmed_bytes + 1);
+    assert(reopened.pending_bytes == count && reopened.pending_transfers == 1);
+
+    // Retiring the second slot must never release the first slot for reuse.
+    payload.fill(0x91);
+    assert(stream.write(payload.data(), 1) == 1);
+    tx[1]->status = 0;
+    tx_callback(tx[1]);
+    assert(stream.write(payload.data(), 1) == 0 && bulkProgress().pending_bytes == count);
+    first = static_cast<const std::uint8_t *>(tx[0]->payload);
+    for (unsigned i = 0; i < count; ++i) assert(first[i] == 0xC5);
+
+    // A later ready OUT page must wait for the head, even across short reads.
+    for (unsigned slot : {1U, 0U}) {
+      std::memset(rx[slot]->payload, slot ? 0x22 : 0x11, mps);
+      rx[slot]->status = 0;
+      last_cache = nullptr;
+      rx_callback(rx[slot]);
+      assert(last_cache == rx[slot]->payload && !cache_cleaned && last_size == mps);
+      if (slot == 1) assert(stream.read(observed.data(), mps) == 0);
+    }
+    assert(stream.read(observed.data(), mps - 1U) == static_cast<IoCount>(mps - 1U));
+    assert(stream.read(observed.data() + mps - 1U, 2) == 1);
+    assert(stream.read(observed.data() + mps, mps) == static_cast<IoCount>(mps));
+    for (unsigned i = 0; i < count; ++i) assert(observed[i] == (i < mps ? 0x11 : 0x22));
+    assert(!stream.available());
+    tx[0]->status = 0;
+    tx_callback(tx[0]);
+    assert(!bulkProgress().pending_bytes && bulkProgress().completed_bytes ==
+           before.completed_bytes + 2 * count + 1);
+    assert(request(0x33, token));
+    USB1_ENDPTFLUSH = 0;
+    stream.finishRecovery({});
   }
 }
 #endif

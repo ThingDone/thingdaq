@@ -70,26 +70,33 @@ def cpp(request, tmp_path_factory):
     return binary, request.param
 
 
-def exchange(cpp, operations, *, mode="runtime", chunks=(1, 2, 7, 43, 3, 4091, 5)):
-    result = subprocess.run(
+def run_session(cpp, operations, mode):
+    return subprocess.run(
         [str(cpp[0]), mode],
         input=("\n".join(operations) + "\n").encode(),
         check=True,
         capture_output=True,
         timeout=30,
     )
+
+
+def parse_output(wire, chunks=(1, 2, 7, 43, 3, 4091, 5), *, partial_bytes=0):
     parser = IncrementalCompatibleFrameParser(include_v3=True)
     frames, at = [], 0
     for size in cycle(chunks):
-        frames.extend(parser.feed(result.stdout[at : at + size]))
+        frames.extend(parser.feed(wire[at : at + size]))
         at += size
-        if at >= len(result.stdout):
+        if at >= len(wire):
             break
-    assert (
-        parser.checksum_errors == parser.bytes_discarded == parser.buffered_bytes == 0
-    )
-    assert sum(f.header.total_length for f in frames) == len(result.stdout)
-    return frames, result.stdout
+    assert parser.errors == parser.bytes_discarded == 0
+    assert parser.buffered_bytes == partial_bytes
+    assert sum(f.header.total_length for f in frames) + partial_bytes == len(wire)
+    return frames
+
+
+def exchange(cpp, operations, *, mode="runtime", chunks=(1, 2, 7, 43, 3, 4091, 5)):
+    wire = run_session(cpp, operations, mode).stdout
+    return parse_output(wire, chunks), wire
 
 
 def request(wire):
@@ -343,6 +350,74 @@ def test_stop_drain_rejects_configuration_then_starts_new_epoch(cpp):
         assert data
         for frame in data:
             assert_samples(decode_v3_block(frame, settings))
+
+
+def test_vendor_reset_separates_wire_and_conserves_samples(cpp):
+    settings = replace(
+        capabilities(cpp).defaults, source=1, gpio_policy=0, adc_policy=0
+    )
+    configure = request(command(c.CommandKind.CONFIGURE, settings.to_bytes(), 1))
+    start = request(command(c.CommandKind.START, request_id=2))
+    stop = command(c.CommandKind.STOP, request_id=4)
+    result = run_session(
+        cpp,
+        [
+            configure,
+            start,
+            "A 32256",
+            request(command(c.CommandKind.GET_STATUS, request_id=3)),
+            "A 32256",
+            "R " + stop[:-1].hex(),
+            configure,
+            start,
+            "T 32256",
+            request(stop),
+        ],
+        "runtime",
+    )
+    boundary, tail, run, adc_ok, gpio_ok, adc_lost, gpio_lost, adc_total, gpio_total = (
+        map(int, result.stderr.split())
+    )
+    assert run == 1 and tail > 0
+    old = parse_output(result.stdout[:boundary], partial_bytes=tail)
+    new = parse_output(result.stdout[boundary:])
+    data_kinds = (c.FrameKind.ADC_DATA, c.FrameKind.GPIO_DATA)
+    assert old[2].header.kind in data_kinds
+    assert old[3].header.kind == c.FrameKind.GET_STATUS_RESPONSE
+    for epoch, frames in enumerate((old, new), 1):
+        control = [
+            decode_v3_response(f) for f in frames if f.header.kind not in data_kinds
+        ]
+        last = (
+            (c.FrameKind.GET_STATUS_RESPONSE, 3)
+            if epoch == 1
+            else (c.FrameKind.STOP_RESPONSE, 4)
+        )
+        assert [(r.kind, r.request_id) for r in control] == [
+            (c.FrameKind.CONFIGURE_RESPONSE, 1),
+            (c.FrameKind.START_RESPONSE, 2),
+            last,
+        ]
+        assert all(r.ok for r in control)
+        assert control[1].run_id == epoch and control[1].value.settings == settings
+        for kind, accepted, dropped, generated in (
+            (c.FrameKind.ADC_DATA, adc_ok, adc_lost, adc_total),
+            (c.FrameKind.GPIO_DATA, gpio_ok, gpio_lost, gpio_total),
+        ):
+            data = [f for f in frames if f.header.kind == kind]
+            assert data
+            count = 0
+            for sequence, frame in enumerate(data):
+                assert (
+                    frame.header.run_id == epoch and frame.header.sequence == sequence
+                )
+                assert frame.header.first_sample_ticks == count * 8
+                assert_samples(decode_v3_block(frame, settings))
+                count += frame.header.item_count
+            if epoch == 1:
+                assert count == accepted
+                assert count + dropped == generated
+    assert adc_lost + gpio_lost > 0
 
 
 def assert_samples(block, *, controlled=False):

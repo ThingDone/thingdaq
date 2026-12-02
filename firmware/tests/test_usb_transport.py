@@ -25,7 +25,7 @@ class FirmwareUsbTransportTests(unittest.TestCase):
             (REPOSITORY_ROOT / "experiments/composite-usb.json").read_text()
         )
         lease_ms = config["vendor_session"]["lease_ms"]
-        with tempfile.TemporaryDirectory(dir=FIRMWARE_DIRECTORY / "build") as directory:
+        with tempfile.TemporaryDirectory(prefix="thingdaq-target-usb-") as directory:
             executable = Path(directory) / "teensy-usb-test"
             for profile in ("USB_SERIAL", "USB_THINGDAQ_COMPOSITE"):
                 with self.subTest(profile=profile):

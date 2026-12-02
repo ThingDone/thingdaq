@@ -210,6 +210,8 @@ class FakeCdcStream final : public usb::CdcByteStream {
   usb::IoCount read(std::uint8_t *destination,
                     std::size_t capacity) override {
     const std::size_t remaining = input_.size() - input_offset_;
+    ++read_calls;
+    largest_read_request = std::max(largest_read_request, capacity);
     const std::size_t count = std::min({remaining, capacity, max_read_size});
     std::copy_n(input_.data() + input_offset_, count, destination);
     input_offset_ += count;
@@ -221,6 +223,8 @@ class FakeCdcStream final : public usb::CdcByteStream {
   }
 
   usb::IoCount write(const std::uint8_t *source, std::size_t size) override {
+    ++write_calls;
+    largest_write_request = std::max(largest_write_request, size);
     const std::size_t count = std::min(size, max_write_size);
     output.insert(output.end(), source, source + count);
     return static_cast<usb::IoCount>(count);
@@ -232,6 +236,8 @@ class FakeCdcStream final : public usb::CdcByteStream {
 
   bool inputEmpty() const { return input_offset_ == input_.size(); }
 
+  std::size_t read_calls = 0, write_calls = 0;
+  std::size_t largest_read_request = 0, largest_write_request = 0;
   std::size_t max_read_size = 13U;
   std::size_t available_write_size =
       static_cast<std::size_t>(std::numeric_limits<usb::IoCount>::max());
@@ -2337,7 +2343,11 @@ void testIndependentSerialQueries() {
   unsigned generation = 1;
   auto visit = [&] {
     firmware.service();
+    const auto reads = serial.read_calls, writes = serial.write_calls;
     port.service(firmware, serial, generation);
+    expect(serial.read_calls - reads <= 1 && serial.write_calls - writes <= 1 &&
+           serial.largest_read_request <= 64 && serial.largest_write_request <= 64,
+           "one bounded CDC read and write per acquisition visit");
   };
   expect(firmware.begin(1717), "composite runtime boots");
   auto settings = thingdaq::settings::kBuildDefaults;
@@ -2365,7 +2375,7 @@ void testIndependentSerialQueries() {
   serial.appendInput(v3Request(Kind::kStop, 6));
   serial.appendInput(v3Request(Kind::kConfigure, 7, {settings.data(), settings.size()}));
   serial.appendInput(emptyRequest(constants::FrameKind::kResetStatsRequest, 8));
-  serial.available_write_size = 32;
+  serial.max_read_size = serial.available_write_size = serial.max_write_size = 1024;
   for (int i = 0; i < 600; ++i) visit();
   const auto replies = decodeOutput(serial.output);
   const Error expected[] = {Error::kOk, Error::kOk, Error::kOk, Error::kOk,
@@ -2396,6 +2406,7 @@ void testIndependentSerialQueries() {
          "CDC queries and rejections preserve owner counters");
 
   serial.output.clear();
+  serial.max_write_size = 11;
   serial.appendInput(v3Request(Kind::kGetCapabilities, 9));
   for (int i = 0; i < 10 && serial.output.empty(); ++i) visit();
   expect(serial.output.size() == serial.max_write_size, "CDC response is partially sent");

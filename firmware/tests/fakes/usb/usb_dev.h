@@ -11,7 +11,13 @@ using UsbCallback = void (*)(transfer_t *);
 #define USB_ENDPTCTRL_TXS (1U << 16)
 #define USB_ENDPTCTRL_RXS 1U
 inline unsigned USB1_ENDPTFLUSH, USB1_ENDPTPRIME, USB1_ENDPTSTATUS;
-inline unsigned USB1_ENDPTCOMPLETE, USB1_ENDPTCTRL5;
+inline unsigned USB1_ENDPTCTRL5;
+// Hardware raises bits on retirement. CPU writes acknowledge only the set bits.
+struct FakeEndpointComplete {
+  unsigned pending = 0;
+  void operator=(unsigned mask) { pending &= ~mask; }
+};
+inline FakeEndpointComplete USB1_ENDPTCOMPLETE;
 void usb_config_rx(unsigned, unsigned, int, UsbCallback);
 void usb_config_tx(unsigned, unsigned, int, UsbCallback);
 void usb_prepare_transfer(transfer_t *, void *, unsigned, unsigned);
