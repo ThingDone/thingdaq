@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "kind": "composite-usb-benchmark-policy",
+  "inputs": {
+    "experiment": {"path": "experiments/composite-usb.json", "sha256": "7780232cddb21ba4798e827038cfc557e5fbafbbac75ecd1367144491d2c7b7a"},
+    "matched_builds": {"path": "doc/results/composite-usb-firmware.json", "sha256": "4481d4a8715bf1d45baa816b0e27638405ee182982194ba2e39bdaff2e45df26"},
+    "reference_only": {"path": "firmware/soak/protocol-v3-release.json", "sha256": "1d27bfa1e5cf131e8d1a53498a89e5d7ebfc8744fd1a2a665c12ce79eb47c4e4"}
+  },
+  "timing": {"excluded_warmup_seconds_per_run": 5, "screen_seconds": 30, "measured_seconds": 60, "measured_repetitions": 3},
+  "stimulus": {
+    "physical": "same rig-declared input, mapping and reference settings for both arms",
+    "fixture": "SeededDevice SHAKE256 alternating complemented words and constant GPIO frames",
+    "fixture_seed_modifier": 0
+  },
+  "host_controls": {
+    "common": {"wire_version": 3, "checksum": "ADLER32", "verify_every_frame": true, "decode_all_samples": true, "status_interval_ms": 1000},
+    "native": {"read_size": 65536, "max_buffered_blocks": 64, "max_buffered_events": 32, "max_pending_requests": 8, "strict": false},
+    "vendor": {"in_transfers": 4, "transfer_bytes": 16384},
+    "browser": {"display_poll_interval_ms_when_enabled": 100}
+  },
+  "comparisons": {
+    "native-transport": ["native-serial", "native-vendor"],
+    "browser-display": ["browser-vendor-off", "browser-vendor-on"]
+  },
+  "conditions": {
+    "native-serial": {"host": "native", "transport": "serial", "build": "serial", "display": false},
+    "native-vendor": {"host": "native", "transport": "usb", "build": "composite", "display": false},
+    "browser-vendor-off": {"host": "browser", "transport": "webusb", "build": "composite", "display": false},
+    "browser-vendor-on": {"host": "browser", "transport": "webusb", "build": "composite", "display": true}
+  },
+  "required_equal_observations": [
+    "hardware_serial", "host_id", "os_version", "kernel_version", "cpu_model",
+    "cpu_affinity", "host_load_condition", "power_profile", "usb_controller",
+    "usb_port_path", "negotiated_speed_mbps", "usb_configuration_value",
+    "evidence_kind", "stimulus_id", "stimulus_configuration", "applied_settings_hex",
+    "runtime_version", "parser_sha256", "host_controls_sha256", "benchmark_policy_sha256"
+  ],
+  "record_per_run": [
+    "build_manifest_sha256", "firmware_sha256", "vid_pid", "usb_interfaces_endpoints",
+    "usb_driver_version", "transport_library_version", "transfer_configuration",
+    "host_load_before_after", "device_temperature_before_after_c", "ambient_temperature_c"
+  ]
+}

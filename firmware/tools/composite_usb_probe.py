@@ -34,6 +34,35 @@ from firmware.tools.composite_usb_transport import (
 CONFIG = ROOT / "experiments/composite-usb.json"
 
 
+def settings_cases(config, capabilities, *, source, cpu_profile, seed):
+    """Resolve the common GPIO/ADC matrix against a v3 capability table."""
+    for inputs, stream, encoding in product(
+        config["inputs"], config["streams"], config["encodings"]
+    ):
+        settings = capabilities.select_settings(
+            adc={"digital-only": False, "combined": True}[stream],
+            gpio=True,
+            source=source,
+            cpu_profile=cpu_profile,
+            gpio_sample_rate_hz=config["gpio_sample_rate_hz"],
+            adc_pair_rate_hz=config["adc_pair_rate_hz"],
+            aux_bank_mode=v3.AuxBankMode[inputs["aux_bank_mode"]],
+            gpio_policy=v3.GpioPolicy[encoding["gpio_policy"]],
+            adc_policy=v3.AdcPolicy[encoding["adc_policy"]],
+        )
+        if settings.gpio_width_bits != inputs["gpio_width_bits"]:
+            raise ValueError(
+                "configured input width differs from advertised bank width"
+            )
+        yield {
+            "gpio_width_bits": settings.gpio_width_bits,
+            "streams": stream,
+            **encoding,
+            "pattern_seed": seed ^ inputs["pattern_seed"],
+            "v3_settings_hex": settings.to_bytes().hex(),
+        }
+
+
 def make_plan(
     config: dict,
     *,
@@ -45,7 +74,6 @@ def make_plan(
     if config["schema_version"] != 1 or config["protocol_version"] != 3:
         raise ValueError("expected composite USB schema 1 and wire protocol v3")
     limits = config["simulation"]
-    cases = []
     transport = SimulatedBulkTransport(
         SimulatedV3Device(), policy=PACKET_FRAGMENTED, queue_capacity=queue_capacity
     )
@@ -64,33 +92,15 @@ def make_plan(
                 "simulator identity or CPU profile differs from configuration"
             )
         capabilities = daq.get_capabilities()
-        for inputs, stream, encoding in product(
-            config["inputs"], config["streams"], config["encodings"]
-        ):
-            settings = capabilities.select_settings(
-                adc={"digital-only": False, "combined": True}[stream],
-                gpio=True,
+        cases = list(
+            settings_cases(
+                config,
+                capabilities,
                 source=v3.Source.SYNTHETIC,
                 cpu_profile=info.clocks.cpu_profile,
-                gpio_sample_rate_hz=config["gpio_sample_rate_hz"],
-                adc_pair_rate_hz=config["adc_pair_rate_hz"],
-                aux_bank_mode=v3.AuxBankMode[inputs["aux_bank_mode"]],
-                gpio_policy=v3.GpioPolicy[encoding["gpio_policy"]],
-                adc_policy=v3.AdcPolicy[encoding["adc_policy"]],
+                seed=seed,
             )
-            if settings.gpio_width_bits != inputs["gpio_width_bits"]:
-                raise ValueError(
-                    "configured input width differs from advertised bank width"
-                )
-            cases.append(
-                {
-                    "gpio_width_bits": settings.gpio_width_bits,
-                    "streams": stream,
-                    **encoding,
-                    "pattern_seed": seed ^ inputs["pattern_seed"],
-                    "v3_settings_hex": settings.to_bytes().hex(),
-                }
-            )
+        )
     return {
         "schema_version": 1,
         "kind": "composite-usb-run-plan",

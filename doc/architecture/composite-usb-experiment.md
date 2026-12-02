@@ -37,3 +37,23 @@ The probe prints a simulated pass/fail table and writes a standalone `acquisitio
 Healthy runs release up to four frames per burst and drain the decoded queue before issuing more credits. GPIO frames alternate between seeded high-transition data and a constant that exercises RLE. Each policy also runs a three-frame GPIO burst against a one-block queue. Passing that case requires the SDK to report both evictions and their exact sample counts. The probe consumes the retained tail before STOP clears the reader queue, then reads final STATUS and checks the parser and transport for pending bytes.
 
 Device ticks describe simulated time. The `host_observed` object contains wall-clock elapsed time and read calls including idle polls, both of which depend on host scheduling. USB link throughput, device CPU load, and physical sample timing require hardware measurements.
+
+## Controlled 1 MS/s benchmark
+
+Generate the schedule offline from the experiment worktree with the session's Python.
+
+```sh
+python -m firmware.tools.composite_usb_benchmark \
+  --firmware-directory "$WORKING/phase06-baseline" \
+  --output "$WORKING/phase06-baseline/plan.json"
+```
+
+The benchmark policy in `experiments/composite-usb-benchmark.json` pins the original experiment configuration, the matched Phase 03 builds in [[composite-usb-firmware]], and the separately labeled Serial reference in [[release-1.2.0]]. For each build, the plan identifies the exact HEX and build manifest. The retained baseline directory has a `firmware.ino.hex` and `build-manifest.json` under each of `serial/`, `composite/` and `release-reference/`.
+
+The experimental pair shares source revision `2131e42`, Arm GNU 15.2.1, Teensy core 1.62.0, 600 MHz and `-O2`. Both have 819,200 packet bytes, 33,312 ADC DMA bytes, 64,960 raw GPIO DMA bytes and 16,256 packed GPIO bytes. Composite repurposes six CDC RX pages for vendor transfers and one CDC TX page for read-only queries. Queue pressure and CPU deltas therefore include endpoint buffering and firmware servicing. The released Serial HEX comes from a different revision and has no scheduled pair.
+
+Each of the eight acquisition settings has a native Serial/vendor pair and a browser vendor display-off/on pair. Within each pair the planned CONFIGURE bytes are identical. Require advertised support and compare the echoed settings to those bytes. Seeded fixture replay uses the width-specific seeds 805 and 1610 with the Phase 01 pattern. For capture on the pins, freeze the rig-declared stimulus identity, input map and generator settings before screening. Keep static/unstimulated input and high-transition reference results in separate groups. A missing reference leaves high-transition coverage unverified. [[hardware-safety]]
+
+Each arm gets an excluded **5-second warmup** after START, then a **30-second screen** or a **60-second measurement** in the same acquisition. Take counter and monotonic-time snapshots at both window boundaries. Exclude setup, STOP and drain from throughput. Report the screen independently. Use all three measured repetitions and identify each by its scheduled pair and repetition. Alternate which arm goes first across repetitions and settings.
+
+Record the policy's required observations on the executing host. Pair arms only when all required fields are known and equal, and each arm used its assigned verified build. Use the stable board serial, controller and physical port path across re-enumeration. Record negotiated speed independently of descriptors. The shared host-controls hash covers effective common and host-family parser/consumer settings. Track intentional differences (transport, driver, transfer layout, browser display) per arm. Record the observed host load and temperatures alongside the controlled load condition. A missing or differing match field leaves the runs reportable individually. Native transport and browser display answer separate comparison questions.
