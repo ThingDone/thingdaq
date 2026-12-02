@@ -440,10 +440,12 @@ def compile_command(
     identity: BuildIdentity,
     base_definitions: str,
     base_linker_flags: str,
+    output_directory: Path | None = None,
 ) -> list[str]:
     """Return the immutable command used for every supported firmware build."""
 
-    linker_map = OUTPUT_DIRECTORY / LINKER_MAP_NAME
+    output_directory = output_directory or OUTPUT_DIRECTORY
+    linker_map = output_directory / LINKER_MAP_NAME
     return [
         str(arduino_cli),
         "compile",
@@ -458,7 +460,7 @@ def compile_command(
         f"build.flags.ld={base_linker_flags} -Wl,-Map={linker_map},--cref",
         "--export-binaries",
         "--output-dir",
-        str(OUTPUT_DIRECTORY),
+        str(output_directory),
         str(SKETCH_DIRECTORY),
     ]
 
@@ -1508,7 +1510,7 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def build(arduino_cli_name: str) -> Path:
+def build(arduino_cli_name: str, *, workspace: Path | None = None) -> Path:
     """Validate tool identities, compile the exact target, and write a manifest."""
 
     resolved_cli = shutil.which(arduino_cli_name)
@@ -1516,8 +1518,25 @@ def build(arduino_cli_name: str) -> Path:
         raise BuildError(f"Arduino CLI executable not found: {arduino_cli_name!r}")
     arduino_cli = Path(resolved_cli).resolve()
 
-    cli_identity = run_command([str(arduino_cli), "version"]).stdout.strip()
-    core_result = run_command([str(arduino_cli), "core", "list", "--format", "json"])
+    cli = [str(arduino_cli)]
+    compile_paths = []
+    environment = dict(os.environ)
+    output_directory = OUTPUT_DIRECTORY
+    if workspace is not None:
+        workspace = workspace.resolve()
+        cli.extend(["--config-file", str(workspace / "arduino-cli.yaml")])
+        compile_paths = ["--build-path", str(workspace / "build")]
+        output_directory = workspace / "artifacts"
+        # Arduino environment variables override even an explicit config file.
+        environment = {
+            k: v for k, v in environment.items() if not k.startswith("ARDUINO_")
+        }
+        environment["TMPDIR"] = str(workspace / "tmp")
+
+    cli_identity = run_command([*cli, "version"], environment=environment).stdout.strip()
+    core_result = run_command(
+        [*cli, "core", "list", "--format", "json"], environment=environment
+    )
     try:
         core_inventory = json.loads(core_result.stdout)
     except json.JSONDecodeError as error:
@@ -1533,16 +1552,23 @@ def build(arduino_cli_name: str) -> Path:
 
     properties_result = run_command(
         [
-            str(arduino_cli),
+            *cli,
             "compile",
+            *compile_paths,
             "--fqbn",
             FQBN,
             "--show-properties",
             str(SKETCH_DIRECTORY),
-        ]
+        ],
+        environment=environment,
     )
     properties = parse_build_properties(properties_result.stdout)
     validate_build_properties(properties)
+    if workspace is not None:
+        platform = workspace / "data/packages/teensy/hardware/avr" / CORE_VERSION
+        resolved_core = Path(properties.get("build.core.path", "")).resolve()
+        if resolved_core != platform / "cores/teensy4":
+            raise BuildError("Arduino CLI did not select the staged Teensy 4 core")
     compiler = resolve_compiler(properties)
     nm = resolve_nm(compiler)
     compiler_identity = run_command([str(compiler), "--version"]).stdout.strip()
@@ -1555,15 +1581,17 @@ def build(arduino_cli_name: str) -> Path:
     public_policy = public_build_policy()
     identity = build_identity()
 
-    OUTPUT_DIRECTORY.mkdir(parents=True, exist_ok=True)
-    (OUTPUT_DIRECTORY / LINKER_MAP_NAME).unlink(missing_ok=True)
+    output_directory.mkdir(parents=True, exist_ok=True)
+    (output_directory / LINKER_MAP_NAME).unlink(missing_ok=True)
     command = compile_command(
         arduino_cli,
         identity,
         properties["build.flags.defs"],
         properties["build.flags.ld"],
+        output_directory,
     )
-    compile_environment = dict(os.environ)
+    command = [*cli, command[1], *compile_paths, *command[2:]]
+    compile_environment = environment.copy()
     compile_environment["SOURCE_DATE_EPOCH"] = str(identity.timestamp_epoch)
     compile_environment["TZ"] = "UTC"
     compile_result = run_command(command, environment=compile_environment)
@@ -1578,14 +1606,14 @@ def build(arduino_cli_name: str) -> Path:
 
     artifacts = sorted(
         path
-        for path in OUTPUT_DIRECTORY.rglob("*")
+        for path in output_directory.rglob("*")
         if path.is_file() and path.suffix.lower() in ARTIFACT_SUFFIXES
     )
     artifact_suffixes = {path.suffix.lower() for path in artifacts}
     missing_artifacts = {".elf", ".hex", ".map"} - artifact_suffixes
     if missing_artifacts:
         names = ", ".join(sorted(missing_artifacts))
-        raise BuildError(f"compile produced no {names} artifact in {OUTPUT_DIRECTORY}")
+        raise BuildError(f"compile produced no {names} artifact in {output_directory}")
     elf = next(path for path in artifacts if path.suffix.lower() == ".elf")
     linker_map = next(path for path in artifacts if path.suffix.lower() == ".map")
     linker_map_text = linker_map.read_text(encoding="utf-8")
@@ -1680,17 +1708,17 @@ def build(arduino_cli_name: str) -> Path:
         "memory_usage": memory_usage,
         "command": command,
         "sketch_directory": str(SKETCH_DIRECTORY.relative_to(REPOSITORY_ROOT)),
-        "output_directory": str(OUTPUT_DIRECTORY.relative_to(REPOSITORY_ROOT)),
+        "output_directory": os.path.relpath(output_directory, REPOSITORY_ROOT),
         "artifacts": [
             {
-                "path": str(path.relative_to(OUTPUT_DIRECTORY)),
+                "path": str(path.relative_to(output_directory)),
                 "size_bytes": path.stat().st_size,
                 "sha256": sha256(path),
             }
             for path in artifacts
         ],
     }
-    manifest_path = OUTPUT_DIRECTORY / MANIFEST_NAME
+    manifest_path = output_directory / MANIFEST_NAME
     manifest_path.write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
