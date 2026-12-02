@@ -1,0 +1,101 @@
+{
+  "build_checks": {
+    "composite": {
+      "build_id": "thingdaq-1b85b092003aad1b",
+      "hex_sha256": "6209f367fa00aeb326ed9bedfcaeefee0daae2395a762d3faedd6d8a70ebeb74",
+      "manifest_sha256": "b69e9ed5772dd29d9fb99846448c66bd891202b5a210bd93a9962384df966bb9",
+      "source_commit": "1f68be5aac640a40f4b3b8b2657177b8a79d78e2"
+    },
+    "serial": {
+      "build_id": "thingdaq-99b3631c5c53a353",
+      "hex_sha256": "73249c874228cfbdd8d68fab740f862fddf5eee78d78b3b4cb9de72fbac68056",
+      "manifest_sha256": "08cb88c449e83d6d645a0fe5d72a9169453e3469835eca546c48752aa46c511b",
+      "source_commit": "1f68be5aac640a40f4b3b8b2657177b8a79d78e2"
+    }
+  },
+  "evidence_kind": "simulation",
+  "frozen_builds": {
+    "composite": {
+      "build_id": "thingdaq-b0837465283b04ef",
+      "firmware_sha256": "6a7695000c76100876a02ae3a8dc6066bbcf83d56a7f0bd7c3bab187eca4344b",
+      "manifest_sha256": "f3f03f34711d7445b4a1e29dd3eb3b47549a782e26b7b9dd6e033baa4de31c3b",
+      "packet_bytes": 819200,
+      "source_revision": "2131e42f6277e8e0ae6daf2eb5d17891d5f3fe1a"
+    },
+    "release_reference": {
+      "build_id": "thingdaq-e0c750868be7c5c2",
+      "firmware_sha256": "827f8304497fcabcbc7b749eca03158b552d5dced674f93562e7642e5504341d",
+      "manifest_sha256": "67623f384bda202af48c3268de7d44d94fcc48ffdada593012a00352a4bd421d",
+      "source_revision": "94144fd32b35968c3f650d2c5927cfefd4e88343",
+      "version": "1.2.0"
+    },
+    "serial": {
+      "build_id": "thingdaq-f7e3cdecb96756b8",
+      "firmware_sha256": "8bd20cfdac235bc387332c1431394c07a85d5d5d0c1ea13658c91e6f9aa478f4",
+      "manifest_sha256": "0db6d118aa2de591a0b4d5e518ccacaaf31fb320adb571226a3c61d130290050",
+      "packet_bytes": 819200,
+      "source_revision": "2131e42f6277e8e0ae6daf2eb5d17891d5f3fe1a"
+    }
+  },
+  "observed_memory_maxima": {
+    "serial": {
+      "end_rss_bytes": 34779136,
+      "host_queue_blocks": 1,
+      "window_rss_growth_bytes": 16384
+    },
+    "usb": {
+      "end_rss_bytes": 35045376,
+      "host_queue_blocks": 3,
+      "window_rss_growth_bytes": 57344
+    },
+    "webusb": {
+      "end_rss_bytes": 982458368,
+      "host_queue_blocks": 1,
+      "host_queue_bytes": 432,
+      "window_rss_growth_bytes": 12435456
+    }
+  },
+  "plan_sha256": "47c04dc7002dafa88add0346cab38b808b00eed9c29489ef546f374096efd5a1",
+  "reports": {
+    "baseline": {
+      "groups": {
+        "OBSERVED": 64
+      },
+      "sha256": {
+        "results.json": "932a1dda12ce9a765c9a5f2d3eb7bf8633b845f43f8c03b9d6a0fcf1b3234a89",
+        "results.md": "452c0d8cff53aff62563480ad2e97373c3a72d05b472f6e720b2b0e6bc11de2e"
+      },
+      "windows": {
+        "OBSERVED": 128
+      }
+    },
+    "initial_browser_launch": {
+      "groups": {
+        "FAILED": 32
+      },
+      "sha256": {
+        "results.json": "5c9b3d120ba617c456b6cef316b94d1aa052ae7c043650debe8045fa5ff80557",
+        "results.md": "c4e76c5f47b0b22345a7ddfced459d354679a4737ddd2ecc11482880dfc715a8"
+      },
+      "windows": {
+        "FAILED": 64
+      }
+    },
+    "workloads": {
+      "groups": {
+        "OBSERVED": 16,
+        "UNVERIFIED": 196
+      },
+      "sha256": {
+        "results.json": "82e5c2bea88cc9f1d0b5afba4eb3cd8c0b4f8ecbea1bb8ab99880920ce318701",
+        "results.md": "f9db2e4e19ce3a9b2743563cb70eb393827b908840c954b841a9e24bbd60067a"
+      },
+      "windows": {
+        "OBSERVED": 32,
+        "UNVERIFIED": 196
+      }
+    }
+  },
+  "retained_directory": "phase06-local-gate-1IVPNO",
+  "schema_version": 1
+}

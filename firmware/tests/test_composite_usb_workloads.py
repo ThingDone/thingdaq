@@ -1,5 +1,6 @@
 """Separate capacity, pin stimulus and interruption coverage on the existing SDK."""
 
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -10,6 +11,7 @@ from test_v3_cross_language import (
     exchange,
     request,
 )
+from thingdone_daq import GPIOBlock, ThingDAQ
 from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq.models_v3 import V3Settings
 from thingdone_daq.protocol_v3 import decode_v3_block
@@ -17,7 +19,7 @@ from thingdone_daq.protocol_v3 import decode_v3_block
 from firmware.tools import collect_composite_benchmark as collect
 from firmware.tools import composite_usb_workloads as workloads
 from firmware.tools.composite_usb_benchmark import make_plan
-from firmware.tools.composite_usb_recovery import check_reopen
+from firmware.tools.composite_usb_recovery import check_reopen, pressure
 
 
 def test_actual_capacity_firmware_frames_match_host_checker(tmp_path):
@@ -133,14 +135,56 @@ def test_workload_collector_path(tmp_path, monkeypatch, name, transport):
             )
         else:
             r = row["recovery"]
-            assert (
-                r["status"]["gpio_items_produced"]
-                == r["delivered_items"] + r["consumed_loss_report_items"]
+            reader = r["reader"]
+            # The application reads one RAW block. STOP can discard a later
+            # block even after the application consumed its last loss report.
+            boundary_blocks = (
+                reader["gpio_boundary_blocks_discarded"]
+                + reader["gpio_stale_blocks_discarded"]
+            )
+            assert r["status"]["gpio_items_dropped"] == 0
+            assert r["status"]["gpio_items_produced"] == (
+                (1 + boundary_blocks) * r["delivered_items"]
+                + reader["gpio_item_queue_drops"]
             )
             assert (
-                r["consumed_loss_report_items"] > 0
+                0 < r["consumed_loss_report_items"] <= reader["gpio_item_queue_drops"]
                 and r["restart_status"]["run_id"] == r["run_id"] + 1
             )
+
+
+def test_pressure_counts_a_frame_received_between_delivery_and_stop(monkeypatch):
+    cell = next(
+        c
+        for c in make_plan()["workload_cells"].values()
+        if c["workload"] == "read-pause"
+    )
+    read_block = ThingDAQ.read_block
+
+    def read_with_late_frame(daq, **kwargs):
+        item = read_block(daq, **kwargs)
+        if isinstance(item, GPIOBlock):
+            # Inject one late frame on the pressure run only.
+            monkeypatch.setattr(ThingDAQ, "read_block", read_block)
+            daq.transport.link.grant_burst(1)
+            deadline = time.monotonic() + 2
+            while daq.reader_counters.gpio_frames_received < 9:
+                assert time.monotonic() < deadline, "late frame did not reach reader"
+                time.sleep(0.001)
+        return item
+
+    monkeypatch.setattr(ThingDAQ, "read_block", read_with_late_frame)
+    record = {}
+    pressure(
+        {"simulate": True, "transport": "serial", "hardware_serial": "SIM-TEENSY40-V3"},
+        V3Settings.from_bytes(bytes.fromhex(cell["v3_settings_hex"])),
+        record,
+    )
+    assert record["reader"]["gpio_frames_received"] == 9
+    assert record["reader"]["gpio_boundary_blocks_discarded"] == 1
+    assert record["status"]["gpio_items_produced"] == (
+        2 * record["delivered_items"] + record["reader"]["gpio_item_queue_drops"]
+    )
 
 
 def test_missing_stimulus_and_full_speed_remain_unverified():
