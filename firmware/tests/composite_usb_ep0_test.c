@@ -65,11 +65,14 @@ static void request(uint16_t type, uint16_t value, uint16_t index, uint16_t leng
 	endpoint0_setup(setup.bothwords);
 }
 
-static void expect_stall(uint16_t type, uint16_t value, uint16_t index)
+static void expect_stall(uint16_t type, uint16_t value, uint16_t index, uint16_t length)
 {
-	request(type, value, index, 32);
+	request(type, value, index, length);
 	assert(control[0] == (USB_ENDPTCTRL_RXS | USB_ENDPTCTRL_TXS));
 	assert(prime_count == 0 && flushed == 0);
+	for (unsigned i = 0; i < sizeof(usb_descriptor_buffer); ++i) {
+		assert(usb_descriptor_buffer[i] == 0xA5);
+	}
 }
 
 static void check_descriptor(uint16_t type, uint16_t value, uint16_t index,
@@ -100,9 +103,20 @@ int main(void)
 {
 	request(0x0680, 0x0F00, 0, 65535);
 	assert(flushed == 57 && usb_descriptor_buffer[1] == 15);
-	request(0x22C0, 0, 7, 65535);
-	assert(flushed == 178 && usb_descriptor_buffer[0] == 10);
-	request(0x21C0, 1, 2, 65535);
+	// Issue the same setup packets a host constructs from the two BOS capabilities.
+	assert(usb_descriptor_buffer[0] == 5);
+	const uint8_t *web = usb_descriptor_buffer + usb_descriptor_buffer[0];
+	assert(web[0] == 24);
+	const uint8_t *ms = web + web[0];
+	assert(ms[0] == 28);
+	uint16_t get_url = (web[22] << 8) | 0xC0;
+	uint16_t landing_page = web[23];
+	uint16_t get_os_set = (ms[26] << 8) | 0xC0;
+	uint16_t set_length = ms[24] | (ms[25] << 8);
+	assert(get_url != get_os_set && landing_page != 0);
+	request(get_os_set, 0, 7, 65535);
+	assert(flushed == set_length && usb_descriptor_buffer[0] == 10);
+	request(get_url, landing_page, 2, 65535);
 	assert(flushed == 18 && usb_descriptor_buffer[1] == 3);
 	request(0x0680, 0x0302, 0x0409, 65);
 	assert(flushed == 64 && !(endpoint_queue_head[1].config & (1u << 29)));
@@ -121,20 +135,33 @@ int main(void)
 		++entries;
 	}
 	assert(entries == 11);
-	expect_stall(0x0681, 0x0F00, 0);
-	expect_stall(0x0680, 0x0F01, 0);
-	expect_stall(0x0680, 0x0F00, 1);
-	expect_stall(0x0680, 0, 7);
-	expect_stall(0x22C0, 0x0F00, 0);
-	expect_stall(0x2240, 0, 7);
-	expect_stall(0x22C1, 0, 7);
-	expect_stall(0x22C0, 1, 7);
-	expect_stall(0x22C0, 0, 0x107);
-	expect_stall(0x21C0, 0, 7);
-	expect_stall(0x21C0, 0x0101, 2);
-	expect_stall(0x21C0, 1, 3);
-	expect_stall(0xF8C0, 0, 4);
-	expect_stall(0x2221, 0, 7);
+	expect_stall(0x0681, 0x0F00, 0, 32);
+	expect_stall(0x0680, 0x0F01, 0, 32);
+	expect_stall(0x0680, 0x0F00, 1, 32);
+	expect_stall(0x0680, 0, 7, 32);
+	expect_stall(0x22C0, 0x0F00, 0, 32);
+	expect_stall(0x2240, 0, 7, 32);
+	expect_stall(0x22C1, 0, 7, 32);
+	expect_stall(0x22C0, 1, 7, 32);
+	expect_stall(0x22C0, 0, 0x107, 32);
+	expect_stall(0x21C0, 0, 7, 32);
+	expect_stall(0x21C0, 0x0101, 2, 32);
+	expect_stall(0x21C0, 1, 3, 32);
+	expect_stall(0xF8C0, 0, 4, 32);
+	expect_stall(0x21C0, 1, 7, 0);
+	expect_stall(0x23C0, 0, 7, 65535);
+	expect_stall(0x2221, 3, 2, 0);
+	expect_stall(0x2221, 3, CDC_STATUS_INTERFACE, 1);
+	expect_stall(0x2321, 1, 2, 0);
+	expect_stall(0x2321, 1, CDC_STATUS_INTERFACE, 1);
+	expect_stall(0x2021, 0, 2, 7);
+	expect_stall(0x2021, 1, CDC_STATUS_INTERFACE, 7);
+	expect_stall(0x2021, 0, CDC_STATUS_INTERFACE, 6);
+	expect_stall(0x2021, 0, CDC_STATUS_INTERFACE, 65535);
+	assert(usb_cdc_line_rtsdtr == 0 && usb_reboot_timer == 0);
+
+	request(0x2321, 1, CDC_STATUS_INTERFACE, 0);
+	assert(!control[0] && prime_count == 1 && primes[0] == (1u << 16) && lengths[0] == 0);
 
 	request(0x2221, 3, CDC_STATUS_INTERFACE, 0);
 	assert(usb_cdc_line_rtsdtr == 3 && prime_count == 1 && primes[0] == (1u << 16));

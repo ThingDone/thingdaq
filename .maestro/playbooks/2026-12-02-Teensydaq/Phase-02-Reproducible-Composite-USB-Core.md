@@ -48,10 +48,15 @@ Build a reproducible experimental Teensy core with CDC on Interfaces 0/1 and a c
   - Added explicit Serial and composite build profiles with verified upstream, patch-series and staged core hashes. The manifest records selected compile definitions, source and output identities, the linked descriptor map and memory gates. `firmware/tools/dump_usb_descriptors.py <build-manifest.json>` verifies the ELF hash and emits the decoded descriptors as JSON.
   - Two independently staged composite builds produced identical ELF and HEX files. The default Serial builder and isolated Serial profile produced identical HEX files. Both profiles retained 33,024 bytes of RAM1 headroom. RAM2 headroom was 4,096 bytes for Serial and 3,968 bytes for composite, matching the 128-byte increase in aligned EP0 storage. The repository suite passed (2,743 tests, 27 skipped). Evidence is under `Working/profiles-N4YEyz/`. Hardware enumeration is unverified.
 
-- [ ] Write descriptor and patch regression tests:
+  - Verified remote checkpoint `5c1951f`. Clean-build manifests and descriptor dumps are under `Working/profiles-N4YEyz/checkpoint/` (Serial `teensy-core-o7as510u`, composite `teensy-core-jcztjoxq` and `teensy-core-uid2bxjl`).
+
+- [x] Write descriptor and patch regression tests:
   - Test patch application twice, wrong upstream hashes, incomplete patches, isolated core selection, manifest/hash drift, and a clean Serial-only build selection.
   - Parse actual compiled/preprocessed descriptor arrays, not just a hand-written expected fixture. Assert three distinct interfaces, CDC association 0/1, vendor 2, unique endpoint allocation, packet sizes at both speeds, all descriptor lengths, BOS UUIDs, request-code consistency, and WinUSB/GUID scope exclusively on function 2.
   - Exercise EP0 setup handlers with short/zero/oversized `wLength`, bad indices, unsupported requests, and existing CDC requests using the repository's fake-core test patterns. Verify no buffer overrun or unintended response.
+
+  - Tested partial patch application, default Serial selection, wrong or mixed USB compile definitions, shared-core substitution, and ELF hash drift. Both ARM-compiled speed configurations passed checks for unique endpoint addresses and all four CDC functional descriptors. The host EP0 harness followed the request codes advertised in BOS and verified that rejected requests left the DMA staging buffer untouched.
+  - All 46 focused tests passed. The full suite passed 2,751 tests and 17,182 subtests, with 27 skipped. Ruff and the Clang ASan/UBSan EP0 run passed. Local evidence is in `Working/descriptor-regressions-mDKFUa/`. Hardware enumeration is unverified.
 
 - [ ] Run build and descriptor validation, then produce identified artifacts:
   - Run the new focused tests and the existing build-configuration/USB identity tests; fix failures. Build both the unchanged default Serial profile and the experimental composite profile with the pinned toolchain into separate output directories.

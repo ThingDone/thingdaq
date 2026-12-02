@@ -5,6 +5,7 @@ import os
 import shutil
 import struct
 import subprocess
+import sys
 from pathlib import Path
 from uuid import UUID
 
@@ -36,7 +37,7 @@ def core_build(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def descriptors(core_build):
+def descriptor_objects(core_build):
     root, platform, core, installed, gcc = core_build
 
     def compile_unit(platform_root, personality, filename, source="usb_desc.c"):
@@ -73,6 +74,13 @@ def descriptors(core_build):
     assert serial_ep0.read_bytes() == upstream_ep0.read_bytes()
 
     obj = compile_unit(platform, "USB_THINGDAQ_COMPOSITE", "composite.o")
+    return {"serial": serial, "composite": obj}
+
+
+@pytest.fixture(scope="module")
+def descriptors(core_build, descriptor_objects):
+    root, _, _, _, gcc = core_build
+    obj = descriptor_objects["composite"]
     symbols = builder.base.parse_nm_symbols(
         subprocess.check_output(
             [gcc.with_name("arm-none-eabi-nm"), "-S", obj], text=True
@@ -107,6 +115,61 @@ USB = json.loads(
         builder.base.SKETCH_DIRECTORY.parent / "experiments/composite-usb.json"
     ).read_text()
 )["usb_descriptors"]
+
+
+@pytest.mark.parametrize("profile", ["serial", "composite"])
+def test_inspector_checks_artifact_identity(
+    tmp_path, profile, core_build, descriptor_objects
+):
+    # The compiled descriptor object is itself an ELF, with both RAM and flash sections.
+    elf = tmp_path / "usb.elf"
+    shutil.copyfile(descriptor_objects[profile], elf)
+    _, _, _, _, gcc = core_build
+    manifest = tmp_path / "build-manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "compiler": {"path": str(gcc)},
+                "artifacts": [{"path": elf.name, "sha256": builder.base.sha256(elf)}],
+            }
+        )
+    )
+    command = [
+        sys.executable,
+        str(Path(builder.__file__).with_name("dump_usb_descriptors.py")),
+        str(manifest),
+    ]
+    result = json.loads(subprocess.check_output(command, text=True))
+    device = result["device"]
+    if profile == "serial":
+        assert (device["vid"], device["pid"], device["bcd_usb"]) == (
+            0x16C0,
+            0x0483,
+            0x0200,
+        )
+        assert not {"bos", "ms_os_20", "landing_url"}.intersection(result)
+    else:
+        assert device == {
+            "vid": USB["vid"],
+            "pid": USB["pid"],
+            "bcd_usb": USB["bcd_usb"],
+            "bcd_device": USB["bcd_device"],
+            "class": USB["device_class"],
+            "subclass": USB["device_subclass"],
+            "protocol": USB["device_protocol"],
+            "ep0_max_packet_bytes": USB["ep0_max_packet_bytes"],
+            "serial_string_index": USB["serial_string_index"],
+            "configuration_count": 1,
+        }
+        assert result["landing_url"] == USB["webusb"]["landing_url"]
+        assert result["ms_os_20"]["configuration"]["function"]["first_interface"] == 2
+
+    # Still readable by objdump, but no longer the artifact the manifest identifies.
+    with elf.open("ab") as stream:
+        stream.write(b"x")
+    drift = subprocess.run(command, check=False, capture_output=True, text=True)
+    assert drift.returncode == 1 and not drift.stdout
+    assert "ELF SHA-256 differs from build manifest" in drift.stderr
 
 
 def test_device_qualifier(descriptors):
@@ -193,6 +256,8 @@ def test_configuration_at_bus_speed(descriptors, suffix, speed):
     interfaces = {}
     endpoints = {}
     associations = []
+    functional = []
+    addresses = set()
     pos = 0
     while pos < len(config):
         length, kind = config[pos : pos + 2]
@@ -205,11 +270,25 @@ def test_configuration_at_bus_speed(descriptors, suffix, speed):
             assert number not in interfaces
             interfaces[number] = (alternate, count, cls, subclass, protocol)
             endpoints[number] = []
+        elif kind == 0x24:
+            assert number == USB["interfaces"]["cdc_control"]["number"]
+            functional.append(tuple(fields))
         elif kind == 5:
             address, attr, packet, _ = struct.unpack("<BBHB", fields)
+            assert address not in addresses
+            addresses.add(address)
             endpoints[number].append((address, attr, packet))
+        else:
+            assert pos == 0 and kind == 2
         pos += length
     assert associations == [(0, 2, 2, 2, 1, 0)]
+    assert set(interfaces) == {0, 1, 2}
+    assert functional == [
+        (0, 0x10, 0x01),  # CDC 1.10 header
+        (1, 1, 1),  # call management uses data interface 1
+        (2, 6),  # ACM capabilities
+        (6, 0, 1),  # union of control 0 and data 1
+    ]
     for iface in USB["interfaces"].values():
         number = iface["number"]
         assert interfaces[number] == (

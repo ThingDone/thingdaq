@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import sys
 
 import pytest
 
@@ -16,11 +17,13 @@ def installation(tmp_path, monkeypatch):
     core.mkdir(parents=True)
     header = core / "usb_desc.h"
     header.write_text("#define EXAMPLE 1\n")
+    (core / "usb.c").touch()
+    (core / "usb_desc.c").touch()
     boards = platform / "boards.txt"
     properties = platform / "platform.txt"
     boards.touch()
     properties.touch()
-    pin = builder.base.source_fingerprint([boards, properties, header], root=platform)
+    pin = builder.platform_hash(platform)
     monkeypatch.setattr(builder, "UPSTREAM_SHA256", pin)
     for tool, version in builder.TEENSY_TOOLS.items():
         (installed / "packages/teensy/tools" / tool / version).mkdir(parents=True)
@@ -33,15 +36,22 @@ def installation(tmp_path, monkeypatch):
         "--- a/cores/teensy4/usb_desc.h\n+++ b/cores/teensy4/usb_desc.h\n"
         "@@ -1 +1 @@\n-#define EXAMPLE 1\n+#define EXAMPLE 2\n"
     )
+    discovery = core / "usb_thingdaq_discovery.inc"
+    (patches / "discovery.patch").write_text(
+        "--- /dev/null\n+++ b/cores/teensy4/usb_thingdaq_discovery.inc\n"
+        "@@ -0,0 +1 @@\n+// discovery\n"
+    )
     monkeypatch.setattr(builder, "PATCHES", patches)
     monkeypatch.setattr(
         builder,
         "PATCH_HASHES",
-        {"usb.patch": builder.base.sha256(patches / "usb.patch")},
+        {p.name: builder.base.sha256(p) for p in patches.glob("*.patch")},
     )
     header.write_text("#define EXAMPLE 2\n")
+    discovery.write_text("// discovery\n")
     monkeypatch.setattr(builder, "PATCHED_SHA256", builder.platform_hash(platform))
     header.write_text("#define EXAMPLE 1\n")
+    discovery.unlink()
     return installed
 
 
@@ -97,6 +107,17 @@ def test_reapplying_requires_complete_patched_tree(tmp_path, installation):
         builder.patch_platform(platform)
 
 
+def test_rejects_partially_applied_series(installation):
+    # Only the header patch landed. Recovery must detect the missing discovery file.
+    platform = installation / builder.PLATFORM
+    (platform / "cores/teensy4/usb_desc.h").write_text("#define EXAMPLE 2\n")
+    with pytest.raises(
+        builder.base.BuildError, match="unexpected Teensy platform SHA-256"
+    ):
+        builder.patch_platform(platform)
+    assert not (platform / "cores/teensy4/usb_thingdaq_discovery.inc").exists()
+
+
 def test_incomplete_patch_series_rejected(tmp_path, installation):
     (builder.PATCHES / "usb.patch").write_text("")
     with pytest.raises(
@@ -113,6 +134,91 @@ def test_serial_profile_uses_pristine_core(tmp_path, installation):
         builder.platform_hash(workspace / "data" / builder.PLATFORM)
         == builder.UPSTREAM_SHA256
     )
+
+
+@pytest.mark.parametrize("name", ["serial", "composite"])
+def test_build_entry_selects_profile(tmp_path, installation, monkeypatch, name):
+    working = tmp_path / "Working"
+    args = [
+        "build_composite_usb",
+        "--working",
+        str(working),
+        "--arduino-data",
+        str(installation),
+    ]
+    if name == "composite":
+        args.extend(["--profile", name])
+    monkeypatch.setattr(sys, "argv", args)
+    builds = []
+
+    def capture_build(cli, *, workspace, profile):
+        builds.append((workspace, profile))
+
+    monkeypatch.setattr(builder.base, "build", capture_build)
+    assert builder.main() == 0
+    [(workspace, profile)] = builds
+    assert workspace.parent == working
+    assert profile.name == name
+    composite = name == "composite"
+    assert profile.fqbn == (
+        builder.base.FQBN.replace("usb=serial", "usb=thingdaq")
+        if composite
+        else builder.base.FQBN
+    )
+    assert profile.usb_type == ("USB_THINGDAQ_COMPOSITE" if composite else "USB_SERIAL")
+    assert profile.platform["patches"] == (builder.PATCH_HASHES if composite else {})
+    platform = workspace / "data" / builder.PLATFORM
+    expected_hash = builder.PATCHED_SHA256 if composite else builder.UPSTREAM_SHA256
+    assert (
+        profile.platform["staged_sha256"]
+        == builder.platform_hash(platform)
+        == expected_hash
+    )
+    for path, digest in profile.platform["staged_files"].items():
+        assert builder.base.sha256(platform / path) == digest
+    assert (
+        builder.platform_hash(installation / builder.PLATFORM)
+        == builder.UPSTREAM_SHA256
+    )
+
+
+@pytest.mark.parametrize(
+    "drift", ["shared core", "wrong personality", "multiple personalities"]
+)
+def test_compile_database_proves_staged_selection(tmp_path, installation, drift):
+    workspace = builder.stage_workspace(tmp_path / "Working", installation)
+    profile = builder.build_profile(workspace, installation, "composite")
+    core = workspace / "data" / builder.PLATFORM / "cores/teensy4"
+    build = workspace / "build"
+    build.mkdir()
+    units = [
+        core / "usb.c",
+        core / "usb_desc.c",
+        build / "sketch/src/teensy_usb.cpp",
+        build / "sketch/firmware.ino.cpp",
+    ]
+    flag = "-DUSB_THINGDAQ_COMPOSITE"
+    rows = [
+        {"file": str(unit), "arguments": ["cc", flag, "-c", str(unit)]}
+        for unit in units
+    ]
+    database = build / "compile_commands.json"
+    database.write_text(json.dumps(rows))
+    assert builder.base.staged_compile_definitions(workspace, profile) == {
+        unit.name: [flag] for unit in units
+    }
+    if drift == "shared core":
+        shared_unit = str(installation / builder.PLATFORM / "cores/teensy4/usb.c")
+        rows[0] = {"file": shared_unit, "arguments": ["cc", flag, "-c", shared_unit]}
+        error = "missing a staged USB core"
+    else:
+        if drift == "wrong personality":
+            rows[0]["arguments"].remove(flag)
+        rows[0]["arguments"].append("-DUSB_SERIAL")
+        error = "unexpected USB compile definitions"
+    database.write_text(json.dumps(rows))
+    with pytest.raises(builder.base.BuildError, match=error):
+        builder.base.staged_compile_definitions(workspace, profile)
 
 
 def test_composite_heap_budget_is_scoped():
