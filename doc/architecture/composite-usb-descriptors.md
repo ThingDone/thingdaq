@@ -48,3 +48,15 @@ PJRC's `teensy:avr@1.62.0` package has archive SHA-256 `472d0a66708e366bf447c787
 | usb_desc.h | acc73e2bcc279dcc4ef810475438772e40f0804013a2ab81cb0fdd6b13b36170 |
 | usb_desc.c | 96394f2b1b26dc7b9b6a9d970f4b396c33575624e02fe00c3e30f0df5eb27fda |
 | usb.c | 8cb03e83e90527e5574c7977bc8957edbc16f27c2b210c7949a507158f8bf78c |
+
+## Building and inspecting a profile
+
+From the experiment checkout, pass a writable staging directory to the build helper. Each invocation creates a private core, build cache and artifact directory. The default profile uses the pristine Serial core. The composite profile verifies both patches and the complete staged Teensy 4 core before compilation.
+
+```bash
+python3 firmware/tools/build_composite_usb.py --working "$working" --profile serial
+python3 firmware/tools/build_composite_usb.py --working "$working" --profile composite
+python3 firmware/tools/dump_usb_descriptors.py "$manifest"
+```
+
+Set `manifest` to the printed build-manifest path. The dump verifies the ELF hash and reads its device, qualifier, speed configurations and composite discovery descriptors. The manifest records core and patch hashes, the compile definitions used for the sketch and core, and the linked EP0 allocation. Each profile requires 32 KiB free in RAM1. The Serial RAM2 heap floor is 4,096 bytes. Composite reserves another 128 aligned bytes for EP0 and requires 3,968 bytes free.

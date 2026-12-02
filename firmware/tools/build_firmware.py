@@ -194,6 +194,18 @@ class BuildIdentity:
     timestamp_utc: str
 
 
+@dataclass(frozen=True, slots=True)
+class StagedUsbProfile:
+    name: str
+    fqbn: str
+    usb_type: str
+    platform: dict[str, Any]
+    descriptor_contract: dict[str, Any] | None
+    extra_inputs: tuple[Path, ...]
+    minimum_heap_bytes: int
+    descriptor_buffer_bytes: int
+
+
 def run_command(
     command: Sequence[str],
     *,
@@ -249,12 +261,17 @@ def parse_build_properties(output: str) -> dict[str, str]:
     return properties
 
 
-def validate_build_properties(properties: Mapping[str, str]) -> None:
+def validate_build_properties(
+    properties: Mapping[str, str], *, usb_type: str | None = None
+) -> None:
     """Reject a menu selection that differs from the documented target."""
 
+    expected_properties = dict(EXPECTED_BUILD_PROPERTIES)
+    if usb_type is not None:
+        expected_properties["build.usbtype"] = usb_type
     mismatches = [
         f"{name}={properties.get(name)!r}, expected {expected!r}"
-        for name, expected in EXPECTED_BUILD_PROPERTIES.items()
+        for name, expected in expected_properties.items()
         if properties.get(name) != expected
     ]
     definitions = set(properties.get("build.flags.defs", "").split())
@@ -316,7 +333,11 @@ def source_fingerprint(
     return digest.hexdigest()
 
 
-def resolve_build_epoch(environment: Mapping[str, str] | None = None) -> int:
+def resolve_build_epoch(
+    environment: Mapping[str, str] | None = None,
+    *,
+    inputs: Sequence[Path] = SOURCE_INPUTS,
+) -> int:
     """Resolve SOURCE_DATE_EPOCH or the latest source-affecting commit time."""
 
     selected_environment = os.environ if environment is None else environment
@@ -327,9 +348,7 @@ def resolve_build_epoch(environment: Mapping[str, str] | None = None) -> int:
         except ValueError as error:
             raise BuildError("SOURCE_DATE_EPOCH must be a decimal integer") from error
     else:
-        relative_inputs = [
-            str(path.relative_to(REPOSITORY_ROOT)) for path in SOURCE_INPUTS
-        ]
+        relative_inputs = [str(path.relative_to(REPOSITORY_ROOT)) for path in inputs]
         result = run_command(
             [
                 "git",
@@ -351,11 +370,20 @@ def resolve_build_epoch(environment: Mapping[str, str] | None = None) -> int:
     return epoch
 
 
-def build_identity(environment: Mapping[str, str] | None = None) -> BuildIdentity:
+def build_identity(
+    environment: Mapping[str, str] | None = None,
+    *,
+    inputs: Sequence[Path] = SOURCE_INPUTS,
+    platform_hash: str | None = None,
+) -> BuildIdentity:
     """Create deterministic metadata for the current firmware source snapshot."""
 
-    source_id = source_fingerprint(collect_source_files())
-    epoch = resolve_build_epoch(environment)
+    source_id = source_fingerprint(collect_source_files(inputs))
+    if platform_hash is not None:
+        source_id = hashlib.sha256(
+            bytes.fromhex(source_id) + bytes.fromhex(platform_hash)
+        ).hexdigest()
+    epoch = resolve_build_epoch(environment, inputs=inputs)
     timestamp = datetime.fromtimestamp(epoch, tz=timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
@@ -441,6 +469,8 @@ def compile_command(
     base_definitions: str,
     base_linker_flags: str,
     output_directory: Path | None = None,
+    *,
+    fqbn: str | None = None,
 ) -> list[str]:
     """Return the immutable command used for every supported firmware build."""
 
@@ -450,7 +480,7 @@ def compile_command(
         str(arduino_cli),
         "compile",
         "--fqbn",
-        FQBN,
+        fqbn or FQBN,
         "--clean",
         "--warnings",
         "all",
@@ -510,7 +540,11 @@ def parse_memory_usage(output: str) -> dict[str, dict[str, int]]:
     }
 
 
-def validate_memory_headroom(memory_usage: dict[str, dict[str, int]]) -> None:
+def validate_memory_headroom(
+    memory_usage: dict[str, dict[str, int]],
+    *,
+    minimum_heap_bytes: int = MINIMUM_RAM2_FREE_FOR_HEAP_BYTES,
+) -> None:
     """Reject a linked image that violates either explicit runtime margin."""
 
     available = memory_usage["ram1"]["free_for_locals_bytes"]
@@ -521,11 +555,11 @@ def validate_memory_headroom(memory_usage: dict[str, dict[str, int]]) -> None:
             f"{MINIMUM_RAM1_FREE_FOR_LOCALS_BYTES}"
         )
     heap_available = memory_usage["ram2"]["free_for_heap_bytes"]
-    if heap_available < MINIMUM_RAM2_FREE_FOR_HEAP_BYTES:
+    if heap_available < minimum_heap_bytes:
         raise BuildError(
             "RAM2 leaves only "
             f"{heap_available} bytes for heap; requires at least "
-            f"{MINIMUM_RAM2_FREE_FOR_HEAP_BYTES}"
+            f"{minimum_heap_bytes}"
         )
 
 
@@ -1211,7 +1245,10 @@ def packet_retention_usage(
 
 
 def linker_map_memory_usage(
-    linker_map: str, memory_usage: Mapping[str, Mapping[str, int]]
+    linker_map: str,
+    memory_usage: Mapping[str, Mapping[str, int]],
+    *,
+    minimum_heap_bytes: int = MINIMUM_RAM2_FREE_FOR_HEAP_BYTES,
 ) -> dict[str, Any]:
     """Verify linked DTCM/OCRAM sections against exact map regions and floors."""
 
@@ -1254,7 +1291,7 @@ def linker_map_memory_usage(
         or dma_end - dma_start != reported_ram2_bytes
     ):
         raise BuildError("linker map and Teensy RAM2 summary disagree")
-    if linked_heap_bytes < MINIMUM_RAM2_FREE_FOR_HEAP_BYTES:
+    if linked_heap_bytes < minimum_heap_bytes:
         raise BuildError("linked .bss.dma violates the RAM2 heap floor")
     return {
         "regions": {
@@ -1279,7 +1316,7 @@ def linker_map_memory_usage(
         "ram1_actual_free_for_locals_stack_bytes": int(
             memory_usage["ram1"]["free_for_locals_bytes"]
         ),
-        "ram2_minimum_free_for_heap_bytes": MINIMUM_RAM2_FREE_FOR_HEAP_BYTES,
+        "ram2_minimum_free_for_heap_bytes": minimum_heap_bytes,
         "ram2_actual_free_for_heap_bytes": linked_heap_bytes,
     }
 
@@ -1469,7 +1506,7 @@ def public_build_policy() -> dict[str, Any]:
     }
 
 
-def git_source_state() -> dict[str, Any]:
+def git_source_state(inputs: Sequence[Path] = SOURCE_INPUTS) -> dict[str, Any]:
     """Record the Git commit and dirtiness of the exact firmware inputs."""
 
     commit = run_command(
@@ -1480,7 +1517,7 @@ def git_source_state() -> dict[str, Any]:
     ):
         raise BuildError("Git did not report a full lowercase commit identity")
 
-    relative_inputs = [str(path.relative_to(REPOSITORY_ROOT)) for path in SOURCE_INPUTS]
+    relative_inputs = [str(path.relative_to(REPOSITORY_ROOT)) for path in inputs]
     status = run_command(
         [
             "git",
@@ -1510,9 +1547,55 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def build(arduino_cli_name: str, *, workspace: Path | None = None) -> Path:
+def staged_compile_definitions(
+    workspace: Path, profile: StagedUsbProfile
+) -> dict[str, list[str]]:
+    """Read the actual core and sketch invocations from Arduino's compilation database."""
+    build = workspace / "build"
+    core = (
+        workspace / "data/packages/teensy/hardware/avr" / CORE_VERSION / "cores/teensy4"
+    )
+    units = {
+        core / "usb_desc.c",
+        core / "usb.c",
+        build / "sketch/src/teensy_usb.cpp",
+        build / "sketch/firmware.ino.cpp",
+    }
+    definitions = {}
+    for row in json.loads((build / "compile_commands.json").read_text()):
+        unit = Path(row["file"])
+        if unit not in units:
+            continue
+        flags = [arg for arg in row["arguments"] if arg.startswith("-D")]
+        if [flag for flag in flags if flag.startswith("-DUSB_")] != [
+            "-D" + profile.usb_type
+        ]:
+            raise BuildError(
+                f"{unit.name}: unexpected USB compile definitions: {flags}"
+            )
+        definitions[unit.name] = flags
+    if len(definitions) != len(units):
+        raise BuildError(
+            "compile database is missing a staged USB core or firmware translation unit"
+        )
+    return definitions
+
+
+def build(
+    arduino_cli_name: str,
+    *,
+    workspace: Path | None = None,
+    profile: StagedUsbProfile | None = None,
+) -> Path:
     """Validate tool identities, compile the exact target, and write a manifest."""
 
+    if profile and workspace is None:
+        raise BuildError("USB profile builds require an isolated workspace")
+    fqbn = profile.fqbn if profile else FQBN
+    inputs = (*SOURCE_INPUTS, *profile.extra_inputs) if profile else SOURCE_INPUTS
+    heap_floor = (
+        profile.minimum_heap_bytes if profile else MINIMUM_RAM2_FREE_FOR_HEAP_BYTES
+    )
     resolved_cli = shutil.which(arduino_cli_name)
     if resolved_cli is None:
         raise BuildError(f"Arduino CLI executable not found: {arduino_cli_name!r}")
@@ -1533,7 +1616,9 @@ def build(arduino_cli_name: str, *, workspace: Path | None = None) -> Path:
         }
         environment["TMPDIR"] = str(workspace / "tmp")
 
-    cli_identity = run_command([*cli, "version"], environment=environment).stdout.strip()
+    cli_identity = run_command(
+        [*cli, "version"], environment=environment
+    ).stdout.strip()
     core_result = run_command(
         [*cli, "core", "list", "--format", "json"], environment=environment
     )
@@ -1556,20 +1641,26 @@ def build(arduino_cli_name: str, *, workspace: Path | None = None) -> Path:
             "compile",
             *compile_paths,
             "--fqbn",
-            FQBN,
+            fqbn,
             "--show-properties",
             str(SKETCH_DIRECTORY),
         ],
         environment=environment,
     )
     properties = parse_build_properties(properties_result.stdout)
-    validate_build_properties(properties)
+    validate_build_properties(
+        properties, usb_type=profile.usb_type if profile else None
+    )
     if workspace is not None:
         platform = workspace / "data/packages/teensy/hardware/avr" / CORE_VERSION
         resolved_core = Path(properties.get("build.core.path", "")).resolve()
         if resolved_core != platform / "cores/teensy4":
             raise BuildError("Arduino CLI did not select the staged Teensy 4 core")
     compiler = resolve_compiler(properties)
+    if workspace is not None and not compiler.is_relative_to(
+        workspace / "data/packages/teensy/tools"
+    ):
+        raise BuildError("Arduino CLI did not select the staged Teensy compiler")
     nm = resolve_nm(compiler)
     compiler_identity = run_command([str(compiler), "--version"]).stdout.strip()
     compiler_first_line = compiler_identity.splitlines()[0]
@@ -1579,16 +1670,27 @@ def build(arduino_cli_name: str, *, workspace: Path | None = None) -> Path:
         )
 
     public_policy = public_build_policy()
-    identity = build_identity()
+    if profile and profile.extra_inputs:
+        identity = build_identity(
+            inputs=inputs, platform_hash=profile.platform["staged_sha256"]
+        )
+    else:
+        identity = build_identity()
 
     output_directory.mkdir(parents=True, exist_ok=True)
     (output_directory / LINKER_MAP_NAME).unlink(missing_ok=True)
+    compiler_flags = properties["build.flags.defs"]
+    if workspace is not None and profile is not None:
+        # Keep DWARF paths stable across private build roots and source checkouts.
+        for path, prefix in ((REPOSITORY_ROOT, "/thingdaq"), (workspace, "/arduino")):
+            compiler_flags += f' "-fdebug-prefix-map={path}={prefix}"'
     command = compile_command(
         arduino_cli,
         identity,
-        properties["build.flags.defs"],
+        compiler_flags,
         properties["build.flags.ld"],
         output_directory,
+        fqbn=fqbn,
     )
     command = [*cli, command[1], *compile_paths, *command[2:]]
     compile_environment = environment.copy()
@@ -1602,7 +1704,7 @@ def build(arduino_cli_name: str, *, workspace: Path | None = None) -> Path:
     memory_usage = parse_memory_usage(
         f"{compile_result.stdout}\n{compile_result.stderr}"
     )
-    validate_memory_headroom(memory_usage)
+    validate_memory_headroom(memory_usage, minimum_heap_bytes=heap_floor)
 
     artifacts = sorted(
         path
@@ -1631,7 +1733,9 @@ def build(arduino_cli_name: str, *, workspace: Path | None = None) -> Path:
     gpio_packed_buffers = gpio_packed_buffer_usage(nm_result.stdout)
     auxiliary_resources = auxiliary_input_resource_contract()
     packet_retention = packet_retention_usage(packet_buffers)
-    linker_memory = linker_map_memory_usage(linker_map_text, memory_usage)
+    linker_memory = linker_map_memory_usage(
+        linker_map_text, memory_usage, minimum_heap_bytes=heap_floor
+    )
     managed_memory = managed_memory_usage(nm_result.stdout)
 
     manifest = {
@@ -1654,7 +1758,7 @@ def build(arduino_cli_name: str, *, workspace: Path | None = None) -> Path:
         },
         "public_protocol": public_policy,
         "target": {
-            "fqbn": FQBN,
+            "fqbn": fqbn,
             "core_id": CORE_ID,
             "core_version": installed_version,
             "warnings": "all",
@@ -1701,9 +1805,9 @@ def build(arduino_cli_name: str, *, workspace: Path | None = None) -> Path:
             ),
             "inputs": [
                 str(path.relative_to(REPOSITORY_ROOT))
-                for path in collect_source_files()
+                for path in collect_source_files(inputs)
             ],
-            **git_source_state(),
+            **git_source_state(inputs),
         },
         "memory_usage": memory_usage,
         "command": command,
@@ -1718,6 +1822,38 @@ def build(arduino_cli_name: str, *, workspace: Path | None = None) -> Path:
             for path in artifacts
         ],
     }
+    if profile is not None and workspace is not None:
+        symbols = parse_nm_symbols(nm_result.stdout)
+        address, size, _ = symbols.get("usb_descriptor_buffer", (0, 0, ""))
+        if (
+            size != profile.descriptor_buffer_bytes
+            or address % 32
+            or not OCRAM_START <= address <= OCRAM_END - size
+        ):
+            raise BuildError(
+                f"unexpected {profile.name} EP0 DMA buffer at {address:#x} of size {size}"
+            )
+        if __package__:
+            from .dump_usb_descriptors import inspect
+        else:
+            from dump_usb_descriptors import inspect
+        descriptors = inspect(elf, compiler.with_name("arm-none-eabi-objdump"))
+        contract = profile.descriptor_contract
+        vid, pid = (contract["vid"], contract["pid"]) if contract else (0x16C0, 0x0483)
+        if (descriptors["device"]["vid"], descriptors["device"]["pid"]) != (
+            vid,
+            pid,
+        ) or ("bos" in descriptors) != bool(contract):
+            raise BuildError(f"linked descriptors disagree with {profile.name} profile")
+        manifest["usb_profile"] = {
+            "name": profile.name,
+            "platform": profile.platform,
+            "descriptor_contract": profile.descriptor_contract,
+            "linked_descriptors": descriptors,
+            "compile_definitions": staged_compile_definitions(workspace, profile),
+            "ep0_dma_buffer": {"address": address, "bytes": size},
+            "hardware_enumeration": "unverified",
+        }
     manifest_path = output_directory / MANIFEST_NAME
     manifest_path.write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"

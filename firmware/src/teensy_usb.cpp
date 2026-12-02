@@ -44,8 +44,12 @@ bool parseDecimalHardwareSerial(const std::uint16_t *code_units,
 
 static_assert(VENDOR_ID == thingdaq::usb::kTeensyUsbSerialVendorId,
               "pinned Teensy USB Serial VID changed");
+#if defined(USB_THINGDAQ_COMPOSITE)
+static_assert(PRODUCT_ID == 0x04F2U, "internal composite USB PID changed");
+#else
 static_assert(PRODUCT_ID == thingdaq::usb::kTeensyUsbSerialProductId,
               "pinned Teensy USB Serial PID changed");
+#endif
 static_assert(thingdaq::identity::kUsbProductNameUtf16.size() == 8U);
 
 // usb_desc.c publishes this symbol as a weak alias. Supplying the strong
