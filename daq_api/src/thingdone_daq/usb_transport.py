@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import dataclass
 from enum import IntEnum
@@ -57,7 +57,24 @@ class _Configuration(Protocol):
     def __iter__(self) -> Iterator[Iterable[_Setting]]: ...
 
 
+class UsbTransfer(Protocol):
+    def setBulk(
+        self,
+        endpoint: int,
+        buffer_or_len: bytearray | memoryview,
+        callback: Callable[[UsbTransfer], None],
+        *,
+        timeout: int,
+    ) -> None: ...
+    def submit(self) -> None: ...
+    def cancel(self) -> None: ...
+    def getStatus(self) -> int: ...
+    def getActualLength(self) -> int: ...
+    def close(self) -> None: ...
+
+
 class UsbHandle(Protocol):
+    def getTransfer(self) -> UsbTransfer: ...
     def getSerialNumber(self) -> str | None: ...
     def getConfiguration(self) -> int: ...
     def setConfiguration(self, configuration: int) -> None: ...
@@ -86,6 +103,7 @@ class _Device(Protocol):
 
 
 class UsbContext(Protocol):
+    def handleEventsTimeout(self, tv: float) -> None: ...
     def getDeviceIterator(self) -> Iterator[_Device]: ...
 
 
@@ -99,6 +117,8 @@ class UsbBackend(Protocol):
     USBErrorPipe: type[Exception]
     USBErrorTimeout: type[Exception]
     USBErrorNotSupported: type[Exception]
+    USBErrorInterrupted: type[Exception]
+    USBErrorNotFound: type[Exception]
 
     def loadLibrary(self) -> bool: ...
 

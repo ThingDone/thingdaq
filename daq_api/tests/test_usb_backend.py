@@ -78,13 +78,26 @@ def test_missing_native_library():
     backend.USBContext.assert_not_called()
 
 
-@pytest.fixture
-def backend():
+def make_backend():
     module = MagicMock()
     module.USBError = type("USBError", (Exception,), {})
-    for name in ("Access", "Busy", "NoDevice", "Pipe", "Timeout", "NotSupported"):
+    for name in (
+        "Access",
+        "Busy",
+        "NoDevice",
+        "Pipe",
+        "Timeout",
+        "NotSupported",
+        "Interrupted",
+        "NotFound",
+    ):
         setattr(module, "USBError" + name, type(name, (module.USBError,), {}))
     return module
+
+
+@pytest.fixture
+def backend():
+    return make_backend()
 
 
 @pytest.mark.parametrize(
