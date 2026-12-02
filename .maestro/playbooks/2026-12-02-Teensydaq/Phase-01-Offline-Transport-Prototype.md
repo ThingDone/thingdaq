@@ -19,30 +19,39 @@ Create the experimental branch and a hardware-free, end-to-end protocol-v3 acqui
 
   - Added the pinned experiment matrix, simulated CLI preflight, architecture reference, and CLI/configuration tests. The probe resolved all eight settings tuples on the v3 persona and wrote a reproducible run plan. The focused CLI, transport reader, and v3 simulator suites passed (108 tests).
 
-- [ ] Implement a bounded simulated bulk adapter using the existing `ByteTransport` contract and `SimulatedV3Device`:
+- [x] Implement a bounded simulated bulk adapter using the existing `ByteTransport` contract and `SimulatedV3Device`:
   - Reuse `InMemoryTransport` and the existing parser where possible; add an injectable chunking adapter instead of another protocol implementation. Support reads that split headers/payloads, combine several frames, and return short or empty results, plus partial writes bounded by deadlines.
   - Supply deterministic packet-fragmented and batched policies. Treat 64/512-byte sizes as boundary test inputs, not assumed application-frame sizes; both policies must produce identical decoded samples.
   - Preserve `is_open`, `read`, `write`, `flush`, and idempotent `close` behavior, with bounded storage and explicit queue-overflow/timeout reporting. Keep optional fast paths optional so existing transports remain compatible.
+  - Pushed checkpoint `023ee2e` to `origin/experiment/composite-webusb`. The probe now uses the bounded adapter for v3 discovery. Tests decoded identical ADC/GPIO samples under fragmented and batched reads, verified overflow byte accounting, and exercised the SDK write deadline. All 318 focused tests and Ruff checks passed.
 
-- [ ] Implement the prototype acquisition and evidence pipeline:
+- [x] Implement the prototype acquisition and evidence pipeline:
   - Drive INFO/capability discovery, CONFIGURE, START, incremental decoding, STATUS, STOP, tail drain, and close through the real SDK v3 session path. Use deterministic high-transition GPIO data, including 8-bit and 16-bit inputs, and at least one combined ADC/GPIO run.
   - Produce versioned JSON containing `evidence_kind=simulation`, source/configuration hashes, seed, settings, frame and logical-sample counts, checksum/sequence errors, declared loss, host queue high-water bytes, I/O calls, and final stopped state. Distinguish observed host processing time from simulated device time.
   - Implement a deliberate slow-consumer case with deterministic overflow handling, so the report visibly distinguishes healthy acquisition from accurately reported loss. Do not silently discard data or count compressed wire bytes as raw sample throughput.
 
-- [ ] Add a visible, dependency-light demo result:
+  - Pushed and verified `621c845` on `origin/experiment/composite-webusb`. All 16 matrix captures matched across transfer policies and reached STOPPED. Both three-frame slow-consumer captures delivered 4,048 GPIO samples and declared the other 8,096 lost. The negative test rejected an omitted loss report. The focused suites passed 858 tests with 6 skipped, and Ruff passed. Evidence from the committed revision is in `Working/acquisition-check/acquisition.json`.
+
+- [x] Add a visible, dependency-light demo result:
   - Have the probe print a concise pass/fail table for each chunking policy and write a standalone HTML report beside its JSON, with a small decoded digital waveform, sample totals, queue occupancy, and error/loss counts. Use plain HTML/SVG and no remote assets.
   - Clearly label every view as simulated and leave hardware USB speed, device CPU load, and physical timing unmeasured. Include the exact reproduction command and source revision.
   - Generate `doc/results/composite-usb-prototype.md` from the same result data using the front-matter convention and links to `[[composite-usb-experiment]]`; make missing/corrupt result fields fail generation instead of inventing values.
 
-- [ ] Write focused prototype tests separately from implementation:
+  - Generated the standalone waveform and policy table in `Working/demo-result/acquisition.html` and the tracked Markdown summary from source `735d66c`. All 18 simulated captures passed. Each slow-consumer case accounted for 8,096 lost GPIO samples. Verified the files against the JSON, passed 120 focused tests and Ruff, and confirmed checkpoint `6a8aae3` on `origin/experiment/composite-webusb`.
+
+- [x] Write focused prototype tests separately from implementation:
   - Add tests beside the existing transport/simulator tests for split/coalesced frames, partial writes, empty reads, bounded overflow, timeouts, repeatable seeded samples, checksum corruption, sequence gaps, STOP tail handling, and repeated close.
   - Add CLI smoke tests asserting the default documented simulated invocation completes without USB, network, credentials, or a browser, creates parseable JSON/HTML, and returns nonzero for unexpected health failures.
   - Assert fragmentation policies yield identical logical samples, simulation reports cannot claim measured USB gains, and the intentional overflow case passes only when loss is correctly accounted for.
 
-- [ ] Run the prototype and fix failures until it is independently reproducible:
+  - Verified test-only checkpoint `a3eed58` on `origin/experiment/composite-webusb`. The CLI produced JSON and a standalone waveform with an empty user environment. Seeded GPIO and ADC digests matched across both transfer policies and on replay. Injected checksum corruption failed the capture, a missing GPIO frame returned CLI status 1, and STOP drained an in-flight ADC frame without loss. All 333 focused tests and Ruff checks passed.
+
+- [x] Run the prototype and fix failures until it is independently reproducible:
   - From the experimental worktree, run the selected environment's Python on `firmware/tools/composite_usb_probe.py --simulate --output <Working/prototype-run>`, using the implemented CLI and explicit v3 simulator persona.
   - Run the newly added tests and existing `daq_api/tests/test_transport_reader.py`, `daq_api/tests/test_simulator_v3.py`, and relevant protocol-v3 parser tests with `python -m pytest`; run `python tools/generate_protocol.py --check` if generator outputs were touched.
   - Verify the generated HTML and JSON using automated structure/content assertions, confirm clean STOP and nonempty decoded waveforms, and rerun once with the same seed to compare deterministic content while excluding timestamps/timing measurements.
+
+  - Ran the default v3 simulation at `a3eed58` and replayed its recorded seed-0 command. Both runs passed all 18 captures, closed the transport, and reached STOPPED with zero pending frames. All four SVG traces matched decoded GPIO samples. The HTML and run plans were byte-identical, and acquisition JSON matched after excluding the creation date, elapsed time, and idle-inclusive read count. Evidence is in `Working/prototype-run` and `Working/prototype-run-first`. The prototype, transport, simulator, codec, parser, and vector suites passed 454 tests and 115 subtests.
 
 - [ ] Complete the validated checkpoint and leave a concrete handoff:
   - Update the generated prototype report with exact commands, validation results, changed paths, and explicit limitations. Keep raw scratch output and the environment under `Working/`; commit only intentional source, tests, configuration, and compact structured evidence.
