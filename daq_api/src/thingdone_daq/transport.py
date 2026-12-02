@@ -33,7 +33,7 @@ class TransportTimeoutError(TransportError):
 
 
 class TransportOpenError(TransportError):
-    """A serial port could not be opened."""
+    """The requested transport could not be opened."""
 
 
 class SerialPortBusyError(TransportOpenError):

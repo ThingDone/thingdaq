@@ -10,6 +10,7 @@ from typing import Protocol, TypeAlias
 from serial.tools import list_ports
 from serial.tools.list_ports_common import ListPortInfo
 
+from . import _usb_contract
 from ._generated import protocol_constants as constants
 from .identity import (
     DeviceIdentitySnapshot,
@@ -211,23 +212,27 @@ def _candidate_sort_key(candidate: SerialPortCandidate) -> tuple[object, ...]:
 def enumerate_candidates(
     *,
     port_enumerator: PortEnumerator | None = None,
+    composite_cdc: bool = False,
 ) -> tuple[SerialPortCandidate, ...]:
     """Return matching Teensy USB Serial metadata without opening any port.
 
-    All ``0x16C0:0x0483`` ports remain plausible because product strings may be
+    Set ``composite_cdc=True`` to enumerate the experimental read-only CDC ports.
+    By default all ``0x16C0:0x0483`` ports remain plausible because product strings may be
     missing or cached by the operating system. Exact ``ThingDAQ`` product
     matches are ordered first, followed by missing and then other product
     strings. No nonmatching VID/PID is returned or opened by :func:`discover`.
     """
 
+    vid, pid = (
+        (_usb_contract.VID, _usb_contract.PID)
+        if composite_cdc
+        else (TEENSY_USB_SERIAL_VID, TEENSY_USB_SERIAL_PID)
+    )
     enumerate_ports = port_enumerator or _default_port_enumerator
     candidates: list[SerialPortCandidate] = []
     seen_paths: set[str] = set()
     for metadata in enumerate_ports():
-        if (
-            metadata.vid != TEENSY_USB_SERIAL_VID
-            or metadata.pid != TEENSY_USB_SERIAL_PID
-        ):
+        if (metadata.vid, metadata.pid) != (vid, pid):
             continue
         port = metadata.device
         if not isinstance(port, str) or not port or port in seen_paths:
@@ -236,8 +241,8 @@ def enumerate_candidates(
         candidates.append(
             SerialPortCandidate(
                 port=port,
-                vid=TEENSY_USB_SERIAL_VID,
-                pid=TEENSY_USB_SERIAL_PID,
+                vid=vid,
+                pid=pid,
                 serial_number=_optional_text(metadata.serial_number),
                 product=_optional_text(metadata.product),
                 manufacturer=_optional_text(metadata.manufacturer),
@@ -332,7 +337,10 @@ def probe_candidate(
     """
 
     selected_timeout = _validate_timeout(timeout)
-    if candidate.vid != TEENSY_USB_SERIAL_VID or candidate.pid != TEENSY_USB_SERIAL_PID:
+    if (candidate.vid, candidate.pid) not in {
+        (TEENSY_USB_SERIAL_VID, TEENSY_USB_SERIAL_PID),
+        (_usb_contract.VID, _usb_contract.PID),
+    }:
         raise DiscoveryProbeError(
             candidate, "candidate VID/PID is not Teensy USB Serial"
         )
@@ -386,10 +394,12 @@ def discover(
     timeout: float = DEFAULT_DISCOVERY_TIMEOUT,
     *,
     port_enumerator: PortEnumerator | None = None,
+    composite_cdc: bool = False,
     transport_factory: DiscoveryTransportFactory | None = None,
 ) -> tuple[DiscoveredDevice, ...]:
     """Return every compatible DAQ found by one fresh metadata/probe scan.
 
+    Set ``composite_cdc=True`` to probe only the read-only composite CDC ports.
     A failed, busy, access-denied, disconnected, or non-DAQ candidate is
     omitted without aborting the remaining scan. Calling ``discover`` again
     performs a fresh enumeration, so no COM/device path is cached as identity.
@@ -397,7 +407,9 @@ def discover(
 
     selected_timeout = _validate_timeout(timeout)
     devices: list[DiscoveredDevice] = []
-    for candidate in enumerate_candidates(port_enumerator=port_enumerator):
+    for candidate in enumerate_candidates(
+        port_enumerator=port_enumerator, composite_cdc=composite_cdc
+    ):
         try:
             device = probe_candidate(
                 candidate,
