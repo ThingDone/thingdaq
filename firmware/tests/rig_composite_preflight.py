@@ -42,7 +42,7 @@ def wait_for_board(serial, build_id, composite, deadline):
                 if (
                     info.protocol_version != 3
                     or info.simulated
-                    or (found.hardware_serial, info.build_id) != (serial, build_id)
+                    or (str(found.hardware_serial), info.build_id) != (serial, build_id)
                 ):
                     raise ValueError(
                         "CDC INFO differs from expected physical board/build"
@@ -54,7 +54,9 @@ def wait_for_board(serial, build_id, composite, deadline):
         time.sleep(min(0.5, remaining))
 
 
-def linux_usb_node(port, sys_tty=Path("/sys/class/tty"), dev_bus=Path("/dev/bus/usb")):
+def linux_usb_node(
+    port, sys_tty=Path("/sys/class/tty"), dev_bus=Path("/dev/bus/usb"), *, binding=False
+):
     """Check the current device node from the verified tty's USB parent, inside the worker."""
     tty = (sys_tty / Path(port.port).name / "device").resolve(strict=True)
     for device in (tty, *tty.parents):
@@ -83,6 +85,22 @@ def linux_usb_node(port, sys_tty=Path("/sys/class/tty"), dev_bus=Path("/dev/bus/
             data.update(read_write=False, error=str(exc))
         else:
             data["read_write"] = True
+        if binding:
+            interface = next(
+                (p for p in (tty, *tty.parents) if (p / "bInterfaceNumber").is_file()),
+                None,
+            )
+            if interface is None:
+                raise FileNotFoundError("CDC interface missing in worker sysfs")
+            driver = interface / "driver"
+            data.update(
+                descriptors_hex=(device / "descriptors").read_bytes().hex(),
+                cdc_interface=int((interface / "bInterfaceNumber").read_text(), 16),
+                cdc_driver=driver.resolve(strict=True).name
+                if driver.is_symlink()
+                else None,
+                boot_id=Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+            )
         return data
     raise FileNotFoundError("USB parent missing in worker sysfs")
 
@@ -123,7 +141,7 @@ def preflight(profile, serial, build_id, wait_seconds):
         found = wait_for_board(serial, build_id, composite, deadline)
         row.update(
             cdc_port=found.port,
-            hardware_serial=found.hardware_serial,
+            hardware_serial=str(found.hardware_serial),
             build_id=found.info.build_id,
         )
         if system == "Linux":

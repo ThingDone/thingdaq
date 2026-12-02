@@ -34,7 +34,7 @@ def board(candidate):
     return NS(
         port=candidate.port,
         candidate=candidate,
-        hardware_serial="12345",
+        hardware_serial=12345,
         info=NS(build_id="build", protocol_version=3, simulated=False),
     )
 
