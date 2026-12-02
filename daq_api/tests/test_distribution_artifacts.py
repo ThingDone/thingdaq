@@ -16,6 +16,7 @@ import zipfile
 from email import policy
 from email.parser import Parser
 from pathlib import Path, PurePosixPath
+from textwrap import dedent
 from typing import ClassVar
 
 from test_documentation_integrity import CURRENT_GUIDES, guide_cli_commands
@@ -341,6 +342,91 @@ class DistributionArtifactTests(unittest.TestCase):
                 )
                 self.assertIn(expected, rendered)
                 self.assertEqual("", completed.stderr)
+
+    def test_installed_wheel_selects_usb_with_and_without_extra(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            cwd = Path(temporary)
+            env = os.environ.copy()
+            env.pop("PYTHONPATH", None)
+            env.update(PYTHONNOUSERSITE="1", PIP_DISABLE_PIP_VERSION_CHECK="1")
+
+            def run(*args: str | Path, success: bool = True) -> str:
+                result = subprocess.run(
+                    args,
+                    cwd=cwd,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    check=False,
+                )
+                self.assertEqual(
+                    success, result.returncode == 0, result.stdout + result.stderr
+                )
+                return result.stdout if success else result.stderr
+
+            venv = cwd / "venv"
+            run(sys.executable, "-I", "-m", "venv", venv)
+            scripts = venv / ("Scripts" if os.name == "nt" else "bin")
+            python = scripts / ("python.exe" if os.name == "nt" else "python")
+            cli = scripts / (
+                "thingdone-daq.exe" if os.name == "nt" else "thingdone-daq"
+            )
+            run(python, "-I", "-m", "pip", "install", self.wheel_path)
+            run(
+                python,
+                "-I",
+                "-c",
+                dedent("""\
+                import sys
+                from importlib.util import find_spec
+                from pathlib import Path
+                import thingdone_daq
+                from thingdone_daq import SerialTransport, ThingDAQ
+                assert Path(thingdone_daq.__file__).is_relative_to(sys.prefix)
+                assert find_spec("usb1") is None
+                with ThingDAQ.simulated(protocol_version=3) as daq:
+                    assert daq.device_info.simulated
+                """),
+            )
+            failure = json.loads(
+                run(cli, "list", "--transport", "usb", "--json", success=False)
+            )
+            self.assertEqual("UsbBindingUnavailable", failure["error"]["type"])
+            diagnostic = json.loads(run(cli, "usb-diagnose", "--fake-libusb", "--json"))
+            self.assertEqual("simulation", diagnostic["evidence_kind"])
+            self.assertEqual(2, diagnostic["claimed_interface"])
+            self.assertTrue(diagnostic["interface_released"])
+
+            run(python, "-I", "-m", "pip", "install", f"{self.wheel_path}[usb]")
+            run(python, "-I", "-m", "pip", "check")
+            run(
+                python,
+                "-I",
+                "-c",
+                dedent("""\
+                import sys
+                from unittest.mock import patch
+                from thingdone_daq import ThingDAQ, V3DeviceState, discover
+                from thingdone_daq.usb_simulator import SimulatedUsbBackend
+                assert "usb1" not in sys.modules
+                import usb1
+                backend = SimulatedUsbBackend()
+                with patch("thingdone_daq.discovery._default_port_enumerator", tuple):
+                    device, = discover(transport="usb", usb_backend=backend)
+                    for generation in (1, 2):
+                        with ThingDAQ.open(device, transport="usb", usb_backend=backend) as daq:
+                            assert daq.transport.generation == generation
+                            assert daq.device_info.simulated
+                            daq.configure()
+                            daq.start()
+                            assert daq.read_block().item_count > 0
+                            assert daq.stop() == V3DeviceState.STOPPED
+                            daq.validate_stream_health(daq.status())
+                        assert not backend.claim.locked()
+                        assert not daq.reader.is_running and not daq.transport._worker.is_alive()
+                """),
+            )
 
     def test_current_v3_guide_commands_execute_from_wheel_without_device_access(
         self,

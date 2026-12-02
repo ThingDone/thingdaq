@@ -7,7 +7,7 @@ from queue import Empty, Queue
 from threading import Event, get_ident
 
 import pytest
-from test_usb_backend import _device, _scan, make_backend
+from test_usb_backend import _device, _reply, _scan, make_backend
 from thingdone_daq import _usb_contract as usb
 from thingdone_daq.transport import (
     ByteTransport,
@@ -246,6 +246,47 @@ def test_close_deadline_keeps_resources_until_all_callbacks_and_wakes_io():
     bus.assert_released()
 
 
+def test_close_wakes_bulk_io_while_keepalive_is_in_flight(monkeypatch):
+    monkeypatch.setattr(usb, "KEEPALIVE_MS", 20)
+    bus = Bus()
+    out_pending, renewing, resume = Event(), Event(), Event()
+
+    def control(_, request, token, interface, length, *, timeout):
+        if request == 0x32:
+            assert token == 8
+            if out_pending.is_set():
+                renewing.set()
+                assert resume.wait(5)
+            return _reply(1, 8)
+        return {0x30: _reply(0, 7), 0x31: _reply(1, 8), 0x33: _reply(2, 8)}[request]
+
+    bus.handle.controlRead.side_effect = control
+    transport = bus.open(
+        in_transfers=1, read_timeout=4, write_timeout=4, close_timeout=3
+    )
+    with ThreadPoolExecutor(3) as pool:
+        try:
+            slot = bus.submitted()
+            reading = pool.submit(transport.read, 1)
+            writing = pool.submit(transport.write, b"command")
+            out = bus.submitted(usb.BULK_OUT)
+            out_pending.set()
+            assert renewing.wait(1)
+            closing = pool.submit(transport.close)
+            for task in (reading, writing):
+                with pytest.raises(TransportClosedError):
+                    task.result(1)
+            assert not closing.done()
+            bus.handle.close.assert_not_called()
+        finally:
+            resume.set()
+            transport.close()
+        closing.result(1)
+    assert slot.cancelled.is_set() and out.cancelled.is_set()
+    assert bus.handle.controlRead.call_args.args[1:3] == (0x33, 8)
+    bus.assert_released()
+
+
 def test_missing_write_callback_is_terminal_and_prevents_suffix_retry():
     bus = Bus()
     transport = bus.open(write_timeout=0.05)
@@ -389,8 +430,6 @@ def test_invalid_out_count_prevents_retry_and_stops_reader():
 
 
 def test_keepalive_with_full_pool_and_stale_generation(monkeypatch):
-    from test_usb_backend import _reply
-
     monkeypatch.setattr(usb, "KEEPALIVE_MS", 30)
     renewed = Event()
     stale = Event()
@@ -429,8 +468,6 @@ def test_keepalive_with_full_pool_and_stale_generation(monkeypatch):
 
 @pytest.mark.parametrize("generation", [8, 7])
 def test_firmware_diagnostics_checked_separately_from_transfer_stats(generation):
-    from test_usb_backend import _reply
-
     bus = Bus()
 
     def control(_, request, token, interface, length, *, timeout):
@@ -528,7 +565,6 @@ def test_public_usb_open_runs_shared_v3_stream_and_requires_configuration(
 def test_cli_vendor_capture_reports_transfer_and_firmware_measurements(
     streaming_bus, monkeypatch, capsys
 ):
-    from test_usb_backend import _reply
     from thingdone_daq.cli import main
 
     def control(_, request, token, interface, length, *, timeout):

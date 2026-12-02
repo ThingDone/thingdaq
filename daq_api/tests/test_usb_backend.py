@@ -444,12 +444,15 @@ def test_composite_cdc_rejects_acquisition_and_context_close_preserves_running_o
         assert owner.status().state.name == "RUNNING"
 
 
-def test_usb_sdk_and_cli_select_vendor_without_serial_fallback(backend, capsys):
+def test_usb_sdk_and_cli_select_vendor_without_serial_fallback(
+    backend, capsys, monkeypatch
+):
     from thingdone_daq import DeviceNotFoundError, ThingDAQ, discover
     from thingdone_daq.cli import CliExitCode, main
 
     device, _, _, _ = _device()
     _scan(backend, device)
+    monkeypatch.setattr("thingdone_daq.discovery._default_port_enumerator", tuple)
     (found,) = discover(transport="usb", usb_backend=backend)
     assert (found.hardware_serial, found.locator) == ("1234", "1-2.6")
     _scan(backend)
@@ -458,7 +461,7 @@ def test_usb_sdk_and_cli_select_vendor_without_serial_fallback(backend, capsys):
         pytest.raises(DeviceNotFoundError),
     ):
         ThingDAQ.open(found, usb_backend=backend)
-    with patch("thingdone_daq.usb_transport._resolve_backend", return_value=backend):
+    with patch("thingdone_daq.usb_transport.import_module", return_value=backend):
         assert main(["list", "--transport", "usb", "--json"]) == CliExitCode.OK
         assert json.loads(capsys.readouterr().out)["candidate_count"] == 0
         assert main(["monitor", "--transport", "usb"]) == CliExitCode.NO_DEVICE
