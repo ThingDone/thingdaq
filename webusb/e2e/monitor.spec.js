@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 
 // Shadow the native API before any application code runs, including auto-start.
@@ -22,12 +22,13 @@ async function stop(page) {
   await expect(page.locator('#state')).toHaveText('Stopped · USB session released');
 }
 
-async function exportRun(page) {
+async function exportRun(page, artifact) {
   const downloaded = page.waitForEvent('download');
   await page.locator('#export').click();
   const download = await downloaded;
   expect(download.suggestedFilename()).toMatch(/^thingdaq-simulation-.*\.json$/);
-  return JSON.parse(await readFile(await download.path(), 'utf8'));
+  if (artifact) await download.saveAs(artifact);
+  return JSON.parse(await readFile(artifact ?? await download.path(), 'utf8'));
 }
 
 async function switchToUSB(page) {
@@ -36,7 +37,7 @@ async function switchToUSB(page) {
   await page.locator('#mode').selectOption('usb');
 }
 
-test('simulated startup wraps the plot and exports all received samples', async ({page}) => {
+test('simulated startup wraps the plot and exports all received samples', async ({page}, testInfo) => {
   await page.goto('/');
   await expect(page.locator('#identity')).toContainText('SIM-V3-0001');
   await expect(page.locator('#state')).toContainText('Capturing · Simulation');
@@ -48,8 +49,9 @@ test('simulated startup wraps the plot and exports all received samples', async 
     return pixels.data.some((value, offset) => offset % 4 === 3 && value > 0);
   });
   expect(hasTrace).toBe(true);
+  await page.screenshot({path: testInfo.outputPath('waveform.png'), fullPage: true});
   await stop(page);
-  const report = await exportRun(page);
+  const report = await exportRun(page, testInfo.outputPath('healthy.json'));
   expect(report).toMatchObject({schema_version: 1, kind: 'composite-usb-acquisition',
     evidence_kind: 'simulation', backend: 'fixture-webusb', passed: true, usb_speed: null});
   expect(report.source_sha256).toMatch(/^[a-f0-9]{64}$/);
@@ -187,3 +189,83 @@ for (const scenario of ['freeze', 'lease-loss']) {
     expect((await exportRun(page)).cases[0].session_generation).toBe(interrupted.session_generation + 1);
   });
 }
+
+test('sustained slow rendering preserves bounds, accounts for dropped batches and reconnects', async ({page}, testInfo) => {
+  test.setTimeout(100_000);
+  // Charge the main thread 45 ms per plot refresh. Leave the fixture producer,
+  // lease timer, transfer promises and acquisition worker on their normal clocks.
+  await page.addInitScript(() => {
+    const clear = CanvasRenderingContext2D.prototype.clearRect;
+    window.slowDraws = 0;
+    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+      if (this.canvas.id === 'wave') {
+        const until = performance.now() + 45;
+        while (performance.now() < until) { /* simulate synchronous drawing work */ }
+        window.slowDraws++;
+      }
+      return clear.apply(this, args);
+    };
+  });
+  await page.goto('/?simulate=slow-consumer');
+  await expect(page.locator('#state')).toContainText('Capturing');
+  await expect(page.locator('#items')).toHaveText(/^[1-9]\d*$/);
+  const cdp = await page.context().newCDPSession(page);
+  const samples = [];
+  for (let i = 0; i < 5; i++) {
+    if (i) await page.waitForTimeout(15_000);
+    await cdp.send('HeapProfiler.collectGarbage');
+    const {usedSize} = await cdp.send('Runtime.getHeapUsage');
+    const sample = await page.evaluate(() => ({
+      atMs: performance.now(), items: Number(document.querySelector('#items').textContent), draws: window.slowDraws,
+    }));
+    samples.push({...sample, retainedPageHeapBytes: usedSize});
+    if (i) {
+      expect(sample.items).toBeGreaterThan(samples[i - 1].items);
+      expect(sample.draws).toBeGreaterThan(samples[i - 1].draws);
+    }
+  }
+  // Allow startup allocations and normal GC variation across the minute.
+  const heaps = samples.map(s => s.retainedPageHeapBytes);
+  expect(Math.max(...heaps) - Math.min(...heaps)).toBeLessThan(4 * 1024 * 1024);
+  await page.locator('#status').click();
+  await expect(page.locator('#snapshot')).toContainText('gpio_items_produced');
+  const stopBegan = performance.now();
+  await stop(page);
+  const stopAndReleaseMs = performance.now() - stopBegan;
+  expect(stopAndReleaseMs).toBeLessThan(2500);
+  const report = await exportRun(page, testInfo.outputPath('slow-consumer.json'));
+  const c = report.cases[0], status = c.firmware_status;
+  expect(report).toMatchObject({evidence_kind: 'simulation', passed: false});
+  expect(c).toMatchObject({scenario: 'slow-consumer', final_state: 'STOPPED', transport_closed: true,
+    error: null, checksum_errors: 0, parser_errors: 0, waveform_samples_high_water: 128,
+    transfer_depth: 4, transfer_bytes: 16384, in_requests_high_water: 4, host_queue_capacity_bytes: 65536,
+    block_queue_capacity: 4});
+  expect(c.block_queue_high_water).toBeGreaterThan(0);
+  expect(c.block_queue_high_water).toBeLessThanOrEqual(c.block_queue_capacity);
+  expect(c.host_queue_high_water_bytes).toBeGreaterThan(0);
+  expect(c.host_queue_high_water_bytes).toBeLessThanOrEqual(c.host_queue_capacity_bytes);
+  const received = BigInt(c.received_items), missing = BigInt(c.missing_items);
+  expect(received).toBeGreaterThan(0n);
+  expect(missing).toBe(2n * received); // The fixture discards two out of three batches.
+  expect(missing).toBe(BigInt(status.gpio_items_dropped) + BigInt(status.adc_items_dropped));
+  expect(received + missing).toBe(BigInt(status.gpio_items_produced) + BigInt(status.adc_items_produced));
+  expect(BigInt(c.sequence_errors)).toBe(2n * (received / 6n - 1n)); // One gap per stream after the first batch.
+  for (const [id, expected] of Object.entries({items: c.received_items, loss: c.missing_items,
+    sequences: c.sequence_errors, checksums: c.checksum_errors, readPeak: c.in_requests_high_water,
+    queuePeak: c.host_queue_high_water_bytes + ' / ' + c.block_queue_high_water})) {
+    await expect(page.locator('#' + id)).toHaveText(String(expected));
+  }
+
+  await page.locator('#connect').click();
+  await expect(page.locator('#state')).toHaveText('Connected');
+  await page.locator('#start').click();
+  await expect(page.locator('#items')).toHaveText(/^[1-9]\d*$/);
+  await stop(page);
+  const next = (await exportRun(page)).cases[0];
+  expect(next).toMatchObject({session_generation: c.session_generation + 1, final_state: 'STOPPED',
+    transport_closed: true});
+  expect(BigInt(next.received_items)).toBeLessThan(received);
+  await writeFile(testInfo.outputPath('observations.json'), JSON.stringify({
+    samples, stopAndReleaseMs, reconnectGeneration: next.session_generation, reconnectItems: next.received_items,
+  }, null, 2) + '\n');
+});

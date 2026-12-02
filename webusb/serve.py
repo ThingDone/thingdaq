@@ -66,4 +66,6 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
-    ThreadingHTTPServer(("127.0.0.1", parser.parse_args().port), Handler).serve_forever()
+    ThreadingHTTPServer(
+        ("127.0.0.1", parser.parse_args().port), Handler
+    ).serve_forever()
