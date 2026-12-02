@@ -239,8 +239,9 @@ class DistributionArtifactTests(unittest.TestCase):
                     [item for item in requirements if "extra ==" not in item],
                 )
                 self.assertEqual(
-                    {"dev", "numpy"}, set(metadata.get_all("Provides-Extra"))
+                    {"dev", "numpy", "usb"}, set(metadata.get_all("Provides-Extra"))
                 )
+                self.assertIn('libusb1<3.5,>=3.4; extra == "usb"', requirements)
                 self.assertIsNone(metadata.get("License"))
                 self.assertEqual("MIT", metadata.get("License-Expression"))
 
@@ -276,6 +277,13 @@ class DistributionArtifactTests(unittest.TestCase):
             )
         )
         cases = (
+            (
+                (
+                    "import sys; from thingdone_daq import _usb_contract, usb_transport; "
+                    "assert 'usb1' not in sys.modules; print(hex(_usb_contract.PID))"
+                ),
+                "0x4f2",
+            ),
             (
                 (
                     "import runpy; "
