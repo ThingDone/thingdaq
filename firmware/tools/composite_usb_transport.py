@@ -50,6 +50,7 @@ class SimulatedBulkTransport:
         self._queue = bytearray()
         self._lock = Lock()
         self.read_calls = 0
+        self.scheduled_read_calls = 0
         self.write_calls = 0
         self.high_water_bytes = 0
         self.overflow_transfers = 0
@@ -66,6 +67,12 @@ class SimulatedBulkTransport:
 
     def request_stream_frame(self) -> None:
         self._wire.request_stream_frame()
+
+    def grant_burst(self, frames: int) -> None:
+        """Release all producer credits before the reader can drain this burst."""
+        with self._lock:
+            for _ in range(frames):
+                self.request_stream_frame()
 
     def write(self, data: BytesLike) -> int:
         """Return partial progress immediately. The SDK owns the request deadline."""
@@ -98,6 +105,7 @@ class SimulatedBulkTransport:
             # Idle SDK polling must not advance the deterministic chunk schedule.
             if not self._queue and not self._receive(1):
                 return b""
+            self.scheduled_read_calls += 1
             limit = min(size, next(self._reads), self._capacity)
             while len(self._queue) < limit:
                 if not self._receive(limit - len(self._queue)):

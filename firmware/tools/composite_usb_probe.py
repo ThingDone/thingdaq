@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Resolve the composite USB acquisition plan against the offline v3 persona."""
+"""Capture protocol-v3 simulation evidence for the composite USB experiment."""
 
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
 from itertools import product
 from pathlib import Path
@@ -16,8 +17,11 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from firmware.tools import build_firmware
 from firmware.tools import experiment_evidence as evidence
+from firmware.tools.composite_usb_capture import capture
 from firmware.tools.composite_usb_transport import (
+    BATCHED,
     PACKET_FRAGMENTED,
     SimulatedBulkTransport,
 )
@@ -90,6 +94,63 @@ def make_plan(
     }
 
 
+def run_acquisition(plan: dict, config: dict) -> dict:
+    runs = []
+    slow_case = next(
+        case
+        for case in plan["cases"]
+        if case["streams"] == "digital-only" and case["gpio_policy"] == "RAW"
+    )
+    scenarios = [(case, False) for case in plan["cases"]]
+    scenarios.append((slow_case, True))
+    for case, slow in scenarios:
+        pair = []
+        for name, policy in (
+            ("packet-fragmented", PACKET_FRAGMENTED),
+            ("batched", BATCHED),
+        ):
+            result = capture(
+                case,
+                policy=policy,
+                frame_count=3 if slow else plan["frame_count"],
+                capacity=plan["queue_capacity_bytes"],
+                limits=config["simulation"],
+                slow=slow,
+            )
+            result["chunk_policy"] = name
+            pair.append(result)
+        if any(pair[0][s] != pair[1][s] for s in ("adc", "gpio")):
+            for result in pair:
+                result["errors"].append(
+                    "chunk policies disagree on logical samples or stream counters"
+                )
+                result["passed"] = False
+        runs.extend(pair)
+    commit = subprocess.check_output(
+        ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
+    ).strip()
+    return {
+        "schema_version": 1,
+        "kind": "composite-usb-acquisition",
+        "evidence_kind": plan["evidence_kind"],
+        "source_commit": commit,
+        "source_sha256": build_firmware.source_fingerprint(
+            [
+                *Path(__file__).parent.glob("composite_usb_*.py"),
+                *(ROOT / "daq_api/src/thingdone_daq").rglob("*.py"),
+                Path(evidence.__file__),
+                Path(build_firmware.__file__),
+            ]
+        ),
+        "configuration_sha256": evidence.sha256_file(CONFIG),
+        "baseline_commit": plan["baseline_commit"],
+        "simulator_build_id": plan["simulator_build_id"],
+        "seed": plan["seed"],
+        "cases": runs,
+        "passed": all(run["passed"] for run in runs),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -123,13 +184,15 @@ def main(argv: list[str] | None = None) -> int:
     if frames <= 0 or capacity <= 0:
         parser.error("--frame-count and --queue-capacity must be positive")
     plan = make_plan(config, seed=seed, frame_count=frames, queue_capacity=capacity)
-    args.output.mkdir(parents=True, exist_ok=True)
     path = args.output / "run-plan.json"
-    path.write_text(evidence.canonical_json_text(plan), encoding="utf-8")
+    evidence.atomic_write_text(path, evidence.canonical_json_text(plan))
+    report = run_acquisition(plan, config)
+    result_path = args.output / "acquisition.json"
+    evidence.atomic_write_text(result_path, evidence.canonical_json_text(report))
     print(
-        f"Simulation preflight verified {len(plan['cases'])} v3 configurations. Plan in {path}"
+        f"Simulation captured {len(report['cases'])} cases. Evidence in {result_path}"
     )
-    return 0
+    return 0 if report["passed"] else 1
 
 
 if __name__ == "__main__":

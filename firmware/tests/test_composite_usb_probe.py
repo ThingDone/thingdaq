@@ -21,6 +21,27 @@ def test_simulation_plan_resolves_matrix_without_external_io(tmp_path, monkeypat
     monkeypatch.setattr(serial, "Serial", forbidden)
     args = ["--simulate", "--output", str(tmp_path)]
     assert probe.main(args) == 0
+    report = json.loads((tmp_path / "acquisition.json").read_text())
+    assert report["passed"] and report["evidence_kind"] == "simulation"
+    assert len(report["cases"]) == 18
+    for run in report["cases"]:
+        assert run["passed"] and run["transport_closed"]
+        assert run["final_state"] == "STOPPED" and run["pending_device_frames"] == 0
+        assert run["checksum_errors"] == run["sequence_errors"] == 0
+        gpio = run["gpio"]
+        if run["scenario"] == "slow-consumer":
+            assert gpio["declared_lost_frames"] == gpio["queue_dropped_frames"] == 2
+            assert gpio["declared_lost_items"] == gpio["queue_dropped_items"] == 8096
+            assert gpio["delivered_items"] == 4048
+        else:
+            assert gpio["declared_lost_items"] == 0
+            assert gpio["delivered_items"] == gpio["produced_items"]
+            assert run["adc"]["delivered_frames"] == (
+                16 if run["streams"] == "combined" else 0
+            )
+        waveform = run["waveform_samples"]
+        assert len(waveform) == 32
+        assert waveform[0] ^ waveform[1] == (1 << run["gpio_width_bits"]) - 1
     path = tmp_path / "run-plan.json"
     plan = json.loads(path.read_text())
     assert plan["evidence_kind"] == "simulation"
@@ -78,3 +99,30 @@ def test_invalid_invocation_fails_before_output(tmp_path, flags):
         probe.main(["--output", str(tmp_path), *flags])
     assert error.value.code == 2
     assert not (tmp_path / "run-plan.json").exists()
+
+
+def test_slow_consumer_rejects_missing_loss_declaration(monkeypatch):
+    from thingdone_daq import HostQueueLoss, ThingDAQ
+
+    config = probe.evidence.load_json_object(probe.CONFIG)
+    plan = probe.make_plan(config, seed=0, frame_count=3, queue_capacity=512)
+    case = next(case for case in plan["cases"] if case["streams"] == "digital-only")
+    original_blocks = ThingDAQ.blocks
+
+    def omit_loss(daq, count):
+        for item in original_blocks(daq, count):
+            if not isinstance(item, HostQueueLoss):
+                yield item
+
+    monkeypatch.setattr(ThingDAQ, "blocks", omit_loss)
+    run = probe.capture(
+        case,
+        policy=probe.BATCHED,
+        frame_count=3,
+        capacity=512,
+        limits=config["simulation"],
+        slow=True,
+    )
+    assert not run["passed"] and "gpio loss accounting mismatch" in run["errors"]
+    assert run["gpio"]["queue_dropped_frames"] == 2
+    assert run["gpio"]["declared_lost_frames"] == 0

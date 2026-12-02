@@ -326,6 +326,17 @@ class SimulatedV3Device:
         self._last_stream_index = 0
         self._last_item_count = 0
 
+    def _gpio_payload(self, first: int, count: int, sequence: int) -> bytes:
+        """Supply logical samples before applying the negotiated wire encoding."""
+        pattern = (
+            SyntheticGPIOPattern.ALL_ZERO
+            if sequence % 2 == 0
+            else SyntheticGPIOPattern.HIGH_TRANSITION
+        )
+        return synthetic_gpio_payload(
+            first, count, aux_bank_mode=self.settings.aux_bank_mode, pattern=pattern
+        )
+
     def next_data_frame(self) -> bytes | None:
         if self._state != c.DeviceState.RUNNING or self._pending_data:
             return None
@@ -348,14 +359,7 @@ class SimulatedV3Device:
             kind = c.FrameKind.ADC_DATA
         else:
             count = c.MAX_LOGICAL_PAYLOAD_BYTES // (settings.gpio_width_bits // 8)
-            pattern = (
-                SyntheticGPIOPattern.ALL_ZERO
-                if sequence % 2 == 0
-                else SyntheticGPIOPattern.HIGH_TRANSITION
-            )
-            raw = synthetic_gpio_payload(
-                first, count, aux_bank_mode=settings.aux_bank_mode, pattern=pattern
-            )
+            raw = self._gpio_payload(first, count, sequence)
             samples = (
                 tuple(raw)
                 if settings.gpio_width_bits == 8
