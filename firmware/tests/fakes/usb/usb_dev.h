@@ -8,7 +8,6 @@ struct alignas(32) transfer_t {
 };
 using UsbCallback = void (*)(transfer_t *);
 #define FLASHMEM
-#define DMAMEM
 #define USB_ENDPTCTRL_TXS (1U << 16)
 #define USB_ENDPTCTRL_RXS 1U
 inline unsigned USB1_ENDPTFLUSH, USB1_ENDPTPRIME, USB1_ENDPTSTATUS;

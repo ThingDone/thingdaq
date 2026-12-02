@@ -3,3 +3,4 @@
 #include <imxrt.h>
 
 #define FLASHMEM
+#define DMAMEM

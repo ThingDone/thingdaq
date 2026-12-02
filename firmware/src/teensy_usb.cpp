@@ -109,6 +109,19 @@ class UsbIrqGuard final {
   const bool was_enabled_;
 };
 
+#if defined(USB_THINGDAQ_COMPOSITE)
+// Time the foreground EP5 I/O visit while USB1 is masked. Higher-priority
+// acquisition IRQs still run. Read and accumulate before restoring USB1.
+std::uint64_t vendor_io_cycles;
+class TimedVendorIo {
+ public:
+  ~TimedVendorIo() { vendor_io_cycles += ARM_DWT_CYCCNT - started_; }
+
+ private:
+  UsbIrqGuard guard_;
+  const std::uint32_t started_ = ARM_DWT_CYCCNT;
+};
+#endif
 }  // namespace
 
 #if defined(USB_THINGDAQ_COMPOSITE)
@@ -184,6 +197,13 @@ THINGDAQ_CDC_CODE IoCount TeensyCdcByteStream::write(const std::uint8_t *source,
 }
 
 #if defined(USB_THINGDAQ_COMPOSITE)
+FLASHMEM std::uint64_t vendor::bulkIoCycles() { return vendor_io_cycles; }
+
+FLASHMEM void vendor::publishRunProgress(std::uint32_t run_id, const stats::Snapshot &snapshot) {
+  UsbIrqGuard guard;
+  storeRunProgress(run_id, snapshot);
+}
+
 FLASHMEM bool TeensyVendorByteStream::recoveryPending() {
   UsbIrqGuard guard;
   return vendor::recoveryPending();
@@ -200,22 +220,22 @@ FLASHMEM bool TeensyVendorByteStream::sessionOpen() const {
 }
 
 FLASHMEM IoCount TeensyVendorByteStream::available() {
-  UsbIrqGuard guard;
+  TimedVendorIo visit;
   return static_cast<IoCount>(vendor::available());
 }
 
 FLASHMEM IoCount TeensyVendorByteStream::read(std::uint8_t *destination, std::size_t size) {
-  UsbIrqGuard guard;
+  TimedVendorIo visit;
   return static_cast<IoCount>(vendor::read(destination, size));
 }
 
 FLASHMEM IoCount TeensyVendorByteStream::availableForWrite() {
-  UsbIrqGuard guard;
+  TimedVendorIo visit;
   return static_cast<IoCount>(vendor::capacity());
 }
 
 FLASHMEM IoCount TeensyVendorByteStream::write(const std::uint8_t *source, std::size_t size) {
-  UsbIrqGuard guard;
+  TimedVendorIo visit;
   return static_cast<IoCount>(vendor::write(source, size));
 }
 #endif

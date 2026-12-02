@@ -55,7 +55,8 @@ void thingdaq_vendor_bus_event(unsigned reason) { last_bus_event = reason; }
 unsigned thingdaq_vendor_request(unsigned code, unsigned token, unsigned length, void *data)
 {
 	++vendor_calls;
-	if (code != 0x30 || token != 0 || length != 8) return 0;
+	if (!(code == 0x30 && token == 0 && length == 8) &&
+	    !(code == 0x35 && token == 1 && length == 168)) return 0;
 	memset(data, 0x5A, length);
 	return length;
 }
@@ -140,6 +141,10 @@ int main(void)
 	assert(vendor_calls == 0);
 	request(0x30C1, 0, 2, 8);
 	assert(vendor_calls == 1 && flushed == 8 && lengths[0] == 8);
+	expect_stall(0x35C1, 1, 1, 168);
+	expect_stall(0x35C1, 2, 2, 168);
+	request(0x35C1, 1, 2, 168);
+	assert(prime_count == 2 && flushed == 168 && lengths[0] == 168);
 	expect_stall(0x31C1, 2, 2, 8);
 	flush_stuck = 1;
 	expect_stall(0x0900, 1, 0, 0);

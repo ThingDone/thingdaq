@@ -30,6 +30,21 @@ unsigned rx_length[kSlots], tx_length[kSlots];
 bool rx_ready[kSlots], active, flushing;
 EndReason reason;
 std::uint32_t unconfirmed;
+BulkProgress progress{};
+
+void retireTx(unsigned slot, bool completed) {
+  const auto count = tx_length[slot];
+  if (completed) {
+    progress.completed_bytes += count;
+    ++progress.completed_transfers;
+  } else {
+    progress.unconfirmed_bytes += count;
+    unconfirmed += count;
+  }
+  progress.pending_bytes = static_cast<std::uint16_t>(progress.pending_bytes - count);
+  --progress.pending_transfers;
+  tx_length[slot] = 0;
+}
 
 FLASHMEM void postRx(unsigned slot) {
   rx_ready[slot] = false;
@@ -50,6 +65,9 @@ FLASHMEM void received(transfer_t *td) {
   arm_dcache_delete(rx_data[slot], packet_size);
   rx_length[slot] = packet_size - left;
   rx_ready[slot] = true;
+  static_assert(kSlots == 2);
+  const std::uint8_t ready = rx_ready[1U - slot] ? 2 : 1;
+  progress.peak_ready_rx = std::max(progress.peak_ready_rx, ready);
 }
 
 FLASHMEM void transmitted(transfer_t *td) {
@@ -60,7 +78,7 @@ FLASHMEM void transmitted(transfer_t *td) {
     cancelBulk(EndReason::kTransferError);
     return;
   }
-  tx_length[slot] = 0;
+  retireTx(slot, true);
 }
 
 void advanceRx() {
@@ -70,6 +88,7 @@ void advanceRx() {
 }
 }  // namespace
 
+FLASHMEM const BulkProgress &bulkProgress() { return progress; }
 FLASHMEM bool bulkActive() { return active; }
 FLASHMEM EndReason endReason() { return reason; }
 FLASHMEM std::uint32_t unconfirmedTxBytes() { return unconfirmed; }
@@ -93,9 +112,8 @@ FLASHMEM bool finishCancel() {
   for (unsigned i = 0; i < kSlots; ++i) {
     // A retired dTD can beat its IRQ. A flushed active dTD cannot prove
     // how many bytes reached the host, so count the entire unconfirmed write.
-    if (tx_length[i] && (tx_td[i].status & (kDtdActive | kDtdErrors | 0x7FFF0000U)))
-      unconfirmed += tx_length[i];
-    tx_length[i] = 0;
+    if (tx_length[i])
+      retireTx(i, !(tx_td[i].status & (kDtdActive | kDtdErrors | 0x7FFF0000U)));
   }
   // Detach both stale software lists before a delayed interrupt can visit them.
   usb_config_rx(kEndpoint, packet_size, 0, nullptr);
@@ -140,17 +158,28 @@ FLASHMEM std::size_t read(std::uint8_t *destination, std::size_t size) {
 }
 
 FLASHMEM std::size_t capacity() {
-  return active && !tx_length[tx_head] ? kTxSize : 0;
+  if (!active) return 0;
+  if (!tx_length[tx_head]) return kTxSize;
+  ++progress.busy_observations;
+  return 0;
 }
 
 FLASHMEM std::size_t write(const std::uint8_t *source, std::size_t size) {
+  if (!source || !size) return 0;
   const auto count = static_cast<unsigned>(std::min(size, capacity()));
-  if (!source || !count) return 0;
+  if (!count) return 0;
   const unsigned slot = tx_head;
   std::memcpy(tx_data[slot], source, count);
   arm_dcache_flush_delete(tx_data[slot], count);
   usb_prepare_transfer(&tx_td[slot], tx_data[slot], count, slot);
   tx_length[slot] = count;
+  progress.accepted_bytes += count;
+  ++progress.accepted_transfers;
+  if (count < size) ++progress.short_writes;
+  progress.pending_bytes = static_cast<std::uint16_t>(progress.pending_bytes + count);
+  ++progress.pending_transfers;
+  progress.peak_pending_bytes = std::max(progress.peak_pending_bytes, progress.pending_bytes);
+  progress.peak_pending_transfers = std::max(progress.peak_pending_transfers, progress.pending_transfers);
   usb_transmit(kEndpoint, &tx_td[slot]);
   tx_head = (slot + 1) % kSlots;
   return count;

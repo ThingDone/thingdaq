@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+namespace thingdaq::stats { struct Snapshot; }
+
 namespace thingdaq::usb {
 // Fixed little-endian layout in the experiment's previous-session reply.
 struct SessionRunSummary {
@@ -16,7 +18,10 @@ struct SessionRunSummary {
 };
 
 namespace vendor {
+// Latch the same run projection used by GET_STATUS and final session accounting.
+void publishRunProgress(std::uint32_t run_id, const stats::Snapshot &snapshot);
 // Foreground callers mask USB1 while accessing the EP0-owned state.
+void storeRunProgress(std::uint32_t run_id, const stats::Snapshot &snapshot);
 bool recoveryPending();
 void finishRecovery(const SessionRunSummary &summary);
 }  // namespace vendor

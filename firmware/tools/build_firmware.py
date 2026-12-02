@@ -1551,6 +1551,80 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def composite_diagnostic_budget(
+    symbols: dict[str, tuple[int, int, str]], build: Path
+) -> dict[str, Any]:
+    """Gate telemetry storage and compiled USB IRQ frames on the pinned target."""
+    vendor = "thingdaq::usb::vendor::(anonymous namespace)::"
+    allocations = {}
+    for name, size, region, alignment in (
+        (vendor + "progress", 64, "DTCM", 8),
+        (vendor + "run_progress", 80, "OCRAM", 8),
+        ("thingdaq_usb_irq_cycles", 8, "DTCM", 8),
+        ("thingdaq::usb::(anonymous namespace)::vendor_io_cycles", 8, "DTCM", 8),
+        (vendor + "rx_td", 64, "DTCM", 32),
+        (vendor + "tx_td", 64, "DTCM", 32),
+        (vendor + "rx_data", 1024, "OCRAM", 32),
+        (vendor + "tx_data", 2048, "OCRAM", 32),
+    ):
+        address, actual, kind = symbols.get(name, (0, 0, ""))
+        start, end = (
+            (DTCM_START, DTCM_END) if region == "DTCM" else (OCRAM_START, OCRAM_END)
+        )
+        if (
+            actual != size
+            or kind.lower() != "b"
+            or address % alignment
+            or not start <= address <= end - size
+        ):
+            raise BuildError(f"unexpected composite diagnostic allocation for {name}")
+        allocations[name] = {"address": address, "bytes": size, "region": region}
+
+    # GCC folds endpoint0_setup and usb_service_interrupt into usb_isr on the
+    # pinned build. Charge those frames too if emitted out of line.
+    frames = {}
+    required = {"usb_isr", "thingdaq_vendor_request", "bulkProgress", "bulkIoCycles"}
+    tracked = required | {
+        "endpoint0_setup",
+        "usb_service_interrupt",
+        "expire",
+        "state",
+        "bulkActive",
+        "cancelBulk",
+    }
+    for unit in (
+        "core/usb.c.su",
+        "sketch/src/teensy_usb.cpp.su",
+        "sketch/src/vendor_session.cpp.su",
+        "sketch/src/vendor_bulk.cpp.su",
+    ):
+        for row in (build / unit).read_text().splitlines():
+            location, size_text, kind = row.split("\t")
+            signature = location.split(":", 3)[-1]
+            name = signature.split("(")[0].rsplit("::", 1)[-1].split(".")[0]
+            if name not in tracked:
+                continue
+            if kind != "static":
+                raise BuildError(f"unbounded USB diagnostic IRQ stack frame: {name}")
+            frames[name] = max(frames.get(name, 0), int(size_text))
+    if required - frames.keys():
+        raise BuildError("missing USB diagnostic IRQ stack frames")
+    # Conservative sum on the diagnostic request branch. Allow 108 bytes for
+    # an aligned extended Cortex-M exception frame and 32 for the pinned
+    # memcpy/memset assembly leaves. Higher-priority nested IRQs share MSP.
+    stack_bytes = 108 + 32 + sum(frames.values())
+    if stack_bytes > 256:
+        raise BuildError(
+            f"USB diagnostic IRQ stack budget exceeded: {stack_bytes} > 256"
+        )
+    return {
+        "allocations": allocations,
+        "diagnostic_irq_frames": frames,
+        "diagnostic_irq_budget_bytes": 256,
+        "diagnostic_irq_estimate_bytes": stack_bytes,
+    }
+
+
 def staged_compile_definitions(
     workspace: Path, profile: StagedUsbProfile
 ) -> dict[str, list[str]]:
@@ -1685,7 +1759,9 @@ def build(
     (output_directory / LINKER_MAP_NAME).unlink(missing_ok=True)
     compiler_flags = properties["build.flags.defs"]
     if profile and profile.session_lease_ms is not None:
-        compiler_flags += f" -DTHINGDAQ_VENDOR_LEASE_MS={profile.session_lease_ms}"
+        compiler_flags += (
+            f" -fstack-usage -DTHINGDAQ_VENDOR_LEASE_MS={profile.session_lease_ms}"
+        )
     if workspace is not None and profile is not None:
         # Keep DWARF paths stable across private build roots and source checkouts.
         for path, prefix in ((REPOSITORY_ROOT, "/thingdaq"), (workspace, "/arduino")):
@@ -1863,6 +1939,10 @@ def build(
             "ep0_dma_buffer": {"address": address, "bytes": size},
             "hardware_enumeration": "unverified",
         }
+        if profile.name == "composite":
+            manifest["usb_profile"]["diagnostic_budget"] = composite_diagnostic_budget(
+                symbols, workspace / "build"
+            )
     manifest_path = output_directory / MANIFEST_NAME
     manifest_path.write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"

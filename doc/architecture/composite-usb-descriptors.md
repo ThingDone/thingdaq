@@ -88,3 +88,32 @@ With DTR asserted, CDC accepts v3 INFO, GET_CAPABILITIES, GET_SETTINGS and GET_S
 Each CDC visit reads up to 64 bytes, dispatches at most one request and writes up to 64 bytes. A pending response backpressures CDC parsing. The parser, response slot and 16-entry request-ID window belong to the CDC session. A DTR transition retires the CDC endpoints and invalidates partial requests and replies, including when a close and reopen occur between foreground visits.
 
 Composite CDC uses three 2,048-byte TX pages. The fourth Serial TX page funds the CPU-owned CDC query buffers in OCRAM. The linked build checks the profile-specific TX allocation and both memory headroom floors. The vendor packet pool retains all 200 frames.
+
+## Transport and pressure counters
+
+Read interface 2 with `bmRequestType=0xC1`, `bRequest=0x35`, `wValue=1` and `wLength=168`. Other versions or lengths stall. This read works in open, closing and closed states while configured. It leaves the lease and counters untouched. All multibyte fields are little-endian.
+
+| Byte offsets | Type | Fields in order |
+|---|---|---|
+| 0, 1 | u8 | Diagnostic version, session state |
+| 2, 4 | u16 | Last opened generation, last finalized generation (boot counts of open and finalized sessions) |
+| 6, 7 | u8 | Last finalized close reason, run snapshot valid |
+| 8 | u64 | Elapsed DWT cycles inside completed USB1 interrupt visits since boot, including CDC and higher-priority preemption |
+| 16, 24, 32 | u64 | EP5 IN bytes accepted, confirmed complete, retired with uncertain delivery |
+| 40, 48 | u64 | EP5 IN dTDs submitted, confirmed complete |
+| 56, 64 | u64 | Positive partial EP5 writes, active endpoint capacity checks that found the next IN slot busy |
+| 72, 74 | u16 | Current and peak pending IN bytes |
+| 76–79 | u8 | Current and peak pending IN dTDs, peak completed OUT dTDs awaiting consumption (includes ZLPs), reserved zero |
+| 80, 84 | u32 | Sampled run ID, statistics generation |
+| 88, 96 | u64 | ADC pairs and GPIO sample instants captured by physical DMA |
+| 104, 112 | u64 | ADC pairs and GPIO samples promoted to the transmit queue |
+| 120, 128 | u64 | ADC pairs and GPIO samples in frames fully accepted by the byte stream |
+| 136 | u64 | Packet frames evicted under pressure |
+| 144, 148, 152, 156 | u32 | ADC and logical GPIO DMA ready high-water marks, peak packet buffers owned, packet pool exhaustions |
+| 160 | u64 | Foreground EP5 available/read/capacity/write DWT cycles since boot, including preempting acquisition IRQs |
+
+Read v3 GET_STATUS on either channel to refresh the run fields before reading EP0. Session teardown also publishes a final sample. Before the first publication the validity byte and run fields read zero. Match the run ID and statistics generation when comparing samples across START or RESET_STATS. The run projection uses the same counters as the Serial profile. USB counters and peaks span all generations since boot. Difference totals between two reads to measure an interval.
+
+The endpoint totals include bulk control replies and data. At each read, accepted bytes equal completed plus pending plus uncertain bytes. A clean dTD that retired before its callback counts once. A flushed dTD with ambiguous progress contributes its whole write to uncertain bytes. The host measures its own received byte count and counts logical samples after v3 checksum and sequence validation. Read STOP-tail and declared losses through STATUS and the previous-session reply.
+
+The pinned composite build adds a 64-byte endpoint counter block, two 8-byte cycle accumulators and an 80-byte CPU-only run snapshot in OCRAM. The EP0 reply reuses the existing 256-byte descriptor buffer. Compared with the preceding CDC query build, linked RAM1 usage grew by 64 bytes and aligned RAM2 usage by 96 bytes. Both profiles retain all 200 packet frames. The build manifest records symbol sizes, placement and the compiler stack frames for the diagnostic IRQ path. Its 256-byte limit includes an extended exception frame with alignment and a 32-byte allowance for the pinned copy/zero routines. The runtime MSP canary covers nesting and foreground stack occupancy during hardware qualification.

@@ -97,6 +97,9 @@ void FirmwareRuntime::populateQueryReadiness(const protocol::Request& request,
                packet.sources[1].encoded_bytes_transmitted);
   }
   const auto health = control_.statistics().snapshot();
+#if defined(USB_THINGDAQ_COMPOSITE)
+  usb::vendor::publishRunProgress(control_.runId(), health);
+#endif
 #define V3_DIAGNOSTIC(Name, value) \
     diagnostic(protocol_v3::kStatusResponse##Name##Offset, value)
   V3_DIAGNOSTIC(ParserErrors, health.parser_errors);
@@ -432,6 +435,9 @@ bool FirmwareRuntime::endAcquisitionSession(usb::SessionRunSummary &summary, Loo
   control_.endHostSession();
   publishPacketStatistics();
   const auto final = control_.statistics().snapshot();
+#if defined(USB_THINGDAQ_COMPOSITE)
+  usb::vendor::publishRunProgress(control_.runId(), final);
+#endif
   summary = {control_.runId(), 0, final.data_path.adc.items_transmitted,
              final.data_path.gpio.items_transmitted, final.adc_items_dropped,
              final.gpio_items_dropped, final.adc_capture.stop_discarded_pairs,

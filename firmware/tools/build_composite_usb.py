@@ -22,8 +22,9 @@ PATCHES = (
 )
 # build_firmware.source_fingerprint over boards.txt, platform.txt and cores/teensy4.
 UPSTREAM_SHA256 = "36a34f2bc489ed39eafee2e760191ada53fc69e522b28dff8a6eb1aa2008d29e"
-PATCHED_SHA256 = "77b72e2cbd197ff62b8473deec2bb6d6244ad9268af731da7599bc45bdb2367f"
+PATCHED_SHA256 = "35d821d6f892d3763196d7b5b08e3aea0ebc6b789f448a2331b64ada2993034d"
 PATCH_HASHES = {
+    "0006-thingdaq-diagnostics.patch": "54512412b01c823eb70f69710b56ebbe635b1342f2b6c8dd5e88478af6ae5073",
     "0005-thingdaq-cdc-queries.patch": "a8ffbfc1fc444f3be0f499dff3f6cbcee6e04097d077adb4669e1b3eb6bb74ea",
     "0004-thingdaq-session.patch": "b9ba2e0d0fba3e6c57016c96b8fb8c48e8dc149fd1ff0d842f6b42d1b500a61a",
     "0003-thingdaq-bulk.patch": "4db03f6e24eaca72b6cd25b86d1c570360a983e2d440138391591defd8dba0d0",

@@ -291,3 +291,48 @@ def test_adapter_pid_assertion_follows_selected_profile(
     assert (result.returncode == 0) == accepted, result.stderr
     if not accepted:
         assert "PID changed" in result.stderr
+
+
+def test_composite_diagnostic_memory_and_irq_gates(tmp_path):
+    base = builder.base
+    vendor = "thingdaq::usb::vendor::(anonymous namespace)::"
+    symbols = {
+        vendor + "progress": (base.DTCM_START, 64, "b"),
+        vendor + "run_progress": (base.OCRAM_START, 80, "b"),
+        "thingdaq_usb_irq_cycles": (base.DTCM_START + 64, 8, "B"),
+        "thingdaq::usb::(anonymous namespace)::vendor_io_cycles": (
+            base.DTCM_START + 72,
+            8,
+            "b",
+        ),
+        vendor + "rx_td": (base.DTCM_START + 96, 64, "b"),
+        vendor + "tx_td": (base.DTCM_START + 160, 64, "b"),
+        vendor + "rx_data": (base.OCRAM_START + 96, 1024, "b"),
+        vendor + "tx_data": (base.OCRAM_START + 1120, 2048, "b"),
+    }
+    (tmp_path / "core").mkdir()
+    (tmp_path / "sketch/src").mkdir(parents=True)
+    (tmp_path / "sketch/src/vendor_bulk.cpp.su").write_text(
+        "bulk.cpp:10:5:const BulkProgress& vendor::bulkProgress()\t0\tstatic\n"
+    )
+    (tmp_path / "sketch/src/vendor_session.cpp.su").write_text(
+        "session.cpp:10:5:unsigned vendor::thingdaq_vendor_request(unsigned)\t56\tstatic\n"
+    )
+    (tmp_path / "sketch/src/teensy_usb.cpp.su").write_text(
+        "teensy_usb.cpp:10:5:uint64_t vendor::bulkIoCycles()\t0\tstatic\n"
+    )
+    core = tmp_path / "core/usb.c.su"
+    core.write_text("usb.c:10:6:usb_isr\t40\tstatic\n")
+    budget = base.composite_diagnostic_budget(symbols, tmp_path)
+    assert budget["diagnostic_irq_estimate_bytes"] == 236
+    misplaced = {**symbols, vendor + "rx_td": (base.OCRAM_START, 64, "b")}
+    with pytest.raises(base.BuildError, match="rx_td"):
+        base.composite_diagnostic_budget(misplaced, tmp_path)
+    for report, error in (
+        ("usb_isr\t64\tstatic", "budget exceeded"),
+        ("usb_isr\t40\tdynamic", "unbounded"),
+        ("usb_init\t8\tstatic", "missing"),
+    ):
+        core.write_text(f"usb.c:10:6:{report}\n")
+        with pytest.raises(base.BuildError, match=error):
+            base.composite_diagnostic_budget(symbols, tmp_path)
