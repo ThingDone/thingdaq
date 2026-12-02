@@ -47,7 +47,7 @@ export async function collect(req) {
       diagnostic_hex = hex(new Uint8Array(reply.data.buffer, reply.data.byteOffset, bytes));
     }
     const b = await client.snapshot();
-    return {time_ns: nowNs(), diagnostic_hex, gpio_transition_pairs: b.transitionPairs, gpio_changed_pairs: b.changedPairs, ...await window.benchmarkProcessStats(), wire_bytes: b.wireBytes, decoded_bytes: b.decodedBytes,
+    return {time_ns: nowNs(), diagnostic_hex, gpio_adjacent_pairs: b.adjacentPairs, gpio_adjacent_changes: b.adjacentChanges, gpio_transition_pairs: b.transitionPairs, gpio_changed_pairs: b.changedPairs, ...await window.benchmarkProcessStats(), wire_bytes: b.wireBytes, decoded_bytes: b.decodedBytes,
       streams: b.streams, status: s, checksum_errors: b.checksumErrors, parser_errors: b.errors,
       sequence_errors: b.sequences, missing_items: b.loss, host_queue_high_water_blocks: b.queue.peakBlocks,
       host_queue_high_water_bytes: b.queue.peakBytes, in_requests_high_water: b.readHighWater,
@@ -86,7 +86,7 @@ export async function collect(req) {
     raw.endpoints = session.endpoints;
     const selection = client.settings.findIndex(s => s.v3_settings_hex === req.case.v3_settings_hex);
     requireWire(selection >= 0, 'Matrix settings absent from capability table');
-    await client.start(selection, display);
+    await client.start(selection, display, !req.simulate);
     raw.applied_settings_hex = req.case.v3_settings_hex;
     raw.started_ns = nowNs();
     await consume(req.warmup_seconds);

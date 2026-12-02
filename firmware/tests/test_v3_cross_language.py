@@ -27,10 +27,14 @@ FIXTURES = REPOSITORY_ROOT / "protocol/fixtures-v3"
 
 @pytest.fixture(scope="module", params=[450, 600], ids=["historical-450", "normal-600"])
 def cpp(request, tmp_path_factory):
-    binary = tmp_path_factory.mktemp("v3-cross-language") / "session"
+    return compile_peer(tmp_path_factory.mktemp("v3-cross-language"), request.param)
+
+
+def compile_peer(directory, mhz, extra_flags=()):
+    binary = directory / "session"
     # Exercise the normal builder's definitions, so a recipe regression cannot
     # hide behind this harness hardcoding a successful 600 MHz configuration.
-    if request.param == 600:
+    if mhz == 600:
         identity = build_firmware.BuildIdentity(
             source_id="a" * 64,
             build_id="thingdaq-aaaaaaaaaaaaaaaa",
@@ -57,6 +61,7 @@ def cpp(request, tmp_path_factory):
             "-fno-exceptions",
             "-fno-rtti",
             *flags,
+            *extra_flags,
             f"-I{FIRMWARE_SOURCE}",
             str(REPOSITORY_ROOT / "firmware/tests/v3_cross_language_test.cpp"),
             *(str(path) for path in COMPILE_SOURCES),
@@ -67,7 +72,7 @@ def cpp(request, tmp_path_factory):
         text=True,
         check=True,
     )
-    return binary, request.param
+    return binary, mhz
 
 
 def run_session(cpp, operations, mode):

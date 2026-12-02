@@ -28,6 +28,13 @@ from firmware.tools.build_firmware import source_fingerprint
 from firmware.tools.composite_usb_benchmark import ROOT, make_plan, read_frozen_build
 from firmware.tools.composite_usb_native_window import capture_native, host_load
 from firmware.tools.composite_usb_window_report import publish
+from firmware.tools.composite_usb_workloads import (
+    CAPACITY,
+    RECOVERY,
+    capacity_build,
+    pin_precondition,
+    vendor_speed,
+)
 from webusb import serve
 
 
@@ -37,7 +44,8 @@ def digest(value):
 
 def request(args):
     plan = make_plan()
-    cell = plan["cells"][args.cell]
+    cell = plan["workload_cells"].get(args.cell) or plan["cells"][args.cell]
+    base_cell = cell.get("base_cell", args.cell)
     policy = plan["policy"]
     condition = policy["conditions"][cell["condition"]]
     if args.transport != condition["transport"]:
@@ -46,7 +54,7 @@ def request(args):
         (
             w
             for w in plan["schedule"]
-            if w["cell"] == args.cell and w["repetition"] == args.repetition
+            if w["cell"] == base_cell and w["repetition"] == args.repetition
         ),
         None,
     )
@@ -65,11 +73,20 @@ def request(args):
     build = plan["matched_builds"][condition["build"]]
     if args.build_manifest.name != "build-manifest.json":
         raise ValueError("expected build-manifest.json with adjacent firmware.ino.hex")
+    if cell.get("workload") == "capacity":
+        build = capacity_build(
+            args.build_manifest, condition["build"], simulate=args.simulate
+        )
     manifest, _ = read_frozen_build(args.build_manifest.parent, build)
     patches = json.loads(manifest)["usb_profile"]["platform"].get("patches", {})
     context = evidence.load_json_object(args.context) if args.context else {}
+    workload = cell.get("workload")
     reference = None
     if args.reference:
+        if workload in ("capacity", *RECOVERY):
+            raise ValueError(
+                "pin timing references apply only to acquisition workloads"
+            )
         reference = evidence.load_json_object(args.reference)
         if (
             args.simulate
@@ -92,10 +109,23 @@ def request(args):
             raise ValueError("reference needs positive, finite measured rates in Hz")
     sdk = Path(thingdone_daq.__file__).resolve().parent
     browser = args.transport == "webusb"
+    stimulus = context.get("stimulus_configuration")
+    if workload == "capacity":
+        stimulus = CAPACITY
+    elif workload in RECOVERY:
+        stimulus = "firmware protocol-v3 synthetic GPIO"
+    elif args.simulate:
+        stimulus = (
+            "browser protocol-v3 golden frames"
+            if browser
+            else policy["stimulus"]["fixture"]
+        )
     return {
         "kind": "composite-usb-benchmark-request",
         "schema_version": 1,
         **window,
+        "cell": args.cell,
+        "pair_id": window["pair_id"] + args.cell[len(base_cell) :],
         "case": cell,
         "condition": condition,
         "controls": policy["host_controls"],
@@ -116,13 +146,7 @@ def request(args):
         "hardware_serial": args.hardware_serial,
         "transport": args.transport,
         "simulate": args.simulate,
-        "stimulus": (
-            "browser protocol-v3 golden frames"
-            if browser
-            else policy["stimulus"]["fixture"]
-        )
-        if args.simulate
-        else context.get("stimulus_configuration"),
+        "stimulus": stimulus,
         "context": context,
         "context_sha256": evidence.sha256_file(args.context) if args.context else None,
         "sdk_sha256": source_fingerprint(list(sdk.rglob("*.py")), root=sdk),
@@ -131,6 +155,8 @@ def request(args):
             [
                 Path(__file__),
                 Path(__file__).with_name("composite_usb_native_window.py"),
+                Path(__file__).with_name("composite_usb_workloads.py"),
+                Path(__file__).with_name("composite_usb_recovery.py"),
                 Path(__file__).with_name("composite_usb_window_report.py"),
                 ROOT / "webusb/benchmark-runner.js",
             ]
@@ -156,6 +182,13 @@ def collect_browser(req, args):
         return {
             "unavailable": "Physical WebUSB needs an existing dedicated browser profile with a grant"
         }
+    speed = None
+    if not req["simulate"] and req["case"].get("required_mbps"):
+        speed = vendor_speed(req["hardware_serial"])
+        if speed != req["case"]["required_mbps"]:
+            return {
+                "unavailable": f"required WebUSB path unavailable (observed {speed} Mb/s)"
+            }
     with ThreadingHTTPServer(("127.0.0.1", args.browser_port), serve.Handler) as server:
         thread = Thread(target=server.serve_forever)
         thread.start()
@@ -178,6 +211,8 @@ def collect_browser(req, args):
             if result.returncode:
                 raise RuntimeError(result.stderr.strip())
             raw = json.loads(result.stdout)
+            if speed is not None:
+                raw["usb"] = {"negotiated_mbps": speed}
             for name in ("begin", "end"):
                 snap = raw.get(name, {})
                 if "diagnostic_hex" in snap:
@@ -239,7 +274,16 @@ def retain(args):
         "load_before": host_load(),
     }
     try:
-        if req["transport"] == "webusb":
+        missing = pin_precondition(req)
+        if (
+            req["transport"] == "webusb"
+            and not req["simulate"]
+            and not args.browser_profile
+        ):
+            raw.update(collect_browser(req, args))
+        elif missing:
+            raw["unavailable"] = missing
+        elif req["transport"] == "webusb":
             raw.update(collect_browser(req, args))
         else:
             capture_native(req, raw)

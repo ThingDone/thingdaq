@@ -187,9 +187,11 @@ for (const display of [true, false]) {
     try {
       await capture.identify();
       assert.match(capture.identity, /SIM-V3-0001/);
-      await capture.start(0, display);
+      await capture.start(0, display, true);
       const live = await capture.snapshot();
       assert.equal(live.items, 406n);
+      assert.equal(live.adjacentPairs, 403n);
+      assert.ok(live.adjacentChanges > 0n);
       assert.equal(live.words?.length, display ? 128 : undefined);
       assert.equal(live.loss, 0n);
       const final = await capture.stop();

@@ -12,6 +12,7 @@ from thingdone_daq.models_v3 import V3Capabilities, V3Settings
 
 from firmware.tools import experiment_evidence as evidence
 from firmware.tools.composite_usb_probe import ROOT, settings_cases
+from firmware.tools.composite_usb_workloads import workload_cells
 
 POLICY = ROOT / "experiments/composite-usb-benchmark.json"
 
@@ -89,6 +90,7 @@ def make_plan():
             "firmware_sha256": release["firmware"]["sha256"],
         },
         "cells": cells,
+        "workload_cells": workload_cells(cells),
         "schedule": schedule,
     }
 
@@ -135,7 +137,10 @@ def main():
     if args.firmware_directory:
         verify_retained_builds(plan, args.firmware_directory)
     evidence.atomic_write_text(args.output, evidence.canonical_json_text(plan))
-    print(f"{len(plan['cells'])} cells, {len(plan['schedule'])} scheduled windows")
+    print(
+        f"{len(plan['cells'])} baseline cells, {len(plan['schedule'])} scheduled windows, "
+        f"{len(plan['workload_cells'])} speed-specific workload cells"
+    )
 
 
 if __name__ == "__main__":

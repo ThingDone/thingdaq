@@ -86,4 +86,32 @@ Use `--context` for a JSON object containing the observed `stimulus_id`, `stimul
 
 Each output directory admits one acquisition. Resume verifies the request and raw observation hashes, checks the run ID and regenerates JSON and Markdown offline. A request directory without a sealed observation indicates an interrupted collection. On a shared worker, reconcile the existing rig job before submitting further work. Exit codes are 0 for observed windows, 1 for failed windows and 2 for unavailable coverage.
 
-The report counts inbound control and data bytes, decoded payload bytes, GPIO words and ADC pairs separately. Firmware packing estimates convert reported work ticks using the advertised clocks. Browser CPU covers the dedicated Chromium process set when stable across both snapshots. Linux browser RSS sums process RSS and can count shared pages more than once. GPIO transition sampling compares the first two words in each delivered frame. The independent reference and detector provenance remain in the retained request. A simulated or shortened window provides collector validation only.
+The report counts inbound control and data bytes, decoded payload bytes, GPIO words and ADC pairs separately. Firmware packing estimates convert reported work ticks using the advertised clocks. Browser CPU covers the dedicated Chromium process set when stable across both snapshots. Linux browser RSS sums process RSS and can count shared pages more than once. The frame-prefix metric compares the first two GPIO words in each delivered frame. Physical acquisition workloads also count every adjacent pair, including contiguous frame boundaries. The independent reference and detector provenance remain in the retained request. A simulated or shortened window provides collector validation only.
+
+## Capacity, pin stimulus and recovery
+
+Generate the workload plan against the frozen baseline images. Each key under `workload_cells` is directly usable as `--cell`. Its suffix gives the workload and required negotiated speed in Mb/s. The base cell supplies the transport, codec, repetition order and duration.
+
+```bash
+python -m firmware.tools.composite_usb_benchmark --firmware-directory "$freeze" --output workload-plan.json
+jq -r '.workload_cells | keys[]' workload-plan.json
+```
+
+| Workload | Image | Measurement |
+| --- | --- | --- |
+| `capacity` | Separate Serial or composite diagnostic | Unpaced synthetic GPIO16 RAW with a deterministic xorshift32 payload. Each frame carries its sequence and generator cycles. Use host elapsed time for transport throughput. |
+| `disconnected`, `static`, `high-transition` | Frozen acquisition image | Capture the declared pin stimulus with the selected RAW or compression policy. Static requires zero observed changes. High-transition requires at least one change per two adjacent samples in both the capture and the independent reference. |
+| `read-pause` | Frozen acquisition image | Pause native reads for 650 ms on hardware, force a host queue eviction, reconcile received and dropped items at STOP, then verify a second START and STOP. |
+| `lease-expiry`, `reset-reconnect` | Frozen composite image | Query CDC while a separate process owns vendor acquisition. Interrupt that owner, verify the end reason, generation and sample accounting, then reconfigure and acquire again on the same board. |
+
+Build the capacity image from the committed experiment checkout. Select the emitted manifest for the matching transport. The example runs the host validator in simulation.
+
+```bash
+python firmware/tools/build_composite_usb.py --working "$work/diagnostic" --profile composite --capacity
+cell=$(jq -r '.workload_cells | keys[] | select(endswith("native-vendor@capacity@480"))' workload-plan.json)
+python -m firmware.tools.collect_composite_benchmark collect \
+  --cell "$cell" --transport usb --build-manifest "$manifest" --simulate \
+  --hardware-serial SIM-TEENSY40-V3 --repetition 0 --run-id capacity-screen --output runs/capacity-screen
+```
+
+For physical acquisition, include `hardware_serial`, `input_condition`, `stimulus_id`, `stimulus_configuration` and `input_map` in the rig context. Copy the worker's declared signal or disconnected state for every active input. GPIO8 uses D6–D13, GPIO16 also uses D16–D23, and combined capture also uses A0/A1. For `high-transition`, supply the matching independent reference with both `gpio_measured_hz` (sampling cadence) and `gpio_transition_hz` (observed word changes per second). A missing fixture declaration, reference or observed bus speed yields `UNVERIFIED`. The speed suffix on a simulation identifies the requested plan cell only.

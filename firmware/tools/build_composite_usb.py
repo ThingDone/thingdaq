@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 if __package__:
@@ -211,6 +212,11 @@ def main() -> int:
     parser.add_argument("--profile", choices=("serial", "composite"), default="serial")
     parser.add_argument("--arduino-data", type=Path, default=Path.home() / ".arduino15")
     parser.add_argument("--arduino-cli", default="arduino-cli")
+    parser.add_argument(
+        "--capacity",
+        action="store_true",
+        help="build the unpaced synthetic GPIO diagnostic",
+    )
     args = parser.parse_args()
     try:
         workspace = stage_workspace(
@@ -218,6 +224,12 @@ def main() -> int:
         )
         print(f"Staged platform: {workspace / 'data' / PLATFORM}", flush=True)
         profile = build_profile(workspace, args.arduino_data, args.profile)
+        if args.capacity:
+            profile = replace(
+                profile,
+                capacity=True,
+                extra_inputs=profile.extra_inputs or (Path(__file__).resolve(),),
+            )
         base.build(args.arduino_cli, workspace=workspace, profile=profile)
     except (OSError, base.BuildError) as error:
         print(f"error: {error}", file=sys.stderr)

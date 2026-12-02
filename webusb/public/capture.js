@@ -141,7 +141,7 @@ export class Capture {
     p.resolve(frame);
   }
 
-  async start(index, display) {
+  async start(index, display, measureTransitions = false) {
     const s = this.settings[index];
     requireWire(!this.run && s, 'Select an advertised configuration');
     const configured = await this.request(v.CommandKind.CONFIGURE, s.raw);
@@ -149,7 +149,7 @@ export class Capture {
     await this.request(v.CommandKind.START, undefined, frame => {
       checkEcho(frame.fields, s);
       this.run = {id: frame.header.run_id, settings: s, streams: new Map(), waveform: display ? new Waveform() : null,
-        transitionPairs: 0n, changedPairs: 0n, decodedBytes: 0n, missing: 0n, sequenceErrors: 0n, received: 0n};
+        measureTransitions, transitionPairs: 0n, changedPairs: 0n, adjacentPairs: 0n, adjacentChanges: 0n, decodedBytes: 0n, missing: 0n, sequenceErrors: 0n, received: 0n};
       this.lastData = performance.now();
       this.watchdog = setInterval(() => {
         if (performance.now() - this.lastData >= 2500) {
@@ -191,6 +191,17 @@ export class Capture {
     run.received += BigInt(h.item_count);
     run.decodedBytes += BigInt(h.item_count * width);
     if (!adc) {
+      if (run.measureTransitions && samples.length) {
+        let changes = 0;
+        if (prior?.index === firstIndex) {
+          run.adjacentPairs++;
+          if (run.lastWord !== samples[0]) changes++;
+        }
+        run.lastWord = samples[samples.length - 1];
+        for (let i = 1; i < samples.length; i++) changes += Number(samples[i - 1] !== samples[i]);
+        run.adjacentPairs += BigInt(samples.length - 1);
+        run.adjacentChanges += BigInt(changes);
+      }
       if (samples.length >= 2) {
         run.transitionPairs++;
         if (samples[0] !== samples[1]) run.changedPairs++;
@@ -206,7 +217,7 @@ export class Capture {
       const stream = run.streams.get(kind);
       streams[name] = {items: stream?.items ?? 0n, index: stream?.index ?? null, tick: stream?.endTick ?? null};
     }
-    return {streams, transitionPairs: run.transitionPairs, changedPairs: run.changedPairs, items: run.received, loss: run.missing, sequences: run.sequenceErrors,
+    return {streams, adjacentPairs: run.adjacentPairs, adjacentChanges: run.adjacentChanges, transitionPairs: run.transitionPairs, changedPairs: run.changedPairs, items: run.received, loss: run.missing, sequences: run.sequenceErrors,
       queue: this.transport.queue, decodedBytes: run.decodedBytes, waveformHighWater: run.waveform?.count ?? 0,
       checksumErrors: this.parser.checksumErrors, errors: this.parser.errors, warning: this.warning, words: run.waveform?.snapshot()};
   }

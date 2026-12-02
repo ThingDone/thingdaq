@@ -206,6 +206,7 @@ class StagedUsbProfile:
     descriptor_buffer_bytes: int
     session_lease_ms: int | None = None
     cdc_tx_bytes: int = PINNED_USB_TX_BUFFER_BYTES
+    capacity: bool = False
 
 
 def run_command(
@@ -1749,15 +1750,20 @@ def build(
 
     public_policy = public_build_policy()
     if profile and profile.extra_inputs:
-        identity = build_identity(
-            inputs=inputs, platform_hash=profile.platform["staged_sha256"]
-        )
+        fingerprint = profile.platform["staged_sha256"]
+        if profile.capacity:
+            fingerprint = hashlib.sha256(
+                bytes.fromhex(fingerprint) + b"unpaced-xorshift32-v1"
+            ).hexdigest()
+        identity = build_identity(inputs=inputs, platform_hash=fingerprint)
     else:
         identity = build_identity()
 
     output_directory.mkdir(parents=True, exist_ok=True)
     (output_directory / LINKER_MAP_NAME).unlink(missing_ok=True)
     compiler_flags = properties["build.flags.defs"]
+    if profile and profile.capacity:
+        compiler_flags += " -DTHINGDAQ_CAPACITY_DIAGNOSTIC"
     if profile and profile.session_lease_ms is not None:
         compiler_flags += (
             f" -fstack-usage -DTHINGDAQ_VENDOR_LEASE_MS={profile.session_lease_ms}"
@@ -1939,6 +1945,8 @@ def build(
             "ep0_dma_buffer": {"address": address, "bytes": size},
             "hardware_enumeration": "unverified",
         }
+        if profile.capacity:
+            manifest["usb_profile"]["capacity_source"] = "unpaced-xorshift32-v1"
         if profile.name == "composite":
             manifest["usb_profile"]["diagnostic_budget"] = composite_diagnostic_budget(
                 symbols, workspace / "build"

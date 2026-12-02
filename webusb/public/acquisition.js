@@ -81,9 +81,9 @@ export class Acquisition {
   }
 
   async identify() { Object.assign(this, await this.call('identify', this.depth)); }
-  start(index, display) {
+  start(index, display, measureTransitions = false) {
     this.measurement = {started: performance.now(), wireBytes: 0n, peakReads: this.reads, lengths: Array(33 - Math.clz32(this.transferBytes)).fill(0)};
-    return this.call('start', index, display);
+    return this.call('start', index, display, measureTransitions);
   }
   async status() {
     const sent = performance.now();

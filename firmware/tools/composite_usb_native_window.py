@@ -4,20 +4,35 @@ import os
 import platform
 import time
 from dataclasses import asdict
+from operator import ne
 
 from thingdone_daq import ADCBlock, GPIOBlock, ThingDAQ, discovery, soak
 from thingdone_daq.client import BlockTimeoutError
 from thingdone_daq.identity import ExpectedDeviceIdentity
 from thingdone_daq.models import HostQueueLoss
 from thingdone_daq.models_v3 import V3Settings
+from thingdone_daq.simulator_v3 import SimulatedV3Device
+from thingdone_daq.synthetic import validate_synthetic_block
 from thingdone_daq.usb_bulk import UsbBulkTransport
 
 from firmware.tests.rig_composite_preflight import linux_usb_node
 from firmware.tools.composite_usb_capture import SeededDevice
+from firmware.tools.composite_usb_recovery import (
+    check_reopen,
+    interrupt_owner,
+    pressure,
+)
 from firmware.tools.composite_usb_transport import (
     BATCHED,
     SimulatedBulkTransport,
     host_transport,
+)
+from firmware.tools.composite_usb_workloads import (
+    PIN_WORKLOADS,
+    RECOVERY,
+    CapacityDevice,
+    check_capacity_block,
+    vendor_speed,
 )
 
 
@@ -30,14 +45,26 @@ def capture_native(req, raw):
     serial = req["hardware_serial"]
     usb = req["transport"] == "usb"
     kwargs = req["controls"]["native"].copy()
+    workload = req["case"].get("workload")
+    settings = V3Settings.from_bytes(bytes.fromhex(req["case"]["v3_settings_hex"]))
+    if simulated and workload in RECOVERY[1:]:
+        raw["unavailable"] = (
+            "shared device lease and bus reset require a physical worker"
+        )
+        return
     link = None
     if simulated:
+        if workload == "capacity":
+            device = CapacityDevice()
+        elif workload in RECOVERY:
+            device = SimulatedV3Device()
+        else:
+            device = SeededDevice(req["case"]["fixture_seed"])
         link = SimulatedBulkTransport(
-            SeededDevice(req["case"]["fixture_seed"]),
+            device,
             policy=BATCHED,
             queue_capacity=65536,
         )
-        kwargs["device"] = host_transport(link, fake_libusb=usb)
     else:
         kwargs.update(
             transport=req["transport"],
@@ -61,9 +88,31 @@ def capture_native(req, raw):
             raw["vid_pid"] = [port.vid, port.pid]
             if platform.system() == "Linux":
                 try:
-                    raw["usb"] = linux_usb_node(port, binding=True)
+                    raw["usb"] = linux_usb_node(port, binding=usb)
                 except OSError as exc:
                     raw["usb_unavailable"] = str(exc)
+    if workload in RECOVERY:
+        record = raw["recovery"] = {}
+        if not simulated:
+            # Select speed before interrupting a running board.
+            speed = raw.get("usb", {}).get("negotiated_mbps")
+            if speed is None and usb:
+                speed = vendor_speed(serial)
+            if speed != req["case"]["required_mbps"]:
+                raw["unavailable"] = (
+                    f"required USB path unavailable (observed {speed} Mb/s)"
+                )
+                return
+        if workload == "read-pause":
+            pressure(req, settings, record)
+        else:
+            try:
+                interrupt_owner(req, record)
+            except NotImplementedError as exc:
+                raw["unavailable"] = str(exc)
+                return
+    if simulated:
+        kwargs["device"] = host_transport(link, fake_libusb=usb)
     with ThingDAQ.open(**kwargs) as daq:
         info = daq.device_info
         if info.simulated != simulated or info.hardware_serial != serial:
@@ -77,13 +126,32 @@ def capture_native(req, raw):
             speed = {"full": 12, "high": 480}.get(device.speed)
             if speed is not None:
                 raw["usb"]["negotiated_mbps"] = speed
-        settings = V3Settings.from_bytes(bytes.fromhex(req["case"]["v3_settings_hex"]))
+        if workload in RECOVERY[1:]:
+            before_restart = daq.status()
+            raw["recovery"]["before_restart"] = asdict(before_restart)
+            if before_restart.state.name != "STOPPED" or before_restart.pending_frames:
+                raise ValueError("interrupted vendor run did not stop and drain")
+            check_reopen(
+                daq.transport.firmware_diagnostics(), raw["recovery"], workload
+            )
+        expected_speed = req["case"].get("required_mbps")
+        if (
+            expected_speed
+            and not simulated
+            and raw.get("usb", {}).get("negotiated_mbps") != expected_speed
+        ):
+            raw["unavailable"] = (
+                f"no observed {expected_speed} Mb/s path for this board"
+            )
+            return
         applied = daq.configure(settings)
         raw["applied_settings_hex"] = applied.settings.to_bytes().hex()
         if settings != applied.settings:
             raise ValueError("CONFIGURE echo differs from matrix")
         cursors = {s: {"index": None, "tick": None} for s in ("gpio", "adc")}
         sequence_errors = transition_pairs = changed_pairs = 0
+        all_pairs = all_changes = source_cycles = capacity_frames = 0
+        last_gpio = None
         gaps = {}
         latency = soak.BoundedLatency()
 
@@ -122,6 +190,14 @@ def capture_native(req, raw):
                 "checksum_errors": daq.parser_counters.checksum_errors,
                 "parser_errors": daq.parser_counters.corruption_events,
                 "sequence_errors": sequence_errors,
+                "gpio_adjacent_pairs": all_pairs,
+                "gpio_adjacent_changes": all_changes,
+                "generator_cycles": source_cycles
+                if workload == "capacity" and not simulated
+                else None,
+                "verified_capacity_frames": capacity_frames
+                if workload == "capacity"
+                else None,
                 "gpio_transition_pairs": transition_pairs,
                 "gpio_changed_pairs": changed_pairs,
                 "status": device,
@@ -132,6 +208,7 @@ def capture_native(req, raw):
 
         def consume(seconds):
             nonlocal sequence_errors, transition_pairs, changed_pairs
+            nonlocal all_pairs, all_changes, source_cycles, capacity_frames, last_gpio
             deadline = time.monotonic() + seconds
             next_poll = (
                 time.monotonic()
@@ -149,6 +226,30 @@ def capture_native(req, raw):
                     continue
                 if isinstance(item, (GPIOBlock, ADCBlock)):
                     adc = isinstance(item, ADCBlock)
+                    if workload == "capacity":
+                        source_cycles += check_capacity_block(item, simulated)
+                        capacity_frames += 1
+                    elif workload in RECOVERY:
+                        validate_synthetic_block(item)
+                    if not adc and (
+                        workload in PIN_WORKLOADS
+                        or req["context"].get("input_condition") in PIN_WORKLOADS
+                    ):
+                        samples = memoryview(item.payload).cast(
+                            "B" if settings.gpio_width_bits == 8 else "H"
+                        )
+                        if (
+                            last_gpio is not None
+                            and last_gpio[0] == item.first_sample_index
+                        ):
+                            all_pairs += 1
+                            all_changes += last_gpio[1] != samples[0]
+                        last_gpio = (
+                            item.first_sample_index + item.item_count,
+                            samples[-1],
+                        )
+                        all_pairs += len(samples) - 1
+                        all_changes += sum(map(ne, samples[1:], samples[:-1]))
                     if not adc and item.item_count >= 2:
                         transition_pairs += 1
                         changed_pairs += item.sample(0) != item.sample(1)
@@ -170,6 +271,11 @@ def capture_native(req, raw):
                     sequence_errors += not isinstance(item, HostQueueLoss)
 
         raw["run_id"] = daq.start()
+        if (
+            workload in RECOVERY[1:]
+            and raw["run_id"] == raw["recovery"]["interrupted_run"]
+        ):
+            raise ValueError("START reused the interrupted run ID")
         raw["started_ns"] = time.monotonic_ns()
         consume(req["warmup_seconds"])
         raw["begin"] = snapshot()

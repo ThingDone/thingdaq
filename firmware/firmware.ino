@@ -35,7 +35,11 @@ thingdaq::adc_packer::AdcFramePacker adc_packer{
 thingdaq::clock::TeensyTickClock tick_clock{};
 thingdaq::runtime::FirmwareRuntime firmware_runtime{
     acquisition_stream, packet_storage, tick_clock,
+#ifdef THINGDAQ_CAPACITY_DIAGNOSTIC
+    thingdaq::synthetic::Mode::kUnpacedDiagnostic,
+#else
     thingdaq::synthetic::Mode::kRealtime,
+#endif
     &thingdaq::benchmark::teensyRunner(),
     &thingdaq::gpio_clock::teensyRunner(),
     &thingdaq::gpio_capture::teensyRawCapture(), &gpio_packer,

@@ -194,6 +194,48 @@ def normalize(req, raw, provenance):
         changed / pairs if pairs and changed is not None else None,
         "no adjacent GPIO pair observed at a frame prefix",
     )
+    pairs = delta(a, b, "gpio_adjacent_pairs")
+    changes = delta(a, b, "gpio_adjacent_changes")
+    fraction = changes / pairs if pairs and changes is not None else None
+    metric(
+        "gpio_adjacent_changed_fraction",
+        fraction,
+        "no measured adjacent GPIO pairs",
+    )
+    workload = req["case"].get("workload") or req["context"].get("input_condition")
+    if not req["simulate"] and a and b:
+        if workload == "static" and fraction != 0:
+            errors.append("declared static input changed or lacked samples")
+        if workload == "high-transition":
+            ref = req.get("reference") or {}
+            if (
+                fraction is None
+                or fraction < 0.5
+                or not ref.get("gpio_measured_hz")
+                or ref.get("gpio_transition_hz", 0) / ref["gpio_measured_hz"] < 0.5
+            ):
+                errors.append(
+                    "high-transition input requires at least one change per two adjacent samples in both reference and capture"
+                )
+    metric(
+        "verified_capacity_frames",
+        delta(a, b, "verified_capacity_frames"),
+        "outside capacity workload",
+    )
+    metric(
+        "generator_cycles",
+        delta(a, b, "generator_cycles"),
+        "per-frame DWT measurement requires a physical capacity image",
+    )
+    if workload == "capacity":
+        if a and b and not metrics["verified_capacity_frames"]:
+            errors.append("no verified capacity frames in measured window")
+        for stream in ("adc", "gpio"):
+            metric(
+                stream + "_device_items_s",
+                None,
+                "unpaced synthetic timestamps are logical only",
+            )
     latency = raw.get("status_latency", {})
     if raw.get("status_latency_samples_seconds"):
         samples = BoundedLatency()
@@ -262,7 +304,11 @@ def normalize(req, raw, provenance):
             observed[key] = usb[field]
     if raw.get("usb_configuration_value") is not None:
         observed["usb_configuration_value"] = raw["usb_configuration_value"]
-    if req["simulate"]:
+    if workload in ("capacity", "read-pause", "lease-expiry", "reset-reconnect"):
+        observed.update(
+            stimulus_configuration=req["stimulus"], stimulus_id=req["stimulus"]
+        )
+    elif req["simulate"]:
         observed.update(
             stimulus_configuration=req["stimulus"],
             stimulus_id=req["page_sha256"]
@@ -309,6 +355,8 @@ def normalize(req, raw, provenance):
         ],
         "scheduled_duration": req["duration"] == req["window_seconds"]
         and req["warmup_seconds"] == req["excluded_warmup_seconds"],
+        "workload": workload or "acquisition",
+        "recovery": raw.get("recovery"),
         "loss_evidence": {
             k: raw.get(k)
             for k in (
