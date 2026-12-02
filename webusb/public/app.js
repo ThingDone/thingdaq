@@ -1,13 +1,15 @@
+import { availableUSB, chooseDevice, matches, VendorSession } from './usb.js';
 import { Simulation } from './simulation.js';
 import { Waveform } from './waveform.js';
 
 const el = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id, node]));
 let client, running = false, busy = false, generation = 0;
-let waveform, items, started;
+let waveform, items, started, experiment, usb, permitted = [], openingDevice, opening;
+let operationId = 0;
 
 function controls(state) {
   el.state.textContent = state;
-  el.connect.disabled = busy || !!client;
+  el.connect.disabled = busy || !!client || (el.mode.value === 'usb' && !usb);
   el.disconnect.disabled = busy || !client;
   el.start.disabled = busy || !client || running || !client.configurations.length;
   el.stop.disabled = busy || !running;
@@ -30,13 +32,59 @@ async function disconnect() {
   running = false;
   el.identity.textContent = '—';
   el.config.replaceChildren();
-  await previous?.close();
+  openingDevice = null;
   controls('Disconnected');
+  await previous?.close();
+  await opening?.catch(() => {});
+}
+
+function interrupt(error) {
+  void action(async () => { throw error; });
+}
+
+function unplug(event) {
+  if (event.device === openingDevice || event.device === client?.device) {
+    interrupt(new Error('USB device unplugged'));
+  }
+}
+
+async function selectMode() {
+  await disconnect();
+  usb?.removeEventListener('disconnect', unplug);
+  usb = null;
+  reset();
+  el.devices.hidden = el.mode.value !== 'usb';
+  if (el.devices.hidden) return;
+  const api = availableUSB(window);
+  const result = await fetch('./experiment.json');
+  if (!result.ok) throw new Error('Cannot load USB experiment configuration');
+  experiment = await result.json();
+  permitted = (await api.getDevices()).filter(d => matches(d, experiment.usb_descriptors));
+  el.permitted.replaceChildren(new Option('Choose a device…', ''),
+    ...permitted.map((d, i) => new Option([d.productName, d.serialNumber].filter(Boolean).join(' · '), i)));
+  usb = api;
+  usb.addEventListener('disconnect', unplug);
 }
 
 async function connect() {
-  if (el.mode.value !== 'simulation') throw new Error('WebUSB session unavailable');
-  client = new Simulation();
+  if (el.mode.value === 'simulation') client = new Simulation();
+  else {
+    const current = generation;
+    const selected = el.permitted.value;
+    const device = selected === '' ? await chooseDevice(usb, experiment.usb_descriptors) : permitted[Number(selected)];
+    if (current !== generation) return;
+    openingDevice = device;
+    const session = new VendorSession(device, experiment, error => {
+      if (current === generation) interrupt(error);
+    });
+    opening = session.open().then(async () => {
+      if (current !== generation) await session.close();
+    });
+    try { await opening; } finally { opening = null; }
+    if (current !== generation) return;
+    openingDevice = null;
+    client = session;
+  }
   el.identity.textContent = client.identity;
   el.config.replaceChildren(...client.configurations.map((name, index) => new Option(name, index)));
   controls('Connected');
@@ -56,25 +104,27 @@ async function start() {
     el.loss.textContent = String(loss);
     el.errors.textContent = String(errors);
   });
+  if (current !== generation) return;
   running = true;
   controls('Capturing · ' + el.mode.selectedOptions[0].text);
 }
 
 async function action(operation) {
+  const id = ++operationId;
   busy = true;
   controls(el.state.textContent);
   el.error.textContent = '';
   try { await operation(); }
   catch (error) {
+    if (id !== operationId) return;
     el.error.textContent = error.message;
     try { await disconnect(); } catch (cleanup) { el.error.textContent += ' · ' + cleanup.message; }
   } finally {
-    busy = false;
-    controls(el.state.textContent);
+    if (id === operationId) { busy = false; controls(el.state.textContent); }
   }
 }
 
-el.mode.onchange = () => action(async () => { await disconnect(); reset(); });
+el.mode.onchange = () => action(selectMode);
 el.connect.onclick = () => action(connect);
 el.disconnect.onclick = () => action(disconnect);
 el.start.onclick = () => action(start);

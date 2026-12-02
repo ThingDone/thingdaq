@@ -8,6 +8,7 @@
   <header><span>ThingDAQ</span><h1>Acquisition monitor</h1></header>
   <section aria-label="Connection and capture">
     <label>Source <select id="mode"><option value="simulation">Simulation</option><option value="usb">WebUSB device</option></select></label>
+    <label id="devices" hidden>Device <select id="permitted"></select></label>
     <button id="connect">Connect</button><button id="disconnect">Disconnect</button>
     <p>Device <strong id="identity">—</strong></p>
     <label>Configuration <select id="config"></select></label>
