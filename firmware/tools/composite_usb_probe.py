@@ -10,12 +10,17 @@ from pathlib import Path
 
 from thingdone_daq import ThingDAQ
 from thingdone_daq._generated import protocol_v3_constants as v3
+from thingdone_daq.simulator_v3 import SimulatedV3Device
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from firmware.tools import experiment_evidence as evidence
+from firmware.tools.composite_usb_transport import (
+    PACKET_FRAGMENTED,
+    SimulatedBulkTransport,
+)
 
 CONFIG = ROOT / "experiments/composite-usb.json"
 
@@ -27,8 +32,11 @@ def make_plan(
         raise ValueError("expected composite USB schema 1 and wire protocol v3")
     limits = config["simulation"]
     cases = []
-    with ThingDAQ.simulated(
-        protocol_version=3,
+    transport = SimulatedBulkTransport(
+        SimulatedV3Device(), policy=PACKET_FRAGMENTED, queue_capacity=queue_capacity
+    )
+    with ThingDAQ.open(
+        transport,
         max_buffered_blocks=limits["max_buffered_blocks"],
         max_buffered_events=limits["max_buffered_events"],
         max_pending_requests=limits["max_pending_requests"],
