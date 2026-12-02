@@ -4,8 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import os
+import shlex
 import subprocess
 import sys
+from datetime import date
 from itertools import product
 from pathlib import Path
 
@@ -19,7 +22,8 @@ if str(ROOT) not in sys.path:
 
 from firmware.tools import build_firmware
 from firmware.tools import experiment_evidence as evidence
-from firmware.tools.composite_usb_capture import capture
+from firmware.tools.composite_usb_capture import capture, capture_scenarios
+from firmware.tools.composite_usb_report import render
 from firmware.tools.composite_usb_transport import (
     BATCHED,
     PACKET_FRAGMENTED,
@@ -96,14 +100,7 @@ def make_plan(
 
 def run_acquisition(plan: dict, config: dict) -> dict:
     runs = []
-    slow_case = next(
-        case
-        for case in plan["cases"]
-        if case["streams"] == "digital-only" and case["gpio_policy"] == "RAW"
-    )
-    scenarios = [(case, False) for case in plan["cases"]]
-    scenarios.append((slow_case, True))
-    for case, slow in scenarios:
+    for case, slow in capture_scenarios(plan):
         pair = []
         for name, policy in (
             ("packet-fragmented", PACKET_FRAGMENTED),
@@ -169,7 +166,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--queue-capacity", type=int, help="simulated host byte queue capacity"
     )
+    parser.add_argument(
+        "--markdown", type=Path, help="also publish the simulated summary at this path"
+    )
     args = parser.parse_args(argv)
+    if args.markdown and args.markdown.suffix.lower() != ".md":
+        parser.error("--markdown requires a .md file")
     config = evidence.load_json_object(CONFIG)
     defaults = config["simulation"]
     seed = defaults["seed"] if args.seed is None else args.seed
@@ -187,11 +189,32 @@ def main(argv: list[str] | None = None) -> int:
     path = args.output / "run-plan.json"
     evidence.atomic_write_text(path, evidence.canonical_json_text(plan))
     report = run_acquisition(plan, config)
+    # Record a replay from the worktree root, including resolved defaults.
+    replay = [
+        "python",
+        "firmware/tools/composite_usb_probe.py",
+        "--simulate",
+        "--output",
+        os.path.relpath(args.output.resolve(), ROOT),
+        "--seed",
+        str(seed),
+        "--frame-count",
+        str(frames),
+        "--queue-capacity",
+        str(capacity),
+    ]
+    if args.markdown:
+        replay.extend(["--markdown", os.path.relpath(args.markdown.resolve(), ROOT)])
+    report.update(
+        created=date.today().isoformat(), reproduction_command=shlex.join(replay)
+    )
+    console, html, markdown = render(report, plan)
     result_path = args.output / "acquisition.json"
     evidence.atomic_write_text(result_path, evidence.canonical_json_text(report))
-    print(
-        f"Simulation captured {len(report['cases'])} cases. Evidence in {result_path}"
-    )
+    evidence.atomic_write_text(args.output / "acquisition.html", html)
+    if args.markdown:
+        evidence.atomic_write_text(args.markdown, markdown)
+    print(console)
     return 0 if report["passed"] else 1
 
 

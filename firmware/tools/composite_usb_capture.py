@@ -73,7 +73,7 @@ class StreamCounts:
         }
 
 
-def _balanced(stream: dict, unit: str) -> bool:
+def stream_balanced(stream: dict, unit: str) -> bool:
     lost = stream[f"declared_lost_{unit}"]
     return (
         stream[f"produced_{unit}"]
@@ -82,6 +82,17 @@ def _balanced(stream: dict, unit: str) -> bool:
         and stream[f"queue_dropped_{unit}"] == lost
         and stream[f"device_dropped_{unit}"] == 0
     )
+
+
+def capture_scenarios(plan: dict) -> list[tuple[dict, bool]]:
+    slow_case = next(
+        case
+        for case in plan["cases"]
+        if case["streams"] == "digital-only" and case["gpio_policy"] == "RAW"
+    )
+    scenarios = [(case, False) for case in plan["cases"]]
+    scenarios.append((slow_case, True))
+    return scenarios
 
 
 def capture(
@@ -174,7 +185,7 @@ def capture(
     ):
         errors.append("unexpected ADC/GPIO frame distribution")
     for name, stream in result.items():
-        if not all(_balanced(stream, unit) for unit in ("frames", "items")):
+        if not all(stream_balanced(stream, unit) for unit in ("frames", "items")):
             errors.append(f"{name} loss accounting mismatch")
     if (
         parser.corruption_events
