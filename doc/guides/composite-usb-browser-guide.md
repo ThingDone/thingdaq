@@ -4,6 +4,7 @@ title: Browser composite USB acquisition
 created: 2026-12-02
 tags: [webusb, protocol-v3, simulation, evidence]
 related:
+  - '[[composite-usb-browser]]'
   - '[[composite-usb-native-guide]]'
   - '[[composite-usb-experiment]]'
 ---
@@ -19,6 +20,8 @@ npm start
 ```
 
 For the mocked browser tests, run `npm ci`, `npx playwright install chromium`, and `npm run test:e2e` in `webusb/`. The suite starts a loopback server on port 8173 and opens an isolated headless browser with a fake USB API. Set `WEBUSB_BROWSER_CHANNEL=chrome` to use an installed Google Chrome.
+
+Headless Chrome passed the simulated capture, STOP and reconnect tests. Physical WebUSB remains unverified because the validation host had no matching Teensy attached. See the [browser validation report](../results/composite-usb-browser.md) for the waveform screenshot location, capture fingerprints and measured queue bounds.
 
 Open http://localhost:8000/ to start a fixture capture. **Read status** queries the firmware counters. **Stop** drains the stream and releases Interface 2. **Export last run (JSON)** saves the latest stopped or interrupted run. To capture again, select **Connect**, choose the configuration, then **Start**. Clear **Live display** before starting for a run with no plot polling. The final counters still include every decoded item.
 
