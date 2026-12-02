@@ -96,3 +96,32 @@ def test_stalled_partial_write_expires_at_sdk_deadline():
     with BackgroundReader(link) as reader, pytest.raises(RequestTimeoutError):
         reader.request(v3.CommandKind.INFO, protocol_version=3, timeout=0.03)
     assert link.write_calls > 0
+
+
+def test_stop_with_partial_frame_delivers_tail_before_draining_reply():
+    device = SimulatedV3Device()
+    link = SimulatedBulkTransport(device, policy=BATCHED, queue_capacity=16 * 1024)
+    parser = V3FrameParser()
+    start = V3Command(v3.CommandKind.START, 1).to_bytes()
+    stop = V3Command(v3.CommandKind.STOP, 2).to_bytes()
+    try:
+        assert link.write(start) == len(start)
+        assert decode_v3_response(parser.feed(link.read(512))[0]).ok
+        link.request_stream_frame()
+        prefix = link.read(5)
+        assert len(prefix) == 5 and parser.feed(prefix) == []
+
+        assert link.write(stop) == len(stop)
+        assert device.state == v3.DeviceState.DRAINING
+        data, reply = parser.feed(link.read(16 * 1024))
+        assert data.header.kind == v3.FrameKind.ADC_DATA
+        assert data.header.item_count == v3.MAX_ADC_PAIRS
+        draining = decode_v3_response(reply).value
+        assert (
+            draining.state == v3.DeviceState.DRAINING and draining.pending_frames == 1
+        )
+        assert device.state == v3.DeviceState.STOPPED
+        assert device.status().pending_frames == device.status().adc_frames_dropped == 0
+        assert link.read(1) == b""
+    finally:
+        link.close()

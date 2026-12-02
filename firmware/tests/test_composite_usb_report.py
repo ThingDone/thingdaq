@@ -74,6 +74,7 @@ def test_render_matches_artifacts_and_decoded_bits(captured):
         lambda r: r["cases"][0]["waveform_samples"].append(65536),
         lambda r: r["cases"][-1]["gpio"].update(declared_lost_items=0),
         lambda r: r.update(source_commit="invalid"),
+        lambda r: r.update(evidence_kind="hardware"),
     ],
 )
 def test_render_rejects_corrupt_evidence(captured, mutation):
