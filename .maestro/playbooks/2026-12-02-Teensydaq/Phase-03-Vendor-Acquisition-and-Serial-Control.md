@@ -1,0 +1,53 @@
+# Phase 03: Vendor Acquisition and Serial Control
+
+Connect the vendor endpoints to the existing acquisition pipeline while keeping Serial available for identification and read-only status. Preserve protocol-v3 framing, bounded queues, data ownership, and accurate loss accounting across partial transfers and session changes. This phase delivers firmware that can run the full acquisition lifecycle on the vendor interface and deterministic host-side tests of its lifecycle before physical qualification.
+
+## Tasks
+
+- [x] Resume the experimental worktree and implement a small transport-neutral firmware boundary:
+  - Read applicable instructions, Phase 02 artifacts, and `usb_transport`, `teensy_usb`, `firmware_runtime`, `acquisition_controller`, `packet_buffer_pipeline`, `dma_buffer_ownership`, and their tests before changing abstractions.
+  - Reuse `CdcByteStream`/`CdcTransport` frame scheduling, response reservations, partial-write handling, and lower-priority data-source behavior. Introduce a generic name/adapter only where needed; retain compatibility aliases if that avoids unrelated churn.
+  - Add explicit build/runtime selection for Serial-only acquisition versus composite vendor acquisition. Keep the default released Serial behavior and its USB autoflush race guard. Do not instantiate a second acquisition engine or duplicate the packet pool for the composite profile.
+
+  - Bound the existing runtime and packet pool to one profile-selected byte stream. Serial uses the guarded CDC adapter. Composite selects a closed vendor adapter pending the endpoint driver and session protocol. Both profiles use the same frame scheduler, response reservations, and partial-write path.
+  - The pinned Serial and composite builds passed allocation and memory checks. Both retained 33,024 bytes of RAM1 headroom. RAM2 headroom was 4,096 bytes for Serial and 3,968 for composite. Checked adapter selection and single-runtime storage in both ELFs and verified all eight artifact hashes.
+  - The full suite passed 2,751 tests and 17,190 subtests, with 27 skipped. Focused coverage included profile selection, CDC DTR, autoflush, partial writes and packet ownership. Build manifests and logs are under `Working/transport-boundary-EUmrfe/`. Physical USB behavior remains unverified.
+
+- [ ] Implement the Teensy vendor bulk endpoint driver: <!-- MAESTRO:MODEL tier="high" effort="high" reason="Asynchronous USB DMA, cache coherency, and frame-buffer ownership can silently corrupt samples; the driver requires careful concurrency and lifetime reasoning." -->
+  - Reuse verified pinned-core transfer primitives and inspect its existing experimental endpoint callbacks before introducing replacements. Configure the endpoints selected in Phase 02 for both high and full speed, with bounded RX/TX descriptor and buffer pools.
+  - Implement the byte-stream adapter's available/read/write/capacity operations as nonblocking or explicitly bounded operations. Queue multiple packets per application transfer where supported; never wait indefinitely in an ISR or the acquisition loop.
+  - Place USB DMA buffers/descriptors in accessible memory with correct alignment and cache clean/invalidate operations. Define ownership transitions for CPU, USB DMA, and packet storage; release a source frame after copying into owned TX storage, or only after completion if using direct DMA references.
+  - Handle partial writes, busy endpoints, short packets, exact-packet-multiple tails, ZLP/flush policy, endpoint halt, bus reset, deconfiguration, and reconnect. USB transfer boundaries must not become protocol-frame delimiters.
+
+- [ ] Implement explicit vendor session lifetime and recovery: <!-- MAESTRO:MODEL tier="high" effort="high" reason="Vendor interfaces lack CDC DTR, so process death and reconnect require a bounded ownership state machine that cannot mix runs or replay stale transfers." -->
+  - Define an experiment-only interface-scoped control protocol for session open, keepalive, close, and generation query, using request codes distinct from descriptor requests. Keep acquisition commands/data in unchanged v3 frames on bulk endpoints.
+  - Default to a 1-second host keepalive and 5-second firmware lease, stored in experiment configuration; validate that bounded control servicing supports them. Scope ownership and stale-request rejection to a session generation/token and reject conflicting opens while a healthy session owns acquisition.
+  - Do not treat USB configuration or interface enumeration as an open acquisition session. On explicit close, lease expiry, reset, or disconnect, stop capture safely, cancel outstanding endpoint work, account for incomplete data, clear request/parser state, and start a new generation on the next accepted open.
+  - Preserve a way to retrieve the previous session's final loss/stopped summary without accepting its stale commands or emitting its remaining bytes into the new stream. Session transitions must not depend on CDC DTR.
+
+- [ ] Route vendor acquisition and independent CDC identification/status:
+  - Route vendor INFO/capabilities, CONFIGURE, START, STATUS, STOP, and stream data through the existing v3 runtime. Use one acquisition owner and return responses to the requesting channel without interleaving frames.
+  - Give composite CDC a bounded independent parser/response queue supporting at least identity and read-only status; reuse INFO/capabilities/settings encoders where practical. Return a defined supported error for mutating/acquisition requests on CDC in this profile.
+  - Keep request correlation and any retry/deduplication state scoped to the ingress session. Opening/closing Serial or toggling DTR while vendor acquisition runs must not reset that acquisition, consume its counters, steal its responses, or trigger a watchdog failure.
+  - Retain full acquisition on the separate Serial-only build as the baseline/rollback. Leave composite CDC acquisition disabled unless a later optional implementation can pass explicit memory and ownership tests.
+
+- [ ] Add comparable transport and pressure telemetry with checked memory budgets:
+  - Extend existing statistics/runtime-health snapshots with vendor queue high-water marks, pending/completed bytes and transfers, short/busy writes, USB servicing cycles, session-generation events, and DMA/packet pool pressure. Read snapshots without resetting another channel's measurements.
+  - Preserve the public v3 packet layouts. Carry experimental-only telemetry through a versioned diagnostic control response or existing extensible mechanism; reject unknown diagnostic versions cleanly.
+  - Separate captured, queued, accepted-by-USB, completed-by-USB, and host-received counts. Preserve sample-index, checksum, sequence, STOP-tail, and declared-drop semantics even during overflow or disconnect.
+  - Extend build memory inspection for additional static storage and IRQ stack use. Reduce redundant control/USB buffering or use bounded copies if needed; do not silently shrink acquisition retention or suppress resource gates. Record every intentional buffer-budget change for later A/B comparisons.
+
+- [ ] Write firmware transport and lifecycle tests:
+  - Add fake-controller tests for DMA ownership, transfer completion ordering, partial/zero writes, delayed completions, queue exhaustion, RX fragments, packet-multiple tails, and cache/alignment preconditions.
+  - Extend portable runtime tests to exercise vendor START/STOP, simultaneous CDC identity/status, denied CDC mutations, duplicate request IDs on different channels, lease expiry, crash/reopen, reset during a partial frame, and stale completion callbacks after reconnect.
+  - Assert bounded service work, response priority at frame boundaries, no duplicated/interleaved samples, no frame reuse before DMA release, and exact conservation between accepted logical samples and transmitted/discarded tails.
+  - Keep the existing Serial autoflush regression, v3 control/layout/codec tests, and pressure-recovery coverage active.
+
+- [ ] Run the new lifecycle tests and build both profiles:
+  - Run focused firmware tests plus `firmware/tests/test_usb_transport.py`, relevant runtime/pressure/v3 suites, and Phase 02 descriptor tests; fix failures before proceeding.
+  - Build Serial-only and composite artifacts using the isolated pinned toolchain and verify manifest, placement, allocation, and memory/headroom checks. Exercise the composite lifecycle through portable fakes without assuming a rig is available.
+  - Generate `doc/results/composite-usb-firmware.md` and compact JSON evidence with source/artifact hashes, resource deltas, test results, supported CDC commands, session timing, and remaining hardware checks. Use YAML metadata and links to `[[composite-usb-experiment]]` and `[[composite-usb-descriptors]]`; label portable tests separately from physical USB evidence.
+
+- [ ] Commit and push the firmware checkpoint:
+  - Stage only validated firmware/core patch, configuration, tests, and compact structured evidence. Commit and push to `origin/experiment/composite-webusb` without force and verify the remote contains the commit.
+  - Update the session record with both build manifests and artifact hashes. Preserve the Serial rollback artifact and leave physical throughput claims pending Phase 06.

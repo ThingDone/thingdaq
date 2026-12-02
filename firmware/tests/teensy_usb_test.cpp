@@ -1,5 +1,6 @@
 #include <cassert>
 #include <array>
+#include <type_traits>
 #include <core_pins.h>
 #include <imxrt.h>
 #include <usb_names.h>
@@ -37,7 +38,32 @@ int usb_serial_write(const void *, std::uint32_t) {
   return write_result;
 }
 
+void testAcquisitionProfile() {
+  using namespace thingdaq::usb;
+  TeensyAcquisitionByteStream selected;
+#if defined(USB_THINGDAQ_COMPOSITE)
+  static_assert(std::is_same_v<TeensyAcquisitionByteStream, TeensyVendorByteStream>);
+  std::uint8_t byte = 0x55U;
+  for (auto dtr : {0U, 1U}) {
+    usb_cdc_line_rtsdtr = static_cast<std::uint8_t>(dtr);
+    assert(!selected.sessionOpen());
+    assert(selected.available() == 0);
+    assert(selected.read(&byte, 1U) == 0);
+    assert(selected.availableForWrite() == 0);
+    assert(selected.write(&byte, 1U) == 0);
+  }
+  assert(write_calls == 0U);
+#else
+  static_assert(std::is_same_v<TeensyAcquisitionByteStream, TeensyCdcByteStream>);
+  usb_cdc_line_rtsdtr = 0;
+  assert(!selected.sessionOpen());
+  usb_cdc_line_rtsdtr = USB_SERIAL_DTR;
+  assert(selected.sessionOpen());
+#endif
+}
+
 int main() {
+  testAcquisitionProfile();
   thingdaq::usb::TeensyCdcByteStream stream;
   std::array<std::uint8_t, 1025U> bytes{};
   for (auto irq : {IRQ_DMA_CH0, IRQ_DMA_CH1, IRQ_DMA_CH2, IRQ_DMA_CH3}) {

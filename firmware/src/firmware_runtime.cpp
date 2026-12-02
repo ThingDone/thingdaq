@@ -18,7 +18,7 @@ std::uint32_t counterDelta(std::uint32_t current, std::uint32_t baseline) {
 }  // namespace
 
 THINGDAQ_RUNTIME_COLD_CODE(".flashmem.runtime.construct")
-FirmwareRuntime::FirmwareRuntime(usb::CdcByteStream &stream,
+FirmwareRuntime::FirmwareRuntime(usb::ByteStream &stream,
                   packet::PacketBufferStorage &packet_storage,
                   synthetic::TickClock &clock,
                   synthetic::Mode source_mode,

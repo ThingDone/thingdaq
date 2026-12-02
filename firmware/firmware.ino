@@ -18,8 +18,8 @@
 #include "src/teensy_usb.h"
 #include "src/variable_rate_scheduler_teensy.h"
 namespace {
-// Packet banks stay CPU-owned; the CDC core copies into its own DMA TX ring.
-thingdaq::usb::TeensyCdcByteStream cdc_stream{};
+// Both USB profiles feed the same runtime and CPU-owned packet pool.
+thingdaq::usb::TeensyAcquisitionByteStream acquisition_stream{};
 DMAMEM thingdaq::packet::PacketBufferReserveStorage packet_storage_reserve{};
 thingdaq::packet::PacketBufferStorage packet_storage{
     thingdaq::benchmark::teensyPacketPrimaryStorage(),
@@ -35,7 +35,7 @@ thingdaq::adc_packer::AdcFramePacker adc_packer{
     thingdaq::adc_capture::teensyAdcDmaCapture()};
 thingdaq::clock::TeensyTickClock tick_clock{};
 thingdaq::runtime::FirmwareRuntime firmware_runtime{
-    cdc_stream, packet_storage, tick_clock,
+    acquisition_stream, packet_storage, tick_clock,
     thingdaq::synthetic::Mode::kRealtime,
     &thingdaq::benchmark::teensyRunner(),
     &thingdaq::gpio_clock::teensyRunner(),

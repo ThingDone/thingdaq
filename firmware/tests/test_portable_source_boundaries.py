@@ -169,7 +169,7 @@ class PortableSourceBoundaryTests(unittest.TestCase):
 
         usb_adapter = _source(FIRMWARE_SOURCE / "teensy_usb.cpp")
         usb_interface = _source(FIRMWARE_SOURCE / "usb_transport.h")
-        self.assertIn("class CdcByteStream", usb_interface)
+        self.assertIn("class ByteStream", usb_interface)
         self.assertIn("TeensyCdcByteStream::read", usb_adapter)
         self.assertIn("TeensyCdcByteStream::write", usb_adapter)
 

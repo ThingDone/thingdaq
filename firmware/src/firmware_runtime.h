@@ -38,12 +38,12 @@ struct LoopReport : acquisition::Report {
 
 // Portable cooperative owner for the control plane, deterministic source, and
 // packet pipeline. Member order is intentional: ControlState owns Statistics
-// and PacketBufferPipeline owns the lower-priority source before CdcTransport
+// and PacketBufferPipeline owns the lower-priority source before FrameTransport
 // stores either reference. The sketch supplies the clock, aligned storage,
 // and core-derived serial at the BOOT boundary.
 class FirmwareRuntime {
  public:
-  FirmwareRuntime(usb::CdcByteStream &stream,
+  FirmwareRuntime(usb::ByteStream &stream,
                   packet::PacketBufferStorage &packet_storage,
                   synthetic::TickClock &clock,
                   synthetic::Mode source_mode = synthetic::Mode::kRealtime,
@@ -112,7 +112,7 @@ class FirmwareRuntime {
   packet::PacketBufferPipeline packet_pipeline_;
   synthetic::SyntheticSource synthetic_source_;
   synthetic::TickClock &clock_;
-  usb::CdcTransport transport_;
+  usb::FrameTransport transport_;
   acquisition::Controller acquisition_controller_;
   benchmark::Runner *checksum_benchmark_ = nullptr;
   gpio_clock::Runner *gpio_clock_diagnostic_ = nullptr;

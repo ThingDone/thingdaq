@@ -21,7 +21,7 @@ bool parseDecimalHardwareSerial(const std::uint16_t *code_units,
 
 #if defined(ARDUINO_TEENSY40) && defined(__IMXRT1062__)
 
-class TeensyCdcByteStream final : public CdcByteStream {
+class TeensyCdcByteStream final : public ByteStream {
  public:
   bool sessionOpen() const override;
   IoCount available() override;
@@ -29,6 +29,23 @@ class TeensyCdcByteStream final : public CdcByteStream {
   IoCount availableForWrite() override;
   IoCount write(const std::uint8_t *source, std::size_t size) override;
 };
+
+#if defined(USB_THINGDAQ_COMPOSITE)
+// Keep acquisition closed until the vendor endpoint driver and its session
+// protocol are attached. CDC line state never grants ownership in this build.
+class TeensyVendorByteStream final : public ByteStream {
+ public:
+  bool sessionOpen() const override { return false; }
+  IoCount available() override { return 0; }
+  IoCount read(std::uint8_t *, std::size_t) override { return 0; }
+  IoCount availableForWrite() override { return 0; }
+  IoCount write(const std::uint8_t *, std::size_t) override { return 0; }
+};
+
+using TeensyAcquisitionByteStream = TeensyVendorByteStream;
+#else
+using TeensyAcquisitionByteStream = TeensyCdcByteStream;
+#endif
 
 std::uint32_t hardwareSerialNumber();
 

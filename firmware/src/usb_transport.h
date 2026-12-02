@@ -18,18 +18,18 @@ using IoCount = std::int32_t;
 // offered to the backend; retry later without counting a backend timeout.
 inline constexpr IoCount kWriteWouldBlock = -2;
 
-class CdcByteStream {
+class ByteStream {
  public:
-  virtual ~CdcByteStream() = default;
+  virtual ~ByteStream() = default;
 
-  // Portable fakes and transports without a control-line concept are always
-  // open. The Teensy adapter overrides this with the CDC DTR state so the
-  // runtime can recognize host-session boundaries without ever waiting for a
-  // host to appear.
+  // Always-open streams need no session signal. Target adapters report their
+  // own session state without waiting for a host.
   virtual bool sessionOpen() const { return true; }
   virtual IoCount available() = 0;
   virtual IoCount read(std::uint8_t *destination, std::size_t capacity) = 0;
   virtual IoCount availableForWrite() = 0;
+  // A positive return counts bytes accepted. The adapter must finish reading
+  // those source bytes before returning so the caller can reuse its storage.
   virtual IoCount write(const std::uint8_t *source, std::size_t size) = 0;
 };
 
@@ -38,7 +38,7 @@ class CdcByteStream {
 // a complete encoded protocol frame and remain immutable until
 // releaseFrontFrame() is called. Command responses always win at a frame
 // boundary, while a lower-priority frame that has emitted bytes is completed
-// first so the CDC byte stream can never contain interleaved frames.
+// first so the byte stream can never contain interleaved frames.
 class LowerPriorityFrameSource {
  public:
   virtual ~LowerPriorityFrameSource() = default;
@@ -211,10 +211,10 @@ class FixedQueue {
 
 }  // namespace detail
 
-class CdcTransport {
+class FrameTransport {
  public:
-  CdcTransport(CdcByteStream &stream, stats::Statistics &statistics,
-               LowerPriorityFrameSource *lower_priority = nullptr)
+  FrameTransport(ByteStream &stream, stats::Statistics &statistics,
+                 LowerPriorityFrameSource *lower_priority = nullptr)
       : stream_(stream),
         statistics_(statistics),
         lower_priority_(lower_priority) {}
@@ -232,7 +232,7 @@ class CdcTransport {
   // for a command it already took. Normal dispatch must always queue one.
   bool abandonResponseReservation();
 
-  // Consume the edge raised when CDC DTR enters a new open session. Runtime
+  // Consume the edge raised when the stream enters a new open session. Runtime
   // uses this to reset only session-scoped duplicate-request history.
   bool takeSessionStarted();
 
@@ -272,7 +272,7 @@ class CdcTransport {
   void recordRxStall();
   void recordTxStall();
 
-  CdcByteStream &stream_;
+  ByteStream &stream_;
   stats::Statistics &statistics_;
   LowerPriorityFrameSource *lower_priority_ = nullptr;
   protocol::IncrementalCommandParser parser_{};
@@ -295,6 +295,10 @@ class CdcTransport {
   protocol::ParserCounters published_parser_counters_{};
   TransportSnapshot counters_{};
 };
+
+// Source compatibility for existing CDC callers.
+using CdcByteStream = ByteStream;
+using CdcTransport = FrameTransport;
 
 static_assert(board::kCommandQueueDepth > 0U);
 static_assert(board::kResponseQueueDepth > 0U);
