@@ -51,12 +51,14 @@ export class Acquisition {
     if (data.type === 'in') {
       requireWire(this.reads < this.depth, 'USB IN pool exhausted');
       this.reads++;
+      if (this.measurement) this.measurement.peakReads = Math.max(this.measurement.peakReads, this.reads);
       try {
         const result = await this.session.track(this.device.transferIn(this.session.endpoints.in, this.transferBytes));
         if (this.closed) return;
         const view = result.data;
         requireWire(result.status === 'ok' && view && view.byteLength <= this.transferBytes,
           'Invalid bulk IN completion (' + result.status + ')');
+        if (this.measurement) this.measurement.wireBytes += BigInt(view.byteLength);
         bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
         if (bytes.byteLength !== bytes.buffer.byteLength) bytes = bytes.slice();
       } finally { this.reads--; }
@@ -76,14 +78,30 @@ export class Acquisition {
   }
 
   async identify() { Object.assign(this, await this.call('identify', this.depth)); }
-  start(index, display) { return this.call('start', index, display); }
-  status() { return this.call('status'); }
-  snapshot() { return this.call('snapshot'); }
+  start(index, display) {
+    this.measurement = {started: performance.now(), wireBytes: 0n, peakReads: this.reads};
+    return this.call('start', index, display);
+  }
+  async status() {
+    const sent = performance.now();
+    const status = await this.call('status');
+    this.statusLatencyMs = performance.now() - sent;
+    return status;
+  }
+  async snapshot() { return this.metrics(await this.call('snapshot')); }
+
+  metrics(snapshot) {
+    return {...snapshot, elapsedMs: performance.now() - this.measurement.started,
+      wireBytes: this.measurement.wireBytes, readHighWater: this.measurement.peakReads};
+  }
 
   async stop() {
-    const {snapshot, status} = await this.call('stop');
+    const sent = performance.now();
+    const {snapshot, status, statusLatencyMs} = await this.call('stop');
+    this.stopLatencyMs = performance.now() - sent;
+    this.statusLatencyMs = statusLatencyMs;
     this.finalStatus = status;
-    return snapshot;
+    return this.metrics(snapshot);
   }
 
   invalidate(error) {

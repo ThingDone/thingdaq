@@ -1,5 +1,5 @@
 // EP0 contract shared with usb_transport.py and composite-usb-descriptors.md.
-const QUERY = 0x30, OPEN = 0x31, KEEPALIVE = 0x32, CLOSE = 0x33;
+export const QUERY = 0x30, OPEN = 0x31, KEEPALIVE = 0x32, CLOSE = 0x33;
 
 const owners = new WeakMap();
 const cleanupMs = 1500;

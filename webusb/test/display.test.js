@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Waveform } from '../public/waveform.js';
-import { Simulation } from '../public/simulation.js';
 
 test('waveform retains the latest samples in logical order after wrap', () => {
   const plot = new Waveform(3);
@@ -9,15 +8,4 @@ test('waveform retains the latest samples in logical order after wrap', () => {
   plot.append([3, 4, 5, 6]);
   assert.equal(plot.count, 3);
   assert.deepEqual([0, 1, 2].map(i => plot.at(i)), [4, 5, 6]);
-});
-
-test('simulation restarts at the same first sample without USB', () => {
-  const sim = new Simulation();
-  const blocks = [];
-  for (let i = 0; i < 2; i++) {
-    sim.start(0, true);
-    blocks.push(sim.stop().words);
-  }
-  assert.deepEqual(blocks[0], blocks[1]);
-  assert.deepEqual([...blocks[0]], Array.from({length: 32}, (_, i) => i));
 });

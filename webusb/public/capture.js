@@ -80,6 +80,7 @@ export class Capture {
     requireWire(info.protocol_version === v.version && info.board_id === v.BoardId.TEENSY_40 &&
       info.mcu_id === v.McuId.IMXRT1062 && info.adc_resolution_bits === 12 && info.simulated <= 1 &&
       v.CPU_PROFILES.includes(hex(info.clocks)), 'Unsupported INFO identity');
+    this.buildId = info.build_id;
     this.identity = [info.simulated ? 'Simulated Teensy 4.0' : 'Teensy 4.0', info.hardware_serial,
       info.firmware_version, info.build_id].join(' · ');
     this.capabilities = (await this.request(v.CommandKind.GET_CAPABILITIES)).fields;
@@ -93,6 +94,7 @@ export class Capture {
     const slots = Array.from({length: this.transport.depth}, () => this.transport.read());
     for (;;) {
       const bytes = await slots.shift();
+      this.transport.consumed?.(bytes);
       const before = this.run?.received;
       this.parser.push(bytes, frame => this.receive(frame), error => { this.warning = error.message; });
       if (this.run && this.run.received !== before) this.lastData = performance.now();
@@ -145,7 +147,7 @@ export class Capture {
     await this.request(v.CommandKind.START, undefined, frame => {
       checkEcho(frame.fields, s);
       this.run = {id: frame.header.run_id, settings: s, streams: new Map(), waveform: display ? new Waveform() : null,
-        missing: 0n, sequenceErrors: 0n, received: 0n};
+        decodedBytes: 0n, missing: 0n, sequenceErrors: 0n, received: 0n};
       this.lastData = performance.now();
       this.watchdog = setInterval(() => {
         if (performance.now() - this.lastData >= 2500) {
@@ -183,17 +185,21 @@ export class Capture {
     run.missing += gap;
     run.streams.set(h.kind, {sequence: (h.sequence + 1) >>> 0, index: firstIndex + BigInt(h.item_count)});
     run.received += BigInt(h.item_count);
+    run.decodedBytes += BigInt(h.item_count * width);
     if (!adc) run.waveform?.append(samples);
   }
 
   snapshot() {
     const run = this.run;
     return {items: run.received, loss: run.missing, sequences: run.sequenceErrors,
-      errors: this.parser.errors, warning: this.warning, words: run.waveform?.snapshot()};
+      queue: this.transport.queue, decodedBytes: run.decodedBytes, waveformHighWater: run.waveform?.count ?? 0,
+      checksumErrors: this.parser.checksumErrors, errors: this.parser.errors, warning: this.warning, words: run.waveform?.snapshot()};
   }
 
   async status() {
+    const sent = performance.now();
     const s = checkState(await this.request(v.CommandKind.GET_STATUS));
+    this.statusLatencyMs = performance.now() - sent;
     if (this.run) requireWire(s.run_id === this.run.id, 'STATUS run mismatch');
     for (const stream of ['gpio', 'adc']) {
       for (const unit of ['items', 'frames']) requireWire(s[stream + '_' + unit + '_dropped'] <=
@@ -228,6 +234,6 @@ export class Capture {
     run.missing = missing;
     const snapshot = this.snapshot();
     this.run = null;
-    return {snapshot, status: state};
+    return {snapshot, status: state, statusLatencyMs: this.statusLatencyMs};
   }
 }

@@ -5,7 +5,7 @@ export function requireWire(condition, message) {
 }
 
 export const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-export const exactJSON = value => JSON.stringify(value, (_, x) => typeof x === 'bigint' ? x.toString() : x);
+export const exactJSON = (value, space) => JSON.stringify(value, (_, x) => typeof x === 'bigint' ? x.toString() : x, space);
 const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 const readers = {u8: 'getUint8', u16: 'getUint16', u32: 'getUint32', u64: 'getBigUint64'};
 const writers = {u8: 'setUint8', u16: 'setUint16', u32: 'setUint32', u64: 'setBigUint64'};
@@ -40,23 +40,32 @@ export function adler32(bytes) {
   return (b * 65536 + a) >>> 0;
 }
 
+export function writeFields(bytes, layout, base, fields) {
+  const data = view(bytes);
+  for (const [name, value] of Object.entries(fields)) {
+    const [type, offset] = v.layouts[layout].fields[name];
+    if (writers[type]) data[writers[type]](base + offset, value, true);
+    else bytes.set(value, base + offset);
+  }
+}
+
+export function sealFrame(bytes) {
+  view(bytes).setUint32(bytes.length - 4, adler32(bytes.subarray(0, -4)), true);
+  return bytes;
+}
+
 export function command(kind, requestId, payload = new Uint8Array()) {
   const spec = v.frames[kind];
   requireWire(spec?.type === 'request' && payload.length === v.layouts[spec.layout].size &&
     Number.isInteger(requestId) && requestId > 0 && requestId <= 0xffffffff, 'Invalid v3 command');
   const bytes = new Uint8Array(v.limits.min_frame_bytes + payload.length);
-  const data = view(bytes);
-  for (const [name, value] of Object.entries({
+  writeFields(bytes, 'header', 0, {
     magic: v.magic, version: v.version, kind, header_length: v.layouts.header.size,
     checksum_algorithm: v.ChecksumAlgorithm.ADLER32, total_length: bytes.length,
     payload_length: payload.length, request_id: requestId,
-  })) {
-    const [type, offset] = v.layouts.header.fields[name];
-    data[writers[type]](offset, value, true);
-  }
+  });
   bytes.set(payload, v.layouts.header.size);
-  data.setUint32(bytes.length - 4, adler32(bytes.subarray(0, -4)), true);
-  return bytes;
+  return sealFrame(bytes);
 }
 
 function checkHeader(h) {

@@ -5,6 +5,9 @@ import * as v from '../public/generated-v3.js';
 import { FrameParser, adler32, command, exactJSON, hex } from '../public/protocol.js';
 import { Worker } from 'node:worker_threads';
 import { advertised } from '../public/capture.js';
+import { SimulatedUSB } from '../public/simulation.js';
+import { VendorSession } from '../public/usb.js';
+import { beginEvidence, finishEvidence } from '../public/evidence.js';
 import { Acquisition } from '../public/acquisition.js';
 
 const root = new URL('../../protocol/', import.meta.url);
@@ -266,3 +269,79 @@ test('an active run without further samples expires while reads remain outstandi
     assert.equal(capture.finalStatus, undefined);
   } finally { await capture.close(); }
 });
+
+const experiment = JSON.parse(readFileSync(new URL('../../experiments/composite-usb.json', import.meta.url)));
+const manifest = Object.fromEntries(schema.golden_fixtures.map(f =>
+  [f.name + '.bin', fixture(f.name).toString('hex')]));
+
+for (const scenario of ['healthy', 'full-speed', 'malformed', 'slow-consumer', 'lease-loss', 'disconnect']) {
+  test('fixture acquisition and export: ' + scenario, {timeout: 5000}, async t => {
+    const usb = new SimulatedUSB(experiment, manifest, scenario);
+    const device = (await usb.getDevices())[0];
+    let interrupt;
+    const failure = new Promise(resolve => { interrupt = resolve; });
+    usb.addEventListener('disconnect', () => interrupt(new Error('unplugged')));
+    const session = new VendorSession(device, experiment, interrupt);
+    await session.open();
+    const capture = new Acquisition(session, interrupt, {depth: 4, transferBytes: 512}, makeWorker);
+    t.after(() => capture.close().catch(error => {
+      if (scenario !== 'disconnect') throw error;
+    }));
+    await capture.identify();
+    assert.equal(capture.configurations.length, 1);
+    assert.equal(session.endpoints.packetSize, scenario === 'full-speed' ? 64 : 512);
+    const report = beginEvidence(capture, 0, true, {backend: 'fixture-webusb', scenario},
+      {}, experiment, {userAgent: 'test', platform: 'test'});
+    await capture.start(0, true);
+    if (['lease-loss', 'disconnect'].includes(scenario)) {
+      assert.match((await failure).message, /USB lease lost|unplugged/);
+      const partial = finishEvidence(report, capture, null, null, false, 'interrupted', false);
+      assert.equal(partial.passed, false);
+      assert.equal(partial.cases[0].missing_items, null);
+      assert.equal(partial.cases[0].received_items, null);
+      return;
+    }
+    let live;
+    do {
+      await new Promise(resolve => setTimeout(resolve, 10));
+      live = await capture.snapshot();
+    } while (live.items < 20n);
+    assert.deepEqual([...live.words.slice(0, 4)], [0, 255, 0, 255]);
+    const final = await capture.stop();
+    const status = capture.finalStatus;
+    assert.equal(final.items + final.loss, status.gpio_items_produced + status.adc_items_produced);
+    await capture.close();
+    finishEvidence(report, capture, final, status, true, '', true);
+    const c = JSON.parse(exactJSON(report)).cases[0];
+    assert.equal(report.evidence_kind, 'simulation');
+    assert.equal(report.usb_speed, null);
+    assert.equal(c.firmware_status.adc_codec_work_ticks, null);
+    assert.equal(c.status_latency_ms >= 0 && c.stop_latency_ms >= c.status_latency_ms, true);
+    assert.equal(c.checksum_errors, Number(scenario === 'malformed'));
+    assert.equal(c.wire_bytes_per_s > c.decoded_bytes_per_s && c.decoded_bytes_per_s > 0, true);
+    assert.equal(c.block_queue_high_water > 0 && c.block_queue_high_water <= 4, true);
+    assert.equal(c.host_queue_high_water_bytes > 0 && c.host_queue_high_water_bytes <= 2048, true);
+    assert.equal(report.passed, ['healthy', 'full-speed'].includes(scenario));
+    if (scenario === 'slow-consumer') {
+      assert.ok(final.loss > 0n && final.sequences > 0n);
+      assert.equal(final.loss, status.gpio_items_dropped + status.adc_items_dropped);
+    }
+    if (scenario === 'malformed') assert.equal(final.loss, 4n);
+    if (scenario === 'healthy') {
+      const physical = beginEvidence(capture, 0, true, {backend: 'webusb', scenario: null},
+        {}, experiment, {userAgent: 'test'});
+      assert.equal(physical.evidence_kind, 'physical');
+      assert.equal(physical.simulator_build_id, null);
+      const reopened = new VendorSession(device, experiment, assert.fail);
+      await reopened.open();
+      const replay = new Acquisition(reopened, assert.fail, {}, makeWorker);
+      try {
+        await replay.identify();
+        await replay.start(0, true);
+        const again = await replay.stop();
+        assert.deepEqual([...again.words.slice(0, 4)], [...final.words.slice(0, 4)]);
+        assert.equal(reopened.token, report.cases[0].session_generation + 1);
+      } finally { await replay.close(); }
+    }
+  });
+}
