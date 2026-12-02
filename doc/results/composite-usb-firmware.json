@@ -1,0 +1,202 @@
+{
+  "schema_version": 1,
+  "git_commit": "2131e42f6277e8e0ae6daf2eb5d17891d5f3fe1a",
+  "configuration_sha256": "7780232cddb21ba4798e827038cfc557e5fbafbbac75ecd1367144491d2c7b7a",
+  "local_run_directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/firmware-checkpoint-HNOLpZ",
+  "core_version": "1.62.0",
+  "toolchain": {
+    "arduino_cli": {
+      "identity": "arduino-cli  Version: 1.4.1 Commit: e39419312 Date: 2026-01-19T16:13:12Z",
+      "sha256": "2e082731f7704672e9e0862e6d30af10fb93b2cd9e48f0e4e0076125ab10dae1"
+    },
+    "compiler": {
+      "identity": "arm-none-eabi-g++ (Arm GNU Toolchain 15.2.Rel1 (Build arm-15.86)) 15.2.1 20251203",
+      "sha256": "a8e835322968e81deb71519abb835051899d6cb77d00453295d151c3221c670e"
+    }
+  },
+  "patch_sha256": {
+    "0001-thingdaq-descriptors.patch": "16b98895783f43ece1bf716ab2979dbfa3f6ead07a8f0dec62383a0678f0fe1b",
+    "0002-thingdaq-ep0.patch": "59bf2544e38a0a0e209995c7eb36545a5b75c02fb78724b7a11aa459cecaa495",
+    "0003-thingdaq-bulk.patch": "4db03f6e24eaca72b6cd25b86d1c570360a983e2d440138391591defd8dba0d0",
+    "0004-thingdaq-session.patch": "b9ba2e0d0fba3e6c57016c96b8fb8c48e8dc149fd1ff0d842f6b42d1b500a61a",
+    "0005-thingdaq-cdc-queries.patch": "a8ffbfc1fc444f3be0f499dff3f6cbcee6e04097d077adb4669e1b3eb6bb74ea",
+    "0006-thingdaq-diagnostics.patch": "54512412b01c823eb70f69710b56ebbe635b1342f2b6c8dd5e88478af6ae5073"
+  },
+  "profiles": {
+    "serial": {
+      "build_id": "thingdaq-f7e3cdecb96756b8",
+      "source_sha256": "f7e3cdecb96756b862384c3044de36062d64ad08b50f2e601a3af42c247796d5",
+      "platform_sha256": "36a34f2bc489ed39eafee2e760191ada53fc69e522b28dff8a6eb1aa2008d29e",
+      "fqbn": "teensy:avr:teensy40:usb=serial,speed=600,opt=o2std",
+      "manifest": "serial/teensy-core-v3_fs5qm/artifacts/build-manifest.json",
+      "manifest_sha256": "0db6d118aa2de591a0b4d5e518ccacaaf31fb320adb571226a3c61d130290050",
+      "artifacts": [
+        {
+          "path": "firmware.ino.eep",
+          "sha256": "c4a8b44f3ab62332bf41f3a70722fa89e6b79ebcc2335152b8b0ff4e52650f77",
+          "size_bytes": 34
+        },
+        {
+          "path": "firmware.ino.elf",
+          "sha256": "1d93ad2965684fd183870b1400318dc50f89b2dca17bdca73a4bf887a835c2f9",
+          "size_bytes": 2847508
+        },
+        {
+          "path": "firmware.ino.hex",
+          "sha256": "8bd20cfdac235bc387332c1431394c07a85d5d5d0c1ea13658c91e6f9aa478f4",
+          "size_bytes": 524284
+        },
+        {
+          "path": "firmware.ino.map",
+          "sha256": "93bd59ca67f36c007c23c348f1bd7634d23b1b0f0f3667422a6df89c7eb08f43",
+          "size_bytes": 1618811
+        }
+      ],
+      "linked_descriptors_sha256": "0b1d2fb875d6a12995cfab21d197e4514defaf5cd9f72cb309e23c84d4d4dd01",
+      "metrics": {
+        "flash_code_bytes": 149436,
+        "flash_data_bytes": 28036,
+        "ram1_free_bytes": 33024,
+        "ram2_free_bytes": 4096,
+        "packet_frames": 200,
+        "packet_bytes": 819200
+      },
+      "minimum_free_bytes": {
+        "ram1": 32768,
+        "ram2": 4096
+      },
+      "managed_allocations": 13,
+      "overlap_check": "passed"
+    },
+    "composite": {
+      "build_id": "thingdaq-b0837465283b04ef",
+      "source_sha256": "b0837465283b04ef5aeef2011f8225d3ecca27736d216178f97bbb0b3104ccd3",
+      "platform_sha256": "35d821d6f892d3763196d7b5b08e3aea0ebc6b789f448a2331b64ada2993034d",
+      "fqbn": "teensy:avr:teensy40:usb=thingdaq,speed=600,opt=o2std",
+      "manifest": "composite/teensy-core-1nsz756t/artifacts/build-manifest.json",
+      "manifest_sha256": "f3f03f34711d7445b4a1e29dd3eb3b47549a782e26b7b9dd6e033baa4de31c3b",
+      "artifacts": [
+        {
+          "path": "firmware.ino.eep",
+          "sha256": "c4a8b44f3ab62332bf41f3a70722fa89e6b79ebcc2335152b8b0ff4e52650f77",
+          "size_bytes": 34
+        },
+        {
+          "path": "firmware.ino.elf",
+          "sha256": "52587c17b22753a46f35a9d2ddeaf500e53eb4d9fdbcd0bde978ccfa4eaca985",
+          "size_bytes": 3050900
+        },
+        {
+          "path": "firmware.ino.hex",
+          "sha256": "6a7695000c76100876a02ae3a8dc6066bbcf83d56a7f0bd7c3bab187eca4344b",
+          "size_bytes": 541564
+        },
+        {
+          "path": "firmware.ino.map",
+          "sha256": "554e99afd6ea181c91c3551fe4db574628abc89aeda54f94b6d9cab54d98a0ae",
+          "size_bytes": 1689642
+        }
+      ],
+      "linked_descriptors_sha256": "a1c6cdd88ad1d7a557cb8d47bba07fb4e6bd821df9b91660277e572fa4b0f4fe",
+      "metrics": {
+        "flash_code_bytes": 155692,
+        "flash_data_bytes": 28296,
+        "ram1_free_bytes": 32864,
+        "ram2_free_bytes": 4160,
+        "packet_frames": 200,
+        "packet_bytes": 819200
+      },
+      "minimum_free_bytes": {
+        "ram1": 32768,
+        "ram2": 3968
+      },
+      "managed_allocations": 13,
+      "overlap_check": "passed",
+      "diagnostic_irq_stack_bytes": {
+        "estimate": 236,
+        "budget": 256
+      }
+    }
+  },
+  "composite_minus_serial": {
+    "flash_code_bytes": 6256,
+    "flash_data_bytes": 260,
+    "ram1_free_bytes": -160,
+    "ram2_free_bytes": 64,
+    "packet_frames": 0,
+    "packet_bytes": 0
+  },
+  "verification": {
+    "artifacts_rehashed": 8,
+    "firmware_inputs_clean": true,
+    "composite_linked_descriptor_contract": "passed",
+    "serial_and_composite_descriptor_redump": "passed"
+  },
+  "portable_tests": {
+    "focused": {
+      "command": "python -m pytest -q -rs firmware/tests/test_usb_transport.py firmware/tests/test_firmware_runtime.py firmware/tests/test_runtime_health.py firmware/tests/test_pressure_recovery.py firmware/tests/test_packet_buffer_pipeline.py firmware/tests/test_v3_*.py firmware/tests/test_composite_usb_build.py firmware/tests/test_composite_usb_descriptors.py firmware/tests/test_build_configuration.py daq_api/tests/test_protocol_v3_codecs.py",
+      "passed": 452,
+      "skipped": 2,
+      "subtests_passed": 43,
+      "log": "focused.log",
+      "log_sha256": "fccd027cde049b66b1bdb7d82dfb8c40d09c25bc3228bd9d931c8f79fc1bd398"
+    },
+    "suite": {
+      "command": "python -m pytest -q -rs",
+      "passed": 2757,
+      "skipped": 27,
+      "subtests_passed": 17194,
+      "log": "suite.log",
+      "log_sha256": "21044d9a350027e10425d96023af5d257e4502a83e954e2dcc88697b127a0a24"
+    }
+  },
+  "reset_during_partial_frame": [
+    {
+      "clock_mhz": 450,
+      "stream_boundary_bytes": 21196,
+      "partial_tail_bytes": 112,
+      "run_id": 1,
+      "adc_pairs_accepted": 4032,
+      "gpio_samples_accepted": 4032,
+      "adc_pairs_dropped": 4032,
+      "gpio_samples_dropped": 4032,
+      "adc_pairs_generated": 8064,
+      "gpio_samples_generated": 8064
+    },
+    {
+      "clock_mhz": 600,
+      "stream_boundary_bytes": 21196,
+      "partial_tail_bytes": 112,
+      "run_id": 1,
+      "adc_pairs_accepted": 4032,
+      "gpio_samples_accepted": 4032,
+      "adc_pairs_dropped": 4032,
+      "gpio_samples_dropped": 4032,
+      "adc_pairs_generated": 8064,
+      "gpio_samples_generated": 8064
+    }
+  ],
+  "composite_cdc": {
+    "commands": [
+      "INFO",
+      "GET_CAPABILITIES",
+      "GET_SETTINGS",
+      "GET_STATUS"
+    ],
+    "mutation_error": "UNSUPPORTED_CONFIGURATION"
+  },
+  "vendor_session": {
+    "version": 1,
+    "host_keepalive_ms": 1000,
+    "lease_ms": 5000
+  },
+  "physical_usb": {
+    "status": "unverified",
+    "remaining": [
+      "Full- and high-speed enumeration, Linux CDC and vendor claim, Windows COM and MI_02 WinUSB binding",
+      "Physical START/STOP, disconnect, lease expiry and reconnect with concurrent CDC status",
+      "Device-side MSP low-water mark during acquisition and USB interrupts",
+      "Matched 1 MS/s Serial/vendor throughput, queue pressure, loss and STOP latency"
+    ]
+  }
+}
