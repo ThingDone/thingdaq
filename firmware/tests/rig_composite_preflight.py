@@ -76,6 +76,10 @@ def linux_usb_node(
             "negotiated_mbps": float((device / "speed").read_text()),
             "node": str(node),
         }
+        configuration = device / "bConfigurationValue"
+        data["configuration_value"] = (
+            int(configuration.read_text()) if configuration.is_file() else None
+        )
         # USB hubs can be nested. The controller is the parent of the root hub.
         root_hub = next((p for p in device.parents if p.name == f"usb{bus}"), None)
         data["controller"] = root_hub.parent.name if root_hub else None

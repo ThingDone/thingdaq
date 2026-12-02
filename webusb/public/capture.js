@@ -81,6 +81,8 @@ export class Capture {
       info.mcu_id === v.McuId.IMXRT1062 && info.adc_resolution_bits === 12 && info.simulated <= 1 &&
       v.CPU_PROFILES.includes(hex(info.clocks)), 'Unsupported INFO identity');
     this.buildId = info.build_id;
+    this.board = {hardware_serial: info.hardware_serial, build_id: info.build_id, simulated: !!info.simulated,
+      ...record('cpu_profile_info', info.clocks)};
     this.identity = [info.simulated ? 'Simulated Teensy 4.0' : 'Teensy 4.0', info.hardware_serial,
       info.firmware_version, info.build_id].join(' · ');
     this.capabilities = (await this.request(v.CommandKind.GET_CAPABILITIES)).fields;
@@ -147,7 +149,7 @@ export class Capture {
     await this.request(v.CommandKind.START, undefined, frame => {
       checkEcho(frame.fields, s);
       this.run = {id: frame.header.run_id, settings: s, streams: new Map(), waveform: display ? new Waveform() : null,
-        decodedBytes: 0n, missing: 0n, sequenceErrors: 0n, received: 0n};
+        transitionPairs: 0n, changedPairs: 0n, decodedBytes: 0n, missing: 0n, sequenceErrors: 0n, received: 0n};
       this.lastData = performance.now();
       this.watchdog = setInterval(() => {
         if (performance.now() - this.lastData >= 2500) {
@@ -183,15 +185,28 @@ export class Capture {
     if (h.sequence !== (prior?.sequence ?? 0) || !!(h.flags & v.FrameFlag.GAP_BEFORE) ||
         gap || Boolean(h.flags & v.FrameFlag.EPOCH_START) !== !prior) run.sequenceErrors++;
     run.missing += gap;
-    run.streams.set(h.kind, {sequence: (h.sequence + 1) >>> 0, index: firstIndex + BigInt(h.item_count)});
+    run.streams.set(h.kind, {sequence: (h.sequence + 1) >>> 0, index: firstIndex + BigInt(h.item_count),
+      endTick: h.first_sample_ticks + BigInt(h.item_count * (adc ? v.timing.adc_pair_period_ticks : v.timing.gpio_sample_period_ticks)),
+      items: (prior?.items ?? 0n) + BigInt(h.item_count)});
     run.received += BigInt(h.item_count);
     run.decodedBytes += BigInt(h.item_count * width);
-    if (!adc) run.waveform?.append(samples);
+    if (!adc) {
+      if (samples.length >= 2) {
+        run.transitionPairs++;
+        if (samples[0] !== samples[1]) run.changedPairs++;
+      }
+      run.waveform?.append(samples);
+    }
   }
 
   snapshot() {
     const run = this.run;
-    return {items: run.received, loss: run.missing, sequences: run.sequenceErrors,
+    const streams = {};
+    for (const [name, kind] of [['adc', v.FrameKind.ADC_DATA], ['gpio', v.FrameKind.GPIO_DATA]]) {
+      const stream = run.streams.get(kind);
+      streams[name] = {items: stream?.items ?? 0n, index: stream?.index ?? null, tick: stream?.endTick ?? null};
+    }
+    return {streams, transitionPairs: run.transitionPairs, changedPairs: run.changedPairs, items: run.received, loss: run.missing, sequences: run.sequenceErrors,
       queue: this.transport.queue, decodedBytes: run.decodedBytes, waveformHighWater: run.waveform?.count ?? 0,
       checksumErrors: this.parser.checksumErrors, errors: this.parser.errors, warning: this.warning, words: run.waveform?.snapshot()};
   }

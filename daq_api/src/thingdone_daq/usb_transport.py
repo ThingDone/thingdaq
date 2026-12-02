@@ -375,6 +375,11 @@ def read_vendor_diagnostics(session: VendorSession) -> dict[str, int]:
     data = session.handle.controlRead(
         0xC1, _Request.DIAGNOSTICS, 1, usb.INTERFACE, _DIAGNOSTICS.size, timeout=500
     )
+    return decode_vendor_diagnostics(bytes(data), session.generation)
+
+
+def decode_vendor_diagnostics(data: bytes, generation: int) -> dict[str, int]:
+    """Decode a retained EP0 reply and verify its owning session generation."""
     if len(data) != _DIAGNOSTICS.size:
         raise UsbSessionError("Short firmware USB diagnostic snapshot")
     snapshot = dict(zip(_DIAGNOSTIC_FIELDS, _DIAGNOSTICS.unpack(data), strict=True))
@@ -382,8 +387,8 @@ def read_vendor_diagnostics(session: VendorSession) -> dict[str, int]:
         raise UsbSessionError("Invalid USB diagnostic snapshot")
     if (
         snapshot["state"] != 1
-        or snapshot["generation"] != session.generation
-        or snapshot["previous_generation"] != session.generation - 1
+        or snapshot["generation"] != generation
+        or snapshot["previous_generation"] != generation - 1
     ):
         raise UsbLeaseLostError(
             "Firmware diagnostics reported a closed or stale USB session"

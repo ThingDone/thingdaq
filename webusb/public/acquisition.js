@@ -58,7 +58,10 @@ export class Acquisition {
         const view = result.data;
         requireWire(result.status === 'ok' && view && view.byteLength <= this.transferBytes,
           'Invalid bulk IN completion (' + result.status + ')');
-        if (this.measurement) this.measurement.wireBytes += BigInt(view.byteLength);
+        if (this.measurement) {
+          this.measurement.wireBytes += BigInt(view.byteLength);
+          this.measurement.lengths[32 - Math.clz32(view.byteLength)]++;
+        }
         bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
         if (bytes.byteLength !== bytes.buffer.byteLength) bytes = bytes.slice();
       } finally { this.reads--; }
@@ -79,7 +82,7 @@ export class Acquisition {
 
   async identify() { Object.assign(this, await this.call('identify', this.depth)); }
   start(index, display) {
-    this.measurement = {started: performance.now(), wireBytes: 0n, peakReads: this.reads};
+    this.measurement = {started: performance.now(), wireBytes: 0n, peakReads: this.reads, lengths: Array(33 - Math.clz32(this.transferBytes)).fill(0)};
     return this.call('start', index, display);
   }
   async status() {
@@ -92,7 +95,7 @@ export class Acquisition {
 
   metrics(snapshot) {
     return {...snapshot, elapsedMs: performance.now() - this.measurement.started,
-      wireBytes: this.measurement.wireBytes, readHighWater: this.measurement.peakReads};
+      inLengthBins: [...this.measurement.lengths], wireBytes: this.measurement.wireBytes, readHighWater: this.measurement.peakReads};
   }
 
   async stop() {

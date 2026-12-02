@@ -66,3 +66,24 @@ python firmware/tools/composite_usb_platform.py @probeArgs --previous windows-bi
 ## Results
 
 Use a new output filename per observation. `result` grades current binding and SDK I/O. `enumeration` grades the relationship to the previous record, identified by SHA-256. Exit code `0` means the requested checks passed or the inventory completed, `1` means a mismatch or failed I/O, and `2` means coverage was unavailable. A normal probe without `--previous` can pass binding with `enumeration=UNVERIFIED`. Use the retained-job runner for shared-rig admission and recovery. Administrator provisioning and physical reconnection are outside the probe.
+
+## Collect a controlled window
+
+Run the collector from the experiment worktree with the SDK installed. Select a cell from the frozen plan and use its matching build directory. Repetition 0 runs a 30-second screen. Repetitions 1–3 each run for 60 seconds. Each window starts after a 5-second warmup. This example exercises the native USB parser and transfer pool using the seeded fixture.
+
+```bash
+cell=$(jq -r '.schedule[] | select(.cell | endswith("-native-vendor")) | .cell' "$freeze/plan.json" | head -1)
+python -m firmware.tools.collect_composite_benchmark collect \
+  --cell "$cell" --transport usb --build-manifest "$freeze/composite/build-manifest.json" \
+  --simulate --hardware-serial SIM-TEENSY40-V3 --repetition 1 --run-id vendor-1 --output runs/vendor-1
+python -m firmware.tools.collect_composite_benchmark resume --run-id vendor-1 --output runs/vendor-1
+python -m firmware.tools.collect_composite_benchmark report runs/vendor-{1,2,3} --output reports/vendor
+```
+
+Set `freeze` to the retained directory containing `plan.json`, `serial/` and `composite/`. Native Serial uses `--transport serial` and the Serial manifest. Browser cells use `--transport webusb`, the composite manifest and the WebUSB fixture serial `SIM-V3-0001`. The display setting comes from the cell. Install the existing Playwright dependencies in `webusb/` for browser collection. Physical runs use the board's serial and omit `--simulate`. Physical WebUSB also takes `--browser-profile` pointing to an idle dedicated Chromium profile with a prior grant at the chosen localhost port (default 8000). The collector only enumerates existing grants. Supply the retained rig job ID via `--job-id` on scheduled workers.
+
+Use `--context` for a JSON object containing the observed `stimulus_id`, `stimulus_configuration`, `host_load_condition`, `power_profile` and USB observations from the platform probe. The plan lists comparison keys and units. An optional `--reference` JSON records the independent instrument, matching hardware serial and stimulus ID, and its measured rate as `gpio_measured_hz` or `adc_measured_hz`. Its instrument identifier uses the field `instrument`. Supply a rate only when the instrument measured the corresponding sampling cadence. The collector retains both source hashes and their observations.
+
+Each output directory admits one acquisition. Resume verifies the request and raw observation hashes, checks the run ID and regenerates JSON and Markdown offline. A request directory without a sealed observation indicates an interrupted collection. On a shared worker, reconcile the existing rig job before submitting further work. Exit codes are 0 for observed windows, 1 for failed windows and 2 for unavailable coverage.
+
+The report counts inbound control and data bytes, decoded payload bytes, GPIO words and ADC pairs separately. Firmware packing estimates convert reported work ticks using the advertised clocks. Browser CPU covers the dedicated Chromium process set when stable across both snapshots. Linux browser RSS sums process RSS and can count shared pages more than once. GPIO transition sampling compares the first two words in each delivered frame. The independent reference and detector provenance remain in the retained request. A simulated or shortened window provides collector validation only.

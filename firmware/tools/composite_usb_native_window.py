@@ -1,0 +1,214 @@
+"""Collect bounded counter snapshots using the public v3 acquisition SDK."""
+
+import os
+import platform
+import time
+from dataclasses import asdict
+
+from thingdone_daq import ADCBlock, GPIOBlock, ThingDAQ, discovery, soak
+from thingdone_daq.client import BlockTimeoutError
+from thingdone_daq.identity import ExpectedDeviceIdentity
+from thingdone_daq.models import HostQueueLoss
+from thingdone_daq.models_v3 import V3Settings
+from thingdone_daq.usb_bulk import UsbBulkTransport
+
+from firmware.tests.rig_composite_preflight import linux_usb_node
+from firmware.tools.composite_usb_capture import SeededDevice
+from firmware.tools.composite_usb_transport import (
+    BATCHED,
+    SimulatedBulkTransport,
+    host_transport,
+)
+
+
+def host_load():
+    return list(os.getloadavg()) if hasattr(os, "getloadavg") else None
+
+
+def capture_native(req, raw):
+    simulated = req["simulate"]
+    serial = req["hardware_serial"]
+    usb = req["transport"] == "usb"
+    kwargs = req["controls"]["native"].copy()
+    link = None
+    if simulated:
+        link = SimulatedBulkTransport(
+            SeededDevice(req["case"]["fixture_seed"]),
+            policy=BATCHED,
+            queue_capacity=65536,
+        )
+        kwargs["device"] = host_transport(link, fake_libusb=usb)
+    else:
+        kwargs.update(
+            transport=req["transport"],
+            hardware_serial=serial,
+            expected_identity=ExpectedDeviceIdentity(
+                hardware_serial=int(serial), build_id=req["build"]["build_id"]
+            ),
+        )
+        if usb:
+            kwargs.update(
+                usb_in_transfers=req["controls"]["vendor"]["in_transfers"],
+                usb_transfer_bytes=req["controls"]["vendor"]["transfer_bytes"],
+            )
+        ports = [
+            p
+            for p in discovery.enumerate_candidates(composite_cdc=usb)
+            if p.serial_number == serial
+        ]
+        if len(ports) == 1:
+            port = ports[0]
+            raw["vid_pid"] = [port.vid, port.pid]
+            if platform.system() == "Linux":
+                try:
+                    raw["usb"] = linux_usb_node(port, binding=True)
+                except OSError as exc:
+                    raw["usb_unavailable"] = str(exc)
+    with ThingDAQ.open(**kwargs) as daq:
+        info = daq.device_info
+        if info.simulated != simulated or info.hardware_serial != serial:
+            raise ValueError("INFO differs from requested board or evidence kind")
+        raw["board"] = asdict(info)
+        if usb and not simulated:
+            device = daq.transport.device
+            raw.setdefault("usb", {}).update(
+                locator=device.locator, packet_bytes=device.packet_bytes
+            )
+            speed = {"full": 12, "high": 480}.get(device.speed)
+            if speed is not None:
+                raw["usb"]["negotiated_mbps"] = speed
+        settings = V3Settings.from_bytes(bytes.fromhex(req["case"]["v3_settings_hex"]))
+        applied = daq.configure(settings)
+        raw["applied_settings_hex"] = applied.settings.to_bytes().hex()
+        if settings != applied.settings:
+            raise ValueError("CONFIGURE echo differs from matrix")
+        cursors = {s: {"index": None, "tick": None} for s in ("gpio", "adc")}
+        sequence_errors = transition_pairs = changed_pairs = 0
+        gaps = {}
+        latency = soak.BoundedLatency()
+
+        def status():
+            start = time.perf_counter()
+            value = daq.status()
+            latency.add(time.perf_counter() - start)
+            if value.run_id != raw["run_id"] or value.state.name != "RUNNING":
+                raise ValueError("unexpected STATUS during capture")
+            return asdict(value)
+
+        def snapshot():
+            device = status()
+            bulk = isinstance(daq.transport, UsbBulkTransport)
+            diagnostics = (
+                daq.transport.firmware_diagnostics() if bulk and not simulated else None
+            )
+            if diagnostics and (
+                not diagnostics["run_valid"] or diagnostics["run_id"] != raw["run_id"]
+            ):
+                raise ValueError("vendor diagnostic run ID mismatch")
+            reader = daq.reader_counters
+            return {
+                "time_ns": time.monotonic_ns(),
+                "cpu_ns": time.process_time_ns(),
+                "rss_bytes": soak._current_rss_bytes(),
+                "load": host_load(),
+                "wire_bytes": reader.bytes_read,
+                "reader": asdict(reader),
+                "decoded_bytes": reader.gpio_decoded_bytes_received
+                + reader.adc_decoded_bytes_received,
+                "streams": {
+                    s: {**cursor, "items": getattr(reader, s + "_items_received")}
+                    for s, cursor in cursors.items()
+                },
+                "checksum_errors": daq.parser_counters.checksum_errors,
+                "parser_errors": daq.parser_counters.corruption_events,
+                "sequence_errors": sequence_errors,
+                "gpio_transition_pairs": transition_pairs,
+                "gpio_changed_pairs": changed_pairs,
+                "status": device,
+                "diagnostics": diagnostics,
+                "transfers": asdict(daq.transport.transfer_stats) if bulk else None,
+                "host_queue_high_water_blocks": reader.block_queue_high_water,
+            }
+
+        def consume(seconds):
+            nonlocal sequence_errors, transition_pairs, changed_pairs
+            deadline = time.monotonic() + seconds
+            next_poll = (
+                time.monotonic()
+                + req["controls"]["common"]["status_interval_ms"] / 1000
+            )
+            while (remaining := deadline - time.monotonic()) > 0:
+                if time.monotonic() >= next_poll:
+                    status()
+                    next_poll += req["controls"]["common"]["status_interval_ms"] / 1000
+                if simulated and usb:
+                    link.grant_burst(1)
+                try:
+                    item = daq.read_block(timeout=min(remaining, 0.1))
+                except BlockTimeoutError:
+                    continue
+                if isinstance(item, (GPIOBlock, ADCBlock)):
+                    adc = isinstance(item, ADCBlock)
+                    if not adc and item.item_count >= 2:
+                        transition_pairs += 1
+                        changed_pairs += item.sample(0) != item.sample(1)
+                    cursors["adc" if adc else "gpio"] = {
+                        "index": (
+                            item.first_pair_index if adc else item.first_sample_index
+                        )
+                        + item.item_count,
+                        "tick": item.end_tick_exclusive,
+                    }
+                else:
+                    kind = type(item).__name__
+                    gap = gaps.setdefault(
+                        kind, {"events": 0, "missing_items": 0, "missing_frames": 0}
+                    )
+                    gap["events"] += 1
+                    for key in ("missing_items", "missing_frames"):
+                        gap[key] += getattr(item, key, 0)
+                    sequence_errors += not isinstance(item, HostQueueLoss)
+
+        raw["run_id"] = daq.start()
+        raw["started_ns"] = time.monotonic_ns()
+        consume(req["warmup_seconds"])
+        raw["begin"] = snapshot()
+        latency = soak.BoundedLatency()
+        consume(req["duration"])
+        raw["end"] = snapshot()
+        raw["status_latency"] = latency.summary()
+        start = time.perf_counter()
+        state = daq.stop()
+        raw["stop_latency_seconds"] = time.perf_counter() - start
+        final = daq.status()
+        if (
+            final.state != state
+            or state.name != "STOPPED"
+            or final.run_id != raw["run_id"]
+            or final.pending_frames
+        ):
+            raise ValueError("incomplete STOP or mismatched run ID")
+        raw.update(
+            final_status=asdict(final),
+            final_reader=asdict(daq.reader_counters),
+            final_parser=asdict(daq.parser_counters),
+            gaps=gaps,
+            sequence_errors=sequence_errors,
+            peak_process_rss_bytes=soak._peak_rss_bytes(),
+        )
+        errors = []
+        for s in ("adc", "gpio"):
+            for unit in ("items", "frames"):
+                produced = getattr(final, f"{s}_{unit}_produced")
+                dropped = getattr(final, f"{s}_{unit}_dropped")
+                if dropped or produced != raw["final_reader"][f"{s}_{unit}_received"]:
+                    errors.append(f"{s} {unit} lost or unreconciled")
+        if (
+            gaps
+            or daq.parser_counters.corruption_events
+            or daq.reader_counters.host_block_queue_drops
+            or daq.reader_counters.loss_report_queue_drops
+            or daq.reader_counters.host_event_queue_drops
+        ):
+            errors.append("parser, sequence or host queue loss")
+        raw["errors"].extend(errors)

@@ -7,10 +7,10 @@ export const scenarios = ['healthy', 'full-speed', 'malformed', 'slow-consumer',
 // A WebUSB peer backed by the Python generator's frozen frame bytes. Only
 // request IDs, run counters, capability selection and checksums change in replay.
 export class SimulatedUSB extends EventTarget {
-  constructor(experiment, manifest, scenario = 'healthy') {
+  constructor(experiment, manifest, scenario = 'healthy', settingsHex) {
     super();
     requireWire(scenarios.includes(scenario), 'Unknown simulation scenario: ' + scenario);
-    this.device = new FixtureDevice(experiment, manifest, scenario, () => {
+    this.device = new FixtureDevice(experiment, manifest, scenario, settingsHex, () => {
       const event = new Event('disconnect');
       Object.assign(event, {device: this.device});
       this.dispatchEvent(event);
@@ -29,7 +29,7 @@ class FixtureDevice {
   productName = 'Simulated Teensy 4.0';
   serialNumber = 'SIM-V3-0001';
 
-  constructor(experiment, manifest, scenario, unplug) {
+  constructor(experiment, manifest, scenario, settingsHex, unplug) {
     this.scenario = scenario;
     this.unplug = unplug;
     this.lease = experiment.vendor_session;
@@ -47,7 +47,15 @@ class FixtureDevice {
     this.fixtures = new Map(Object.entries(manifest).map(([file, bytes]) => [file,
       Uint8Array.from(bytes.match(/../g), pair => parseInt(pair, 16))]));
     const caps = this.fixtures.get('get_capabilities-response.bin').subarray(v.layouts.header.size);
-    this.settings = record('capabilities_response', caps).defaults;
+    if (settingsHex) requireWire(v.SELECTABLE_CONFIGURATIONS.includes(settingsHex), 'Unknown fixture configuration');
+    this.settings = settingsHex ? Uint8Array.from(settingsHex.match(/../g), b => parseInt(b, 16)) :
+      record('capabilities_response', caps).defaults;
+    const s = record('settings', this.settings);
+    this.streamFiles = [];
+    if (s.stream_mask & v.StreamMask.GPIO) this.streamFiles.push(['gpio',
+      'gpio' + s.gpio_width_bits + (s.gpio_policy === v.GpioPolicy.RAW || !settingsHex ? '-raw.bin' : '-rle.bin')]);
+    if (s.stream_mask & v.StreamMask.ADC) this.streamFiles.push(['adc',
+      s.adc_policy === v.AdcPolicy.RAW ? 'adc-raw.bin' : 'adc-pack12.bin']);
   }
 
   async open() {
@@ -120,7 +128,7 @@ class FixtureDevice {
     for (let i = 0; i < count; i++) {
       const index = this.batch++;
       if (this.frames.length) { this.dropped++; this.gap = true; continue; }
-      for (const file of ['gpio8-raw.bin', 'adc-pack12.bin']) {
+      for (const [, file] of this.streamFiles) {
         const bytes = this.fixtures.get(file).slice();
         const h = record('header', bytes);
         const ticks = h.kind === v.FrameKind.ADC_DATA ? v.timing.adc_pair_period_ticks : v.timing.gpio_sample_period_ticks;
@@ -156,13 +164,15 @@ class FixtureDevice {
       case v.CommandKind.GET_CAPABILITIES: {
         const table = new Uint8Array(v.layouts.capabilities_response.fields.configurations[2]);
         table.set(this.settings);
-        fields = {configuration_count: 1, configurations: table};
+        fields = {defaults: this.settings, configuration_count: 1, configurations: table};
         break;
       }
       case v.CommandKind.CONFIGURE:
         requireWire(hex(bytes.subarray(v.layouts.header.size, -4)) === hex(this.settings), 'Unsupported fixture settings');
+        fields = {settings: this.settings};
         break;
       case v.CommandKind.START:
+        fields = {settings: this.settings};
         this.started = true;
         run_id = this.generation;
         break;
@@ -175,11 +185,12 @@ class FixtureDevice {
       case v.CommandKind.GET_STATUS:
         run_id = this.batch ? this.generation : 0;
         fields = {run_id, state: this.started ? v.DeviceState.RUNNING : v.DeviceState.STOPPED};
-        for (const [stream, file] of [['gpio', 'gpio8-raw.bin'], ['adc', 'adc-pack12.bin']]) {
-          const items = BigInt(record('header', this.fixtures.get(file)).item_count);
-          fields[stream + '_frames_produced'] = BigInt(this.batch);
+        for (const stream of ['gpio', 'adc']) {
+          const file = this.streamFiles.find(([name]) => name === stream)?.[1];
+          const items = file ? BigInt(record('header', this.fixtures.get(file)).item_count) : 0n;
+          fields[stream + '_frames_produced'] = file ? BigInt(this.batch) : 0n;
           fields[stream + '_items_produced'] = BigInt(this.batch) * items;
-          fields[stream + '_frames_dropped'] = BigInt(this.dropped);
+          fields[stream + '_frames_dropped'] = file ? BigInt(this.dropped) : 0n;
           fields[stream + '_items_dropped'] = BigInt(this.dropped) * items;
         }
         break;

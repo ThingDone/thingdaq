@@ -80,6 +80,8 @@ class UsbTransferStats:
     out_timeouts: int
     in_short_completions: int
     out_short_completions: int
+    # Index is actual_length.bit_length(): 0, 1, 2–3, 4–7, ... bytes.
+    in_length_bins: tuple[int, ...] = ()
 
 
 class UsbBulkTransport:
@@ -139,6 +141,7 @@ class UsbBulkTransport:
         self._in_bytes = self._out_bytes = 0
         self._in_timeouts = self._out_timeouts = 0
         self._in_short = self._out_short = 0
+        self._in_lengths = [0] * (transfer_bytes.bit_length() + 1)
         self._diagnostic_requested = False
         self._diagnostic: dict[str, int] | None = None
         self._ready = False
@@ -325,6 +328,7 @@ class UsbBulkTransport:
                     if not 0 <= actual <= len(slot.buffer):
                         raise TransportBufferError("Invalid USB IN actual length")
                     self._in_completions += 1
+                    self._in_lengths[actual.bit_length()] += 1
                     self._in_timeouts += status == _Status.TIMED_OUT
                     self._in_short += actual < len(slot.buffer)
                     self._in_bytes += actual
@@ -416,6 +420,7 @@ class UsbBulkTransport:
                 out_timeouts=self._out_timeouts,
                 in_short_completions=self._in_short,
                 out_short_completions=self._out_short,
+                in_length_bins=tuple(self._in_lengths),
             )
 
     def firmware_diagnostics(self, timeout: float = 1.0) -> dict[str, int]:
