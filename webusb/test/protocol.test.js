@@ -22,10 +22,13 @@ function edit(name, mutate) {
   return bytes;
 }
 
-function decode(bytes) {
+function decode(bytes, split = bytes.length) {
   const frames = [];
   const parser = new FrameParser();
-  parser.push(bytes, frame => frames.push(frame));
+  const accept = frame => frames.push(frame);
+  parser.push(bytes.subarray(0, split), accept);
+  if (split < bytes.length) assert.equal(frames.length, 0);
+  parser.push(bytes.subarray(split), accept);
   assert.equal(parser.errors, 0);
   assert.equal(parser.length, 0);
   assert.equal(frames.length, 1);
@@ -46,6 +49,15 @@ test('frozen command bytes and decoded samples agree with the cross-language fix
       const samples = data.width === 1 ? [...expected] : Array.from({length: expected.length / 2},
         (_, i) => expected.readUInt16LE(i * 2));
       assert.deepEqual([...data.samples], samples);
+    }
+  }
+});
+
+test('every two-transfer split of every frozen frame matches its contiguous decode', () => {
+  for (const {name} of schema.golden_fixtures) {
+    const bytes = fixture(name), expected = decode(bytes);
+    for (let split = 0; split <= bytes.length; split++) {
+      assert.deepEqual(decode(bytes, split), expected, name + ' split at ' + split);
     }
   }
 });

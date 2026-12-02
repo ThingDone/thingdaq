@@ -18,6 +18,8 @@ npm test
 npm start
 ```
 
+For the mocked browser tests, run `npm ci`, `npx playwright install chromium`, and `npm run test:e2e` in `webusb/`. The suite starts a loopback server on port 8173 and opens an isolated headless browser with a fake USB API. Set `WEBUSB_BROWSER_CHANNEL=chrome` to use an installed Google Chrome.
+
 Open http://localhost:8000/ to start a fixture capture. **Read status** queries the firmware counters. **Stop** drains the stream and releases Interface 2. **Export last run (JSON)** saves the latest stopped or interrupted run. To capture again, select **Connect**, choose the configuration, then **Start**. Clear **Live display** before starting for a run with no plot polling. The final counters still include every decoded item.
 
 ## Fixture runs

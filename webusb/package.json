@@ -5,6 +5,10 @@
   "type": "module",
   "scripts": {
     "start": "python3 serve.py",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.59.1"
   }
 }

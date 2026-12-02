@@ -1,5 +1,6 @@
 """Serve the static monitor and its repository contract on loopback."""
 
+import argparse
 import hashlib
 import json
 import subprocess
@@ -63,4 +64,6 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("127.0.0.1", 8000), Handler).serve_forever()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8000)
+    ThreadingHTTPServer(("127.0.0.1", parser.parse_args().port), Handler).serve_forever()
