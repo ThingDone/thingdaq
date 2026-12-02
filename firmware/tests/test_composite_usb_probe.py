@@ -21,6 +21,59 @@ from firmware.tools import composite_usb_probe as probe
 from firmware.tools.composite_usb_capture import SeededDevice
 
 
+def test_experimental_descriptor_contract():
+    usb = probe.evidence.load_json_object(probe.CONFIG)["usb_descriptors"]
+    assert (usb["revision"], usb["vid"], usb["pid"]) == (1, 0x16C0, 0x04F2)
+    assert (usb["bcd_usb"], usb["bcd_device"]) == (0x0210, 0x0279)
+    assert usb["configuration_value"] == 1
+    interfaces = usb["interfaces"]
+    iad = usb["cdc_iad"]
+    assert (iad["first_interface"], iad["interface_count"]) == (0, 2)
+    assert (iad["class"], iad["subclass"], iad["protocol"]) == (2, 2, 1)
+    assert (usb["device_class"], usb["device_subclass"], usb["device_protocol"]) == (
+        0xEF,
+        2,
+        1,
+    )
+    assert {
+        name: (iface["number"], iface["class"], iface["subclass"], iface["protocol"])
+        for name, iface in interfaces.items()
+    } == {
+        "cdc_control": (0, 2, 2, 1),
+        "cdc_data": (1, 10, 0, 0),
+        "vendor_bulk": (2, 255, 0, 0),
+    }
+    assert usb["ms_os_20"]["first_interface"] == interfaces["vendor_bulk"]["number"]
+    assert all(iface["alternate"] == 0 for iface in interfaces.values())
+    assert {
+        name: [(ep["address"], ep["transfer"]) for ep in iface["endpoints"]]
+        for name, iface in interfaces.items()
+    } == {
+        "cdc_control": [(0x82, "interrupt")],
+        "cdc_data": [(0x03, "bulk"), (0x84, "bulk")],
+        "vendor_bulk": [(0x05, "bulk"), (0x85, "bulk")],
+    }
+    assert usb["max_packet_bytes"]["bulk"] == {"full_speed": 64, "high_speed": 512}
+
+
+def test_experimental_descriptor_discovery():
+    usb = probe.evidence.load_json_object(probe.CONFIG)["usb_descriptors"]
+    web = usb["webusb"]
+    ms = usb["ms_os_20"]
+    assert (web["vendor_code"], web["landing_page_index"], web["get_url_index"]) == (
+        0x21,
+        1,
+        2,
+    )
+    assert (
+        ms["vendor_code"],
+        ms["descriptor_index"],
+        ms["configuration_subset_value"],
+    ) == (0x22, 7, 0)
+    assert ms["compatible_id"] == "WINUSB"
+    assert ms["device_interface_guid"] == "{2846F860-6A3E-49B8-A6C1-467C785224B6}"
+
+
 def test_simulation_plan_resolves_matrix_without_external_io(tmp_path, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("offline probe attempted browser, network, or serial access")

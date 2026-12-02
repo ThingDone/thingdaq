@@ -1,0 +1,50 @@
+---
+type: reference
+title: Composite USB descriptor contract
+created: 2026-12-02
+tags: [usb, teensy, webusb, winusb]
+related:
+  - '[[composite-usb-experiment]]'
+---
+
+# Composite USB descriptor contract
+
+Revision 1 of `usb_descriptors` in `experiments/composite-usb.json` defines the wire identity for [[composite-usb-experiment]]. JSON stores descriptor fields as integers. The tables below use hexadecimal for class codes, addresses and setup fields. Hardware enumeration is unverified.
+
+## Device identity and allocation
+
+The internal experiment uses `16C0:04F2`. The pinned package's board and core definitions and the tracked experiment repository had no matching PID at checkpoint `15c6f8d`. Serial uses `0483` and the package's USB Disk personality uses `0484`. The collision check covers these sources only. Public distribution requires a VID/PID allocation.
+
+Use `bcdUSB=0210` for BOS discovery and retain the Teensy 4.0 model marker `bcdDevice=0279`. String index 3 comes from the core's `usb_init_serialnumber()`, including its decimal formatting of the chip's OTP value. The device and qualifier describe class/subclass/protocol `EF/02/01`, 64-byte EP0 and one configuration. The qualifier reports the same USB revision for the opposite speed.
+
+| Interface | Class/subclass/protocol | Endpoint address | Transfer | FS / HS max packet (bytes) |
+|---|---|---|---|---|
+| 0 · CDC ACM control | 02/02/01 | 82 IN | Interrupt | 16 / 16 |
+| 1 · CDC data | 0A/00/00 | 03 OUT, 84 IN | Bulk | 64 / 512 |
+| 2 · Vendor acquisition | FF/00/00 | 05 OUT, 85 IN | Bulk | 64 / 512 |
+
+USB configuration value 1 contains all three interfaces at alternate setting 0. Its single IAD starts at 0, covers two interfaces and uses `02/02/01`. The CDC Union links control 0 to data 1. Both speeds use this map. A configuration request (type 02) returns the active speed's packet sizes. An other-speed request (type 07) returns the opposite speed's sizes and descriptor type 07.
+
+The i.MX RT core configures endpoint numbers through 7, with separate RX and TX queue heads. Both directions of EP5 are free in Serial. Set the experimental highest endpoint number (`NUM_ENDPOINTS`) to 5 and configure EP5 for bulk RX and TX. This replaces the upstream Interface 2 endpoint pair. EP1 has private queue-head markers and the normal transfer helpers accept only endpoint numbers 2 through `NUM_ENDPOINTS`.
+
+## Discovery on endpoint zero
+
+| Response | bmRequestType | bRequest | wValue | wIndex |
+|---|---|---|---|---|
+| BOS | 80 | 06 | 0F00 | 0000 |
+| WebUSB URL | C0 | 21 | 0001 | 0002 |
+| Microsoft OS 2.0 descriptor set | C0 | 22 | 0000 | 0007 |
+
+BOS advertises the WebUSB 1.0 and Microsoft OS 2.0 platform capabilities. Their vendor codes are the corresponding bRequest bytes above. The host can first request a prefix with wLength. URL index 1 encodes the development address `http://localhost:8000/` with scheme byte 0 and UTF-8 payload `localhost:8000/`. Browser access still requires a user-initiated Connect action. [Chrome device guide](https://developer.chrome.com/docs/capabilities/build-for-webusb)
+
+The OS 2.0 set uses Windows version `06030000` and alternate-enumeration code 0. The configuration subset byte is 0 for the first configuration, as in Microsoft's composite example. The USB SET_CONFIGURATION value is 1. Within that subset, only the function starting at interface 2 gets the compatible ID `WINUSB` and registry property `DeviceInterfaceGUIDs`. Its REG_MULTI_SZ contains the single braced GUID from the JSON. Encode the property name with one UTF-16LE NUL and the value with two. Omit the upstream MS OS 1.0 string at index EE and its F8 handler in this personality. [Microsoft OS 2.0 specification](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/microsoft-os-2-0-descriptors-specification) and [Microsoft configuration subset example](https://learn.microsoft.com/en-us/windows-hardware/drivers/stream/uvc-camera-implementation-guide#bos-and-ms-os-20-descriptor)
+
+## Pinned source
+
+PJRC's `teensy:avr@1.62.0` package has archive SHA-256 `472d0a66708e366bf447c7870032edc549a496d671d651d51e2d3c3f28baffb9`. The build helper fingerprints `boards.txt`, `platform.txt` and `cores/teensy4` together. The individual source hashes below identify the inputs used for the allocation. [Pinned PJRC source archive](https://www.pjrc.com/teensy/td_162/teensy-package-1.62.0.tar.zst)
+
+| File in cores/teensy4 | SHA-256 |
+|---|---|
+| usb_desc.h | acc73e2bcc279dcc4ef810475438772e40f0804013a2ab81cb0fdd6b13b36170 |
+| usb_desc.c | 96394f2b1b26dc7b9b6a9d970f4b396c33575624e02fe00c3e30f0df5eb27fda |
+| usb.c | 8cb03e83e90527e5574c7977bc8957edbc16f27c2b210c7949a507158f8bf78c |
