@@ -28,7 +28,7 @@ Set `WORKING` to the playbook's `Working` directory. The command opens the SDK's
 
 `--frame-count` defaults to 32 total data frames per case. `--queue-capacity` defaults to 65,536 bytes for the host byte queue. The SDK reader also bounds decoded blocks, events, and pending requests separately. The plan records the requested capture budget. The probe then captures each tuple through the SDK with both fragmented and batched transfers. It writes the observed results to `acquisition.json` and exits nonzero if a health or policy comparison fails.
 
-The probe prints a simulated pass/fail table and writes a standalone `acquisition.html` waveform and health report beside the JSON. Use `--markdown doc/results/composite-usb-prototype.md` to regenerate [[composite-usb-prototype]] from the same capture. Run the replay command shown in each view from the experimental worktree root with the SDK environment active.
+The probe prints a simulated pass/fail table and writes a standalone `acquisition.html` waveform and health report beside the JSON. Use `--markdown "$WORKING/prototype-run/summary.md"` to export the capture table and replay command. The published [[composite-usb-prototype]] also records the checkpoint validation and changed paths. Run the replay command shown in each view from the experimental worktree root with the SDK environment active.
 
 ## Evidence semantics
 

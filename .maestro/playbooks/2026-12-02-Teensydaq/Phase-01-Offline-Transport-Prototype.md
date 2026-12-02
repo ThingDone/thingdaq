@@ -53,7 +53,9 @@ Create the experimental branch and a hardware-free, end-to-end protocol-v3 acqui
 
   - Ran the default v3 simulation at `a3eed58` and replayed its recorded seed-0 command. Both runs passed all 18 captures, closed the transport, and reached STOPPED with zero pending frames. All four SVG traces matched decoded GPIO samples. The HTML and run plans were byte-identical, and acquisition JSON matched after excluding the creation date, elapsed time, and idle-inclusive read count. Evidence is in `Working/prototype-run` and `Working/prototype-run-first`. The prototype, transport, simulator, codec, parser, and vector suites passed 454 tests and 115 subtests.
 
-- [ ] Complete the validated checkpoint and leave a concrete handoff:
+- [x] Complete the validated checkpoint and leave a concrete handoff:
   - Update the generated prototype report with exact commands, validation results, changed paths, and explicit limitations. Keep raw scratch output and the environment under `Working/`; commit only intentional source, tests, configuration, and compact structured evidence.
   - Inspect the diff and Git status, stage only this phase's completed work, commit it, and push `HEAD` to `origin/experiment/composite-webusb` without force. Verify the remote branch contains the checkpoint; never bypass a failing required gate or include unrelated changes.
   - Update the local session record with checkpoint hash and reproducible demo command. Phase completion requires a working offline demo and passing local checks; no physical measurement or human action is required.
+
+  - Published the generated capture table, replay and test commands, phase paths, and simulation limits in [[composite-usb-prototype]]. The seed-0 checkpoint capture matched the retained replay for all 18 cases. All 454 focused tests, 115 subtests, and Ruff passed. The local session record in `Working/composite-webusb-session.json` identifies the handoff commit and demo command.
