@@ -28,13 +28,19 @@ from firmware.tools.composite_usb_transport import (
     BATCHED,
     PACKET_FRAGMENTED,
     SimulatedBulkTransport,
+    host_transport,
 )
 
 CONFIG = ROOT / "experiments/composite-usb.json"
 
 
 def make_plan(
-    config: dict, *, seed: int, frame_count: int, queue_capacity: int
+    config: dict,
+    *,
+    seed: int,
+    frame_count: int,
+    queue_capacity: int,
+    fake_libusb: bool = False,
 ) -> dict:
     if config["schema_version"] != 1 or config["protocol_version"] != 3:
         raise ValueError("expected composite USB schema 1 and wire protocol v3")
@@ -44,7 +50,7 @@ def make_plan(
         SimulatedV3Device(), policy=PACKET_FRAGMENTED, queue_capacity=queue_capacity
     )
     with ThingDAQ.open(
-        transport,
+        host_transport(transport, fake_libusb=fake_libusb),
         max_buffered_blocks=limits["max_buffered_blocks"],
         max_buffered_events=limits["max_buffered_events"],
         max_pending_requests=limits["max_pending_requests"],
@@ -88,6 +94,7 @@ def make_plan(
     return {
         "schema_version": 1,
         "kind": "composite-usb-run-plan",
+        "backend": "fake-libusb" if fake_libusb else "byte-stream",
         "evidence_kind": "simulation",
         "baseline_commit": config["baseline_commit"],
         "simulator_build_id": info.build_id,
@@ -113,6 +120,7 @@ def run_acquisition(plan: dict, config: dict) -> dict:
                 capacity=plan["queue_capacity_bytes"],
                 limits=config["simulation"],
                 slow=slow,
+                fake_libusb=plan.get("backend") == "fake-libusb",
             )
             result["chunk_policy"] = name
             pair.append(result)
@@ -129,6 +137,7 @@ def run_acquisition(plan: dict, config: dict) -> dict:
     return {
         "schema_version": 1,
         "kind": "composite-usb-acquisition",
+        "backend": plan.get("backend", "byte-stream"),
         "evidence_kind": plan["evidence_kind"],
         "source_commit": commit,
         "source_sha256": build_firmware.source_fingerprint(
@@ -155,6 +164,11 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         action="store_true",
         help="use the offline v3 persona",
+    )
+    parser.add_argument(
+        "--fake-libusb",
+        action="store_true",
+        help="route the simulated wire through the SDK vendor session and asynchronous transfer pool",
     )
     parser.add_argument("--output", required=True, type=Path, help="output directory")
     parser.add_argument(
@@ -185,7 +199,13 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--seed must be an unsigned 32-bit integer")
     if frames <= 0 or capacity <= 0:
         parser.error("--frame-count and --queue-capacity must be positive")
-    plan = make_plan(config, seed=seed, frame_count=frames, queue_capacity=capacity)
+    plan = make_plan(
+        config,
+        seed=seed,
+        frame_count=frames,
+        queue_capacity=capacity,
+        fake_libusb=args.fake_libusb,
+    )
     path = args.output / "run-plan.json"
     evidence.atomic_write_text(path, evidence.canonical_json_text(plan))
     report = run_acquisition(plan, config)
@@ -203,6 +223,8 @@ def main(argv: list[str] | None = None) -> int:
         "--queue-capacity",
         str(capacity),
     ]
+    if args.fake_libusb:
+        replay.append("--fake-libusb")
     if args.markdown:
         replay.extend(["--markdown", os.path.relpath(args.markdown.resolve(), ROOT)])
     report.update(

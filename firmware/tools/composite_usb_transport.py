@@ -7,7 +7,14 @@ from itertools import cycle
 from threading import Lock
 
 from thingdone_daq.simulator_v3 import SimulatedV3Device
-from thingdone_daq.transport import BytesLike, InMemoryTransport, TransportBufferError
+from thingdone_daq.transport import (
+    BytesLike,
+    ByteTransport,
+    InMemoryTransport,
+    TransportBufferError,
+)
+from thingdone_daq.usb_bulk import UsbBulkTransport
+from thingdone_daq.usb_simulator import SimulatedUsbBackend
 
 
 @dataclass(frozen=True)
@@ -121,3 +128,14 @@ class SimulatedBulkTransport:
         with self._lock:
             self._wire.close()
             self._queue.clear()
+
+
+def host_transport(link: SimulatedBulkTransport, *, fake_libusb: bool) -> ByteTransport:
+    """Use the same seeded wire and credit schedule on either host path."""
+    if fake_libusb:
+        return UsbBulkTransport(
+            backend=SimulatedUsbBackend(lambda: link),
+            locator="1-1",
+            port_enumerator=tuple,
+        )
+    return link

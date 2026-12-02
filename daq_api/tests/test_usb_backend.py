@@ -476,3 +476,55 @@ def test_composite_cdc_requires_v3_on_the_wire():
         ThingDAQ.open(port, serial_transport_factory=lambda _: peer)
     assert [request.header.version for request in peer.requests] == [3]
     assert not peer.is_open
+
+
+def test_fake_usb_diagnose_uses_only_ep0(monkeypatch, capsys):
+    from thingdone_daq.cli import main
+    from thingdone_daq.usb_simulator import SimulatedUsbBackend
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("diagnostic accessed bulk endpoints or host hardware")
+
+    backend = SimulatedUsbBackend()
+    monkeypatch.setattr(
+        "thingdone_daq.usb_simulator.SimulatedUsbBackend", lambda: backend
+    )
+    monkeypatch.setattr("thingdone_daq.usb_simulator._Handle.getTransfer", forbidden)
+    monkeypatch.setattr("thingdone_daq.discovery._default_port_enumerator", forbidden)
+    monkeypatch.setattr("thingdone_daq.usb_transport.import_module", forbidden)
+    for generation in (1, 2):
+        assert (
+            main(["usb-diagnose", "--fake-libusb", "--usb-locator", "1-1", "--json"])
+            == 0
+        )
+        report = json.loads(capsys.readouterr().out)
+        assert report == {
+            "command": "usb-diagnose",
+            "evidence_kind": "simulation",
+            "backend": "fake-libusb",
+            "backend_available": True,
+            "descriptor_compatible": True,
+            "claimed_interface": 2,
+            "hardware_serial": None,
+            "speed": "high",
+            "packet_bytes": 512,
+            "locator": "1-1",
+            "session_state_at_inspection": "open",
+            "generation": generation,
+            "interface_released": True,
+        }
+        assert not backend.claim.locked()
+
+
+def test_usb_diagnose_reports_missing_binding(monkeypatch, capsys):
+    from thingdone_daq.cli import main
+
+    def missing(_):
+        raise ModuleNotFoundError("usb1")
+
+    monkeypatch.setattr("thingdone_daq.usb_transport.import_module", missing)
+    assert main(["usb-diagnose", "--json"]) != 0
+    error = json.loads(capsys.readouterr().err)
+    assert error["backend"] == "libusb1"
+    assert not error["backend_available"] and error["descriptor_compatible"] is None
+    assert error["error"]["type"] == "UsbBindingUnavailable"

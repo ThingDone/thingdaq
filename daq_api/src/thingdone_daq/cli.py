@@ -16,6 +16,7 @@ from time import monotonic
 from types import FrameType
 from typing import TextIO
 
+from . import _usb_contract as usb
 from ._generated import protocol_constants as constants
 from ._generated import protocol_v3_constants as v3
 from .calibration import CalibrationError, CalibrationRecord, load_calibration
@@ -77,7 +78,14 @@ from .transport import (
     TransportTimeoutError,
 )
 from .usb_bulk import DEFAULT_IN_TRANSFERS, DEFAULT_TRANSFER_BYTES, UsbBulkTransport
-from .usb_transport import UsbBusyError, UsbLeaseLostError
+from .usb_transport import (
+    UsbBindingUnavailable,
+    UsbBusyError,
+    UsbDescriptorError,
+    UsbLeaseLostError,
+    UsbLibraryUnavailable,
+    open_vendor_session,
+)
 
 
 class CliExitCode(IntEnum):
@@ -337,6 +345,17 @@ def build_parser() -> argparse.ArgumentParser:
     _add_transport_argument(list_parser)
     _add_output_arguments(list_parser)
     list_parser.set_defaults(action="list")
+
+    usb_parser = commands.add_parser(
+        "usb-diagnose", help="inspect and briefly claim the composite vendor session"
+    )
+    usb_parser.add_argument("--hardware-serial", type=_unsigned_serial)
+    usb_parser.add_argument("--usb-locator")
+    usb_parser.add_argument(
+        "--fake-libusb", action="store_true", help="use the offline simulated device"
+    )
+    _add_output_arguments(usb_parser)
+    usb_parser.set_defaults(action="usb-diagnose")
 
     command_help = {
         "probe": "print identity, capabilities, defaults, supported tuples and active settings",
@@ -1332,6 +1351,33 @@ def _run_monitor(
 
 def _execute(arguments: argparse.Namespace, output: TextIO) -> CliExitCode:
     json_output = bool(getattr(arguments, "json", False))
+    if arguments.action == "usb-diagnose":
+        from .usb_simulator import SimulatedUsbBackend
+
+        with open_vendor_session(
+            hardware_serial=arguments.hardware_serial,
+            locator=arguments.usb_locator,
+            backend=SimulatedUsbBackend() if arguments.fake_libusb else None,
+            port_enumerator=tuple if arguments.fake_libusb else None,
+        ) as session:
+            diagnostic = {
+                "command": arguments.command,
+                "evidence_kind": "simulation" if arguments.fake_libusb else "physical",
+                "backend": "fake-libusb" if arguments.fake_libusb else "libusb1",
+                "backend_available": True,
+                "descriptor_compatible": True,
+                "claimed_interface": usb.INTERFACE,
+                "speed": session.device.speed,
+                "packet_bytes": session.device.packet_bytes,
+                "locator": session.device.locator,
+                "hardware_serial": session.device.hardware_serial,
+                "generation": session.generation,
+                "session_state_at_inspection": "open",
+            }
+        diagnostic["interface_released"] = True
+        (_print_json if json_output else _print_metadata)(diagnostic, output)
+        return CliExitCode.OK
+
     if arguments.action == "list":
         transport = getattr(arguments, "transport", "serial")
         if transport == "usb":
@@ -1652,19 +1698,29 @@ def main(argv: list[str] | None = None) -> int:
         exit_code, category = _diagnostic(error)
         hint = _diagnostic_hint(category)
         if bool(getattr(arguments, "json", False)):
-            _print_json(
-                {
-                    "ok": False,
-                    "exit_code": int(exit_code),
-                    "error": {
-                        "category": category,
-                        "type": type(error).__name__,
-                        "message": str(error),
-                        "hint": hint,
-                    },
+            failure: dict[str, object] = {
+                "ok": False,
+                "exit_code": int(exit_code),
+                "error": {
+                    "category": category,
+                    "type": type(error).__name__,
+                    "message": str(error),
+                    "hint": hint,
                 },
-                sys.stderr,
-            )
+            }
+            if arguments.action == "usb-diagnose":
+                failure.update(
+                    command=arguments.command,
+                    evidence_kind="simulation" if arguments.fake_libusb else "physical",
+                    backend="fake-libusb" if arguments.fake_libusb else "libusb1",
+                    backend_available=not isinstance(
+                        error, (UsbBindingUnavailable, UsbLibraryUnavailable)
+                    ),
+                    descriptor_compatible=False
+                    if isinstance(error, UsbDescriptorError)
+                    else None,
+                )
+            _print_json(failure, sys.stderr)
         else:
             print(f"ERROR [{category}] {error}; hint: {hint}", file=sys.stderr)
         return int(exit_code)

@@ -74,7 +74,10 @@ def test_experimental_descriptor_discovery():
     assert ms["device_interface_guid"] == "{2846F860-6A3E-49B8-A6C1-467C785224B6}"
 
 
-def test_simulation_plan_resolves_matrix_without_external_io(tmp_path, monkeypatch):
+@pytest.mark.parametrize("fake_libusb", [False, True])
+def test_simulation_plan_resolves_matrix_without_external_io(
+    tmp_path, monkeypatch, fake_libusb
+):
     def forbidden(*args, **kwargs):
         pytest.fail("offline probe attempted browser, network, or serial access")
 
@@ -84,9 +87,18 @@ def test_simulation_plan_resolves_matrix_without_external_io(tmp_path, monkeypat
     monkeypatch.setattr(serial.tools.list_ports, "comports", forbidden)
     monkeypatch.setattr(serial, "Serial", forbidden)
     args = ["--simulate", "--output", str(tmp_path)]
+    if fake_libusb:
+        args.append("--fake-libusb")
+        monkeypatch.setattr("thingdone_daq.usb_transport.import_module", forbidden)
     assert probe.main(args) == 0
     report = json.loads((tmp_path / "acquisition.json").read_text())
     assert report["passed"] and report["evidence_kind"] == "simulation"
+    assert report["backend"] == ("fake-libusb" if fake_libusb else "byte-stream")
+    if fake_libusb:
+        assert "--fake-libusb" in report["reproduction_command"]
+        for run in report["cases"]:
+            stats = run["usb_transfer_stats"]
+            assert stats["generation"] == 1 and stats["in_bytes"] and stats["out_bytes"]
     assert len(report["cases"]) == 18
     for run in report["cases"]:
         assert run["passed"] and run["transport_closed"]

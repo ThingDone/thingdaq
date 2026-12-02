@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import asdict
 from time import monotonic, perf_counter_ns, sleep
 
 from thingdone_daq import ADCBlock, GPIOBlock, HostQueueLoss, ThingDAQ
@@ -10,8 +11,13 @@ from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq.models_v3 import V3Settings, V3Status
 from thingdone_daq.reader import ReaderCounters
 from thingdone_daq.simulator_v3 import SimulatedV3Device
+from thingdone_daq.usb_bulk import UsbBulkTransport
 
-from firmware.tools.composite_usb_transport import ChunkPolicy, SimulatedBulkTransport
+from firmware.tools.composite_usb_transport import (
+    ChunkPolicy,
+    SimulatedBulkTransport,
+    host_transport,
+)
 
 
 class SeededDevice(SimulatedV3Device):
@@ -103,6 +109,7 @@ def capture(
     capacity: int,
     limits: dict,
     slow: bool = False,
+    fake_libusb: bool = False,
 ) -> dict:
     settings = V3Settings.from_bytes(bytes.fromhex(case["v3_settings_hex"]))
     device = SeededDevice(case["pattern_seed"])
@@ -116,8 +123,9 @@ def capture(
     sequence_errors = 0
     errors = []
     start = perf_counter_ns()
+    host = host_transport(link, fake_libusb=fake_libusb)
     with ThingDAQ.open(
-        link,
+        host,
         max_buffered_blocks=block_capacity,
         max_buffered_events=limits["max_buffered_events"],
         max_pending_requests=limits["max_pending_requests"],
@@ -203,6 +211,8 @@ def capture(
         or pending_bytes
         or parser.buffered_bytes
         or reader.queued_blocks
+        or daq.reader.is_running
+        or host.is_open
         or link.is_open
     ):
         errors.append("incomplete STOP, tail drain or close")
@@ -238,7 +248,12 @@ def capture(
         "simulated_tick_hz": applied.clocks.timestamp_hz,
         "final_state": final.state.name,
         "pending_device_frames": final.pending_frames,
-        "transport_closed": not link.is_open,
+        "transport_closed": not host.is_open and not link.is_open,
+        **(
+            {"usb_transfer_stats": asdict(host.transfer_stats)}
+            if isinstance(host, UsbBulkTransport)
+            else {}
+        ),
         "errors": errors,
         "passed": not errors,
     }
