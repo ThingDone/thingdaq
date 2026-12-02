@@ -14,7 +14,7 @@ from firmware.tools import build_composite_usb as builder
 
 
 @pytest.fixture(scope="module")
-def descriptors(tmp_path_factory):
+def core_build(tmp_path_factory):
     data = Path(os.environ.get("ARDUINO_DIRECTORIES_DATA", Path.home() / ".arduino15"))
     installed = data / builder.PLATFORM
     tools = (
@@ -32,7 +32,14 @@ def descriptors(tmp_path_factory):
         shutil.copyfile(installed / file, platform / file)
     builder.patch_platform(platform)
 
-    def compile_unit(platform_root, personality, filename):
+    return root, platform, core, installed, gcc
+
+
+@pytest.fixture(scope="module")
+def descriptors(core_build):
+    root, platform, core, installed, gcc = core_build
+
+    def compile_unit(platform_root, personality, filename, source="usb_desc.c"):
         obj = root / filename
         subprocess.run(
             [
@@ -44,9 +51,10 @@ def descriptors(tmp_path_factory):
                 "-D__IMXRT1062__",
                 "-DARDUINO_TEENSY40",
                 "-DF_CPU=600000000",
+                "-DLAYOUT_US_ENGLISH",
                 f"-D{personality}",
                 "-I.",
-                "usb_desc.c",
+                source,
                 "-o",
                 obj,
             ],
@@ -59,6 +67,10 @@ def descriptors(tmp_path_factory):
     upstream = compile_unit(installed, "USB_SERIAL", "original.o")
     serial = compile_unit(platform, "USB_SERIAL", "serial.o")
     assert serial.read_bytes() == upstream.read_bytes()
+
+    upstream_ep0 = compile_unit(installed, "USB_SERIAL", "upstream-usb.o", "usb.c")
+    serial_ep0 = compile_unit(platform, "USB_SERIAL", "serial-usb.o", "usb.c")
+    assert serial_ep0.read_bytes() == upstream_ep0.read_bytes()
 
     obj = compile_unit(platform, "USB_THINGDAQ_COMPOSITE", "composite.o")
     symbols = builder.base.parse_nm_symbols(
@@ -216,3 +228,33 @@ def test_configuration_at_bus_speed(descriptors, suffix, speed):
             for ep in iface["endpoints"]
         ]
     assert len(interfaces) == config[4]
+
+
+def test_ep0_dispatch_and_dma(core_build):
+    root, platform, core, _, _ = core_build
+    # Non-PIE keeps dTD pointers representable in the controller's 32-bit fields.
+    # LTO discards uncalled ARM-only routines when linking this host executable.
+    binary = root / "ep0-test"
+    subprocess.run(
+        [
+            "gcc",
+            "-O2",
+            "-flto",
+            "-no-pie",
+            "-Wno-pointer-to-int-cast",
+            "-Wno-int-to-pointer-cast",
+            "-D__IMXRT1062__",
+            "-DARDUINO_TEENSY40",
+            "-DF_CPU=600000000",
+            "-DUSB_THINGDAQ_COMPOSITE",
+            "-DLAYOUT_US_ENGLISH",
+            "-I",
+            platform / core,
+            Path(__file__).with_name("composite_usb_ep0_test.c"),
+            platform / core / "usb_desc.c",
+            "-o",
+            binary,
+        ],
+        check=True,
+    )
+    subprocess.run([binary], check=True, timeout=5)
