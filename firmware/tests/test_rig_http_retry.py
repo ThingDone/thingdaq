@@ -199,27 +199,52 @@ def test_shared_queue_is_healthy(monkeypatch):
     assert rig.service_preflight("http://rig") == health
 
 
+@pytest.mark.parametrize("code", [500, 502, 503, 599])
 def test_recovered_job_is_persisted_and_resume_never_submits(
-    monkeypatch, clock, tmp_path
+    monkeypatch, clock, tmp_path, code
 ):
-    calls = []
+    calls, journal_reads = [], []
     job = "cafe0000-1111-2222-3333-444444444444"
+    statuses = iter(["queued"] * 7 + ["running", "success", "success"])
+    result = {"results": {"completed": True, "test_id": job}}
+    results = iter([reply(code), reply(body=result), reply(body=result)])
 
     def post(url, **kwargs):
-        calls.append(url.rsplit("/", 1)[1])
+        endpoint = url.rsplit("/", 1)[1]
+        calls.append(endpoint)
         assert (tmp_path / "submission.json").exists()
-        if url.endswith("/start"):
-            return reply(503)
-        if url.endswith("/status"):
-            return reply(body={"status": "success"})
-        return reply(body={"results": {"completed": True}})
+        if endpoint == "start":
+            return reply(code)  # accepted before the proxy failed
+        assert kwargs["json"]["test_id"] == job
+        if endpoint == "status":
+            return reply(body={"status": next(statuses)})
+        assert endpoint == "results"
+        return next(results)
+
+    def recover(*args):
+        journal_reads.append(clock.now)
+        if len(journal_reads) == 1:
+            raise OSError("journal unavailable")
+        return {"test_id": job}
 
     monkeypatch.setattr(rig, "service_preflight", lambda _: {})
     monkeypatch.setattr(requests, "post", post)
-    monkeypatch.setattr(rig, "recover_submission", lambda *a: {"test_id": job})
-    for _ in range(2):
-        rig.submit_program("http://rig", "secret", b"hex", "pass", tmp_path, 5)
-    assert calls == ["start", "status", "results", "status", "results"]
+    monkeypatch.setattr(rig, "recover_submission", recover)
+    assert (
+        rig.submit_program("http://rig", "secret", b"hex", "pass", tmp_path, 2)
+        == result
+    )
+    assert journal_reads == [30, 60]
+    assert calls == ["start", *(["status"] * 9), "results", "results"]
+    assert clock.now == 98  # reconciliation, eight poll intervals, result retry
+    saved_result = (tmp_path / "results.json").read_bytes()
+    calls.clear()
+    assert (
+        rig.submit_program("http://rig", "secret", b"hex", "pass", tmp_path, 2)
+        == result
+    )
+    assert calls == ["status", "results"] and journal_reads == [30, 60]
+    assert (tmp_path / "results.json").read_bytes() == saved_result
     assert json.loads((tmp_path / "start.json").read_text())["test_id"] == job
     assert "secret" not in (tmp_path / "submission.json").read_text()
     with pytest.raises(ValueError, match="does not match"):

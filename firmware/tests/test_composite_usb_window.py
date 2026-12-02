@@ -138,3 +138,225 @@ def test_missing_browser_profile_preserves_unverified_window(capture):
     row = report.normalize(req, raw, provenance)
     assert row["result"] == "UNVERIFIED" and "profile" in row["unavailable"]
     assert row["metrics"]["wire_MB_s"] is None and row["board"] is None
+
+
+@pytest.fixture
+def screen(capture, monkeypatch, tmp_path):
+    """A deterministic fixture for a scheduled GPIO8 screen, kept in pytest's tmpdir."""
+
+    def fake_capture(req, raw):
+        raw["host"].update(cpu_affinity=[0], cpu_model="fixture CPU")
+        raw.update(
+            board={
+                "hardware_serial": req["hardware_serial"],
+                "simulated": False,
+                "build_id": req["build"]["build_id"],
+            },
+            applied_settings_hex=req["case"]["v3_settings_hex"],
+            started_ns=10**9,
+            usb={
+                "controller": "xhci",
+                "port_path": "1-2",
+                "negotiated_mbps": 480,
+                "configuration_value": 1,
+            },
+            stop_latency_seconds=0.01,
+        )
+        status = {
+            "state": 3,
+            "run_id": 9,
+            "gpio_items_dropped": 0,
+            "gpio_frames_dropped": 0,
+        }
+        for boundary, t, wire, useful in (
+            ("begin", 6, 7_000_000, 5_000_000),
+            ("end", 36, 52_000_000, 35_000_000),
+        ):
+            raw[boundary] = {
+                "time_ns": t * 10**9,
+                "wire_bytes": wire,
+                "decoded_bytes": useful,
+                "streams": {"gpio": {"items": useful}},
+                "status": status.copy(),
+                "checksum_errors": 0,
+                "sequence_errors": 0,
+                "parser_errors": 0,
+            }
+        raw["final_status"] = {**status, "state": 1, "pending_frames": 0}
+        raw.update(
+            gaps={},
+            final_parser={"corruption_events": 0, "checksum_errors": 0},
+            final_reader={
+                "host_block_queue_drops": 0,
+                "host_event_queue_drops": 0,
+                "loss_report_queue_drops": 0,
+            },
+        )
+
+    monkeypatch.setattr(collector, "capture_native", fake_capture)
+    # Use the collector's normal physical request path with a declared fixture.
+    context = tmp_path / "context.json"
+    collector.write_json(
+        context,
+        {
+            "input_condition": "disconnected",
+            "hardware_serial": "12345",
+            "input_map": {f"D{i}": "fixture" for i in range(6, 14)},
+            "host_load_condition": "idle",
+            "power_profile": "performance",
+            "stimulus_id": "fixture",
+            "stimulus_configuration": "GPIO8",
+        },
+    )
+    code, path = capture(
+        extra=[
+            "--repetition",
+            "0",
+            "--hardware-serial",
+            "12345",
+            "--duration",
+            "30",
+            "--warmup",
+            "5",
+            "--context",
+            str(context),
+        ],
+        simulate=False,
+    )
+    assert code == 0
+    req, raw, ref = collector.load_run(path)
+    return req, raw, ref
+
+
+def test_normalize_scheduled_screen_uses_only_measured_deltas(screen):
+    result = report.summarize([screen])
+    (row,) = result["runs"]
+    (group,) = result["groups"]
+    assert (group["evidence_kind"], group["result"]) == ("physical", "OBSERVED")
+    metrics = row["metrics"]
+    assert metrics["host_window_seconds"] == 30
+    assert metrics["wire_bytes"] == 45_000_000 and metrics["wire_MB_s"] == 1.5
+    assert metrics["gpio_items"] == metrics["useful_payload_bytes"] == 30_000_000
+    assert (
+        metrics["gpio_host_items_s"] == 1_000_000
+        and metrics["useful_payload_MB_s"] == 1
+    )
+    assert metrics["in_completions"] is None and row["null_reasons"]["in_completions"]
+
+
+@pytest.mark.parametrize(
+    "section,field",
+    [
+        ("end", "wire_bytes"),
+        ("begin", "decoded_bytes"),
+        ("end", "checksum_errors"),
+        ("final_status", "run_id"),
+        ("final_status", "pending_frames"),
+        ("raw", "started_ns"),
+        ("raw", "stop_latency_seconds"),
+        ("final_reader", "host_event_queue_drops"),
+        ("raw", "final_parser"),
+    ],
+)
+def test_partial_physical_screen_stays_unverified(screen, section, field):
+    _, raw, _ = screen
+    del (raw if section == "raw" else raw[section])[field]
+    result = report.summarize([screen])
+    assert result["runs"][0]["result"] == result["groups"][0]["result"] == "UNVERIFIED"
+    assert result["runs"][0]["unavailable"]
+
+
+@pytest.mark.parametrize(
+    "fault", ["short-warmup", "short-window", "wrong-run", "undrained", "loss", "crc"]
+)
+def test_failed_physical_screen_stays_failed(screen, fault):
+    _, raw, _ = screen
+    if fault == "short-warmup":
+        raw["started_ns"] += 1
+    elif fault == "short-window":
+        raw["end"]["time_ns"] -= 1
+    elif fault == "wrong-run":
+        raw["final_status"]["run_id"] += 1
+    elif fault == "undrained":
+        raw["final_status"]["pending_frames"] = 1
+    elif fault == "loss":
+        raw["end"]["status"]["gpio_items_dropped"] += 1
+    else:
+        raw["end"]["checksum_errors"] += 1
+    result = report.summarize([screen])
+    assert result["runs"][0]["result"] == result["groups"][0]["result"] == "FAILED"
+
+
+def test_simulation_cannot_complete_physical_repetitions(screen):
+    req, raw, ref = screen
+    rows = []
+    for rep in (1, 2, 3):
+        request = {
+            **req,
+            "phase": "measured",
+            "repetition": rep,
+            "request_id": str(rep),
+            "window_seconds": 60,
+            "duration": 60,
+            "simulate": rep != 2,
+        }
+        observation = deepcopy(raw)
+        observation["end"]["time_ns"] += 30 * 10**9
+        observation["board"]["simulated"] = request["simulate"]
+        rows.append((request, observation, ref))
+    groups = report.summarize(rows)["groups"]
+    assert {
+        (g["evidence_kind"], tuple(g["request_ids"]), g["result"]) for g in groups
+    } == {("simulation", ("1", "3"), "UNVERIFIED"), ("physical", ("2",), "UNVERIFIED")}
+
+
+def test_matched_native_pair_retains_comparison_inputs(capture):
+    rows = []
+    for condition in ("native-serial", "native-vendor"):
+        code, path = capture(condition)
+        assert code == 0
+        rows.append(report.normalize(*collector.load_run(path)))
+    serial, vendor = rows
+    assert serial["request"]["pair_id"] == vendor["request"]["pair_id"]
+    assert (
+        serial["request"]["build"]["firmware_sha256"]
+        != vendor["request"]["build"]["firmware_sha256"]
+    )
+    required = make_plan()["policy"]["required_equal_observations"]
+    assert {k: serial["observations"][k] for k in required} == {
+        k: vendor["observations"][k] for k in required
+    }
+    assert serial["evidence_kind"] == vendor["evidence_kind"] == "simulation"
+    assert "negotiated_speed_mbps" in serial["missing_comparison_fields"]
+    req, raw, ref = collector.load_run(path)
+    raw["host"]["host_id"] = "other-worker"
+    other = report.normalize(req, raw, ref)
+    assert [
+        k for k in required if serial["observations"][k] != other["observations"][k]
+    ] == ["host_id"]
+
+
+def test_tampered_request_rejected_by_report(capture, tmp_path):
+    _, path = capture()
+    req, _, _ = collector.load_run(path)
+    collector.write_json(path / "request.json", {**req, "simulate": False})
+    with pytest.raises(ValueError, match="hash mismatch"):
+        collector.main(["report", str(path), "--output", str(tmp_path / "summary")])
+    assert not (tmp_path / "summary").exists()
+
+
+def test_browser_window_requires_final_worker_loss_counters(screen):
+    req, raw, ref = screen
+    req["transport"] = "webusb"
+    raw["final_loss"] = {
+        "checksum_errors": 0,
+        "sequence_errors": 0,
+        "parser_errors": 0,
+        "missing_items": "0",
+    }
+    assert report.normalize(req, raw, ref)["result"] == "OBSERVED"
+    raw["final_loss"]["missing_items"] = "3"
+    assert report.summarize([screen])["groups"][0]["result"] == "FAILED"
+    del raw["final_loss"]["missing_items"]
+    row = report.normalize(req, raw, ref)
+    assert row["result"] == "UNVERIFIED" and "missing_items" in row["unavailable"]

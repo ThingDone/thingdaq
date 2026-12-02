@@ -1,6 +1,7 @@
 """Platform binding evidence with fixture PnP/sysfs and SDK sessions."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -87,24 +88,36 @@ def test_pnp_rejected_before_claim(monkeypatch, pnp, index, update, result):
     assert row["result"] == result and row["pnp"] == pnp and row["reason"]
 
 
-@pytest.mark.parametrize("mode", ["success", "no-libusb", "simulated", "release-error"])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "success",
+        "no-libusb",
+        "simulated-vendor",
+        "simulated-cdc",
+        "no-out",
+        "no-status",
+        "release-error",
+    ],
+)
 def test_sdk_sessions_overlap_and_release(monkeypatch, pnp, mode):
     windows_host(monkeypatch, pnp)
     device = SimulatedV3Device(build_id=BUILD)
-    info = replace(
-        device.info(), hardware_serial=SERIAL, simulated=(mode == "simulated")
-    )
+    info = replace(device.info(), hardware_serial=SERIAL, simulated=False)
     events = []
 
     def status(name):
         events.append(name)
-        return device.status()
+        return None if mode == "no-status" and name == "cdc-status" else device.status()
 
     @contextmanager
     def cdc():
         events.append("open-cdc")
         try:
-            yield NS(device_info=info, status=lambda: status("cdc-status"))
+            yield NS(
+                device_info=replace(info, simulated=mode == "simulated-cdc"),
+                status=lambda: status("cdc-status"),
+            )
         finally:
             events.append("close-cdc")
 
@@ -114,7 +127,9 @@ def test_sdk_sessions_overlap_and_release(monkeypatch, pnp, mode):
             raise probe.UsbBindingUnavailable("missing")
         events.append("claim")
         return NS(
-            transfer_stats=UsbTransferStats(7, 4, 16384, 2, 2, 2048, 80, 0, 0, 2, 0),
+            transfer_stats=UsbTransferStats(
+                7, 4, 16384, 2, 2, 2048, 0 if mode == "no-out" else 80, 0, 0, 2, 0
+            ),
             generation=7,
             device=NS(packet_bytes=512),
         )
@@ -133,7 +148,11 @@ def test_sdk_sessions_overlap_and_release(monkeypatch, pnp, mode):
         if transport == "composite-cdc":
             assert selection.port == "COM9"
             return cdc()
-        return NS(device_info=info, status=lambda: status("vendor-status"), close=close)
+        return NS(
+            device_info=replace(info, simulated=mode == "simulated-vendor"),
+            status=lambda: status("vendor-status"),
+            close=close,
+        )
 
     monkeypatch.setattr(probe, "UsbBulkTransport", bulk)
     monkeypatch.setattr(probe.ThingDAQ, "open", sdk)
@@ -163,7 +182,7 @@ def test_sdk_sessions_overlap_and_release(monkeypatch, pnp, mode):
     sys.platform != "linux",
     reason="requires Linux kernel boot identity and sysfs links",
 )
-def test_linux_sysfs(tmp_path):
+def test_linux_sysfs(tmp_path, monkeypatch):
     dev = tmp_path / "usb1/1-7"
     interface = dev / "1-7:1.0"
     interface.mkdir(parents=True)
@@ -200,6 +219,17 @@ def test_linux_sysfs(tmp_path):
     with pytest.raises(probe.Unavailable):
         probe.linux_binding(unresolved)
     node.touch()
+    # Model an existing node denied to the worker, including when CI runs as root.
+    with monkeypatch.context() as patch:
+
+        def deny_open(path, flags):
+            assert path == node and flags == os.O_RDWR
+            raise PermissionError("worker USB permission denied")
+
+        patch.setattr(os, "open", deny_open)
+        denied = probe.linux_usb_node(candidate, tty.parent, bus, binding=True)
+    with pytest.raises(probe.Unavailable, match="permission denied"):
+        probe.linux_binding(denied)
     data = probe.linux_usb_node(candidate, tty.parent, bus, binding=True)
     probe.linux_binding(data)
     assert data["cdc_driver"] == "cdc_acm" and data["negotiated_mbps"] == 480

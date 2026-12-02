@@ -4,6 +4,7 @@ import json
 from collections import defaultdict
 from statistics import fmean, pstdev
 
+from thingdone_daq._generated.protocol_v3_constants import DeviceState
 from thingdone_daq.soak import BoundedLatency
 
 from firmware.tools import experiment_evidence as evidence
@@ -86,14 +87,16 @@ def normalize(req, raw, provenance):
         metric(s + "_codec_work_ticks", work, tel)
         metric(
             s + "_packing_cpu_cycles_estimated",
-            work * clocks["cpu_clock_hz"] / hz if work is not None and hz else None,
+            work * clocks["cpu_clock_hz"] / hz
+            if work is not None and hz and clocks.get("cpu_clock_hz")
+            else None,
             tel,
         )
         for unit in ("items", "frames"):
             key = f"{s}_{unit}_dropped"
             metric(key, delta(device_a, device_b, key), short)
         active = s == "gpio" or req["case"]["streams"] == "combined"
-        if active and a and b and not count:
+        if active and count == 0:
             errors.append(f"no {s} deliveries in measurement window")
 
     cpu = delta(a, b, "cpu_ns")
@@ -256,17 +259,98 @@ def normalize(req, raw, provenance):
             rate,
             "no independent physical reference measurement for stream",
         )
-    if (
-        a
-        and b
-        and (
-            not seconds
-            or seconds < req["duration"]
-            or (a["time_ns"] - raw["started_ns"]) / 1e9 < req["warmup_seconds"]
-        )
+    required = [
+        "host_window_seconds",
+        "wire_bytes",
+        "useful_payload_bytes",
+        "stop_latency_seconds",
+        "checksum_errors",
+        "sequence_errors",
+        "parser_errors",
+    ]
+    for stream in ("gpio", "adc"):
+        if stream == "gpio" or req["case"]["streams"] == "combined":
+            required.extend(
+                (
+                    stream + "_items",
+                    stream + "_items_dropped",
+                    stream + "_frames_dropped",
+                )
+            )
+    incomplete = [name for name in required if metrics[name] is None]
+    if req["transport"] == "webusb":
+        loss_fields = {
+            "final_loss": (
+                "missing_items",
+                "sequence_errors",
+                "checksum_errors",
+                "parser_errors",
+            )
+        }
+    else:
+        if raw.get("gaps") is None:
+            incomplete.append("gaps")
+        elif raw["gaps"]:
+            errors.append("host reported sequence or queue gaps")
+        loss_fields = {
+            "final_parser": ("corruption_events", "checksum_errors"),
+            "final_reader": (
+                "host_block_queue_drops",
+                "host_event_queue_drops",
+                "loss_report_queue_drops",
+            ),
+        }
+    for source, fields in loss_fields.items():
+        for field in fields:
+            value = (raw.get(source) or {}).get(field)
+            if value is None:
+                incomplete.append(f"{source}.{field}")
+            elif int(value):
+                errors.append(f"{source} reported {field}")
+    started = raw.get("started_ns")
+    if started is None:
+        incomplete.append("started_ns")
+    elif (
+        a.get("time_ns") is not None
+        and (a["time_ns"] - started) / 1e9 < req["warmup_seconds"]
     ):
-        errors.append("incomplete warmup or measured duration")
-    for key, value in raw.get("final_status", {}).items():
+        errors.append("incomplete warmup duration")
+    if elapsed is not None and elapsed / 1e9 < req["duration"]:
+        errors.append("incomplete measured duration")
+    for key in (
+        "checksum_errors",
+        "sequence_errors",
+        "parser_errors",
+        "adc_items_dropped",
+        "adc_frames_dropped",
+        "gpio_items_dropped",
+        "gpio_frames_dropped",
+    ):
+        if metrics[key]:
+            errors.append("measured window reported " + key)
+
+    final_status = raw.get("final_status", {})
+    run_ids = set()
+    for name, status, expected in (
+        ("begin", device_a, DeviceState.RUNNING),
+        ("end", device_b, DeviceState.RUNNING),
+        ("final", final_status, DeviceState.STOPPED),
+    ):
+        if status.get("run_id") is None:
+            incomplete.append(name + " run_id")
+        else:
+            run_ids.add(status["run_id"])
+        if status.get("state") is None:
+            incomplete.append(name + " state")
+        elif status["state"] != expected:
+            errors.append(f"{name} status differs from {expected.name}")
+    if len(run_ids) > 1:
+        errors.append("status run ID changed during capture")
+    if final_status.get("pending_frames") is None:
+        incomplete.append("final pending_frames")
+    elif final_status["pending_frames"]:
+        errors.append("STOP left pending frames")
+    for key, value in final_status.items():
         if (
             value
             and (
@@ -330,10 +414,13 @@ def normalize(req, raw, provenance):
         )
     ):
         errors.append("observed INFO or settings differ from immutable request")
+    unavailable = raw.get("unavailable")
+    if incomplete and not unavailable:
+        unavailable = "missing measurement evidence: " + ", ".join(incomplete)
     result = "OBSERVED"
     if errors:
         result = "FAILED"
-    elif "unavailable" in raw or not (seconds and raw.get("final_status")):
+    elif unavailable:
         result = "UNVERIFIED"
     return {
         "request_id": req["request_id"],
@@ -343,7 +430,7 @@ def normalize(req, raw, provenance):
         "evidence_kind": "simulation" if req["simulate"] else "physical",
         "result": result,
         "errors": errors,
-        "unavailable": raw.get("unavailable"),
+        "unavailable": unavailable,
         "metrics": metrics,
         "null_reasons": missing,
         "request": req,
