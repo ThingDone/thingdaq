@@ -58,10 +58,13 @@ Build a reproducible experimental Teensy core with CDC on Interfaces 0/1 and a c
   - Tested partial patch application, default Serial selection, wrong or mixed USB compile definitions, shared-core substitution, and ELF hash drift. Both ARM-compiled speed configurations passed checks for unique endpoint addresses and all four CDC functional descriptors. The host EP0 harness followed the request codes advertised in BOS and verified that rejected requests left the DMA staging buffer untouched.
   - All 46 focused tests passed. The full suite passed 2,751 tests and 17,182 subtests, with 27 skipped. Ruff and the Clang ASan/UBSan EP0 run passed. Local evidence is in `Working/descriptor-regressions-mDKFUa/`. Hardware enumeration is unverified.
 
-- [ ] Run build and descriptor validation, then produce identified artifacts:
+- [x] Run build and descriptor validation, then produce identified artifacts:
   - Run the new focused tests and the existing build-configuration/USB identity tests; fix failures. Build both the unchanged default Serial profile and the experimental composite profile with the pinned toolchain into separate output directories.
   - Execute the descriptor inspector against the resulting composite build and compare its decoded interface/endpoint map to the experiment configuration. Run applicable allocation, alignment, stack/headroom, and manifest checks rather than weakening them to fit the new build.
   - Generate `doc/results/composite-usb-descriptor-build.md` and compact JSON evidence with exact commands, toolchain/source/patch/artifact hashes, descriptor summaries, memory deltas, and explicit `hardware_enumeration=unverified`. Use the structured Markdown conventions and links to `[[composite-usb-descriptors]]` and `[[composite-usb-prototype]]`.
+
+  - Built pristine Serial and experimental composite at source `0fc171e`. The default Serial HEX matched staged Serial. The composite ELF and HEX matched the earlier `5c1951f` build. The linked FS/HS interface map matched the experiment configuration, and all 12 artifact hashes verified. All 70 focused tests and 15 subtests passed.
+  - Both builds retained 33,024 bytes of RAM1 headroom. Composite EP0 used 128 more aligned bytes of RAM2, leaving 3,968 bytes free. [[composite-usb-descriptor-build]] and its adjacent JSON record identities, commands, descriptor maps and memory deltas. Local builds are in `Working/descriptor-build-TVJIs5/`. `hardware_enumeration=unverified`.
 
 - [ ] Commit and push the completed descriptor/build checkpoint:
   - Inspect the diff, keep generated build/cache/core copies in `Working/` or ignored build directories, and stage only intentional patch, helper, configuration, test, and compact evidence changes.
