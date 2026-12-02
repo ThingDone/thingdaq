@@ -12,7 +12,7 @@
     <button id="connect">Connect</button><button id="disconnect">Disconnect</button>
     <p>Device <strong id="identity">—</strong></p>
     <label>Configuration <select id="config"></select></label>
-    <button id="start">Start</button><button id="stop">Stop</button>
+    <button id="start">Start</button><button id="stop">Stop</button><button id="status">Read status</button>
     <p role="status" id="state">Disconnected</p>
     <p role="alert" id="error"></p>
   </section>
@@ -22,7 +22,9 @@
   <dl><div><dt>Logical items</dt><dd id="items">0</dd></div>
     <div><dt>Items/s</dt><dd id="rate">—</dd></div>
     <div><dt>Missing items</dt><dd id="loss">0</dd></div>
+    <div><dt>Sequence events</dt><dd id="sequences">0</dd></div>
     <div><dt>Frame errors</dt><dd id="errors">0</dd></div></dl>
+  <details><summary>Firmware status</summary><pre id="snapshot"></pre></details>
 </main>
 <script type="module" src="app.js"></script>
 </html>

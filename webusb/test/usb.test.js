@@ -71,3 +71,36 @@ test('reports unavailable API, insecure pages, cancelled chooser and permission 
     await assert.rejects(chooseDevice(usb, experiment.usb_descriptors), detail);
   }
 });
+
+test('a busy firmware generation is neither adopted nor closed', async () => {
+  const {session, device, calls} = rig();
+  const control = device.controlTransferIn;
+  device.controlTransferIn = async (setup, size) => {
+    const reply = await control(setup, size);
+    reply.data.setUint8(1, 1);
+    reply.data.setUint16(2, 7, true);
+    reply.data.setUint16(4, 6, true);
+    return reply;
+  };
+  await assert.rejects(session.open(), /busy/);
+  assert.deepEqual(calls, [['claim', 2], [0x30, 0], ['release', 2]]);
+});
+
+test('a late keepalive completion after CLOSE cannot interrupt the next session', async () => {
+  const {session, device} = rig();
+  session.lease = {...session.lease, host_keepalive_ms: 1};
+  const control = device.controlTransferIn;
+  let started, finish;
+  const renewal = new Promise(resolve => { started = resolve; });
+  device.controlTransferIn = async (setup, size) => {
+    if (setup.request !== 0x32) return control(setup, size);
+    assert.equal(setup.value, 1);
+    started();
+    return new Promise(resolve => { finish = resolve; });
+  };
+  await session.open();
+  await renewal;
+  await session.close();
+  finish({status: 'stall'});
+  await new Promise(resolve => setImmediate(resolve));
+});

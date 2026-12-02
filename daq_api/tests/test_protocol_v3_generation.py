@@ -127,7 +127,9 @@ def test_v3_determinism_source_hashes_and_schema_formats() -> None:
     validate(contract)
     outputs = GEN.expected_v3_outputs(contract, source)
     assert outputs == GEN.expected_v3_outputs(contract, source)
-    assert len(outputs) == 31
+    assert len(outputs) == 32
+    js = outputs[ROOT / "webusb/public/generated-v3.js"]
+    assert hashlib.sha256(source).hexdigest().encode() in js
     assert v3.SOURCE_SHA256 == hashlib.sha256(source).hexdigest()
     for path, data in outputs.items():
         assert path.read_bytes() == data

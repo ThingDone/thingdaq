@@ -1,4 +1,6 @@
 import { availableUSB, chooseDevice, matches, VendorSession } from './usb.js';
+import { Capture } from './capture.js';
+import { exactJSON } from './protocol.js';
 import { Simulation } from './simulation.js';
 import { Waveform } from './waveform.js';
 
@@ -13,6 +15,7 @@ function controls(state) {
   el.disconnect.disabled = busy || !client;
   el.start.disabled = busy || !client || running || !client.configurations.length;
   el.stop.disabled = busy || !running;
+  el.status.disabled = busy || !client?.status;
   el.config.disabled = busy || !client || running;
   el.mode.disabled = busy;
 }
@@ -20,7 +23,8 @@ function controls(state) {
 function reset() {
   waveform = new Waveform();
   items = 0n;
-  el.items.textContent = el.loss.textContent = el.errors.textContent = '0';
+  el.items.textContent = el.loss.textContent = el.errors.textContent = el.sequences.textContent = '0';
+  el.snapshot.textContent = '';
   el.rate.textContent = '—';
   waveform.draw(el.wave);
 }
@@ -83,7 +87,15 @@ async function connect() {
     try { await opening; } finally { opening = null; }
     if (current !== generation) return;
     openingDevice = null;
-    client = session;
+    client = new Capture(session, error => {
+      if (current === generation) interrupt(error);
+    }, (message, errors) => {
+      if (current !== generation) return;
+      el.error.textContent = message;
+      el.errors.textContent = String(errors);
+    });
+    await client.identify();
+    if (current !== generation) return;
   }
   el.identity.textContent = client.identity;
   el.config.replaceChildren(...client.configurations.map((name, index) => new Option(name, index)));
@@ -94,7 +106,7 @@ async function start() {
   reset();
   started = performance.now();
   const current = generation;
-  await client.start(Number(el.config.value), ({words, items: count, loss = 0, errors = 0}) => {
+  await client.start(Number(el.config.value), ({words, items: count, loss = 0, errors = 0, sequences = 0}) => {
     if (current !== generation) return;
     items += BigInt(count);
     waveform.append(words);
@@ -102,6 +114,7 @@ async function start() {
     el.items.textContent = String(items);
     el.rate.textContent = Math.round(Number(items) * 1000 / Math.max(1, performance.now() - started));
     el.loss.textContent = String(loss);
+    el.sequences.textContent = String(sequences);
     el.errors.textContent = String(errors);
   });
   if (current !== generation) return;
@@ -128,7 +141,24 @@ el.mode.onchange = () => action(selectMode);
 el.connect.onclick = () => action(connect);
 el.disconnect.onclick = () => action(disconnect);
 el.start.onclick = () => action(start);
-el.stop.onclick = () => action(async () => { await client.stop(); running = false; controls('Stopped'); });
+el.status.onclick = () => action(async () => {
+  const current = generation;
+  const snapshot = await client.status();
+  if (current === generation) el.snapshot.textContent = exactJSON(snapshot);
+});
+el.stop.onclick = () => action(async () => {
+  const current = generation;
+  await client.stop();
+  if (current !== generation) return;
+  running = false;
+  if (client.finalStatus) {
+    el.snapshot.textContent = exactJSON(client.finalStatus);
+    await disconnect();
+    controls('Stopped · USB session released');
+  } else controls('Stopped');
+});
 window.addEventListener('pagehide', () => { void disconnect().catch(() => {}); });
+// A restored form selection must never trigger USB discovery on page load.
+el.mode.value = 'simulation';
 reset();
 void action(async () => { await connect(); await start(); });

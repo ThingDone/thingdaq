@@ -12,3 +12,5 @@ dl { display: flex; gap: 1.5rem; flex-wrap: wrap; }
 dd { margin: .25rem 0 0; font: 1.2rem ui-monospace, monospace; }
 #error { color: #9f321e; }
 p:empty { display: none; }
+
+#snapshot { white-space: pre-wrap; overflow-wrap: anywhere; }
