@@ -15,8 +15,8 @@ test('simulation restarts at the same first sample without USB', () => {
   const sim = new Simulation();
   const blocks = [];
   for (let i = 0; i < 2; i++) {
-    sim.start(0, block => blocks.push(block.words));
-    sim.stop();
+    sim.start(0, true);
+    blocks.push(sim.stop().words);
   }
   assert.deepEqual(blocks[0], blocks[1]);
   assert.deepEqual([...blocks[0]], Array.from({length: 32}, (_, i) => i));

@@ -1,12 +1,12 @@
 import { availableUSB, chooseDevice, matches, VendorSession } from './usb.js';
-import { Capture } from './capture.js';
+import { Acquisition } from './acquisition.js';
 import { exactJSON } from './protocol.js';
 import { Simulation } from './simulation.js';
-import { Waveform } from './waveform.js';
+import { drawWaveform } from './waveform.js';
 
 const el = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id, node]));
 let client, running = false, busy = false, generation = 0;
-let waveform, items, started, experiment, usb, permitted = [], openingDevice, opening;
+let timer, polling = false, started, experiment, usb, permitted = [], openingDevice, opening;
 let operationId = 0;
 
 function controls(state) {
@@ -18,32 +18,41 @@ function controls(state) {
   el.status.disabled = busy || !client?.status;
   el.config.disabled = busy || !client || running;
   el.mode.disabled = busy;
+  el.depth.disabled = el.size.disabled = busy || !!client;
+  el.display.disabled = busy || running;
 }
 
 function reset() {
-  waveform = new Waveform();
-  items = 0n;
+  el.plot.hidden = !el.display.checked;
   el.items.textContent = el.loss.textContent = el.errors.textContent = el.sequences.textContent = '0';
   el.snapshot.textContent = '';
   el.rate.textContent = '—';
-  waveform.draw(el.wave);
+  if (el.display.checked) drawWaveform(el.wave);
 }
 
-async function disconnect() {
+async function disconnect(state = 'Disconnected') {
   generation++;
+  clearInterval(timer);
   const previous = client;
+  if (running && !previous?.finalStatus) {
+    el.loss.textContent = el.display.checked ? 'Unknown (last seen ' + el.loss.textContent + ')' : 'Unknown';
+  }
   client = null;
   running = false;
   el.identity.textContent = '—';
   el.config.replaceChildren();
   openingDevice = null;
-  controls('Disconnected');
+  controls(state);
   await previous?.close();
   await opening?.catch(() => {});
 }
 
 function interrupt(error) {
-  void action(async () => { throw error; });
+  void action(async () => {
+    el.error.textContent = error.message;
+    try { await disconnect('Interrupted · reconnect to start a new session'); }
+    catch (cleanup) { el.error.textContent += ' · ' + cleanup.message; }
+  });
 }
 
 function unplug(event) {
@@ -57,7 +66,7 @@ async function selectMode() {
   usb?.removeEventListener('disconnect', unplug);
   usb = null;
   reset();
-  el.devices.hidden = el.mode.value !== 'usb';
+  el.devices.hidden = el.transfers.hidden = el.mode.value !== 'usb';
   if (el.devices.hidden) return;
   const api = availableUSB(window);
   const result = await fetch('./experiment.json');
@@ -87,13 +96,10 @@ async function connect() {
     try { await opening; } finally { opening = null; }
     if (current !== generation) return;
     openingDevice = null;
-    client = new Capture(session, error => {
+    client = session; // Retain cleanup ownership if creating the worker fails.
+    client = new Acquisition(session, error => {
       if (current === generation) interrupt(error);
-    }, (message, errors) => {
-      if (current !== generation) return;
-      el.error.textContent = message;
-      el.errors.textContent = String(errors);
-    });
+    }, {depth: Number(el.depth.value), transferBytes: Number(el.size.value)});
     await client.identify();
     if (current !== generation) return;
   }
@@ -102,24 +108,38 @@ async function connect() {
   controls('Connected');
 }
 
+function render(snapshot) {
+  const {items, loss, sequences, errors, warning, words} = snapshot;
+  if (words) drawWaveform(el.wave, words);
+  el.items.textContent = String(items);
+  el.rate.textContent = Math.round(Number(items) * 1000 / Math.max(1, performance.now() - started));
+  el.loss.textContent = String(loss);
+  el.sequences.textContent = String(sequences);
+  el.errors.textContent = String(errors);
+  if (warning) el.error.textContent = warning;
+}
+
 async function start() {
   reset();
   started = performance.now();
-  const current = generation;
-  await client.start(Number(el.config.value), ({words, items: count, loss = 0, errors = 0, sequences = 0}) => {
-    if (current !== generation) return;
-    items += BigInt(count);
-    waveform.append(words);
-    waveform.draw(el.wave);
-    el.items.textContent = String(items);
-    el.rate.textContent = Math.round(Number(items) * 1000 / Math.max(1, performance.now() - started));
-    el.loss.textContent = String(loss);
-    el.sequences.textContent = String(sequences);
-    el.errors.textContent = String(errors);
-  });
+  const current = generation, display = el.display.checked;
+  await client.start(Number(el.config.value), display);
   if (current !== generation) return;
   running = true;
-  controls('Capturing · ' + el.mode.selectedOptions[0].text);
+  if (!display) {
+    for (const node of [el.items, el.loss, el.sequences, el.errors]) node.textContent = '—';
+  }
+  controls('Capturing · ' + el.mode.selectedOptions[0].text + (display ? '' : ' · display off'));
+  if (display) timer = setInterval(async () => {
+    if (polling) return;
+    polling = true;
+    try {
+      const snapshot = await client.snapshot();
+      if (current === generation && running) render(snapshot);
+    } catch (error) {
+      if (current === generation) interrupt(error);
+    } finally { polling = false; }
+  }, 100);
 }
 
 async function action(operation) {
@@ -131,7 +151,8 @@ async function action(operation) {
   catch (error) {
     if (id !== operationId) return;
     el.error.textContent = error.message;
-    try { await disconnect(); } catch (cleanup) { el.error.textContent += ' · ' + cleanup.message; }
+    const state = el.mode.value === 'usb' ? 'Interrupted · reconnect to start a new session' : 'Disconnected';
+    try { await disconnect(state); } catch (cleanup) { el.error.textContent += ' · ' + cleanup.message; }
   } finally {
     if (id === operationId) { busy = false; controls(el.state.textContent); }
   }
@@ -139,7 +160,8 @@ async function action(operation) {
 
 el.mode.onchange = () => action(selectMode);
 el.connect.onclick = () => action(connect);
-el.disconnect.onclick = () => action(disconnect);
+el.disconnect.onclick = () => action(() => disconnect(running ? 'Interrupted by disconnect' : 'Disconnected'));
+el.display.onchange = () => { el.plot.hidden = !el.display.checked; };
 el.start.onclick = () => action(start);
 el.status.onclick = () => action(async () => {
   const current = generation;
@@ -148,16 +170,35 @@ el.status.onclick = () => action(async () => {
 });
 el.stop.onclick = () => action(async () => {
   const current = generation;
-  await client.stop();
+  clearInterval(timer);
+  const snapshot = await client.stop();
   if (current !== generation) return;
   running = false;
+  render(snapshot);
   if (client.finalStatus) {
     el.snapshot.textContent = exactJSON(client.finalStatus);
+    const releasedGeneration = generation + 1;
     await disconnect();
-    controls('Stopped · USB session released');
+    if (generation === releasedGeneration) controls('Stopped · USB session released');
   } else controls('Stopped');
 });
-window.addEventListener('pagehide', () => { void disconnect().catch(() => {}); });
+function suspend() {
+  if (el.mode.value === 'usb' && (client || openingDevice)) {
+    interrupt(new Error('Page suspended. USB session interrupted.'));
+  }
+}
+document.addEventListener('freeze', suspend);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    try { client?.session?.checkLease(); } catch (error) { interrupt(error); }
+  }
+});
+window.addEventListener('pagehide', () => {
+  if (el.mode.value === 'usb') {
+    // Also invalidate an outstanding chooser before restoring from bfcache.
+    if (client || openingDevice || busy) interrupt(new Error('Page left. USB session interrupted.'));
+  } else void disconnect().catch(() => {});
+});
 // A restored form selection must never trigger USB discovery on page load.
 el.mode.value = 'simulation';
 reset();

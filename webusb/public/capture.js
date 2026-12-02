@@ -1,5 +1,7 @@
 import * as v from './generated-v3.js';
 import { command, FrameParser, hex, record, requireWire } from './protocol.js';
+import { Waveform } from './waveform.js';
+import { deadline } from './usb.js';
 
 function table(bytes, count, layout, known) {
   const size = v.layouts[layout].size;
@@ -67,20 +69,13 @@ export class Capture {
   nextId = 1;
   configurations = [];
 
-  constructor(session, interrupted, warning) {
-    this.session = session;
-    this.device = session.device;
+  constructor(transport, interrupted) {
+    this.transport = transport;
     this.interrupted = interrupted;
-    this.warning = warning;
   }
 
   async identify() {
-    this.reading = this.read().catch(error => {
-      if (!this.closed) {
-        this.pending?.reject(error);
-        this.interrupted(error);
-      }
-    });
+    this.read().catch(this.interrupted);
     const {fields: info} = await this.request(v.CommandKind.INFO);
     requireWire(info.protocol_version === v.version && info.board_id === v.BoardId.TEENSY_40 &&
       info.mcu_id === v.McuId.IMXRT1062 && info.adc_resolution_bits === 12 && info.simulated <= 1 &&
@@ -93,17 +88,20 @@ export class Capture {
   }
 
   async read() {
-    while (!this.closed) {
-      const {status, data} = await this.device.transferIn(this.session.endpoints.in, 16384);
-      if (this.closed) return;
-      requireWire(status === 'ok' && data, 'Bulk IN returned ' + status);
-      this.parser.push(new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
-        frame => this.receive(frame), error => this.warning(error.message, this.parser.errors));
+    // Each credit covers submission, completion waiting for its turn, and
+    // decoding. Only consuming the oldest slot permits another submission.
+    const slots = Array.from({length: this.transport.depth}, () => this.transport.read());
+    for (;;) {
+      const bytes = await slots.shift();
+      const before = this.run?.received;
+      this.parser.push(bytes, frame => this.receive(frame), error => { this.warning = error.message; });
+      if (this.run && this.run.received !== before) this.lastData = performance.now();
+      slots.push(this.transport.read());
     }
   }
 
   async request(kind, payload, apply) {
-    requireWire(!this.closed && !this.pending, 'Session closed or command pending');
+    requireWire(!this.pending, 'Command pending');
     const id = this.nextId;
     this.nextId = (id + 1) >>> 0 || 1;
     const bytes = command(kind, id, payload);
@@ -112,24 +110,16 @@ export class Capture {
       pending = {id, kind, apply, resolve, reject};
     });
     this.pending = pending;
-    let timeout;
     try {
-      const deadline = new Promise((_, reject) => {
-        timeout = setTimeout(() => reject(new Error('v3 command deadline exceeded')), 2500);
-      });
-      const write = this.device.transferOut(this.session.endpoints.out, bytes).then(result => {
-        requireWire(result.status === 'ok' && result.bytesWritten === bytes.length, 'Incomplete bulk OUT');
-      });
-      const [, frame] = await Promise.race([Promise.all([write, response]), deadline]);
+      const [, frame] = await deadline(Promise.all([this.transport.write(bytes), response]),
+        2500, 'v3 command deadline exceeded');
       return frame;
     } finally {
-      clearTimeout(timeout);
       this.pending = null;
     }
   }
 
   receive(frame) {
-    if (this.closed) return;
     if (frame.data) { this.sample(frame); return; }
     const {header: h, fields} = frame;
     const p = this.pending;
@@ -147,15 +137,22 @@ export class Capture {
     p.resolve(frame);
   }
 
-  async start(index, onBlock) {
+  async start(index, display) {
     const s = this.settings[index];
     requireWire(!this.run && s, 'Select an advertised configuration');
     const configured = await this.request(v.CommandKind.CONFIGURE, s.raw);
     checkEcho(configured.fields, s);
     await this.request(v.CommandKind.START, undefined, frame => {
       checkEcho(frame.fields, s);
-      this.run = {id: frame.header.run_id, settings: s, streams: new Map(), onBlock,
+      this.run = {id: frame.header.run_id, settings: s, streams: new Map(), waveform: display ? new Waveform() : null,
         missing: 0n, sequenceErrors: 0n, received: 0n};
+      this.lastData = performance.now();
+      this.watchdog = setInterval(() => {
+        if (performance.now() - this.lastData >= 2500) {
+          clearInterval(this.watchdog);
+          this.interrupted(new Error('Bulk IN sample deadline exceeded'));
+        }
+      }, 250);
     });
   }
 
@@ -186,8 +183,13 @@ export class Capture {
     run.missing += gap;
     run.streams.set(h.kind, {sequence: (h.sequence + 1) >>> 0, index: firstIndex + BigInt(h.item_count)});
     run.received += BigInt(h.item_count);
-    run.onBlock({words: adc ? [] : samples, items: h.item_count, loss: run.missing,
-      sequences: run.sequenceErrors, errors: this.parser.errors, data, header: h});
+    if (!adc) run.waveform?.append(samples);
+  }
+
+  snapshot() {
+    const run = this.run;
+    return {items: run.received, loss: run.missing, sequences: run.sequenceErrors,
+      errors: this.parser.errors, warning: this.warning, words: run.waveform?.snapshot()};
   }
 
   async status() {
@@ -210,25 +212,22 @@ export class Capture {
   async stop() {
     const run = this.run;
     requireWire(run, 'No acquisition to stop');
+    clearInterval(this.watchdog);
     let state = checkState(await this.request(v.CommandKind.STOP));
     requireWire(state.run_id === run.id && state.state !== v.DeviceState.RUNNING, 'STOP did not stop production');
-    const deadline = performance.now() + 5000;
+    const drainBy = performance.now() + 5000;
     do {
-      requireWire(performance.now() < deadline, 'STOP tail drain deadline exceeded');
       state = await this.status();
+      requireWire(performance.now() < drainBy, 'STOP tail drain deadline exceeded');
       requireWire(state.state !== v.DeviceState.RUNNING, 'Unexpected running state during drain');
       if (state.state === v.DeviceState.DRAINING) await new Promise(resolve => setTimeout(resolve, 10));
     } while (state.state !== v.DeviceState.STOPPED);
+    requireWire(this.parser.length === 0, 'Incomplete frame after final STOP status');
     const missing = state.adc_items_produced + state.gpio_items_produced - run.received;
     requireWire(missing >= run.missing, 'Final STATUS contradicts logical indices');
-    run.onBlock({words: [], items: 0, loss: missing, sequences: run.sequenceErrors, errors: this.parser.errors});
-    this.finalStatus = state;
+    run.missing = missing;
+    const snapshot = this.snapshot();
     this.run = null;
-  }
-
-  async close() {
-    this.closed = true;
-    this.pending?.reject(new Error('USB session closed'));
-    try { await this.session.close(); } finally { await this.reading; }
+    return {snapshot, status: state};
   }
 }

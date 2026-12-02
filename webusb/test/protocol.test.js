@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as v from '../public/generated-v3.js';
 import { FrameParser, adler32, command, exactJSON, hex } from '../public/protocol.js';
-import { Capture, advertised } from '../public/capture.js';
+import { Worker } from 'node:worker_threads';
+import { advertised } from '../public/capture.js';
+import { Acquisition } from '../public/acquisition.js';
 
 const root = new URL('../../protocol/', import.meta.url);
 const fixture = name => readFileSync(new URL('fixtures-v3/' + name + '.bin', root));
@@ -99,19 +101,28 @@ test('only exact advertised tuples can be selected', () => {
 
 // Replay real binary replies through the bulk read loop. START and its first two
 // data frames share one transfer, and a lost GPIO interval precedes the STOP tail.
-function replay(wrongId = false) {
-  let deliver, stopped = false;
+function makeWorker() {
+  const worker = new Worker(new URL('./worker-thread.js', import.meta.url));
+  worker.on('message', data => worker.onmessage({data}));
+  worker.on('error', error => worker.onerror(error));
+  return worker;
+}
+
+function replay({wrongId = false, extraFrames = 0} = {}) {
+  let stopped = false;
+  const readers = [];
   const requests = [];
   const h = v.layouts.header;
   const queue = [];
   function send(bytes) {
-    if (deliver) { const resolve = deliver; deliver = null; resolve(bytes); }
+    if (readers.length) readers.shift()(bytes);
     else queue.push(bytes);
   }
   const device = {
-    async transferIn(ep) {
+    async transferIn(ep, size) {
+      assert.equal(size, 16384);
       assert.equal(ep, 5);
-      const bytes = queue.shift() ?? await new Promise(resolve => { deliver = resolve; });
+      const bytes = queue.shift() ?? await new Promise(resolve => readers.push(resolve));
       return {status: 'ok', data: dv(bytes)};
     },
     async transferOut(ep, bytes) {
@@ -128,47 +139,130 @@ function replay(wrongId = false) {
           stopped = true;
         }
         if (name === 'GET_STATUS' && stopped) {
-          d.setBigUint64(h.size + v.layouts.status_response.fields.gpio_items_produced[1], 10n, true);
+          d.setBigUint64(h.size + v.layouts.status_response.fields.gpio_items_produced[1], BigInt(10 + 4 * extraFrames), true);
           d.setBigUint64(h.size + v.layouts.status_response.fields.adc_items_produced[1], 2n, true);
         }
       }));
-      if (name === 'START') parts.push(fixture('gpio8-raw'), fixture('adc-pack12'));
+      if (name === 'START') {
+        parts.push(fixture('gpio8-raw'), fixture('adc-pack12'));
+        for (let i = 1; i <= extraFrames; i++) parts.push(edit('gpio8-raw', d => {
+          d.setUint32(h.fields.sequence[1], i, true);
+          d.setUint16(h.fields.flags[1], 0, true);
+          d.setBigUint64(h.fields.first_sample_ticks[1], BigInt(i * 4 * 8), true);
+        }));
+      }
       if (name === 'STOP') parts.push(edit('gpio8-raw', d => {
-        d.setUint32(h.fields.sequence[1], 2, true);
+        d.setUint32(h.fields.sequence[1], extraFrames + 2, true);
         d.setUint16(h.fields.flags[1], v.FrameFlag.GAP_BEFORE, true);
-        d.setBigUint64(h.fields.first_sample_ticks[1], 6n * 8n, true);
+        d.setBigUint64(h.fields.first_sample_ticks[1], BigInt(6 + extraFrames * 4) * 8n, true);
       }));
       send(Buffer.concat(parts));
       return {status: 'ok', bytesWritten: bytes.length};
     }
   };
-  const session = {device, endpoints: {in: 5, out: 5}, close: async () => send(Buffer.alloc(0))};
+  const session = {device, endpoints: {in: 5, out: 5, packetSize: 64}, checkLease() {}, track: p => p,
+    close: async () => { while (readers.length) send(Buffer.alloc(0)); }};
   return {session, requests};
 }
 
-test('bulk command correlation preserves coalesced START samples and drains STOP to final STATUS', async () => {
-  const {session, requests} = replay();
-  const capture = new Capture(session, assert.fail, assert.fail);
-  const blocks = [];
-  try {
-    await capture.identify();
-    assert.match(capture.identity, /SIM-V3-0001/);
-    await capture.start(0, block => blocks.push(block));
-    await capture.stop();
-    assert.deepEqual(blocks.map(b => b.items), [4, 2, 4, 0]);
-    assert.equal(blocks.at(-1).loss, 2n);
-    assert.equal(blocks.at(-1).sequences, 1n);
-    assert.equal(capture.finalStatus.pending_frames, 0);
-    assert.deepEqual(requests, ['INFO', 'GET_CAPABILITIES', 'CONFIGURE', 'START', 'STOP', 'GET_STATUS']);
-  } finally { await capture.close(); }
-});
+for (const display of [true, false]) {
+  test('worker counts every START and STOP-tail sample with display ' + display, async () => {
+    const {session, requests} = replay({extraFrames: 100});
+    const capture = new Acquisition(session, assert.fail, {}, makeWorker);
+    try {
+      await capture.identify();
+      assert.match(capture.identity, /SIM-V3-0001/);
+      await capture.start(0, display);
+      const live = await capture.snapshot();
+      assert.equal(live.items, 406n);
+      assert.equal(live.words?.length, display ? 128 : undefined);
+      assert.equal(live.loss, 0n);
+      const final = await capture.stop();
+      assert.equal(final.items, 410n);
+      assert.equal(final.loss, 2n);
+      assert.equal(final.sequences, 1n);
+      assert.equal(capture.finalStatus.pending_frames, 0);
+      assert.deepEqual(requests, ['INFO', 'GET_CAPABILITIES', 'CONFIGURE', 'START', 'STOP', 'GET_STATUS']);
+    } finally { await capture.close(); }
+  });
+}
 
 test('the wrong response ID interrupts discovery', async () => {
-  const {session} = replay(true);
+  const {session} = replay({wrongId: true});
   let interruption;
-  const capture = new Capture(session, e => { interruption = e; }, assert.fail);
+  const capture = new Acquisition(session, e => { interruption = e; }, {}, makeWorker);
   try {
     await assert.rejects(capture.identify(), /Uncorrelated/);
     assert.match(interruption.message, /Uncorrelated/);
+  } finally { await capture.close(); }
+});
+
+test('four ordered credits bound both completed reads and the worker inbox', {timeout: 5000}, async t => {
+  const {session} = replay();
+  const reads = [];
+  let submitted;
+  const firstWrite = new Promise(resolve => { submitted = resolve; });
+  const result = b => ({status: 'ok', data: dv(b)});
+  session.device.transferIn = (ep, size) => {
+    assert.equal(ep, 5);
+    assert.equal(size, 4096);
+    return new Promise(resolve => reads.push(resolve));
+  };
+  session.device.transferOut = async (_ep, bytes) => {
+    const {header} = decode(bytes);
+    if (header.kind === v.CommandKind.INFO) submitted();
+    else reads[4](result(edit('get_capabilities-response',
+      d => d.setUint32(v.layouts.header.fields.request_id[1], header.request_id, true))));
+    return {status: 'ok', bytesWritten: bytes.length};
+  };
+  const capture = new Acquisition(session, assert.fail, {transferBytes: 4096}, makeWorker);
+  t.after(() => capture.close());
+  const identifying = capture.identify();
+  await firstWrite;
+  assert.equal(reads.length, 4);
+  const info = edit('info-response', d => d.setUint32(v.layouts.header.fields.request_id[1], 1, true));
+  for (let i = 3; i > 0; i--) reads[i](result(info.subarray(i * 32, i === 3 ? info.length : (i + 1) * 32)));
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(reads.length, 4);
+  reads[0](result(info.subarray(0, 32)));
+  await identifying;
+  assert.match(capture.identity, /SIM-V3-0001/);
+  await capture.close();
+  for (const finish of reads.slice(5)) finish(result(Buffer.alloc(0)));
+});
+
+test('invalid pool bounds are rejected before creating a worker', () => {
+  const {session} = replay();
+  for (const options of [{depth: 0}, {depth: 9}, {transferBytes: 7}, {transferBytes: 131072}]) {
+    assert.throws(() => new Acquisition(session, assert.fail, options, assert.fail), /1 to 8|packet-aligned/);
+  }
+});
+
+test('a short STOP write cannot certify a clean run even after its reply', async () => {
+  const {session} = replay();
+  let interruption;
+  const capture = new Acquisition(session, e => { interruption = e; }, {depth: 1}, makeWorker);
+  try {
+    await capture.identify();
+    await capture.start(0, true);
+    const write = session.device.transferOut;
+    session.device.transferOut = async (...args) => ({...await write(...args), bytesWritten: 0});
+    await assert.rejects(capture.stop(), /Incomplete bulk OUT/);
+    assert.match(interruption.message, /Incomplete bulk OUT/);
+    assert.equal(capture.finalStatus, undefined);
+  } finally { await capture.close(); }
+});
+
+test('an active run without further samples expires while reads remain outstanding', async () => {
+  const {session} = replay();
+  let interrupt;
+  const failure = new Promise(resolve => { interrupt = resolve; });
+  const capture = new Acquisition(session, interrupt, {}, makeWorker);
+  try {
+    await capture.identify();
+    await capture.start(0, false);
+    assert.match((await failure).message, /sample deadline/);
+    await assert.rejects(capture.stop(), /closed/);
+    assert.equal(capture.finalStatus, undefined);
   } finally { await capture.close(); }
 });

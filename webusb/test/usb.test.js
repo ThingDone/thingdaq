@@ -100,7 +100,38 @@ test('a late keepalive completion after CLOSE cannot interrupt the next session'
   };
   await session.open();
   await renewal;
-  await session.close();
+  const closing = session.close();
+  await assert.rejects(new VendorSession(device, experiment, assert.fail).open(), /cleanup pending/);
   finish({status: 'stall'});
+  await closing;
   await new Promise(resolve => setImmediate(resolve));
+});
+
+test('a keepalive delivered after the lease window interrupts even if firmware replied OK', async () => {
+  const {session, device} = rig();
+  session.lease = {...session.lease, host_keepalive_ms: 1};
+  const control = device.controlTransferIn;
+  device.controlTransferIn = async (setup, size) => {
+    const reply = await control(setup, size);
+    if (setup.request === 0x32) session.wallRenewed -= session.lease.lease_ms;
+    return reply;
+  };
+  const interrupted = new Promise(resolve => { session.interrupted = resolve; });
+  await session.open();
+  assert.match((await interrupted).message, /lease expired/);
+  await session.close();
+});
+
+test('unsettled transfers survive the close deadline and exclude reuse until observed', async () => {
+  const {session, device} = rig();
+  await session.open();
+  let rejectRead;
+  session.track(new Promise((_, reject) => { rejectRead = reject; }));
+  await assert.rejects(session.close(), /outcomes remain unconfirmed/);
+  const next = new VendorSession(device, experiment, assert.fail);
+  await assert.rejects(next.open(), /cleanup pending/);
+  rejectRead(new Error('Late read rejection'));
+  await new Promise(resolve => setImmediate(resolve));
+  await next.open();
+  await next.close();
 });
