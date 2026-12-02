@@ -44,6 +44,8 @@ class FirmwareUsbTransportTests(unittest.TestCase):
                             f"-I{FIRMWARE_SOURCE}",
                             str(FIRMWARE_DIRECTORY / "tests/teensy_usb_test.cpp"),
                             str(FIRMWARE_SOURCE / "teensy_usb.cpp"),
+                            str(FIRMWARE_SOURCE / "vendor_bulk.cpp"),
+                            str(FIRMWARE_DIRECTORY / "tests/vendor_bulk_fake.cpp"),
                             "-o",
                             str(executable),
                         ],

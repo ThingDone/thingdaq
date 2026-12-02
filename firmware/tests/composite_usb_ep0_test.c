@@ -28,6 +28,7 @@ volatile uint32_t systick_millis_count, usb_cdc_line_rtsdtr_millis;
 volatile uint8_t usb_cdc_line_rtsdtr;
 uint32_t usb_cdc_line_coding[2];
 void usb_serial_configure(void) {}
+void thingdaq_vendor_bus_event(unsigned reason) { (void)reason; }
 
 // Exercise both ZLP decisions with a real, max-packet-sized string override.
 struct usb_string_descriptor_struct usb_string_product_name = {64, 3, {[30] = 'X'}};

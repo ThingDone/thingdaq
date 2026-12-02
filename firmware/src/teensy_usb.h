@@ -31,15 +31,13 @@ class TeensyCdcByteStream final : public ByteStream {
 };
 
 #if defined(USB_THINGDAQ_COMPOSITE)
-// Keep acquisition closed until the vendor endpoint driver and its session
-// protocol are attached. CDC line state never grants ownership in this build.
 class TeensyVendorByteStream final : public ByteStream {
  public:
-  bool sessionOpen() const override { return false; }
-  IoCount available() override { return 0; }
-  IoCount read(std::uint8_t *, std::size_t) override { return 0; }
-  IoCount availableForWrite() override { return 0; }
-  IoCount write(const std::uint8_t *, std::size_t) override { return 0; }
+  bool sessionOpen() const override;
+  IoCount available() override;
+  IoCount read(std::uint8_t *destination, std::size_t capacity) override;
+  IoCount availableForWrite() override;
+  IoCount write(const std::uint8_t *source, std::size_t size) override;
 };
 
 using TeensyAcquisitionByteStream = TeensyVendorByteStream;

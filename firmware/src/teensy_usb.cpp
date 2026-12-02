@@ -41,6 +41,9 @@ bool parseDecimalHardwareSerial(const std::uint16_t *code_units,
 #include <usb_desc.h>
 #include <usb_names.h>
 #include <usb_serial.h>
+#if defined(USB_THINGDAQ_COMPOSITE)
+#include "vendor_bulk.h"
+#endif
 
 static_assert(VENDOR_ID == thingdaq::usb::kTeensyUsbSerialVendorId,
               "pinned Teensy USB Serial VID changed");
@@ -81,9 +84,9 @@ namespace {
 // that window, losing a write and sending stale bytes while returning success.
 // Mask only USB1: a global PRIMASK guard would delay acquisition and the core's
 // schedule_transfer() unconditionally enables global interrupts anyway.
-class UsbTransmitGuard final {
+class UsbIrqGuard final {
  public:
-  UsbTransmitGuard() : was_enabled_(NVIC_IS_ENABLED(IRQ_USB1) != 0U) {
+  UsbIrqGuard() : was_enabled_(NVIC_IS_ENABLED(IRQ_USB1) != 0U) {
     NVIC_DISABLE_IRQ(IRQ_USB1);
 #if defined(THINGDAQ_HOST_REGISTER_TEST)
     __asm__ volatile("" : : : "memory");
@@ -91,14 +94,14 @@ class UsbTransmitGuard final {
     __asm__ volatile("dsb\n\tisb" : : : "memory");
 #endif
   }
-  ~UsbTransmitGuard() {
+  ~UsbIrqGuard() {
     __asm__ volatile("" : : : "memory");
     if (was_enabled_) {
       NVIC_ENABLE_IRQ(IRQ_USB1);
     }
   }
-  UsbTransmitGuard(const UsbTransmitGuard &) = delete;
-  UsbTransmitGuard &operator=(const UsbTransmitGuard &) = delete;
+  UsbIrqGuard(const UsbIrqGuard &) = delete;
+  UsbIrqGuard &operator=(const UsbIrqGuard &) = delete;
 
  private:
   const bool was_enabled_;
@@ -134,7 +137,7 @@ IoCount TeensyCdcByteStream::availableForWrite() {
   if (!sessionOpen()) {
     return 0;
   }
-  UsbTransmitGuard guard;
+  UsbIrqGuard guard;
   return static_cast<IoCount>(usb_serial_write_buffer_free());
 }
 
@@ -147,7 +150,7 @@ IoCount TeensyCdcByteStream::write(const std::uint8_t *source,
       size > board::kUsbTxMaxWriteBytes) {
     return -1;
   }
-  UsbTransmitGuard guard;
+  UsbIrqGuard guard;
   // Recheck after masking: autoflush may have run since availableForWrite().
   // The core excludes its current head from this capacity, so a bounded write
   // with this much free ring space does not enter its cooperative timeout wait.
@@ -157,6 +160,33 @@ IoCount TeensyCdcByteStream::write(const std::uint8_t *source,
   return static_cast<IoCount>(
       usb_serial_write(source, static_cast<std::uint32_t>(size)));
 }
+
+#if defined(USB_THINGDAQ_COMPOSITE)
+bool TeensyVendorByteStream::sessionOpen() const {
+  UsbIrqGuard guard;
+  return vendor::bulkActive();
+}
+
+IoCount TeensyVendorByteStream::available() {
+  UsbIrqGuard guard;
+  return static_cast<IoCount>(vendor::available());
+}
+
+IoCount TeensyVendorByteStream::read(std::uint8_t *destination, std::size_t size) {
+  UsbIrqGuard guard;
+  return static_cast<IoCount>(vendor::read(destination, size));
+}
+
+IoCount TeensyVendorByteStream::availableForWrite() {
+  UsbIrqGuard guard;
+  return static_cast<IoCount>(vendor::capacity());
+}
+
+IoCount TeensyVendorByteStream::write(const std::uint8_t *source, std::size_t size) {
+  UsbIrqGuard guard;
+  return static_cast<IoCount>(vendor::write(source, size));
+}
+#endif
 
 std::uint32_t hardwareSerialNumber() {
   const std::uint8_t descriptor_bytes = usb_string_serial_number.bLength;

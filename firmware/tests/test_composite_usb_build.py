@@ -18,6 +18,7 @@ def installation(tmp_path, monkeypatch):
     header = core / "usb_desc.h"
     header.write_text("#define EXAMPLE 1\n")
     (core / "usb.c").touch()
+    (core / "usb_serial.c").touch()
     (core / "usb_desc.c").touch()
     boards = platform / "boards.txt"
     properties = platform / "platform.txt"

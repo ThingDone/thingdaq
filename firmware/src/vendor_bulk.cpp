@@ -1,0 +1,163 @@
+#if defined(USB_THINGDAQ_COMPOSITE) && defined(__IMXRT1062__)
+
+#include "vendor_bulk.h"
+#include <Arduino.h>
+#include <usb_desc.h>
+#include <usb_dev.h>
+#include <algorithm>
+#include <cstring>
+
+extern "C" {
+extern volatile std::uint8_t usb_configuration, usb_high_speed;
+}
+
+namespace thingdaq::usb::vendor {
+namespace {
+constexpr unsigned kEndpoint = THINGDAQ_BULK_ENDPOINT;
+constexpr unsigned kDirections = (1U << kEndpoint) | (1U << (16U + kEndpoint));
+constexpr unsigned kSlots = 2;
+constexpr unsigned kRxSize = 512;
+constexpr unsigned kTxSize = 1024;
+constexpr unsigned kDtdErrors = 0x68;
+constexpr unsigned kDtdActive = 0x80;
+// The pinned core places dTDs in uncached, USB-addressable DTCM.
+// Each OCRAM payload owns whole cache lines, including its final short packet.
+alignas(32) transfer_t rx_td[kSlots], tx_td[kSlots];
+DMAMEM alignas(32) std::uint8_t rx_data[kSlots][kRxSize], tx_data[kSlots][kTxSize];
+static_assert(sizeof(transfer_t) % 32 == 0);
+unsigned packet_size, rx_head, rx_offset, tx_head;
+unsigned rx_length[kSlots], tx_length[kSlots];
+bool rx_ready[kSlots], active, flushing;
+EndReason reason;
+std::uint32_t unconfirmed;
+
+FLASHMEM void postRx(unsigned slot) {
+  rx_ready[slot] = false;
+  arm_dcache_delete(rx_data[slot], packet_size);
+  usb_prepare_transfer(&rx_td[slot], rx_data[slot], packet_size, slot);
+  usb_receive(kEndpoint, &rx_td[slot]);
+}
+
+FLASHMEM void received(transfer_t *td) {
+  if (!active) return;
+  const unsigned slot = td->callback_param;
+  const unsigned left = (td->status >> 16) & 0x7FFF;
+  if (slot >= kSlots || td != &rx_td[slot] || rx_ready[slot] ||
+      (td->status & (kDtdErrors | kDtdActive)) || left > packet_size) {
+    cancelBulk(EndReason::kTransferError);
+    return;
+  }
+  arm_dcache_delete(rx_data[slot], packet_size);
+  rx_length[slot] = packet_size - left;
+  rx_ready[slot] = true;
+}
+
+FLASHMEM void transmitted(transfer_t *td) {
+  if (!active) return;
+  const unsigned slot = td->callback_param;
+  if (slot >= kSlots || td != &tx_td[slot] || !tx_length[slot] ||
+      (td->status & (0x7FFF0000U | kDtdErrors | kDtdActive))) {
+    cancelBulk(EndReason::kTransferError);
+    return;
+  }
+  tx_length[slot] = 0;
+}
+
+void advanceRx() {
+  postRx(rx_head);
+  rx_head = (rx_head + 1) % kSlots;
+  rx_offset = 0;
+}
+}  // namespace
+
+bool bulkActive() { return active; }
+EndReason endReason() { return reason; }
+std::uint32_t unconfirmedTxBytes() { return unconfirmed; }
+
+FLASHMEM void cancelBulk(EndReason why) {
+  if (!active) return;
+  active = false;
+  reason = why;
+  flushing = true;
+  USB1_ENDPTFLUSH = kDirections;
+}
+
+FLASHMEM bool finishCancel() {
+  if (!flushing) return !active;
+  if (USB1_ENDPTFLUSH & kDirections) return false;
+  if ((USB1_ENDPTPRIME | USB1_ENDPTSTATUS) & kDirections) {
+    USB1_ENDPTFLUSH = kDirections;
+    return false;
+  }
+  USB1_ENDPTCOMPLETE = kDirections;  // W1C before reusing any dTD
+  for (unsigned i = 0; i < kSlots; ++i) {
+    // A retired dTD can beat its IRQ. A flushed active dTD cannot prove
+    // how many bytes reached the host, so count the entire unconfirmed write.
+    if (tx_length[i] && (tx_td[i].status & (kDtdActive | kDtdErrors | 0x7FFF0000U)))
+      unconfirmed += tx_length[i];
+    tx_length[i] = 0;
+  }
+  // Detach both stale software lists before a delayed interrupt can visit them.
+  usb_config_rx(kEndpoint, packet_size, 0, nullptr);
+  usb_config_tx(kEndpoint, packet_size, 1, nullptr);
+  flushing = false;
+  return true;
+}
+
+FLASHMEM bool startBulk() {
+  if (active || !finishCancel() || usb_configuration != 1 ||
+      (USB1_ENDPTCTRL5 & (USB_ENDPTCTRL_RXS | USB_ENDPTCTRL_TXS))) return false;
+  packet_size = usb_high_speed ? kRxSize : 64;
+  rx_head = rx_offset = tx_head = unconfirmed = 0;
+  reason = EndReason::kNone;
+  usb_config_rx(kEndpoint, packet_size, 0, received);
+  // Every write is submitted immediately. Allow the controller to terminate
+  // exact packet multiples with a ZLP for hosts reading larger transfers.
+  usb_config_tx(kEndpoint, packet_size, 1, transmitted);
+  active = true;
+  for (unsigned i = 0; i < kSlots; ++i) postRx(i);
+  return true;
+}
+
+FLASHMEM std::size_t available() {
+  // Recycle empty OUT completions (including host ZLPs) without treating
+  // them as bytes or delimiters. Each call examines at most the fixed ring.
+  for (unsigned i = 0; active && rx_ready[rx_head] && i < kSlots; ++i) {
+    if (rx_length[rx_head] > rx_offset) return rx_length[rx_head] - rx_offset;
+    advanceRx();
+  }
+  return 0;
+}
+
+FLASHMEM std::size_t read(std::uint8_t *destination, std::size_t size) {
+  const auto count = std::min(size, available());
+  if (!destination || !count) return 0;
+  std::memcpy(destination, rx_data[rx_head] + rx_offset, count);
+  rx_offset += static_cast<unsigned>(count);
+  if (rx_offset == rx_length[rx_head]) advanceRx();
+  return count;
+}
+
+std::size_t capacity() {
+  return active && !tx_length[tx_head] ? kTxSize : 0;
+}
+
+FLASHMEM std::size_t write(const std::uint8_t *source, std::size_t size) {
+  const auto count = static_cast<unsigned>(std::min(size, capacity()));
+  if (!source || !count) return 0;
+  const unsigned slot = tx_head;
+  std::memcpy(tx_data[slot], source, count);
+  arm_dcache_flush_delete(tx_data[slot], count);
+  usb_prepare_transfer(&tx_td[slot], tx_data[slot], count, slot);
+  tx_length[slot] = count;
+  usb_transmit(kEndpoint, &tx_td[slot]);
+  tx_head = (slot + 1) % kSlots;
+  return count;
+}
+}  // namespace thingdaq::usb::vendor
+
+extern "C" FLASHMEM void thingdaq_vendor_bus_event(unsigned reason) {
+  using namespace thingdaq::usb::vendor;
+  cancelBulk(static_cast<EndReason>(reason));
+}
+#endif

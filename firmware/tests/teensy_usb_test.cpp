@@ -62,8 +62,13 @@ void testAcquisitionProfile() {
 #endif
 }
 
+void testVendorBulk();
+
 int main() {
   testAcquisitionProfile();
+#if defined(USB_THINGDAQ_COMPOSITE)
+  testVendorBulk();
+#endif
   thingdaq::usb::TeensyCdcByteStream stream;
   std::array<std::uint8_t, 1025U> bytes{};
   for (auto irq : {IRQ_DMA_CH0, IRQ_DMA_CH1, IRQ_DMA_CH2, IRQ_DMA_CH3}) {
