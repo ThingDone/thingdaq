@@ -40,23 +40,38 @@ Connect the vendor endpoints to the existing acquisition pipeline while keeping 
   - Host tests verified continued sample delivery under CDC backpressure, live status, denied mutations, and close/reopen during a partial reply. The full suite passed 2,754 tests and 17,193 subtests with 27 skipped. Final focused checks passed 193 tests and 65 subtests with two skipped.
   - Both pinned builds passed placement and headroom checks. Serial retained 33,024/4,096 bytes free in RAM1/RAM2. Composite retained 32,928/4,256 bytes with all 200 packet frames. One reclaimed 2,048-byte CDC TX page funds 1,760 bytes of query buffers. The manifests and logs are in `Working/serial-queries-zAh4DD/`. Physical USB qualification is pending.
 
-- [ ] Add comparable transport and pressure telemetry with checked memory budgets:
+- [x] Add comparable transport and pressure telemetry with checked memory budgets:
   - Extend existing statistics/runtime-health snapshots with vendor queue high-water marks, pending/completed bytes and transfers, short/busy writes, USB servicing cycles, session-generation events, and DMA/packet pool pressure. Read snapshots without resetting another channel's measurements.
   - Preserve the public v3 packet layouts. Carry experimental-only telemetry through a versioned diagnostic control response or existing extensible mechanism; reject unknown diagnostic versions cleanly.
   - Separate captured, queued, accepted-by-USB, completed-by-USB, and host-received counts. Preserve sample-index, checksum, sequence, STOP-tail, and declared-drop semantics even during overflow or disconnect.
   - Extend build memory inspection for additional static storage and IRQ stack use. Reduce redundant control/USB buffering or use bounded copies if needed; do not silently shrink acquisition retention or suppress resource gates. Record every intentional buffer-budget change for later A/B comparisons.
 
-- [ ] Write firmware transport and lifecycle tests:
+  - Added read-only EP0 request `0x35`, version 1. Its 168-byte reply reports EP5 accepted, pending, completed and unconfirmed transfers/bytes, queue peaks, short/busy writes, foreground and IRQ cycles, and session generations. GET_STATUS and teardown latch capture, transmit-queue and packet/DMA pressure counters. Host-received samples are measured by the host. The wire offsets and A/B budget deltas are in [[composite-usb-descriptors]].
+  - Both pinned builds and all eight artifact hashes verified. Free RAM1/RAM2 was 33,024/4,096 bytes for Serial and 32,864/4,160 for composite. All 200 packet frames were retained. The composite diagnostic IRQ stack estimate was 236 bytes against a 256-byte budget. Physical stack usage and USB throughput await hardware qualification.
+  - The complete suite passed 2,755 tests and 17,193 subtests, with 27 skipped. Logs and manifests are under `Working/pressure-Ksl8Ek/` (`checkpoint-serial/`, `checkpoint-composite/`, `suite-checkpoint.log`). Verified commit `cd6bba3` on `origin/experiment/composite-webusb`.
+
+- [x] Write firmware transport and lifecycle tests:
   - Add fake-controller tests for DMA ownership, transfer completion ordering, partial/zero writes, delayed completions, queue exhaustion, RX fragments, packet-multiple tails, and cache/alignment preconditions.
   - Extend portable runtime tests to exercise vendor START/STOP, simultaneous CDC identity/status, denied CDC mutations, duplicate request IDs on different channels, lease expiry, crash/reopen, reset during a partial frame, and stale completion callbacks after reconnect.
   - Assert bounded service work, response priority at frame boundaries, no duplicated/interleaved samples, no frame reuse before DMA release, and exact conservation between accepted logical samples and transmitted/discarded tails.
   - Keep the existing Serial autoflush regression, v3 control/layout/codec tests, and pressure-recovery coverage active.
 
-- [ ] Run the new lifecycle tests and build both profiles:
+  - Exercised delayed EP5 completion interrupts across lease expiry and bus reset, reversed descriptor callbacks, cache operations, fragmented reads and packet-multiple writes with the fake controller. Checked that each CDC query visit makes at most one read and one write of up to 64 bytes while vendor acquisition owns the runtime.
+  - At both 450 and 600 MHz, the SDK decoded 4,032 ADC pairs and 4,032 GPIO samples before reset. Each source generated 8,064 items and the final summary accounted for the other 4,032 as dropped. The old stream ended with 112 partial frame bytes. A fresh parser decoded the next run from byte zero using the same request IDs.
+  - Verified test commit `2131e42` on `origin/experiment/composite-webusb`. The full suite passed 2,757 tests and 17,193 subtests, with 27 skipped. Focused and full logs are in `Working/lifecycle-tests-Ad9dSg/`. These are portable results. Physical USB qualification remains pending.
+
+- [x] Run the new lifecycle tests and build both profiles:
   - Run focused firmware tests plus `firmware/tests/test_usb_transport.py`, relevant runtime/pressure/v3 suites, and Phase 02 descriptor tests; fix failures before proceeding.
   - Build Serial-only and composite artifacts using the isolated pinned toolchain and verify manifest, placement, allocation, and memory/headroom checks. Exercise the composite lifecycle through portable fakes without assuming a rig is available.
   - Generate `doc/results/composite-usb-firmware.md` and compact JSON evidence with source/artifact hashes, resource deltas, test results, supported CDC commands, session timing, and remaining hardware checks. Use YAML metadata and links to `[[composite-usb-experiment]]` and `[[composite-usb-descriptors]]`; label portable tests separately from physical USB evidence.
 
-- [ ] Commit and push the firmware checkpoint:
+  - Built both profiles from clean source `2131e42`. All eight artifact hashes, both source fingerprints, linked descriptors, managed allocations and headroom gates verified. Free RAM1/RAM2 was 33,024/4,096 bytes for Serial and 32,864/4,160 for composite. Both retained 200 packet frames.
+  - The focused suite passed 452 tests and 43 subtests with two skips. The full suite passed 2,757 tests and 17,194 subtests with 27 skips. At 450 and 600 MHz, the portable reset test accounted for all 8,064 items per source. Physical USB measurements are pending Phase 06.
+  - Published [[composite-usb-firmware]] and its JSON evidence in `9a08931`, verified on `origin/experiment/composite-webusb`. The manifests, rollback HEX and logs are retained in `Working/firmware-checkpoint-HNOLpZ/`.
+
+- [x] Commit and push the firmware checkpoint:
   - Stage only validated firmware/core patch, configuration, tests, and compact structured evidence. Commit and push to `origin/experiment/composite-webusb` without force and verify the remote contains the commit.
   - Update the session record with both build manifests and artifact hashes. Preserve the Serial rollback artifact and leave physical throughput claims pending Phase 06.
+
+  - Verified firmware evidence commit `9a0893148ff4d1eedf91fd7716bd396f69dcccd5` on `origin/experiment/composite-webusb`. Rehashed both build manifests, all eight artifacts and both portable test logs against the committed evidence.
+  - Updated `Working/composite-webusb-session.json` with the source and evidence commits, manifest paths and artifact hashes for both profiles, and the retained Serial rollback HEX path. Physical throughput qualification remains pending Phase 06.
