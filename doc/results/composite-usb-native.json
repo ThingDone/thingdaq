@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "evidence_kind": "simulation",
+  "backend": "fake-libusb",
+  "source_commit": "7058d9813aad4d5dbd0cc23eb2a9cb4635707a5f",
+  "source_sha256": "bb8eb90cf88db14cbe2423ae0dc8ddc6cee49f2dc93950e6b139c4fd43815366",
+  "configuration_sha256": "7780232cddb21ba4798e827038cfc557e5fbafbbac75ecd1367144491d2c7b7a",
+  "phase01_reference": {
+    "source_commit": "0abcc5d8dd8943181daa471d05b7f633c1892757",
+    "source_sha256": "d745faa32aec206ec743a86a77579c277e2e501732dd169ec2c8ef369d984df5",
+    "configuration_sha256": "33d83faefb0f784bd7d2357938a6ceef469ca5ae0b34264874f1d6fd5d5644f0",
+    "acquisition_json_sha256": "ce35c57e8a231adbf5a87e7d0b50eb0e023d8c7066851a6e338d0631c0465fdc"
+  },
+  "acquisition_json_sha256": "b05f63df3097919b3e9c03effa53854168568b4fc2d70a16b0c9ddb74bd72bf1",
+  "host": {
+    "os": "Ubuntu 24.04.4 LTS",
+    "machine": "x86_64",
+    "python": "3.12.3"
+  },
+  "versions": {
+    "thingdone-daq": "1.2.0",
+    "pyserial": "3.5",
+    "libusb1": "3.4.0",
+    "build": "1.6.1",
+    "ruff": "0.17.6",
+    "mypy": "2.4.1",
+    "pytest": "9.2.0",
+    "twine": "7.0.0",
+    "setuptools": "84.0.0",
+    "native_libusb": "1.0.27",
+    "numpy_stream_consumer_rerun": "2.5.2"
+  },
+  "installed_wheel": {
+    "artifacts_sha256": {
+      "thingdone_daq-1.2.0-py3-none-any.whl": "92a4b82a2da52636a39047d867d72d7dc4005dcd11a74d623439917601a3d933",
+      "thingdone_daq-1.2.0.tar.gz": "f75abe338a0d188e7bd9514a32606f835e3c3642fc296221c54fa626d6952c3c"
+    },
+    "plain_usb1_present": false,
+    "usb_extra_usb1_present": true,
+    "plain_and_usb_extra_example": "run_id=1 blocks=4 state=STOPPED pending_frames=0",
+    "plain_and_usb_extra_pip_check": "passed",
+    "plain_and_usb_extra_diagnostic": {
+      "backend": "fake-libusb",
+      "backend_available": true,
+      "claimed_interface": 2,
+      "command": "usb-diagnose",
+      "descriptor_compatible": true,
+      "evidence_kind": "simulation",
+      "generation": 1,
+      "hardware_serial": null,
+      "interface_released": true,
+      "locator": "1-1",
+      "packet_bytes": 512,
+      "session_state_at_inspection": "open",
+      "speed": "high"
+    }
+  },
+  "probe": {
+    "seed": 0,
+    "healthy_frames_per_capture": 32,
+    "slow_frames_per_capture": 3,
+    "matched_captures": 18,
+    "comparison_fields": [
+      "chunk_policy",
+      "scenario",
+      "applied_settings_hex",
+      "pattern_seed",
+      "requested_frames",
+      "adc",
+      "gpio",
+      "waveform_samples"
+    ],
+    "comparison_sha256": "6d240a5e23edbae588f744863cd06de651b51cba860500f6d3374a6b5a10d5a5",
+    "settings": {
+      "in_transfers": 4,
+      "out_transfers": 1,
+      "bytes_per_transfer": 16384,
+      "event_workers_per_session": 1,
+      "event_poll_ms": 5,
+      "in_timeout_ms": 50,
+      "simulated_wire_queue_bytes": 65536,
+      "healthy_block_capacity": 64,
+      "slow_block_capacity": 1
+    },
+    "by_chunk_policy": {
+      "packet-fragmented": {
+        "healthy_captures": 8,
+        "healthy_gpio_samples": 582912,
+        "healthy_adc_pairs": 64768,
+        "slow_consumer_gpio_samples": {
+          "produced": 12144,
+          "delivered": 4048,
+          "declared_lost": 8096
+        },
+        "slow_consumer_declared_lost_blocks": 2,
+        "transfer_stats_all_captures": {
+          "in_bytes": 874136,
+          "in_completions": 3828,
+          "in_short_completions": 3828,
+          "in_timeouts": 85,
+          "out_bytes": 6660,
+          "out_completions": 540,
+          "out_short_completions": 405,
+          "out_timeouts": 0
+        }
+      },
+      "batched": {
+        "healthy_captures": 8,
+        "healthy_gpio_samples": 582912,
+        "healthy_adc_pairs": 64768,
+        "slow_consumer_gpio_samples": {
+          "produced": 12144,
+          "delivered": 4048,
+          "declared_lost": 8096
+        },
+        "slow_consumer_declared_lost_blocks": 2,
+        "transfer_stats_all_captures": {
+          "in_bytes": 874136,
+          "in_completions": 259,
+          "in_short_completions": 227,
+          "in_timeouts": 27,
+          "out_bytes": 6660,
+          "out_completions": 135,
+          "out_short_completions": 0,
+          "out_timeouts": 0
+        }
+      }
+    },
+    "cleanup_including_planning_session": {
+      "sessions": 19,
+      "captures": 18,
+      "opened_handles": 38,
+      "closed_handles": 38,
+      "remaining_claims": 0,
+      "pending_callbacks": 0,
+      "remaining_worker_threads": 0
+    }
+  },
+  "checks": {
+    "focused_tests_passed": 801,
+    "focused_tests_skipped": 6,
+    "subtests_passed": 215,
+    "stream_consumer_rerun_with_numpy_passed": 56,
+    "ruff_lint_and_format_files": 19,
+    "mypy_source_files": 39,
+    "twine_strict": "passed wheel and sdist"
+  },
+  "physical_validation": {
+    "Windows": "unverified",
+    "Linux": "unverified"
+  }
+}
