@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -94,6 +95,10 @@ class FirmwareRuntime {
   }
 
  private:
+  friend class SerialQueryPort;
+  void populateQueryReadiness(const protocol::Request& request, control::DispatchReadiness& readiness);
+  void answerSerialQuery(const protocol::ParsedCommand& command, control::RequestHistory& history,
+                         protocol::ControlFrame& response);
   bool endAcquisitionSession(usb::SessionRunSummary &summary, LoopReport &report);
   void applyPendingEvents(const control::PendingEvents &events,
                           std::uint64_t now_ticks, LoopReport &report);
@@ -125,6 +130,29 @@ class FirmwareRuntime {
   usb::TransportSnapshot transport_stats_baseline_{};
   std::size_t transport_command_queue_high_water_ = 0U;
   std::size_t transport_response_queue_high_water_ = 0U;
+};
+
+// CPU-owned OCRAM on the composite target. The first open initializes the
+// parser and frame length before any reads of these NOLOAD objects.
+struct SerialQueryBuffers {
+  protocol::IncrementalCommandParser parser;
+  protocol::ControlFrame response;
+  std::array<std::uint8_t, 64> rx;
+};
+
+class SerialQueryPort {
+ public:
+  explicit SerialQueryPort(SerialQueryBuffers& buffers) : buffers_(buffers) {}
+  // One bounded read, one dispatch and one bounded write per visit.
+  void service(FirmwareRuntime& runtime, usb::ByteStream& stream, std::uint32_t generation);
+
+ private:
+  static constexpr std::size_t kTxBudget = 64;
+  SerialQueryBuffers& buffers_;
+  control::RequestHistory history_{};
+  std::size_t rx_offset_ = 0, rx_size_ = 0, tx_offset_ = 0;
+  std::uint32_t generation_ = 0;
+  bool open_ = false;
 };
 
 }  // namespace thingdaq::runtime

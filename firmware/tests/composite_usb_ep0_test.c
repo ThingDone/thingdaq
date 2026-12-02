@@ -7,8 +7,10 @@ static void record_flush(const void *buffer, uint32_t length);
 static uint32_t control[8], complete, interrupts, usb_status, ep_status;
 static volatile uint32_t ep_flush;
 static int flush_stuck;
+static uint32_t last_flush_mask;
 static volatile uint32_t *flush_register(void)
 {
+	if (ep_flush) last_flush_mask = ep_flush;
 	if (!flush_stuck) ep_flush = 0;
 	return &ep_flush;
 }
@@ -219,8 +221,21 @@ int main(void)
 	request(0x2321, 1, CDC_STATUS_INTERFACE, 0);
 	assert(!control[0] && prime_count == 1 && primes[0] == (1u << 16) && lengths[0] == 0);
 
+	// EP5 can stay primed across a CDC epoch. Flush only CDC directions.
+	ep_status = (1u << 5) | (1u << 21);
+	unsigned old_generation = thingdaq_cdc_generation;
+	unsigned old_configurations = configurations;
 	request(0x2221, 3, CDC_STATUS_INTERFACE, 0);
 	assert(usb_cdc_line_rtsdtr == 3 && prime_count == 1 && primes[0] == (1u << 16));
+	assert(thingdaq_cdc_generation == old_generation + 1 && configurations == old_configurations + 1);
+	assert(last_flush_mask == ((1u << CDC_RX_ENDPOINT) | (1u << (16 + CDC_TX_ENDPOINT))
+	                  | (1u << (16 + CDC_ACM_ENDPOINT))));
+	request(0x2221, 1, CDC_STATUS_INTERFACE, 0); // RTS only
+	assert(thingdaq_cdc_generation == old_generation + 1 && configurations == old_configurations + 1);
+	request(0x2221, 0, CDC_STATUS_INTERFACE, 0);
+	request(0x2221, 1, CDC_STATUS_INTERFACE, 0);
+	assert(thingdaq_cdc_generation == old_generation + 3 && configurations == old_configurations + 3);
+	assert(last_bus_event == 6 && ep_status == ((1u << 5) | (1u << 21)));
 	request(0x2021, 0, CDC_STATUS_INTERFACE, 7);
 	assert(prime_count == 2 && primes[0] == 1 && lengths[0] == 7);
 	assert(primes[1] == (1u << 16) && lengths[1] == 0);

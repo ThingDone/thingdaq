@@ -2313,6 +2313,114 @@ void testHealthTraversesParserRuntimeAndUsbQueue() {
   }
 }
 
+wire::CommandFrame v3Request(thingdaq::protocol_v3::CommandKind kind, std::uint32_t id,
+                             wire::ByteView payload = {}) {
+  wire::FrameFields fields{};
+  fields.version = thingdaq::protocol_v3::kProtocolVersion;
+  fields.kind = static_cast<constants::FrameKind>(kind);
+  fields.request_id = id;
+  wire::CommandFrame frame;
+  expect(wire::encodeFrame(fields, payload, frame).ok(), "encode v3 command");
+  return frame;
+}
+
+void testIndependentSerialQueries() {
+  namespace v3 = thingdaq::protocol_v3;
+  using Kind = v3::CommandKind;
+  using Error = constants::ErrorCode;
+  FakeCdcStream vendor, serial;
+  FakeTickClock clock;
+  packet::OwnedPacketBufferStorage storage;
+  app::FirmwareRuntime firmware{vendor, storage, clock};
+  app::SerialQueryBuffers buffers;
+  app::SerialQueryPort port{buffers};
+  unsigned generation = 1;
+  auto visit = [&] {
+    firmware.service();
+    port.service(firmware, serial, generation);
+  };
+  expect(firmware.begin(1717), "composite runtime boots");
+  auto settings = thingdaq::settings::kBuildDefaults;
+  settings[v3::kSettingsSourceOffset] = 1;
+  const auto configure = v3Request(Kind::kConfigure, 1, {settings.data(), settings.size()});
+  vendor.appendInput(configure);
+  vendor.appendInput(v3Request(Kind::kStart, 2));
+  serial.appendInput(v3Request(Kind::kGetCapabilities, 1));
+  serial.available_write_size = 0;
+  for (int i = 0; i < 20; ++i) visit();
+  expect(firmware.state() == constants::DeviceState::kRunning && serial.output.empty(),
+         "vendor can start with a stalled CDC reply");
+  clock.ticks += 64000;
+  for (int i = 0; i < 1000 && !firmware.packetSnapshot().sources[0].items_transmitted; ++i)
+    visit();
+  expect(drain(firmware, vendor).quiescent, "vendor drains sample data while CDC is stalled");
+  expect(firmware.packetSnapshot().sources[0].items_transmitted > 0, "vendor accepted ADC samples");
+  const auto before = firmware.statistics().snapshot();
+
+  serial.appendInput(v3Request(Kind::kInfo, 2));
+  serial.appendInput(v3Request(Kind::kGetSettings, 3));
+  serial.appendInput(v3Request(Kind::kGetStatus, 4));
+  serial.appendInput(v3Request(Kind::kGetStatus, 4));
+  serial.appendInput(v3Request(Kind::kStart, 5));
+  serial.appendInput(v3Request(Kind::kStop, 6));
+  serial.appendInput(v3Request(Kind::kConfigure, 7, {settings.data(), settings.size()}));
+  serial.appendInput(emptyRequest(constants::FrameKind::kResetStatsRequest, 8));
+  serial.available_write_size = 32;
+  for (int i = 0; i < 600; ++i) visit();
+  const auto replies = decodeOutput(serial.output);
+  const Error expected[] = {Error::kOk, Error::kOk, Error::kOk, Error::kOk,
+                            Error::kInvalidRequestId, Error::kUnsupportedConfiguration,
+                            Error::kUnsupportedConfiguration, Error::kUnsupportedConfiguration,
+                            Error::kUnsupportedConfiguration};
+  const unsigned ids[] = {1, 2, 3, 4, 4, 5, 6, 7, 8};
+  expect(replies.size() == std::size(ids), "CDC returns exactly one checked frame per command");
+  if (replies.size() == std::size(ids)) {
+    for (std::size_t i = 0; i < replies.size(); ++i)
+      expect(replies[i].header.request_id == ids[i] && replies[i].header.run_id == 1 &&
+             responseError(replies[i]) == expected[i], "CDC error and correlation match");
+    expect(replies[0].payload.size == v3::kCapabilitiesResponsePayloadSize &&
+           replies[1].payload.size == v3::kInfoResponsePayloadSize &&
+           replies[1].payload.data[v3::kInfoResponseHardwareSerialOffset] == '1' &&
+           replies[2].payload.data[v3::kSettingsResponseSettingsOffset + v3::kSettingsSourceOffset] == 1,
+           "CDC reports capabilities, identity and live vendor settings");
+    std::uint64_t items = 0;
+    expect(replies[3].payload.data[v3::kStatusResponseStateOffset] ==
+               static_cast<unsigned>(v3::DeviceState::kRunning) &&
+           wire::loadU64(replies[3].payload, v3::kStatusResponseAdcItemsProducedOffset, items) &&
+           items == firmware.packetSnapshot().sources[0].items_produced && items != 0,
+           "CDC status reports the running vendor counters");
+  }
+  const auto after = firmware.statistics().snapshot();
+  expect(after.commands_accepted == before.commands_accepted &&
+         after.commands_rejected == before.commands_rejected && after.generation == before.generation,
+         "CDC queries and rejections preserve owner counters");
+
+  serial.output.clear();
+  serial.appendInput(v3Request(Kind::kGetCapabilities, 9));
+  for (int i = 0; i < 10 && serial.output.empty(); ++i) visit();
+  expect(serial.output.size() == serial.max_write_size, "CDC response is partially sent");
+  serial.output.clear();
+  ++generation;  // DTR dropped and rose between foreground visits.
+  serial.appendInput(v3Request(Kind::kInfo, 9));
+  for (int i = 0; i < 40; ++i) visit();
+  const auto reopened = decodeOutput(serial.output);
+  expect(reopened.size() == 1 && reopened[0].header.request_id == 9 &&
+         responseError(reopened[0]) == Error::kOk, "new CDC session drops old tail and reuses ID");
+
+  serial.session_open = false;
+  visit();
+  expect(firmware.state() == constants::DeviceState::kRunning && firmware.runId() == 1,
+         "DTR close leaves vendor capture running");
+  vendor.output.clear();
+  vendor.appendInput(v3Request(Kind::kGetStatus, 2));
+  vendor.appendInput(v3Request(Kind::kStop, 9));
+  expect(drain(firmware, vendor).quiescent, "owner stops normally");
+  const auto owner = decodeOutput(vendor.output);
+  expect(owner.size() == 2 && responseError(owner[0]) == Error::kInvalidRequestId &&
+         owner[1].header.request_id == 9 && responseError(owner[1]) == Error::kOk &&
+         firmware.state() == constants::DeviceState::kIdle, "CDC reopen preserves vendor replay window");
+}
+
 void testVendorRecoveryDuringV3Data() {
   namespace v3 = thingdaq::protocol_v3;
   FakeCdcStream stream;
@@ -2323,13 +2431,7 @@ void testVendorRecoveryDuringV3Data() {
   auto settings = thingdaq::settings::kBuildDefaults;
   settings[v3::kSettingsSourceOffset] = 1;  // synthetic
   auto send = [&](v3::CommandKind kind, std::uint32_t id, wire::ByteView payload = {}) {
-    wire::FrameFields fields{};
-    fields.version = 3;
-    fields.kind = static_cast<constants::FrameKind>(kind);
-    fields.request_id = id;
-    wire::CommandFrame frame;
-    expect(wire::encodeFrame(fields, payload, frame).ok(), "encode vendor command");
-    stream.appendInput(frame);
+    stream.appendInput(v3Request(kind, id, payload));
   };
   send(v3::CommandKind::kConfigure, 1, {settings.data(), settings.size()});
   send(v3::CommandKind::kStart, 2);
@@ -2407,6 +2509,7 @@ void testV3ControlsTraverseRuntimeAndUsbQueue() {
 int main() {
   testV3ControlsTraverseRuntimeAndUsbQueue();
   testVendorRecoveryDuringV3Data();
+  testIndependentSerialQueries();
   testHealthTraversesParserRuntimeAndUsbQueue();
   testTemperatureTraversesParserRuntimeAndUsbQueue();
   testCompleteControlPlane();

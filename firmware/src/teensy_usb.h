@@ -6,6 +6,10 @@
 #include "firmware_identity.h"
 #include "usb_transport.h"
 
+namespace thingdaq::runtime {
+class FirmwareRuntime;
+}
+
 namespace thingdaq::usb {
 
 inline constexpr std::uint16_t kTeensyUsbSerialVendorId = 0x16C0U;
@@ -23,14 +27,24 @@ bool parseDecimalHardwareSerial(const std::uint16_t *code_units,
 
 class TeensyCdcByteStream final : public ByteStream {
  public:
+#if defined(USB_THINGDAQ_COMPOSITE)
+  std::uint32_t beginQueryVisit();
+#endif
   bool sessionOpen() const override;
   IoCount available() override;
   IoCount read(std::uint8_t *destination, std::size_t capacity) override;
   IoCount availableForWrite() override;
   IoCount write(const std::uint8_t *source, std::size_t size) override;
+
+#if defined(USB_THINGDAQ_COMPOSITE)
+ private:
+  std::uint32_t generation_ = 0;
+#endif
 };
 
 #if defined(USB_THINGDAQ_COMPOSITE)
+void serviceSerialQueries(runtime::FirmwareRuntime& runtime);
+
 class TeensyVendorByteStream final : public ByteStream {
  public:
   bool recoveryPending() override;

@@ -1,6 +1,8 @@
 #include "firmware_runtime.h"
 #include "deferred_codec.h"
 
+#include <algorithm>
+
 #if defined(__IMXRT1062__)
 #define THINGDAQ_RUNTIME_COLD_CODE(section_name) \
   __attribute__((section(section_name), noinline, noipa, used))
@@ -56,6 +58,65 @@ bool FirmwareRuntime::begin(std::uint32_t hardware_serial) {
                                acquisition_controller_.initialize());
 }
 
+THINGDAQ_RUNTIME_COLD_CODE(".flashmem.runtime.query_readiness")
+void FirmwareRuntime::populateQueryReadiness(const protocol::Request& request,
+                                            control::DispatchReadiness& readiness) {
+  if (request.protocol_version == protocol_v3::kProtocolVersion)
+    readiness.pending_frames = static_cast<std::uint32_t>(packet_pipeline_.snapshot().pending_frames);
+  if (request.kind != protocol_v1::CommandKind::kGetStatus) return;
+  publishPacketStatistics();
+  if (request.protocol_version != protocol_v3::kProtocolVersion) return;
+  const auto diagnostic = [&readiness](std::size_t offset, std::uint64_t value) {
+    const auto index = (offset - protocol_v3::kStatusResponseAdcCodecCompletedOffset) / 8U;
+    readiness.v3_diagnostics[index] = value;
+    readiness.v3_diagnostic_validity |= std::uint64_t{1U} << index;
+  };
+  if (packet_stats_generation_ != 0U &&
+      packet_pipeline_.layout().protocol_version == protocol_v3::kProtocolVersion) {
+    const auto packet = packet_pipeline_.snapshot();
+    for (std::size_t i = 0U; i < 2U; ++i) {
+      const auto &codec = deferred_codec::counters[i];
+      const std::uint64_t counters[] = {codec.completed, codec.raw, codec.deadline_drops,
+          codec.resource_drops, codec.work_ticks, codec.max_work_ticks, codec.max_age_ticks};
+      for (std::size_t j = 0U; j < 7U; ++j) readiness.v3_diagnostics[i * 7U + j] = counters[j];
+      const auto &layout = packet_pipeline_.layout().streams[i];
+      readiness.v3_diagnostics[14U + i * 4U] = packet.source_bytes[i].framed_bytes_transmitted;
+      readiness.v3_diagnostics[15U + i * 4U] = layout.item_count;
+      readiness.v3_diagnostics[16U + i * 4U] = layout.frame_bytes + packet_pipeline_.layout().prefixBytes();
+      readiness.v3_diagnostics[17U + i * 4U] =
+          static_cast<std::uint64_t>(board::kPacketBufferCount) * layout.coverage_ticks;
+    }
+    readiness.v3_diagnostic_validity = (std::uint64_t{1U} << 22U) - 1U;
+    diagnostic(protocol_v3::kStatusResponseAdcLogicalBytesTransmittedOffset,
+               packet.source_bytes[0].payload_bytes_transmitted);
+    diagnostic(protocol_v3::kStatusResponseAdcEncodedBytesTransmittedOffset,
+               packet.sources[0].encoded_bytes_transmitted);
+    diagnostic(protocol_v3::kStatusResponseGpioLogicalBytesTransmittedOffset,
+               packet.source_bytes[1].payload_bytes_transmitted);
+    diagnostic(protocol_v3::kStatusResponseGpioEncodedBytesTransmittedOffset,
+               packet.sources[1].encoded_bytes_transmitted);
+  }
+  const auto health = control_.statistics().snapshot();
+#define V3_DIAGNOSTIC(Name, value) \
+    diagnostic(protocol_v3::kStatusResponse##Name##Offset, value)
+  V3_DIAGNOSTIC(ParserErrors, health.parser_errors);
+  V3_DIAGNOSTIC(TransportErrors, health.transport_errors);
+  V3_DIAGNOSTIC(PacketReadyHighWater, health.packet_queue.ready_high_water);
+  V3_DIAGNOSTIC(PacketTransmitHighWater, health.packet_queue.transmit_high_water);
+  V3_DIAGNOSTIC(AdcDmaErrorEvents, health.adc_capture.dma_error_events);
+  V3_DIAGNOSTIC(AdcEtcErrorEvents, health.adc_capture.adc_etc_error_events);
+  V3_DIAGNOSTIC(GpioHardwareErrors,
+        static_cast<std::uint64_t>(health.gpio_raw_capture.hardware_errors) +
+        health.auxiliary_gpio_capture.hardware_errors);
+  V3_DIAGNOSTIC(AdcRawInvariantErrors, health.adc_capture.invariant_errors);
+  V3_DIAGNOSTIC(GpioRawInvariantErrors,
+        static_cast<std::uint64_t>(health.gpio_raw_capture.invariant_errors) +
+        health.auxiliary_gpio_capture.invariant_errors);
+  V3_DIAGNOSTIC(PacketInvalidOperations, health.packet_queue.invalid_operations);
+  V3_DIAGNOSTIC(PacketEncodingRejections, health.packet_queue.encoding_rejections);
+#undef V3_DIAGNOSTIC
+}
+
 THINGDAQ_RUNTIME_COLD_CODE(".flashmem.runtime.service")
 LoopReport FirmwareRuntime::service() {
   LoopReport report{};
@@ -97,72 +158,8 @@ LoopReport FirmwareRuntime::service() {
             transport_.abandonResponseReservation();
       }
     } else {
-      // STATUS must include receive-queue activity from this visit and every
-      // completed data-path operation. Refresh it on demand instead of paying
-      // for the complete telemetry traversal on every command-free loop.
-      if (command.request.kind == protocol_v1::CommandKind::kGetStatus) {
-        publishPacketStatistics();
-      }
       control::DispatchReadiness readiness{};
-      const auto diagnostic = [&readiness](std::size_t offset, std::uint64_t value) {
-        const auto index = (offset - protocol_v3::kStatusResponseAdcCodecCompletedOffset) / 8U;
-        readiness.v3_diagnostics[index] = value;
-        readiness.v3_diagnostic_validity |= std::uint64_t{1U} << index;
-      };
-      if (packet_stats_generation_ != 0U &&
-          packet_pipeline_.layout().protocol_version == protocol_v3::kProtocolVersion &&
-          command.request.protocol_version == protocol_v3::kProtocolVersion &&
-          command.request.kind == protocol_v1::CommandKind::kGetStatus) {
-        const auto packet = packet_pipeline_.snapshot();
-        for (std::size_t i = 0U; i < 2U; ++i) {
-          const auto &codec = deferred_codec::counters[i];
-          const std::uint64_t counters[] = {codec.completed, codec.raw, codec.deadline_drops,
-              codec.resource_drops, codec.work_ticks, codec.max_work_ticks, codec.max_age_ticks};
-          for (std::size_t j = 0U; j < 7U; ++j) readiness.v3_diagnostics[i * 7U + j] = counters[j];
-          const auto &layout = packet_pipeline_.layout().streams[i];
-          readiness.v3_diagnostics[14U + i * 4U] = packet.source_bytes[i].framed_bytes_transmitted;
-          readiness.v3_diagnostics[15U + i * 4U] = layout.item_count;
-          readiness.v3_diagnostics[16U + i * 4U] = layout.frame_bytes + packet_pipeline_.layout().prefixBytes();
-          readiness.v3_diagnostics[17U + i * 4U] =
-              static_cast<std::uint64_t>(board::kPacketBufferCount) * layout.coverage_ticks;
-        }
-        readiness.v3_diagnostic_validity = (std::uint64_t{1U} << 22U) - 1U;
-        diagnostic(protocol_v3::kStatusResponseAdcLogicalBytesTransmittedOffset,
-                   packet.source_bytes[0].payload_bytes_transmitted);
-        diagnostic(protocol_v3::kStatusResponseAdcEncodedBytesTransmittedOffset,
-                   packet.sources[0].encoded_bytes_transmitted);
-        diagnostic(protocol_v3::kStatusResponseGpioLogicalBytesTransmittedOffset,
-                   packet.source_bytes[1].payload_bytes_transmitted);
-        diagnostic(protocol_v3::kStatusResponseGpioEncodedBytesTransmittedOffset,
-                   packet.sources[1].encoded_bytes_transmitted);
-      }
-      if (command.request.protocol_version == protocol_v3::kProtocolVersion &&
-          command.request.kind == protocol_v1::CommandKind::kGetStatus) {
-        const auto health = control_.statistics().snapshot();
-#define V3_DIAGNOSTIC(Name, value) \
-        diagnostic(protocol_v3::kStatusResponse##Name##Offset, value)
-        V3_DIAGNOSTIC(ParserErrors, health.parser_errors);
-        V3_DIAGNOSTIC(TransportErrors, health.transport_errors);
-        V3_DIAGNOSTIC(PacketReadyHighWater, health.packet_queue.ready_high_water);
-        V3_DIAGNOSTIC(PacketTransmitHighWater, health.packet_queue.transmit_high_water);
-        V3_DIAGNOSTIC(AdcDmaErrorEvents, health.adc_capture.dma_error_events);
-        V3_DIAGNOSTIC(AdcEtcErrorEvents, health.adc_capture.adc_etc_error_events);
-        V3_DIAGNOSTIC(GpioHardwareErrors,
-            static_cast<std::uint64_t>(health.gpio_raw_capture.hardware_errors) +
-            health.auxiliary_gpio_capture.hardware_errors);
-        V3_DIAGNOSTIC(AdcRawInvariantErrors, health.adc_capture.invariant_errors);
-        V3_DIAGNOSTIC(GpioRawInvariantErrors,
-            static_cast<std::uint64_t>(health.gpio_raw_capture.invariant_errors) +
-            health.auxiliary_gpio_capture.invariant_errors);
-        V3_DIAGNOSTIC(PacketInvalidOperations, health.packet_queue.invalid_operations);
-        V3_DIAGNOSTIC(PacketEncodingRejections, health.packet_queue.encoding_rejections);
-#undef V3_DIAGNOSTIC
-      }
-      if (command.request.protocol_version == protocol_v3::kProtocolVersion) {
-        const auto packets = packet_pipeline_.snapshot();
-        readiness.pending_frames = static_cast<std::uint32_t>(
-            packets.pending_frames);
-      }
+      populateQueryReadiness(command.request, readiness);
       if (command.request.kind == protocol::kGetRuntimeHealth && health_reader_ != nullptr) {
         readiness.runtime_health = health_reader_();
       }
@@ -354,6 +351,73 @@ LoopReport FirmwareRuntime::service() {
 }
 
 #if defined(USB_THINGDAQ_COMPOSITE) || !defined(ARDUINO_TEENSY40)
+THINGDAQ_RUNTIME_COLD_CODE(".flashmem.runtime.serial_query")
+void FirmwareRuntime::answerSerialQuery(const protocol::ParsedCommand& command,
+                                       control::RequestHistory& history,
+                                       protocol::ControlFrame& response) {
+  if (command.rejected()) {
+    protocol::encodeRejectedFrameResponse(command.rejected_request_id, command.rejected_kind,
+        command.rejected_version, command.rejection_error, response, control_.runId());
+    return;
+  }
+  const auto& request = command.request;
+  using protocol_v1::ErrorCode;
+  if (!history.remember(request.request_id)) {
+    protocol::encodeTypedErrorResponse(request, control_.runId(), ErrorCode::kInvalidRequestId, response);
+    return;
+  }
+  control::DispatchReadiness readiness{};
+  if (request.kind == protocol_v1::CommandKind::kGetStatus &&
+      request.protocol_version == protocol_v3::kProtocolVersion)
+    populateQueryReadiness(request, readiness);
+  ErrorCode command_error;
+  if (!control_.encodeQuery(request, readiness, response, command_error).ok())
+    protocol::encodeTypedErrorResponse(request, control_.runId(), ErrorCode::kInternalError, response);
+}
+
+THINGDAQ_RUNTIME_COLD_CODE(".flashmem.runtime.serial_visit")
+void SerialQueryPort::service(FirmwareRuntime& runtime, usb::ByteStream& stream,
+                              std::uint32_t generation) {
+  if (!stream.sessionOpen()) {
+    open_ = false;
+    return;
+  }
+  if (!open_ || generation != generation_) {
+    open_ = true;
+    generation_ = generation;
+    history_.clear();
+    buffers_.parser.reset();
+    buffers_.response.clear();
+    rx_offset_ = rx_size_ = tx_offset_ = 0;
+  }
+  auto& response = buffers_.response;
+  if (response.size() == 0) {
+    auto& rx = buffers_.rx;
+    if (rx_offset_ == rx_size_) {
+      const auto n = stream.read(rx.data(), rx.size());
+      if (n <= 0 || static_cast<std::size_t>(n) > rx.size()) return;
+      rx_size_ = static_cast<std::size_t>(n);
+      rx_offset_ = 0;
+    }
+    protocol::ParsedCommand command{};
+    const auto fed = buffers_.parser.feed({rx.data() + rx_offset_, rx_size_ - rx_offset_}, command);
+    rx_offset_ += fed.consumed;
+    if (!fed.command_ready && !fed.rejection_ready) return;
+    runtime.answerSerialQuery(command, history_, response);
+  }
+  const auto capacity = stream.availableForWrite();
+  if (response.size() == 0 || capacity <= 0) return;
+  const auto count = std::min({response.size() - tx_offset_, kTxBudget,
+                               static_cast<std::size_t>(capacity)});
+  const auto written = stream.write(response.data() + tx_offset_, count);
+  if (written <= 0 || static_cast<std::size_t>(written) > count) return;
+  tx_offset_ += static_cast<std::size_t>(written);
+  if (tx_offset_ == response.size()) {
+    response.clear();
+    tx_offset_ = 0;
+  }
+}
+
 THINGDAQ_RUNTIME_COLD_CODE(".flashmem.runtime.end_session")
 bool FirmwareRuntime::endAcquisitionSession(usb::SessionRunSummary &summary, LoopReport &report) {
   // The adapter holds the port closed until both runtime and USB DMA retire.

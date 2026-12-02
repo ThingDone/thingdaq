@@ -42,6 +42,7 @@ bool parseDecimalHardwareSerial(const std::uint16_t *code_units,
 #include <usb_names.h>
 #include <usb_serial.h>
 #if defined(USB_THINGDAQ_COMPOSITE)
+extern "C" volatile std::uint32_t thingdaq_cdc_generation;
 #include "vendor_bulk.h"
 #include "vendor_session.h"
 #endif
@@ -110,18 +111,31 @@ class UsbIrqGuard final {
 
 }  // namespace
 
-bool TeensyCdcByteStream::sessionOpen() const {
+#if defined(USB_THINGDAQ_COMPOSITE)
+#define THINGDAQ_CDC_CODE FLASHMEM
+FLASHMEM std::uint32_t TeensyCdcByteStream::beginQueryVisit() {
+  generation_ = thingdaq_cdc_generation;
+  return generation_;
+}
+#else
+#define THINGDAQ_CDC_CODE
+#endif
+
+THINGDAQ_CDC_CODE bool TeensyCdcByteStream::sessionOpen() const {
+#if defined(USB_THINGDAQ_COMPOSITE)
+  if (generation_ != thingdaq_cdc_generation) return false;
+#endif
   return (usb_cdc_line_rtsdtr & USB_SERIAL_DTR) != 0U;
 }
 
-IoCount TeensyCdcByteStream::available() {
+THINGDAQ_CDC_CODE IoCount TeensyCdcByteStream::available() {
   if (!sessionOpen()) {
     return 0;
   }
   return static_cast<IoCount>(usb_serial_available());
 }
 
-IoCount TeensyCdcByteStream::read(std::uint8_t *destination,
+THINGDAQ_CDC_CODE IoCount TeensyCdcByteStream::read(std::uint8_t *destination,
                                   std::size_t capacity) {
   if (!sessionOpen()) {
     return 0;
@@ -130,11 +144,15 @@ IoCount TeensyCdcByteStream::read(std::uint8_t *destination,
       capacity > std::numeric_limits<std::uint32_t>::max()) {
     return -1;
   }
+#if defined(USB_THINGDAQ_COMPOSITE)
+  UsbIrqGuard guard;
+  if (!sessionOpen()) return 0;
+#endif
   return static_cast<IoCount>(
       usb_serial_read(destination, static_cast<std::uint32_t>(capacity)));
 }
 
-IoCount TeensyCdcByteStream::availableForWrite() {
+THINGDAQ_CDC_CODE IoCount TeensyCdcByteStream::availableForWrite() {
   if (!sessionOpen()) {
     return 0;
   }
@@ -142,7 +160,7 @@ IoCount TeensyCdcByteStream::availableForWrite() {
   return static_cast<IoCount>(usb_serial_write_buffer_free());
 }
 
-IoCount TeensyCdcByteStream::write(const std::uint8_t *source,
+THINGDAQ_CDC_CODE IoCount TeensyCdcByteStream::write(const std::uint8_t *source,
                                    std::size_t size) {
   if (!sessionOpen()) {
     return 0;
@@ -152,9 +170,12 @@ IoCount TeensyCdcByteStream::write(const std::uint8_t *source,
     return -1;
   }
   UsbIrqGuard guard;
+#if defined(USB_THINGDAQ_COMPOSITE)
+  if (!sessionOpen()) return 0;
+#endif
   // Recheck after masking: autoflush may have run since availableForWrite().
-  // The core excludes its current head from this capacity, so a bounded write
-  // with this much free ring space does not enter its cooperative timeout wait.
+  // Composite reports the immediately writable head span. Serial keeps its
+  // pinned free-ring calculation and conservative maximum write size.
   if (usb_serial_write_buffer_free() < static_cast<int>(size)) {
     return kWriteWouldBlock;
   }

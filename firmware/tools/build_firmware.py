@@ -205,6 +205,7 @@ class StagedUsbProfile:
     minimum_heap_bytes: int
     descriptor_buffer_bytes: int
     session_lease_ms: int | None = None
+    cdc_tx_bytes: int = PINNED_USB_TX_BUFFER_BYTES
 
 
 def run_command(
@@ -1322,7 +1323,9 @@ def linker_map_memory_usage(
     }
 
 
-def managed_memory_usage(nm_output: str) -> dict[str, Any]:
+def managed_memory_usage(
+    nm_output: str, *, cdc_tx_bytes: int = PINNED_USB_TX_BUFFER_BYTES
+) -> dict[str, Any]:
     """Reject overlaps among every project/pinned allocation in the campaign."""
 
     expected: dict[str, tuple[str, int, int, int]] = {
@@ -1388,7 +1391,7 @@ def managed_memory_usage(nm_output: str) -> dict[str, Any]:
         ),
         "pinned_usb_tx": (
             PINNED_USB_TX_BUFFER_SYMBOL,
-            PINNED_USB_TX_BUFFER_BYTES,
+            cdc_tx_bytes,
             OCRAM_START,
             OCRAM_END,
         ),
@@ -1739,7 +1742,10 @@ def build(
     linker_memory = linker_map_memory_usage(
         linker_map_text, memory_usage, minimum_heap_bytes=heap_floor
     )
-    managed_memory = managed_memory_usage(nm_result.stdout)
+    managed_memory = managed_memory_usage(
+        nm_result.stdout,
+        cdc_tx_bytes=profile.cdc_tx_bytes if profile else PINNED_USB_TX_BUFFER_BYTES,
+    )
 
     manifest = {
         "schema_version": MANIFEST_SCHEMA_VERSION,

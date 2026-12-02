@@ -168,6 +168,7 @@ def test_build_entry_selects_profile(tmp_path, installation, monkeypatch, name):
     )
     assert profile.usb_type == ("USB_THINGDAQ_COMPOSITE" if composite else "USB_SERIAL")
     assert profile.session_lease_ms == (5000 if composite else None)
+    assert profile.cdc_tx_bytes == (6144 if composite else 8192)
     assert profile.platform["patches"] == (builder.PATCH_HASHES if composite else {})
     platform = workspace / "data" / builder.PLATFORM
     expected_hash = builder.PATCHED_SHA256 if composite else builder.UPSTREAM_SHA256

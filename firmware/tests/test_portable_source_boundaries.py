@@ -83,6 +83,7 @@ EXPECTED_HARDWARE_INCLUDE_OWNERS = {
         "usb_names.h",
         "usb_serial.h",
     },
+    FIRMWARE_SOURCE / "teensy_cdc_queries.cpp": {"Arduino.h"},
     FIRMWARE_SOURCE / "vendor_bulk.cpp": {"Arduino.h", "usb_desc.h", "usb_dev.h"},
     FIRMWARE_SOURCE / "vendor_session.cpp": {"Arduino.h"},
     FIRMWARE_SOURCE / "teensy_clock.cpp": {"Arduino.h"},

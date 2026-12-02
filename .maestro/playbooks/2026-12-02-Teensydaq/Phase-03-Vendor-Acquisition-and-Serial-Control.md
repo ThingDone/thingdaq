@@ -30,11 +30,15 @@ Connect the vendor endpoints to the existing acquisition pipeline while keeping 
   - Added the interface-2 EP0 session protocol, with generation-scoped open/keepalive/close and a retained final-run summary. Close, lease expiry, bus events and endpoint faults fence a new open until capture, protocol queues and DMA have retired. The experiment configuration sets a 1,000 ms keepalive and a 5,000 ms lease. The wire contract and loss-counter definitions are in [[composite-usb-descriptors]].
   - Both pinned builds and all eight artifact hashes passed verification. Free RAM1/RAM2 was 33,024/4,096 bytes for Serial and 32,992/3,968 bytes for composite. The full suite passed 2,754 tests and 17,192 subtests, with 27 skipped. Logs and manifests are in `Working/vendor-lifecycle-1796229042633/`. Validation used host fakes and target builds. Physical USB qualification remains pending.
 
-- [ ] Route vendor acquisition and independent CDC identification/status:
+- [x] Route vendor acquisition and independent CDC identification/status:
   - Route vendor INFO/capabilities, CONFIGURE, START, STATUS, STOP, and stream data through the existing v3 runtime. Use one acquisition owner and return responses to the requesting channel without interleaving frames.
   - Give composite CDC a bounded independent parser/response queue supporting at least identity and read-only status; reuse INFO/capabilities/settings encoders where practical. Return a defined supported error for mutating/acquisition requests on CDC in this profile.
   - Keep request correlation and any retry/deduplication state scoped to the ingress session. Opening/closing Serial or toggling DTR while vendor acquisition runs must not reset that acquisition, consume its counters, steal its responses, or trigger a watchdog failure.
   - Retain full acquisition on the separate Serial-only build as the baseline/rollback. Leave composite CDC acquisition disabled unless a later optional implementation can pass explicit memory and ownership tests.
+
+  - Kept one vendor acquisition owner. Composite CDC serves v3 INFO, GET_CAPABILITIES, GET_SETTINGS and GET_STATUS through a separate parser, single response slot and session-scoped request-ID window. DTR edges retire only the CDC endpoints. Valid acquisition requests on CDC return `UNSUPPORTED_CONFIGURATION`.
+  - Host tests verified continued sample delivery under CDC backpressure, live status, denied mutations, and close/reopen during a partial reply. The full suite passed 2,754 tests and 17,193 subtests with 27 skipped. Final focused checks passed 193 tests and 65 subtests with two skipped.
+  - Both pinned builds passed placement and headroom checks. Serial retained 33,024/4,096 bytes free in RAM1/RAM2. Composite retained 32,928/4,256 bytes with all 200 packet frames. One reclaimed 2,048-byte CDC TX page funds 1,760 bytes of query buffers. The manifests and logs are in `Working/serial-queries-zAh4DD/`. Physical USB qualification is pending.
 
 - [ ] Add comparable transport and pressure telemetry with checked memory budgets:
   - Extend existing statistics/runtime-health snapshots with vendor queue high-water marks, pending/completed bytes and transfers, short/busy writes, USB servicing cycles, session-generation events, and DMA/packet pool pressure. Read snapshots without resetting another channel's measurements.

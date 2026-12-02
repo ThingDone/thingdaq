@@ -8,6 +8,9 @@
 
 #include "teensy_usb.h"
 
+#if defined(USB_THINGDAQ_COMPOSITE)
+extern "C" { volatile std::uint32_t thingdaq_cdc_generation = 0; }
+#endif
 volatile std::uint8_t usb_cdc_line_rtsdtr = USB_SERIAL_DTR;
 usb_string_descriptor_struct usb_string_serial_number{};
 int free_bytes = 2048;
@@ -73,6 +76,13 @@ int main() {
 #endif
   thingdaq::usb::TeensyCdcByteStream stream;
   std::array<std::uint8_t, 1025U> bytes{};
+#if defined(USB_THINGDAQ_COMPOSITE)
+  assert(stream.beginQueryVisit() == 0);
+  ++thingdaq_cdc_generation;  // close/reopen after dispatch but before writing.
+  assert(stream.read(bytes.data(), 64) == 0);
+  assert(stream.write(bytes.data(), 64) == 0 && write_calls == 0);
+  assert(stream.beginQueryVisit() == 1 && stream.sessionOpen());
+#endif
   for (auto irq : {IRQ_DMA_CH0, IRQ_DMA_CH1, IRQ_DMA_CH2, IRQ_DMA_CH3}) {
     NVIC_ENABLE_IRQ(irq);
   }

@@ -22,8 +22,9 @@ PATCHES = (
 )
 # build_firmware.source_fingerprint over boards.txt, platform.txt and cores/teensy4.
 UPSTREAM_SHA256 = "36a34f2bc489ed39eafee2e760191ada53fc69e522b28dff8a6eb1aa2008d29e"
-PATCHED_SHA256 = "6aecd139776868d626a5f664df69e7b8688f7b63411c06a689dd6953fd532f0e"
+PATCHED_SHA256 = "77b72e2cbd197ff62b8473deec2bb6d6244ad9268af731da7599bc45bdb2367f"
 PATCH_HASHES = {
+    "0005-thingdaq-cdc-queries.patch": "a8ffbfc1fc444f3be0f499dff3f6cbcee6e04097d077adb4669e1b3eb6bb74ea",
     "0004-thingdaq-session.patch": "b9ba2e0d0fba3e6c57016c96b8fb8c48e8dc149fd1ff0d842f6b42d1b500a61a",
     "0003-thingdaq-bulk.patch": "4db03f6e24eaca72b6cd25b86d1c570360a983e2d440138391591defd8dba0d0",
     "0001-thingdaq-descriptors.patch": "16b98895783f43ece1bf716ab2979dbfa3f6ead07a8f0dec62383a0678f0fe1b",
@@ -183,6 +184,7 @@ def build_profile(workspace: Path, installed: Path, name: str) -> base.StagedUsb
             platform=provenance,
             descriptor_contract=config["usb_descriptors"],
             session_lease_ms=lease,
+            cdc_tx_bytes=3 * 2048,
             extra_inputs=(Path(__file__).resolve(), DESCRIPTOR_CONFIG, PATCHES),
             # The Serial EP0 array occupies 128 bytes after DMA alignment, composite 256.
             minimum_heap_bytes=base.MINIMUM_RAM2_FREE_FOR_HEAP_BYTES - 128,
