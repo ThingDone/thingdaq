@@ -276,7 +276,8 @@ def test_empty_keeps_all_required_cells():
     assert report["transport_throughput_outcome"] == "unverified"
 
 
-def test_complete_matrix_and_negative_transport_with_cpu_benefit(tmp_path):
+@pytest.fixture
+def complete_runs(tmp_path):
     runs = [probe(tmp_path, gate) for gate in q.PROBES]
     runs.extend(
         capture(tmp_path, *cell)
@@ -289,14 +290,25 @@ def test_complete_matrix_and_negative_transport_with_cpu_benefit(tmp_path):
         )
     )
     runs.extend(
-        capture(tmp_path, width=w, mode=m, role="endurance", rep=i)
+        capture(
+            tmp_path,
+            width=w,
+            mode=m,
+            workload="high-transition",
+            role="endurance",
+            rep=i,
+        )
         for w, m, i in product([8, 16], ["digital-only", "combined"], [1, 2, 3])
     )
     runs.extend(
         capture(tmp_path, transport=t, role="comparison", rep=i)
         for t, i in product(["usb", "serial"], [1, 2, 3])
     )
-    report = q.aggregate(runs)
+    return runs
+
+
+def test_complete_matrix_and_negative_transport_with_cpu_benefit(complete_runs):
+    report = q.aggregate(complete_runs)
     assert {k: v for k, v in report["cells"].items() if v["status"] != "passed"} == {}
     assert report["promotion_eligible"]
     assert report["transport_throughput_outcome"] == "no reproducible gain observed"
@@ -304,7 +316,64 @@ def test_complete_matrix_and_negative_transport_with_cpu_benefit(tmp_path):
     assert report["comparisons"][0]["metrics"]["host_cpu_fraction"][
         "vendor_minus_serial"
     ] == pytest.approx(-0.1)
-    assert not q.aggregate(runs[1:])["promotion_eligible"]
+    assert report["recommendation"] == "candidate for a later promotion"
+
+
+@pytest.mark.parametrize("status", ["unverified", "failed"])
+def test_single_required_platform_gate_vetoes_promotion(
+    complete_runs, tmp_path, status
+):
+    gate = "windows-binding"
+    directory = tmp_path / gate
+    if status == "unverified":
+        complete_runs.remove(directory)
+    else:
+        req, raw, _ = q.load_run(directory)
+        step = next(iter(raw["checks"]))
+        receipt = q.artifact(directory, raw["checks"][step])
+        check = q.evidence.load_json_object(receipt)
+        write_json(receipt, {**check, "exit_code": 1})
+        raw["checks"][step] = ref(directory, receipt.name)
+        seal(directory, req, raw)
+
+    report = q.aggregate(complete_runs)
+    assert {
+        k: v["status"] for k, v in report["cells"].items() if v["status"] != "passed"
+    } == {gate: status}
+    assert not report["promotion_eligible"]
+    assert report["recommendation"] == "keep Serial as default"
+    assert "Recommendation: keep Serial as default." in q.comparison_markdown(report)
+
+
+def test_foreign_candidate_rejected_even_with_resealed_observation(tmp_path):
+    path = capture(tmp_path)
+    req, raw, _ = q.load_run(path)
+    seal(path, {**req, "candidate_sha256": "0" * 64}, raw)
+    with pytest.raises(ValueError, match="wrong frozen candidate"):
+        q.aggregate([path])
+
+
+@pytest.mark.parametrize(
+    ("boundary", "delta", "reason"),
+    [
+        ("started_ns", 1, "incomplete warmup"),
+        ("end", -5 * 10**9, "incomplete measured duration"),
+    ],
+)
+def test_endurance_requires_full_excluded_and_measured_intervals(
+    tmp_path, boundary, delta, reason
+):
+    path = capture(tmp_path, workload="high-transition", role="endurance", rep=1)
+    req, raw, _ = q.load_run(path)
+    if boundary == "started_ns":
+        raw["started_ns"] += delta
+    else:
+        # The elapsed run still totals 600 seconds when warmup is included.
+        raw["end"]["time_ns"] += delta
+    seal(path, req, raw)
+    report = q.aggregate([path])
+    assert report["cells"]["endurance"]["status"] == "failed"
+    assert reason in report["cells"]["endurance"]["reason"]
 
 
 @pytest.mark.parametrize(
@@ -354,6 +423,36 @@ def test_window_rejects_bad_evidence(tmp_path, fault, expected):
         == expected
     )
     assert not report["promotion_eligible"]
+
+
+@pytest.mark.parametrize(
+    ("manifest_lacks_rate", "status", "reason"),
+    [
+        (True, "unverified", "absent from identified build manifest"),
+        (False, "failed", "unsupported or rounded GPIO rate"),
+    ],
+)
+def test_requested_two_mhz_cannot_use_one_mhz_observations(
+    tmp_path, manifest_lacks_rate, status, reason
+):
+    path = capture(tmp_path, workload="high-transition")
+    req, raw, _ = q.load_run(path)
+    series = "native-vendor-digital-only-gpio8-high-transition"
+    key = f"rate/{series}/2000000"
+    case = q.rate_sweeps(BENCH)[series][key]
+    req.update(cell=key, case=case, manifest_lacks_rate=manifest_lacks_rate)
+    req["reference"]["v3_settings_hex"] = case["v3_settings_hex"]
+    write_json(path / "reference.json", req["reference"])
+    req["reference_sha256"] = ref(path, "reference.json")["sha256"]
+    seal(path, req, raw)
+
+    report = q.aggregate([path])
+    row = report["additional_cells"][
+        "Linux/native-vendor/gpio8/digital-only/high-transition/2000000"
+    ]
+    assert row["status"] == status and reason in row["reason"]
+    assert 2_000_000 not in report["verified_capture_rates_hz"]
+    assert not report["higher_accurate_rate_observed"]
 
 
 def test_corruption_and_reused_ids(tmp_path):
@@ -434,24 +533,33 @@ def test_collector_binds_unavailable_physical_attempt(tmp_path, monkeypatch):
     assert gate["status"] == "unverified" and "input condition" in gate["reason"]
 
 
-def test_no_benefit_and_report_reproduction(tmp_path):
-    runs = [
-        capture(tmp_path, transport=t, role="comparison", rep=i)
-        for t, i in product(["usb", "serial"], [1, 2, 3])
-    ]
-    for path in runs:
+def test_no_benefit_and_report_reproduction(complete_runs):
+    for path in complete_runs:
         req, raw, _ = q.load_run(path)
+        if req.get("qualification_role") != "comparison":
+            continue
         for name in ("begin", "end"):
             boundary = raw[name]
+            if req["transport"] == "usb":
+                boundary["wire_bytes"] *= 2
             boundary["cpu_ns"] = boundary["time_ns"] // 10
             boundary["status"].update(
                 packet_ready_high_water=1, gpio_retention_ticks=8000
             )
         seal(path, req, raw)
-    report = q.aggregate(runs)
+    report = q.aggregate(complete_runs)
     assert report["cells"]["matched-benefit"]["status"] == "failed"
+    assert all(
+        cell["status"] == "passed"
+        for key, cell in report["cells"].items()
+        if key != "matched-benefit"
+    )
     assert not report["promotion_eligible"]
+    assert report["recommendation"] == "keep Serial as default"
+    wire = report["comparisons"][0]["metrics"]["wire_bytes_per_payload_byte"]
+    assert wire["outcome"] == "regressed" and wire["vendor_minus_serial"] == 8
     assert all(r["status"] == "passed" for r in report["additional_cells"].values())
     markdown = q.comparison_markdown(report)
     assert "no reproducible gain observed" in markdown
-    assert markdown == q.comparison_markdown(q.aggregate(reversed(runs)))
+    assert "| wire_bytes_per_payload_byte | +8 | regressed |" in markdown
+    assert markdown == q.comparison_markdown(q.aggregate(reversed(complete_runs)))

@@ -343,7 +343,12 @@ class DistributionArtifactTests(unittest.TestCase):
                 self.assertIn(expected, rendered)
                 self.assertEqual("", completed.stderr)
 
-    def test_installed_wheel_selects_usb_with_and_without_extra(self) -> None:
+    def test_installed_distributions_select_usb_with_and_without_extra(self) -> None:
+        for archive in (self.wheel_path, self.sdist_path):
+            with self.subTest(archive=archive.name):
+                self.check_installed_transports(archive)
+
+    def check_installed_transports(self, archive: Path) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             cwd = Path(temporary)
             env = os.environ.copy()
@@ -372,7 +377,7 @@ class DistributionArtifactTests(unittest.TestCase):
             cli = scripts / (
                 "thingdone-daq.exe" if os.name == "nt" else "thingdone-daq"
             )
-            run(python, "-I", "-m", "pip", "install", self.wheel_path)
+            run(python, "-I", "-m", "pip", "install", archive)
             run(
                 python,
                 "-I",
@@ -381,10 +386,16 @@ class DistributionArtifactTests(unittest.TestCase):
                 import sys
                 from importlib.util import find_spec
                 from pathlib import Path
+                import serial
                 import thingdone_daq
                 from thingdone_daq import SerialTransport, ThingDAQ
                 assert Path(thingdone_daq.__file__).is_relative_to(sys.prefix)
                 assert find_spec("usb1") is None
+                def loopback(port, **kwargs):
+                    return serial.serial_for_url(port, **kwargs)
+                with SerialTransport("loop://", serial_factory=loopback) as port:
+                    assert port.write(b"DAQ") == 3
+                    assert port.read(3) == b"DAQ"
                 with ThingDAQ.simulated(protocol_version=3) as daq:
                     assert daq.device_info.simulated
                 """),
@@ -398,8 +409,19 @@ class DistributionArtifactTests(unittest.TestCase):
             self.assertEqual(2, diagnostic["claimed_interface"])
             self.assertTrue(diagnostic["interface_released"])
 
-            run(python, "-I", "-m", "pip", "install", f"{self.wheel_path}[usb]")
+            def check_example() -> None:
+                output = run(
+                    python, "-I", "-m", "thingdone_daq.usb_example", "--fake-libusb"
+                )
+                self.assertIn("evidence_kind=simulation", output)
+                self.assertRegex(
+                    output, r"run_id=\d+ blocks=4 state=STOPPED pending_frames=0"
+                )
+
+            check_example()
+            run(python, "-I", "-m", "pip", "install", f"{archive}[usb]")
             run(python, "-I", "-m", "pip", "check")
+            check_example()
             run(
                 python,
                 "-I",

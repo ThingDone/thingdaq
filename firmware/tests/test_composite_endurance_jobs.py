@@ -1,12 +1,14 @@
 """Offline scheduling and worker failures. No fixture opens a physical interface."""
 
 import os
+import runpy
 import subprocess
 import sys
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -177,25 +179,38 @@ def test_resource_evidence_distinguishes_missing_and_measured_failures():
     }
 
 
-def test_resume_uses_frozen_job_and_refuses_changed_program(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("job_key", "worker_limit", "follow_limit"),
+    [("repeat-lifecycle", 185, 275), ("gpio8-digital-only-1000000-r1", 725, 815)],
+)
+def test_prepared_job_deadlines_and_frozen_resume(
+    tmp_path, monkeypatch, job_key, worker_limit, follow_limit
+):
     directory = tmp_path / "retained"
-    directory.mkdir()
-    firmware, program = b"frozen", b"frozen program"
-    job = {"id": "retained", "gate": "repeat-lifecycle"}
-    runner.rig.save_record(directory / "job.json", job)
-    runner.rig.save_record(directory / "start.json", {"test_id": "accepted"})
-    runner.rig.save_record(
-        directory / "provenance.json",
-        {
-            "service": "offline",
-            "firmware_sha256": runner.rig.digest(firmware),
-            "program_sha256": runner.rig.digest(program),
-            "job_sha256": q.digest(job),
-            "planned_program_seconds": 185,
-        },
+    firmware = b"frozen"
+    monkeypatch.setattr(
+        runner.collector,
+        "read_frozen_build",
+        lambda *_: (b'{"usb_profile":{"platform":{"patches":{}}}}', firmware),
     )
-    (directory / "firmware.ino.hex").write_bytes(firmware)
-    (directory / "rig-program.py").write_bytes(program)
+    runner.freeze(directory, job_key, tmp_path, "offline")
+    runner.rig.save_record(directory / "start.json", {"test_id": "accepted"})
+    program = directory / "rig-program.py"
+
+    def worker_command(argv, *, cwd, env, timeout):
+        assert argv[-1] == "firmware.tools.composite_usb_owned_job"
+        assert q.evidence.load_json_object(
+            cwd / "job.json"
+        ) == q.evidence.load_json_object(directory / "job.json")
+        assert timeout == worker_limit
+        return SimpleNamespace(returncode=0)
+
+    with monkeypatch.context() as wrapper, pytest.raises(SystemExit) as stopped:
+        launch = Mock(side_effect=worker_command)
+        wrapper.setattr(subprocess, "run", launch)
+        runpy.run_path(str(program), run_name="__main__")
+    launch.assert_called_once()
+    assert stopped.value.code == 0
     monkeypatch.setenv("FW_RIG_AUTH", "fixture")
     calls = []
 
@@ -214,10 +229,17 @@ def test_resume_uses_frozen_job_and_refuses_changed_program(tmp_path, monkeypatc
     monkeypatch.setattr(runner.rig, "submit_program", retained)
     args = ["--resume", "--service", "offline", "--evidence-dir", str(directory)]
     assert runner.main(args) == 1
-    assert calls == [(firmware, program.decode(), directory, 275)]
-    (directory / "rig-program.py").write_bytes(b"changed")
-    with pytest.raises(ValueError, match="retained"):
-        runner.main(args)
+    assert calls == [(firmware, program.read_text(), directory, follow_limit)]
+    for path, replacement in (
+        (program, b"changed"),
+        (directory / "firmware.ino.hex", b"changed"),
+        (directory / "job.json", b'{"id":"different"}'),
+    ):
+        original = path.read_bytes()
+        path.write_bytes(replacement)
+        with pytest.raises(ValueError, match="retained"):
+            runner.main(args)
+        path.write_bytes(original)
     assert len(calls) == 1
 
 
