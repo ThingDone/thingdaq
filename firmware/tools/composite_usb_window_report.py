@@ -8,6 +8,7 @@ from thingdone_daq._generated.protocol_v3_constants import DeviceState
 from thingdone_daq.soak import BoundedLatency
 
 from firmware.tools import experiment_evidence as evidence
+from firmware.tools.composite_usb_rate_sweep import capture_checks
 from firmware.tools.composite_usb_tuning import select_buffers
 
 
@@ -162,8 +163,8 @@ def normalize(req, raw, provenance):
         )
     transfers = [x.get("transfers") or {} for x in (a, b)]
     tuning = req.get("buffer_tuning")
-    if tuning and a and b:
-        host = tuning["host"]
+    if (tuning or "sweep" in req["case"]) and a and b:
+        host = req["controls"]["vendor"]
         if any(any(t.get(k) != v for k, v in host.items()) for t in transfers):
             errors.append(
                 "observed USB transfer configuration differs from tuning request"
@@ -228,8 +229,12 @@ def normalize(req, raw, provenance):
             if (
                 fraction is None
                 or fraction < 0.5
-                or not ref.get("gpio_measured_hz")
-                or ref.get("gpio_transition_hz", 0) / ref["gpio_measured_hz"] < 0.5
+                or ("sweep" not in req["case"] and not ref.get("gpio_measured_hz"))
+                or (
+                    ref.get("gpio_measured_hz")
+                    and ("gpio_transition_hz" in ref or "sweep" not in req["case"])
+                    and ref.get("gpio_transition_hz", 0) / ref["gpio_measured_hz"] < 0.5
+                )
             ):
                 errors.append(
                     "high-transition input requires at least one change per two adjacent samples in both reference and capture"
@@ -431,6 +436,19 @@ def normalize(req, raw, provenance):
     unavailable = raw.get("unavailable")
     if incomplete and not unavailable:
         unavailable = "missing measurement evidence: " + ", ".join(incomplete)
+    correctness = None
+    if "sweep" in req["case"]:
+        for field in ("pressure_evictions", "pool_exhaustions"):
+            if metrics[field]:
+                errors.append(f"rate screen reported {field}")
+        if (
+            metrics["stop_latency_seconds"] is not None
+            and metrics["stop_latency_seconds"] > req["rate_limits"]["max_stop_seconds"]
+        ):
+            errors.append("STOP exceeded rate-sweep deadline")
+        correctness = capture_checks(req, raw, metrics, errors)
+        if unavailable and correctness["result"] == "VERIFIED":
+            correctness["result"] = "UNVERIFIED"
     result = "OBSERVED"
     if errors:
         result = "FAILED"
@@ -443,6 +461,7 @@ def normalize(req, raw, provenance):
         "phase": req["phase"],
         "evidence_kind": "simulation" if req["simulate"] else "physical",
         "result": result,
+        **({"capture_correctness": correctness} if correctness else {}),
         "errors": errors,
         "unavailable": unavailable,
         "metrics": metrics,
@@ -625,6 +644,37 @@ def publish(runs, directory):
                 f"{g['cell']} ({', '.join(g['request_ids'])}) | {name} | {v['n']} | {v['mean']:.6g} | "
                 f"{v['stddev_population']:.6g} | {v['min']:.6g} | {v['max']:.6g}"
             )
+    rate_rows = [r for r in report["runs"] if "capture_correctness" in r]
+    if rate_rows:
+        lines += [
+            "",
+            "## Rate-screen capture correctness",
+            "",
+            "| Run | Capture | Stream | Requested Hz | Independent Hz | Checked words | Mismatches |",
+            "|---|---|---|---:|---:|---:|---:|",
+        ]
+        for row in rate_rows:
+            check = row["capture_correctness"]
+            for stream, fields in check.get("streams", {"—": {}}).items():
+                values = [
+                    fields.get(key)
+                    for key in (
+                        "requested_hz",
+                        "independent_hz",
+                        "values_checked",
+                        "mismatches",
+                    )
+                ]
+                lines.append(
+                    " | ".join(
+                        [
+                            row["request_id"],
+                            check["result"],
+                            stream,
+                            *("—" if v is None else str(v) for v in values),
+                        ]
+                    )
+                )
     if "buffer_selection" in report:
         lines += ["", "## Transfer and buffer tuning", ""]
         for r in report["runs"]:

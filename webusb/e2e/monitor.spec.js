@@ -269,3 +269,27 @@ test('sustained slow rendering preserves bounds, accounts for dropped batches an
     samples, stopAndReleaseMs, reconnectGeneration: next.session_generation, reconnectItems: next.received_items,
   }, null, 2) + '\n');
 });
+
+test('explicit rate pages require advertisement and export applied timing', async ({page}) => {
+  await page.goto('/');
+  await expect(page.locator('#state')).toContainText('Capturing');
+  await stop(page);
+  await page.locator('#profile').selectOption('ADC_1MHZ_GPIO_2MHZ');
+  await page.locator('#connect').click();
+  await expect(page.locator('#error')).toContainText('UNSUPPORTED_CONFIGURATION');
+  await expect(page.locator('#start')).toBeDisabled();
+  await page.locator('#scenario').selectOption('experimental-rates');
+  for (const [label, hz, ticks] of [['2', 2000000, 4], ['4', 4000000, 2]]) {
+    await page.locator('#profile').selectOption('ADC_1MHZ_GPIO_' + label + 'MHZ');
+    await page.locator('#connect').click();
+    await expect(page.locator('#config option')).toHaveCount(32);
+    await page.locator('#start').click();
+    await expect(page.locator('#applied')).toHaveText(hz + ' / 0');
+    await expect.poll(async () => Number(await page.locator('#items').innerText())).toBeGreaterThan(8);
+    await stop(page);
+    const report = await exportRun(page);
+    expect(report.passed).toBe(true);
+    expect(report.cases[0].applied_timing).toMatchObject({gpio_sample_rate_hz: hz,
+      gpio_sample_period_ticks: ticks, timestamp_hz: 8000000});
+  }
+});

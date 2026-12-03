@@ -38,7 +38,7 @@ self.onmessage = async ({data}) => {
       capture = new Capture({depth: args[0], queue, read: () => transfer('in'),
         consumed(bytes) { queue.bytes -= bytes.length; queue.blocks--; },
         write: bytes => transfer('out', bytes)}, error => self.postMessage({type: 'error', message: error.message}));
-      await capture.identify();
+      await capture.identify(args[1]);
       value = {board: capture.board, identity: capture.identity, buildId: capture.buildId, configurations: capture.configurations,
         settings: capture.settings.map(s => ({v3_settings_hex: hex(s.raw),
           gpio_sample_rate_hz: s.stream_mask & StreamMask.GPIO ? s.gpio_sample_rate_hz : 0,

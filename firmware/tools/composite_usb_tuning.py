@@ -53,6 +53,7 @@ def ranking_metrics(row):
     if (
         row["evidence_kind"] != "physical"
         or row["result"] != "OBSERVED"
+        or row.get("capture_correctness", {}).get("result") in ("UNVERIFIED", "FAILED")
         or not row["scheduled_duration"]
         or row["missing_comparison_fields"]
     ):

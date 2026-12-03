@@ -74,13 +74,13 @@ export function command(kind, requestId, payload = new Uint8Array()) {
   return sealFrame(bytes);
 }
 
-function checkHeader(h) {
+function checkHeader(h, gpioPeriod) {
   const f = v.frames[h.kind];
   requireWire(h.magic === v.magic && h.version === v.version && h.header_length === v.layouts.header.size &&
     h.checksum_algorithm === v.ChecksumAlgorithm.ADLER32 && f &&
     !(h.flags & ~f.flags) && h.total_length === h.payload_length + v.limits.min_frame_bytes, 'Invalid v3 header');
   if (f.type === 'data') {
-    const period = BigInt(v.timing.adc_pair_period_ticks);
+    const period = BigInt(h.kind === v.FrameKind.ADC_DATA ? v.timing.adc_pair_period_ticks : gpioPeriod);
     requireWire(h.total_length <= v.limits.max_data_frame_bytes && h.payload_length > v.limits.data_prefix_bytes &&
       h.run_id && !h.request_id && h.item_count > 0 &&
       h.item_count <= (h.kind === v.FrameKind.ADC_DATA ? v.limits.max_adc_pairs : v.limits.max_gpio8_samples) &&
@@ -97,7 +97,7 @@ function checkHeader(h) {
   }
 }
 
-export function decodeSamples(h, payload) {
+export function decodeSamples(h, payload, gpioPeriod = v.timing.gpio_sample_period_ticks) {
   const {encoding, item_bytes: width, decoded_bytes: size, run_count: runs} = record('data_prefix', payload);
   const adc = h.kind === v.FrameKind.ADC_DATA;
   const count = h.item_count;
@@ -138,11 +138,12 @@ export function decodeSamples(h, payload) {
       start = end;
     }
   } else throw new Error('Unsupported sample encoding ' + encoding);
-  const period = adc ? v.timing.adc_pair_period_ticks : v.timing.gpio_sample_period_ticks;
+  const period = adc ? v.timing.adc_pair_period_ticks : gpioPeriod;
   return {samples, encoding, width, adc, firstIndex: h.first_sample_ticks / BigInt(period)};
 }
 
 export class FrameParser {
+  gpioPeriod = v.timing.gpio_sample_period_ticks;
   buffer = new Uint8Array(Math.max(v.limits.max_data_frame_bytes, v.limits.max_control_frame_bytes));
   length = 0;
   errors = 0;
@@ -163,7 +164,7 @@ export class FrameParser {
         let frame, h, verified = false;
         try {
           h = record('header', this.buffer.subarray(pos));
-          checkHeader(h);
+          checkHeader(h, this.gpioPeriod);
           if (this.length - pos < h.total_length) break;
           const end = pos + h.total_length;
           if (adler32(this.buffer.subarray(pos, end - 4)) !== data.getUint32(end - 4, true)) {
@@ -173,7 +174,7 @@ export class FrameParser {
           verified = true;
           const payload = this.buffer.slice(pos + h.header_length, end - 4);
           const spec = v.frames[h.kind];
-          if (spec.type === 'data') frame = {header: h, data: decodeSamples(h, payload)};
+          if (spec.type === 'data') frame = {header: h, data: decodeSamples(h, payload, this.gpioPeriod)};
           else {
             const failed = Boolean(h.flags & v.FrameFlag.RESPONSE_ERROR);
             const page = ratePage(h.kind, payload.length);

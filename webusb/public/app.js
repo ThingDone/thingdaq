@@ -1,4 +1,5 @@
 import { availableUSB, chooseDevice, matches, VendorSession } from './usb.js';
+import { RateProfile } from './generated-v3.js';
 import { Acquisition } from './acquisition.js';
 import { exactJSON } from './protocol.js';
 import { SimulatedUSB, scenarios } from './simulation.js';
@@ -29,7 +30,7 @@ function controls(state) {
   el.mode.disabled = busy || testScenario !== null;
   el.scenario.disabled = busy || !!client || testScenario !== null;
   el.export.disabled = !lastReport;
-  el.depth.disabled = el.size.disabled = busy || !!client;
+  el.profile.disabled = el.depth.disabled = el.size.disabled = busy || !!client;
   el.display.disabled = busy || running;
 }
 
@@ -37,7 +38,7 @@ function reset() {
   el.plot.hidden = !el.display.checked;
   el.items.textContent = el.loss.textContent = el.errors.textContent = el.sequences.textContent = '—';
   el.snapshot.textContent = '';
-  for (const node of [el.rate, el.wire, el.decoded, el.requested, el.checksums, el.readPeak, el.queuePeak, el.latency]) node.textContent = '—';
+  for (const node of [el.rate, el.wire, el.decoded, el.requested, el.applied, el.checksums, el.readPeak, el.queuePeak, el.latency]) node.textContent = '—';
   if (el.display.checked) drawWaveform(el.wave);
 }
 
@@ -126,7 +127,7 @@ async function connect() {
   client = new Acquisition(session, error => {
     if (current === generation) interrupt(error);
   }, {depth: Number(el.depth.value), transferBytes: Number(el.size.value)});
-  await client.identify();
+  await client.identify(RateProfile[el.profile.value]);
   if (current !== generation) return;
   el.identity.textContent = client.identity;
   el.config.replaceChildren(...client.configurations.map((name, index) => new Option(name, index)));
@@ -162,6 +163,7 @@ async function start() {
   el.requested.textContent = settings.gpio_sample_rate_hz + ' / ' + settings.adc_pair_rate_hz;
   await client.start(selection, display);
   if (current !== generation) return;
+  el.applied.textContent = client.appliedTiming.gpio_sample_rate_hz + ' / ' + client.appliedTiming.adc_pair_rate_hz;
   running = true;
   if (!display) {
     for (const node of [el.items, el.loss, el.sequences, el.errors]) node.textContent = '—';

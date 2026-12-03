@@ -222,7 +222,7 @@ for (const display of [true, false]) {
       assert.equal(final.loss, 2n);
       assert.equal(final.sequences, 1n);
       assert.equal(capture.finalStatus.pending_frames, 0);
-      assert.deepEqual(requests, ['INFO', 'GET_CAPABILITIES', 'CONFIGURE', 'START', 'STOP', 'GET_STATUS']);
+      assert.deepEqual(requests, ['INFO', 'GET_CAPABILITIES', 'CONFIGURE', 'GET_SETTINGS', 'START', 'STOP', 'GET_STATUS']);
     } finally { await capture.close(); }
   });
 }

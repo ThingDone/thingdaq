@@ -64,6 +64,7 @@ from .models_v3 import (
     V3AppliedSettings,
     V3Capabilities,
     V3Info,
+    V3Rate,
     V3Settings,
     V3Status,
 )
@@ -221,6 +222,11 @@ def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
         help="use the in-memory synthetic-stream simulator",
     )
     parser.add_argument(
+        "--simulate-experimental-rates",
+        action="store_true",
+        help="enable experimental rate pages on the v3 simulator",
+    )
+    parser.add_argument(
         "--simulator-version",
         type=int,
         choices=(1, 2, 3),
@@ -272,7 +278,10 @@ def _add_acquisition_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--rate-profile",
-        choices=tuple(profile.name.lower() for profile in RateProfile),
+        choices=tuple(
+            name.lower()
+            for name in (RateProfile.__members__ | v3.RateProfile.__members__)
+        ),
         help="generated exact ADC/GPIO rate profile",
     )
 
@@ -446,6 +455,8 @@ def _open_device(arguments: argparse.Namespace) -> ThingDAQ:
     ):
         raise ValueError("--gpio-pattern applies only with --simulate")
 
+    if arguments.simulate_experimental_rates and not arguments.simulate:
+        raise ValueError("--simulate-experimental-rates requires --simulate")
     if arguments.simulator_version is not None and not arguments.simulate:
         raise ValueError("--simulator-version requires --simulate")
 
@@ -458,6 +469,7 @@ def _open_device(arguments: argparse.Namespace) -> ThingDAQ:
     if arguments.simulate:
         return ThingDAQ.simulated(
             protocol_version=arguments.simulator_version or 1,
+            experimental_rates=arguments.simulate_experimental_rates,
             control_only=False,
             strict=strict,
             command_timeout=arguments.timeout,
@@ -551,8 +563,31 @@ def _configuration_from_arguments(
     rate_profile = (
         None
         if arguments.rate_profile is None
-        else RateProfile.__members__[arguments.rate_profile.upper()]
+        else (v3.RateProfile.__members__ | RateProfile.__members__)[
+            arguments.rate_profile.upper()
+        ]
     )
+    if isinstance(daq.capabilities, V3Capabilities):
+        for profile in v3.RateProfile:
+            if profile == daq.capabilities.defaults.rate_profile:
+                continue
+            if profile == rate_profile or (
+                rate_profile is None
+                and arguments.gpio_sample_rate_hz
+                == V3Rate.for_profile(profile).gpio_sample_rate_hz
+            ):
+                try:
+                    daq.get_capabilities(profile)
+                except DeviceCommandError as error:
+                    if error.error_code not in (
+                        v3.ErrorCode.UNSUPPORTED_CONFIGURATION,
+                        v3.ErrorCode.INVALID_LENGTH,
+                    ):
+                        raise
+                    raise DeviceCapabilityError(
+                        f"device has no advertised {profile.name} rate page"
+                    ) from error
+                break
     return daq.configure(
         adc=None
         if stream_mask is None
@@ -1057,6 +1092,7 @@ def _configuration_details(
         return {
             "protocol_version": 3,
             "settings": configuration.settings,
+            "applied_timing": V3Rate.for_profile(configuration.settings.rate_profile),
             "clocks": configuration.clocks,
         }
 
@@ -1479,6 +1515,17 @@ def _execute(arguments: argparse.Namespace, output: TextIO) -> CliExitCode:
                 _print_json(
                     {
                         "command": "configure",
+                        **(
+                            {
+                                "requested_timing": {
+                                    "rate_profile": arguments.rate_profile,
+                                    "gpio_sample_rate_hz": arguments.gpio_sample_rate_hz,
+                                    "adc_pair_rate_hz": arguments.adc_pair_rate_hz,
+                                }
+                            }
+                            if isinstance(applied_configuration, V3AppliedSettings)
+                            else {}
+                        ),
                         "state": daq.state,
                         "applied_configuration": _configuration_details(
                             applied_configuration,

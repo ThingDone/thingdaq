@@ -37,6 +37,7 @@ export function observations(snapshot) {
 export function finishEvidence(report, client, snapshot, status, cleanStop, error, closed) {
   const c = report.cases[0];
   Object.assign(c, observations(snapshot), {
+    applied_timing: client.appliedTiming ?? null,
     final_state: cleanStop ? 'STOPPED' : 'INTERRUPTED', transport_closed: closed ? true : null,
     missing_items: cleanStop ? snapshot.loss : null, firmware_status: status ?? null,
     status_latency_ms: client.statusLatencyMs ?? null, stop_latency_ms: client.stopLatencyMs ?? null,

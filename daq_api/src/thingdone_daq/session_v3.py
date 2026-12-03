@@ -24,6 +24,7 @@ class V3Session:
         self.reader = reader
         self.timeout = timeout
         self.capabilities: V3Capabilities | None = None
+        self._pages: dict[c.RateProfile, V3Capabilities] = {}
         self.applied: V3AppliedSettings | None = None
         self.identity: V3Info | None = None
         self.state = c.DeviceState.STOPPED
@@ -95,7 +96,20 @@ class V3Session:
             or value.rate_profiles[0].rate_profile != expected
         ):
             raise UnexpectedMessageError("wrong capability rate page")
+        self._pages[expected] = value
         return value
+
+    def selection_page(
+        self, profile: int | None, gpio_hz: int | None
+    ) -> V3Capabilities:
+        """Only a successful explicit query makes an experimental tuple selectable."""
+        assert self.capabilities is not None
+        for rate_id, page in self._pages.items():
+            if rate_id == profile or (
+                profile is None and gpio_hz == page.rate_profiles[0].gpio_sample_rate_hz
+            ):
+                return page
+        return self.capabilities
 
     def get_settings(self) -> V3AppliedSettings:
         from .client import UnexpectedMessageError
@@ -116,10 +130,13 @@ class V3Session:
         from .client import UnexpectedMessageError
 
         assert self.capabilities is not None
-        self.capabilities.require_supported(value.settings)
+        page = self._pages.get(value.settings.rate_profile) or self.get_rate_page(
+            value.settings.rate_profile
+        )
+        page.require_supported(value.settings)
         clocks = next(
             record
-            for record in self.capabilities.cpu_profiles
+            for record in page.cpu_profiles
             if record.cpu_profile == value.settings.cpu_profile
         )
         if value.clocks != clocks:
@@ -134,7 +151,7 @@ class V3Session:
         from .client import UnexpectedMessageError
 
         assert self.capabilities is not None
-        self.capabilities.require_supported(settings)
+        self.selection_page(settings.rate_profile, None).require_supported(settings)
         response = self.command(c.CommandKind.CONFIGURE, settings.to_bytes())
         value = response.value
         if not isinstance(value, V3AppliedSettings) or value.settings != settings:

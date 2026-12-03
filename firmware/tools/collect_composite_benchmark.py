@@ -27,6 +27,7 @@ from firmware.tools import experiment_evidence as evidence
 from firmware.tools.build_firmware import source_fingerprint
 from firmware.tools.composite_usb_benchmark import ROOT, make_plan, read_frozen_build
 from firmware.tools.composite_usb_native_window import capture_native, host_load
+from firmware.tools.composite_usb_rate_sweep import rate_sweeps, reference_patterns
 from firmware.tools.composite_usb_tuning import (
     BUFFER_PROFILES,
     POLICY,
@@ -51,7 +52,11 @@ def digest(value):
 
 def request(args):
     plan = make_plan()
-    cell = plan["workload_cells"].get(args.cell) or plan["cells"][args.cell]
+    if args.cell.startswith("rate/"):
+        _, series, _ = args.cell.split("/")
+        cell = rate_sweeps(plan)[series][args.cell]
+    else:
+        cell = plan["workload_cells"].get(args.cell) or plan["cells"][args.cell]
     base_cell = cell.get("base_cell", args.cell)
     policy = plan["policy"]
     condition = policy["conditions"][cell["condition"]]
@@ -109,6 +114,13 @@ def request(args):
         )
     elif args.transfer_bytes is not None or args.in_transfers is not None:
         raise ValueError("transfer overrides require --buffer-profile")
+    elif "sweep" in cell:
+        build = window_build(
+            args.build_manifest,
+            condition["build"],
+            capacity=cell["workload"] == "capacity",
+            simulate=args.simulate,
+        )
     elif cell.get("workload") == "capacity":
         build = capacity_build(
             args.build_manifest, condition["build"], simulate=args.simulate
@@ -116,6 +128,15 @@ def request(args):
     manifest, _ = read_frozen_build(args.build_manifest.parent, build)
     usb = json.loads(manifest)["usb_profile"]
     patches = usb["platform"].get("patches", {})
+    manifest_lacks_rate = (
+        "sweep" in cell
+        and cell["gpio_sample_rate_hz"] > 1_000_000
+        and not any(
+            rate["rate_profile"] == cell["rate_profile"]
+            and rate["gpio_sample_rate_hz"] == cell["gpio_sample_rate_hz"]
+            for rate in usb.get("experimental_rate_pages", {}).get("rate_profiles", [])
+        )
+    )
     if tuning and usb.get("buffer_settings") != tuning["firmware"]:
         raise ValueError(
             "manifest firmware tuning differs from requested configuration"
@@ -144,7 +165,7 @@ def request(args):
             for k in ("gpio_measured_hz", "adc_measured_hz")
             if k in reference
         ]
-        if not rates or not all(
+        if (not rates and "sweep" not in cell) or not all(
             type(v) in (int, float) and math.isfinite(v) and v > 0 for v in rates
         ):
             raise ValueError("reference needs positive, finite measured rates in Hz")
@@ -180,6 +201,21 @@ def request(args):
             else {}
         ),
         "required_equal_observations": policy["required_equal_observations"],
+        **(
+            {
+                "rate_limits": {
+                    key: value
+                    for key, value in evidence.load_json_object(POLICY)[
+                        "buffer_tuning"
+                    ].items()
+                    if key in ("max_stop_seconds", "cadence_tolerance_ppm")
+                },
+                "manifest_lacks_rate": manifest_lacks_rate,
+                "reference_patterns": reference_patterns(reference, cell, args.run_id),
+            }
+            if "sweep" in cell
+            else {}
+        ),
         "reference": reference,
         "reference_sha256": evidence.sha256_file(args.reference)
         if args.reference
@@ -206,6 +242,7 @@ def request(args):
                 Path(__file__).with_name("composite_usb_native_window.py"),
                 Path(__file__).with_name("composite_usb_workloads.py"),
                 Path(__file__).with_name("composite_usb_recovery.py"),
+                Path(__file__).with_name("composite_usb_rate_sweep.py"),
                 Path(__file__).with_name("composite_usb_tuning.py"),
                 Path(__file__).with_name("composite_usb_window_report.py"),
                 ROOT / "webusb/benchmark-runner.js",

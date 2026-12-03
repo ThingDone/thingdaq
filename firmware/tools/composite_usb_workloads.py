@@ -86,8 +86,10 @@ def capacity_build(path, profile, *, simulate=False):
 
 
 def pin_precondition(req):
+    if req.get("manifest_lacks_rate"):
+        return "requested rate absent from identified build manifest"
     if req["simulate"]:
-        if req["case"].get("workload") in PIN_WORKLOADS:
+        if req["case"].get("workload") in PIN_WORKLOADS and "sweep" not in req["case"]:
             return "pin stimulus requires a rig-declared physical input"
         return None
     context = req["context"]
@@ -115,6 +117,8 @@ def pin_precondition(req):
     if name == "high-transition":
         ref = req.get("reference") or {}
         if not ref.get("gpio_measured_hz") or not ref.get("gpio_transition_hz"):
+            if "sweep" in req["case"]:
+                return None
             return "independent GPIO sample and transition reference unavailable"
         rate = ref["gpio_transition_hz"]
         if type(rate) not in (float, int) or not 0 < rate <= ref["gpio_measured_hz"]:

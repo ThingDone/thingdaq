@@ -63,7 +63,13 @@ from .models import (
     StreamGap,
     analyze_stream_continuity,
 )
-from .models_v3 import V3AppliedSettings, V3Capabilities, V3Info, V3Settings, V3Status
+from .models_v3 import (
+    V3AppliedSettings,
+    V3Capabilities,
+    V3Info,
+    V3Settings,
+    V3Status,
+)
 from .negotiation import InfoNegotiation
 from .protocol import ParserCounters
 from .protocol_v2 import (
@@ -674,6 +680,7 @@ class ThingDAQ:
         cls,
         *,
         protocol_version: int = 1,
+        experimental_rates: bool = False,
         control_only: bool = False,
         read_chunk_size: int | None = None,
         write_chunk_size: int | None = None,
@@ -713,8 +720,12 @@ class ThingDAQ:
             raise ValueError(
                 "v3 simulator uses its advertised streams, identity and patterns"
             )
+        if experimental_rates and protocol_version != 3:
+            raise ValueError("experimental rate pages require the v3 simulator")
         transport = InMemoryTransport(
-            device=SimulatedV3Device()
+            device=SimulatedV3Device(experimental_rates=True)
+            if experimental_rates
+            else SimulatedV3Device()
             if protocol_version == 3
             else SimulatedDevice(
                 protocol_version=protocol_version,
@@ -1019,7 +1030,9 @@ class ThingDAQ:
             info, _ = self._read_info()
             return info
 
-    def get_capabilities(self) -> V3Capabilities:
+    def get_capabilities(
+        self, rate_profile: v3_constants.RateProfile | None = None
+    ) -> V3Capabilities:
         """Read v3 defaults, clocks, rates, and exact encoding/configuration tuples."""
         with self._lock:
             self._ensure_open()
@@ -1027,6 +1040,8 @@ class ThingDAQ:
                 raise ThingDAQError(
                     "GET_CAPABILITIES requires protocol v3; use info().capabilities on legacy devices"
                 )
+            if rate_profile is not None:
+                return self._v3.get_rate_page(rate_profile)
             return self._v3.get_capabilities()
 
     def get_settings(self) -> V3AppliedSettings:
@@ -1109,7 +1124,10 @@ class ThingDAQ:
                 settings = configuration
                 if settings is None:
                     try:
-                        settings = self._v3.capabilities.select_settings(
+                        page = self._v3.selection_page(
+                            rate_profile, gpio_sample_rate_hz
+                        )
+                        settings = page.select_settings(
                             adc=adc,
                             gpio=gpio,
                             source=source,
@@ -1197,7 +1215,7 @@ class ThingDAQ:
                         )
                     )
                     selected_profile = (
-                        matching_profiles[0]
+                        RateProfile(matching_profiles[0])
                         if len(matching_profiles) == 1
                         else v2_constants.DEFAULT_RATE_PROFILE
                     )
@@ -1332,7 +1350,7 @@ class ThingDAQ:
             aux_bank_mode=AuxBankMode(settings.aux_bank_mode)
             if settings.stream_mask & v3_constants.StreamMask.GPIO
             else AuxBankMode.DISABLED,
-            rate_profile=RateProfile(settings.rate_profile),
+            rate_profile=settings.rate_profile,
         )
 
     def start(self) -> int:

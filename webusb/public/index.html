@@ -14,6 +14,7 @@
       <label>IN requests <input id="depth" type="number" min="1" max="8" value="4"></label>
       <label>Bytes/request <select id="size"><option>512</option><option>4096</option><option selected>16384</option><option>65536</option></select></label>
     </span>
+    <label>GPIO rate page <select id="profile"><option value="ADC_1MHZ_GPIO_1MHZ">1 MS/s</option><option value="ADC_1MHZ_GPIO_2MHZ">Experimental 2 MS/s</option><option value="ADC_1MHZ_GPIO_4MHZ">Experimental 4 MS/s</option></select></label>
     <button id="connect">Connect</button><button id="disconnect">Disconnect</button>
     <p>Device <strong id="identity">—</strong></p>
     <label>Configuration <select id="config"></select></label>
@@ -28,6 +29,7 @@
   </figure>
   <dl><div><dt>Logical items</dt><dd id="items">—</dd></div>
     <div><dt>Requested GPIO / ADC pairs/s</dt><dd id="requested">—</dd></div>
+    <div><dt>Applied GPIO / ADC pairs/s</dt><dd id="applied">—</dd></div>
     <div><dt>Bulk IN bytes/s</dt><dd id="wire">—</dd></div>
     <div><dt>Decoded bytes/s</dt><dd id="decoded">—</dd></div>
     <div><dt>Measured items/s</dt><dd id="rate">—</dd></div>

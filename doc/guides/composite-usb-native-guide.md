@@ -50,3 +50,28 @@ python -m thingdone_daq.usb_example --hardware-serial 123456
 ```
 
 Windows driver binding, Linux device permissions, negotiated speed and physical throughput require checks on the target host. The fake backend models high-speed descriptors and asynchronous callbacks in software.
+
+## Experimental rate sweeps
+
+On a stopped v3 device, call `daq.get_capabilities(V3RateProfile.ADC_1MHZ_GPIO_2MHZ)` or request the 4 MHz page. Select settings from the returned page, then call `daq.configure(settings)`. The SDK checks the exact tuple, CONFIGURE echo and GET_SETTINGS readback. Calling `daq.configure()` restores the boot defaults. The browser monitor offers the same pages before Connect. Select the `experimental-rates` fixture to exercise them offline.
+
+An installed SDK can exercise the combined path and print the requested rates and applied timing.
+
+```bash
+thingdone-daq configure --simulate --simulator-version 3 --simulate-experimental-rates \
+  --streams both --gpio-sample-rate-hz 2000000 --json
+```
+
+From the experiment checkout, generate the cell list or execute one series with the matching build manifest and a new output directory.
+
+```bash
+python -m firmware.tools.composite_usb_rate_sweep --output rate-plan.json
+python -m firmware.tools.composite_usb_rate_sweep --series native-vendor-combined-gpio16-high-transition \
+  --build-manifest "$MANIFEST" --hardware-serial SIM-TEENSY40-V3 --simulate --output replay
+```
+
+Physical screens use the retained-job runner and the same collector. Supply `--inputs` with a JSON object keyed by `screen-1000000`, `screen-2000000`, `screen-4000000` and `recovery-1000000`. Each entry can name `context` and `reference` files relative to the inputs file. Use the Phase 06 pin map, instrument, board serial and stimulus identity. Bind each reference to its exact `v3_settings_hex` and `request_id` (`<output-directory-name>-<series>-<step-key>`).
+
+Record independent cadence in `gpio_measured_hz` and, for combined runs, `adc_measured_hz`. For high-transition runs include `gpio_transition_hz`. Supply independently observed repeating words aligned with START in `periodic_words_from_sample_zero.gpio` and, for combined runs, `.adc`. Each list holds 1–4096 words. An ADC word carries ADC0 in bits 0–11 and ADC1 in bits 16–27. Without an aligned reference, omit the pattern and retain the unverified result.
+
+Each screen retains its request, raw counters and normalized result. The sweep records the first failed or unverified step and the outcome of a fresh 1 MS/s control. The unpaced capacity series uses the diagnostic image and validates PRBS payloads independently of acquisition.

@@ -80,10 +80,10 @@ export class Acquisition {
     this.worker.postMessage({type: 'completion', id: data.id, bytes}, bytes ? [bytes.buffer] : []);
   }
 
-  async identify() { Object.assign(this, await this.call('identify', this.depth)); }
-  start(index, display, measureTransitions = false) {
+  async identify(rateProfile) { Object.assign(this, await this.call('identify', this.depth, rateProfile)); }
+  async start(index, display, measureTransitions = false, referencePatterns) {
     this.measurement = {started: performance.now(), wireBytes: 0n, peakReads: this.reads, lengths: Array(33 - Math.clz32(this.transferBytes)).fill(0)};
-    return this.call('start', index, display, measureTransitions);
+    this.appliedTiming = await this.call('start', index, display, measureTransitions, referencePatterns);
   }
   async status() {
     const sent = performance.now();

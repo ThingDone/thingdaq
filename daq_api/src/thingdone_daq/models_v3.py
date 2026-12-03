@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass, fields
+from functools import lru_cache
 
 from ._generated import protocol_v3_constants as c
 from ._incremental import BytesLike
@@ -200,6 +201,15 @@ class V3Rate:
     adc_pair_period_ticks: int
     gpio_sample_period_ticks: int
     adc1_phase_ticks: int
+
+    @classmethod
+    @lru_cache(maxsize=len(c.RateProfile))
+    def for_profile(cls, profile: c.RateProfile) -> V3Rate:
+        for raw in (*c.RATE_PROFILES, *c.EXPERIMENTAL_RATE_PROFILES):
+            rate = cls.from_bytes(raw)
+            if rate.rate_profile == profile:
+                return rate
+        raise ValueError("unknown v3 rate profile")
 
     def to_bytes(self) -> bytes:
         data = _pack(

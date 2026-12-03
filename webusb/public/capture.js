@@ -75,7 +75,7 @@ export class Capture {
     this.interrupted = interrupted;
   }
 
-  async identify() {
+  async identify(rateProfile = v.RateProfile.ADC_1MHZ_GPIO_1MHZ) {
     this.read().catch(this.interrupted);
     const {fields: info} = await this.request(v.CommandKind.INFO);
     requireWire(info.protocol_version === v.version && info.board_id === v.BoardId.TEENSY_40 &&
@@ -86,8 +86,10 @@ export class Capture {
       ...record('cpu_profile_info', info.clocks)};
     this.identity = [info.simulated ? 'Simulated Teensy 4.0' : 'Teensy 4.0', info.hardware_serial,
       info.firmware_version, info.build_id].join(' · ');
-    this.capabilities = (await this.request(v.CommandKind.GET_CAPABILITIES)).fields;
-    this.settings = advertised(this.capabilities);
+    const selector = rateProfile === v.RateProfile.ADC_1MHZ_GPIO_1MHZ ? undefined : Uint8Array.of(rateProfile);
+    this.capabilities = (await this.request(v.CommandKind.GET_CAPABILITIES, selector)).fields;
+    this.settings = advertised(this.capabilities, rateProfile);
+    this.timing = record('rate_profile_info', this.capabilities.rate_profiles);
     this.configurations = this.settings.map(settingsLabel);
   }
 
@@ -142,15 +144,18 @@ export class Capture {
     p.resolve(frame);
   }
 
-  async start(index, display, measureTransitions = false) {
+  async start(index, display, measureTransitions = false, referencePatterns = {}) {
     const s = this.settings[index];
     requireWire(!this.run && s, 'Select an advertised configuration');
     const configured = await this.request(v.CommandKind.CONFIGURE, s.raw);
     checkEcho(configured.fields, s);
+    const readback = await this.request(v.CommandKind.GET_SETTINGS);
+    checkEcho(readback.fields, s);
+    this.parser.gpioPeriod = this.timing.gpio_sample_period_ticks;
     await this.request(v.CommandKind.START, undefined, frame => {
       checkEcho(frame.fields, s);
       this.run = {id: frame.header.run_id, settings: s, streams: new Map(), waveform: display ? new Waveform() : null,
-        measureTransitions, transitionPairs: 0n, changedPairs: 0n, adjacentPairs: 0n, adjacentChanges: 0n, decodedBytes: 0n, missing: 0n, sequenceErrors: 0n, received: 0n};
+        referencePatterns, checked: {adc: 0n, gpio: 0n}, mismatches: {adc: 0n, gpio: 0n}, measureTransitions, transitionPairs: 0n, changedPairs: 0n, adjacentPairs: 0n, adjacentChanges: 0n, decodedBytes: 0n, missing: 0n, sequenceErrors: 0n, received: 0n};
       this.lastData = performance.now();
       this.watchdog = setInterval(() => {
         if (performance.now() - this.lastData >= 2500) {
@@ -159,6 +164,11 @@ export class Capture {
         }
       }, 250);
     });
+    const applied = record('settings', readback.fields.settings);
+    return {gpio_sample_rate_hz: applied.stream_mask & v.StreamMask.GPIO ? applied.gpio_sample_rate_hz : 0,
+      adc_pair_rate_hz: applied.stream_mask & v.StreamMask.ADC ? applied.adc_pair_rate_hz : 0,
+      v3_settings_hex: hex(readback.fields.settings), timestamp_hz: this.board.timestamp_hz,
+      gpio_sample_period_ticks: this.parser.gpioPeriod, adc_pair_period_ticks: this.timing.adc_pair_period_ticks};
   }
 
   sample({header: h, data}) {
@@ -179,6 +189,19 @@ export class Capture {
       requireWire(s.gpio_width_bits === width * 8 && (encoding === v.Encoding.RAW || s.gpio_policy === v.GpioPolicy.RLE_AUTO),
         'Unsupported GPIO encoding or width for settings');
     }
+    const stream = adc ? 'adc' : 'gpio';
+    const pattern = run.referencePatterns[stream];
+    if (pattern) {
+      let pos = Number(firstIndex % BigInt(pattern.length));
+      let wrong = 0;
+      for (let i = 0; i < h.item_count; i++) {
+        const word = adc ? samples[2 * i] + samples[2 * i + 1] * 65536 : samples[i];
+        if (word !== pattern[pos]) wrong++;
+        pos = (pos + 1) % pattern.length;
+      }
+      run.checked[stream] += BigInt(h.item_count);
+      run.mismatches[stream] += BigInt(wrong);
+    }
     const prior = run.streams.get(h.kind);
     const next = prior?.index ?? 0n;
     requireWire(firstIndex >= next, 'Overlapping or reordered samples');
@@ -187,7 +210,7 @@ export class Capture {
         gap || Boolean(h.flags & v.FrameFlag.EPOCH_START) !== !prior) run.sequenceErrors++;
     run.missing += gap;
     run.streams.set(h.kind, {sequence: (h.sequence + 1) >>> 0, index: firstIndex + BigInt(h.item_count),
-      endTick: h.first_sample_ticks + BigInt(h.item_count * (adc ? v.timing.adc_pair_period_ticks : v.timing.gpio_sample_period_ticks)),
+      endTick: h.first_sample_ticks + BigInt(h.item_count * (adc ? this.timing.adc_pair_period_ticks : this.parser.gpioPeriod)),
       items: (prior?.items ?? 0n) + BigInt(h.item_count)});
     run.received += BigInt(h.item_count);
     run.decodedBytes += BigInt(h.item_count * width);
@@ -218,7 +241,7 @@ export class Capture {
       const stream = run.streams.get(kind);
       streams[name] = {items: stream?.items ?? 0n, index: stream?.index ?? null, tick: stream?.endTick ?? null};
     }
-    return {streams, adjacentPairs: run.adjacentPairs, adjacentChanges: run.adjacentChanges, transitionPairs: run.transitionPairs, changedPairs: run.changedPairs, items: run.received, loss: run.missing, sequences: run.sequenceErrors,
+    return {streams, checked: run.checked, mismatches: run.mismatches, adjacentPairs: run.adjacentPairs, adjacentChanges: run.adjacentChanges, transitionPairs: run.transitionPairs, changedPairs: run.changedPairs, items: run.received, loss: run.missing, sequences: run.sequenceErrors,
       queue: this.transport.queue, decodedBytes: run.decodedBytes, waveformHighWater: run.waveform?.count ?? 0,
       checksumErrors: this.parser.checksumErrors, errors: this.parser.errors, warning: this.warning, words: run.waveform?.snapshot()};
   }

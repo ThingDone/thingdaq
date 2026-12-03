@@ -420,3 +420,49 @@ def test_strict_health_rejects_available_v3_diagnostics(counter):
         assert faults.first_fault.value == 7
         with pytest.raises(UnexpectedStreamValidationError, match=counter):
             daq.validate_stream_health(status)
+
+
+@pytest.mark.parametrize(
+    "profile", [c.RateProfile.ADC_1MHZ_GPIO_2MHZ, c.RateProfile.ADC_1MHZ_GPIO_4MHZ]
+)
+def test_explicit_rate_page_acquisition_and_return_to_control(profile):
+    with ThingDAQ.simulated(
+        protocol_version=3, experimental_rates=True, strict=True
+    ) as daq:
+        boot = daq.get_capabilities()
+        page = daq.get_capabilities(profile)
+        (rate,) = page.rate_profiles
+        assert len(page.configurations) == 32
+        assert daq.configuration == boot.defaults
+        settings = page.select_settings(
+            adc=True, gpio=True, aux_bank_mode=c.AuxBankMode.INPUT
+        )
+        assert daq.configure(settings).settings == settings
+        assert (
+            daq.get_settings().settings.gpio_sample_rate_hz == rate.gpio_sample_rate_hz
+        )
+        daq.start()
+        previous = {}
+        for block in daq.blocks(6):
+            period = (
+                rate.adc_pair_period_ticks
+                if isinstance(block, ADCBlock)
+                else rate.gpio_sample_period_ticks
+            )
+            assert block.first_sample_ticks == previous.get(type(block), 0)
+            assert (
+                block.end_tick_exclusive
+                == block.first_sample_ticks + period * block.item_count
+            )
+            previous[type(block)] = block.end_tick_exclusive
+        assert len(previous) == 2
+        assert (
+            abs(previous[ADCBlock] - previous[GPIOBlock])
+            <= c.MAX_ADC_PAIRS * rate.adc_pair_period_ticks
+        )
+        assert daq.stop() == c.DeviceState.STOPPED
+        assert daq.configure().settings == boot.defaults
+    with ThingDAQ.simulated(protocol_version=3) as release:
+        with pytest.raises(DeviceCommandError):
+            release.get_capabilities(profile)
+        assert release.get_settings().settings == boot.defaults

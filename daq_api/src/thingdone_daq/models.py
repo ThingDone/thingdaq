@@ -172,7 +172,7 @@ RateProfile: TypeAlias = v2_constants.RateProfile
 class RateProfileTiming:
     """One generated exact-rate schedule shared by host and simulator."""
 
-    profile: RateProfile
+    profile: RateProfile | v3_constants.RateProfile
     adc_pair_rate_hz: int
     gpio_sample_rate_hz: int
     adc_pair_period_ticks: int
@@ -198,6 +198,23 @@ class RateProfileTiming:
     def from_profile(cls, profile: RateProfile | int) -> RateProfileTiming:
         if isinstance(profile, bool):
             raise TypeError("rate profile must be a generated RateProfile")
+        if profile is v3_constants.RateProfile.ADC_1MHZ_GPIO_2MHZ:
+            from .models_v3 import V3Rate
+
+            rate = V3Rate.for_profile(profile)
+            master = v2_constants.PIT_CLOCK_HZ // rate.gpio_sample_rate_hz
+            chain = rate.gpio_sample_rate_hz // rate.adc_pair_rate_hz
+            # Both schedules use the same ADC clock, phase and frame capacity.
+            return dataclass_replace(
+                cls.from_profile(RateProfile.ADC_1MHZ_GPIO_1MHZ),
+                profile=profile,
+                gpio_sample_rate_hz=rate.gpio_sample_rate_hz,
+                gpio_sample_period_ticks=rate.gpio_sample_period_ticks,
+                gpio_master_pit_divider=master,
+                gpio_master_pit_load=master - 1,
+                adc_pair_pit_divider=chain,
+                adc_pair_pit_load=chain - 1,
+            )
         try:
             selected = RateProfile(profile)
         except (TypeError, ValueError) as exc:
@@ -211,13 +228,20 @@ class RateProfileTiming:
         cls,
         adc_pair_rate_hz: int,
         gpio_sample_rate_hz: int,
+        *,
+        include_v3: bool = False,
     ) -> RateProfileTiming:
         if any(
             not isinstance(value, int) or isinstance(value, bool) or value <= 0
             for value in (adc_pair_rate_hz, gpio_sample_rate_hz)
         ):
             raise ValueError("ADC and GPIO rates must be positive integers")
-        for profile in RateProfile:
+        profiles = (
+            (*RateProfile, v3_constants.RateProfile.ADC_1MHZ_GPIO_2MHZ)
+            if include_v3
+            else tuple(RateProfile)
+        )
+        for profile in profiles:
             timing = cls.from_profile(profile)
             if (
                 timing.adc_pair_rate_hz == adc_pair_rate_hz
@@ -367,6 +391,7 @@ class AdcTriggerMetadata:
             timing = RateProfileTiming.from_rates(
                 self.pair_rate_hz,
                 self.gpio_master_rate_hz,
+                include_v3=True,
             ).at_cpu_clock(self.dwt_clock_hz)
         except ValueError as exc:
             raise ValueError(
@@ -1021,7 +1046,7 @@ class AdcBlockMetadata:
     @classmethod
     @lru_cache(maxsize=32, typed=True)
     def for_rate_profile(
-        cls, profile: RateProfile, source: constants.Source
+        cls, profile: RateProfile | v3_constants.RateProfile, source: constants.Source
     ) -> AdcBlockMetadata:
         """Reuse immutable default metadata for decoded frames, not live evidence."""
         timing = RateProfileTiming.from_profile(profile)
@@ -1448,7 +1473,9 @@ class DAQConfiguration:
     )
     data_frame_bytes: int = constants.DATA_FRAME_BYTES
     aux_bank_mode: AuxBankMode = v2_constants.DEFAULT_AUX_BANK_MODE
-    rate_profile: RateProfile = v2_constants.DEFAULT_RATE_PROFILE
+    rate_profile: RateProfile | v3_constants.RateProfile = (
+        v2_constants.DEFAULT_RATE_PROFILE
+    )
 
     def __post_init__(self) -> None:
         if any(
@@ -1467,7 +1494,11 @@ class DAQConfiguration:
             source = constants.Source(self.source)
             checksum = constants.ChecksumAlgorithm(self.data_checksum_algorithm)
             aux_bank_mode = AuxBankMode(self.aux_bank_mode)
-            rate_profile = RateProfile(self.rate_profile)
+            rate_profile = (
+                self.rate_profile
+                if self.rate_profile is v3_constants.RateProfile.ADC_1MHZ_GPIO_2MHZ
+                else RateProfile(self.rate_profile)
+            )
         except (TypeError, ValueError) as exc:
             raise ValueError("configuration contains an unknown enum value") from exc
         object.__setattr__(self, "stream_mask", stream_mask)
@@ -1599,6 +1630,8 @@ class DAQConfiguration:
     def to_payload(self, *, protocol_version: int | None = None) -> bytes:
         """Encode the v1 or explicitly selected extended configuration body."""
 
+        if self.rate_profile is v3_constants.RateProfile.ADC_1MHZ_GPIO_2MHZ:
+            raise ValueError("experimental rate requires v3 CONFIGURE")
         selected_version = (
             self.protocol_version if protocol_version is None else protocol_version
         )
@@ -1649,10 +1682,11 @@ class DAQConfiguration:
             ) = _CONFIGURATION_V2.unpack(payload_bytes)
             try:
                 aux_bank_mode = AuxBankMode(raw_aux_bank_mode)
-                rate_profile = RateProfileTiming.from_rates(
-                    adc_pair_rate_hz,
-                    gpio_sample_rate_hz,
-                ).profile
+                rate_profile = RateProfile(
+                    RateProfileTiming.from_rates(
+                        adc_pair_rate_hz, gpio_sample_rate_hz
+                    ).profile
+                )
             except (TypeError, ValueError) as exc:
                 raise FrameValidationError(str(exc)) from exc
         else:
@@ -6024,12 +6058,22 @@ class AdcChannelView(Sequence[int]):
         return struct.unpack_from("<H", self._block.payload, offset)[0]
 
 
+def _block_rate_profile(
+    version: int, profile: int
+) -> RateProfile | v3_constants.RateProfile:
+    if version == v3_constants.PROTOCOL_VERSION:
+        rate = v3_constants.RateProfile(profile)
+        if rate is v3_constants.RateProfile.ADC_1MHZ_GPIO_2MHZ:
+            return rate
+    return RateProfile(profile)
+
+
 def _validate_v3_block_payload(
     payload: bytes,
     encoded_payload: bytes | None,
     kind: v3_constants.FrameKind,
     item_bytes: int,
-    profile: RateProfile,
+    profile: RateProfile | v3_constants.RateProfile,
     first_sample_ticks: int,
     checksum_algorithm: constants.ChecksumAlgorithm,
 ) -> None:
@@ -6038,8 +6082,14 @@ def _validate_v3_block_payload(
     if checksum_algorithm != constants.ChecksumAlgorithm.ADLER32:
         raise ValueError("protocol-v3 blocks require Adler-32")
 
-    if profile != RateProfile(v3_constants.RateProfile.ADC_1MHZ_GPIO_1MHZ):
-        raise ValueError("protocol-v3 blocks require the 1 MHz rate profile")
+    from .models_v3 import V3Rate
+
+    rate = V3Rate.for_profile(v3_constants.RateProfile(profile))
+    period = (
+        rate.adc_pair_period_ticks
+        if kind == v3_constants.FrameKind.ADC_DATA
+        else rate.gpio_sample_period_ticks
+    )
     if not isinstance(encoded_payload, bytes):
         raise TypeError("protocol-v3 blocks require immutable encoded_payload bytes")
     if (
@@ -6048,9 +6098,8 @@ def _validate_v3_block_payload(
     ):
         raise ValueError("protocol-v3 decoded sample length is invalid")
     count = len(payload) // item_bytes
-    if first_sample_ticks % v3_constants.ADC_PAIR_PERIOD_TICKS or (
-        first_sample_ticks + count * v3_constants.ADC_PAIR_PERIOD_TICKS
-        > constants.UINT64_MAX
+    if first_sample_ticks % period or (
+        first_sample_ticks + count * period > constants.UINT64_MAX
     ):
         raise ValueError("protocol-v3 block timestamp is unaligned or would wrap")
     decoded = decode_data_payload(kind, encoded_payload, count)
@@ -6072,7 +6121,9 @@ class ADCBlock:
     )
     metadata: AdcBlockMetadata = dataclass_field(default_factory=AdcBlockMetadata)
     aux_bank_mode: AuxBankMode = AuxBankMode.DISABLED
-    rate_profile: RateProfile = v2_constants.DEFAULT_RATE_PROFILE
+    rate_profile: RateProfile | v3_constants.RateProfile = (
+        v2_constants.DEFAULT_RATE_PROFILE
+    )
     protocol_version: int = constants.PROTOCOL_VERSION
     gap: StreamGap | None = None
     encoded_payload: bytes | None = None
@@ -6106,7 +6157,7 @@ class ADCBlock:
             raise TypeError("ADC block mode/rate metadata is invalid")
         try:
             mode = AuxBankMode(self.aux_bank_mode)
-            profile = RateProfile(self.rate_profile)
+            profile = _block_rate_profile(self.protocol_version, self.rate_profile)
         except (TypeError, ValueError) as exc:
             raise ValueError("ADC block mode/rate metadata is invalid") from exc
         if self.protocol_version not in {
@@ -6543,7 +6594,9 @@ class GPIOBlock:
         constants.DEFAULT_CHECKSUM_ALGORITHM
     )
     aux_bank_mode: AuxBankMode = AuxBankMode.DISABLED
-    rate_profile: RateProfile = v2_constants.DEFAULT_RATE_PROFILE
+    rate_profile: RateProfile | v3_constants.RateProfile = (
+        v2_constants.DEFAULT_RATE_PROFILE
+    )
     protocol_version: int = constants.PROTOCOL_VERSION
     encoded_payload: bytes | None = None
 
@@ -6576,7 +6629,7 @@ class GPIOBlock:
             raise TypeError("GPIO block mode/rate metadata is invalid")
         try:
             mode = AuxBankMode(self.aux_bank_mode)
-            profile = RateProfile(self.rate_profile)
+            profile = _block_rate_profile(self.protocol_version, self.rate_profile)
         except (TypeError, ValueError) as exc:
             raise ValueError("GPIO block mode/rate metadata is invalid") from exc
         if self.protocol_version not in {

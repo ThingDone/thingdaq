@@ -3,7 +3,9 @@ import { FrameParser, hex, record, requireWire, sealFrame, writeFields } from '.
 
 import { QUERY, OPEN, KEEPALIVE, CLOSE } from './usb.js';
 
-export const scenarios = ['healthy', 'full-speed', 'malformed', 'slow-consumer', 'lease-loss', 'disconnect'];
+const unhex = raw => Uint8Array.from(raw.match(/../g), pair => parseInt(pair, 16));
+
+export const scenarios = ['healthy', 'experimental-rates', 'full-speed', 'malformed', 'slow-consumer', 'lease-loss', 'disconnect'];
 // A WebUSB peer backed by the Python generator's frozen frame bytes. Only
 // request IDs, run counters, capability selection and checksums change in replay.
 export class SimulatedUSB extends EventTarget {
@@ -47,15 +49,42 @@ class FixtureDevice {
     this.fixtures = new Map(Object.entries(manifest).map(([file, bytes]) => [file,
       Uint8Array.from(bytes.match(/../g), pair => parseInt(pair, 16))]));
     const caps = this.fixtures.get('get_capabilities-response.bin').subarray(v.layouts.header.size);
-    if (settingsHex) requireWire(v.SELECTABLE_CONFIGURATIONS.includes(settingsHex), 'Unknown fixture configuration');
-    this.settings = settingsHex ? Uint8Array.from(settingsHex.match(/../g), b => parseInt(b, 16)) :
-      record('capabilities_response', caps).defaults;
-    const s = record('settings', this.settings);
+    this.bootSettings = record('capabilities_response', caps).defaults;
+    this.settingsHex = settingsHex;
+    this.experimental = scenario === 'experimental-rates' || v.EXPERIMENTAL_CONFIGURATIONS.includes(settingsHex);
+    if (settingsHex) requireWire([...v.SELECTABLE_CONFIGURATIONS, ...v.EXPERIMENTAL_CONFIGURATIONS].includes(settingsHex),
+      'Unknown fixture configuration');
+    this.applySettings(this.bootSettings);
+  }
+
+  page(profile) {
+    if (profile === v.RateProfile.ADC_1MHZ_GPIO_1MHZ) {
+      return [v.SELECTABLE_CONFIGURATIONS.includes(this.settingsHex) ? this.settingsHex : hex(this.bootSettings)];
+    }
+    if (!this.experimental) return [];
+    return v.EXPERIMENTAL_CONFIGURATIONS.filter(raw =>
+      (!this.settingsHex || raw === this.settingsHex) && record('settings', unhex(raw)).rate_profile === profile);
+  }
+
+  applySettings(bytes) {
+    this.settings = bytes;
+    const s = record('settings', bytes);
+    this.gpioPeriod = v.timing.timestamp_hz / s.gpio_sample_rate_hz;
+    this.synthetic = s.source === v.Source.SYNTHETIC;
     this.streamFiles = [];
     if (s.stream_mask & v.StreamMask.GPIO) this.streamFiles.push(['gpio',
-      'gpio' + s.gpio_width_bits + (s.gpio_policy === v.GpioPolicy.RAW || !settingsHex ? '-raw.bin' : '-rle.bin')]);
+      'gpio' + s.gpio_width_bits + (s.gpio_policy === v.GpioPolicy.RAW || (!this.settingsHex && !this.experimental) ? '-raw.bin' : '-rle.bin')]);
     if (s.stream_mask & v.StreamMask.ADC) this.streamFiles.push(['adc',
       s.adc_policy === v.AdcPolicy.RAW ? 'adc-raw.bin' : 'adc-pack12.bin']);
+    const spans = this.streamFiles.map(([stream, file]) => record('header', this.fixtures.get(file)).item_count *
+      (stream === 'adc' ? v.timing.adc_pair_period_ticks : this.gpioPeriod));
+    // All golden frame spans are powers of two. A high-rate batch covers
+    // the same tick interval on both streams, including compressed frames.
+    const batchTicks = Math.max(...spans);
+    this.batchFrames = this.streamFiles.flatMap(([stream, file], i) => {
+      const frames = this.gpioPeriod === v.timing.gpio_sample_period_ticks ? 1 : batchTicks / spans[i];
+      return Array.from({length: frames}, (_, offset) => ({stream, file, frames, offset}));
+    });
   }
 
   async open() {
@@ -128,13 +157,14 @@ class FixtureDevice {
     for (let i = 0; i < count; i++) {
       const index = this.batch++;
       if (this.frames.length) { this.dropped++; this.gap = true; continue; }
-      for (const [, file] of this.streamFiles) {
+      for (const {file, frames, offset} of this.batchFrames) {
+        const sequence = index * frames + offset;
         const bytes = this.fixtures.get(file).slice();
         const h = record('header', bytes);
-        const ticks = h.kind === v.FrameKind.ADC_DATA ? v.timing.adc_pair_period_ticks : v.timing.gpio_sample_period_ticks;
-        writeFields(bytes, 'header', 0, {sequence: index >>> 0, run_id: this.generation,
-          flags: index === 0 ? v.FrameFlag.EPOCH_START : this.gap ? v.FrameFlag.GAP_BEFORE : 0,
-          first_sample_ticks: BigInt(index) * BigInt(h.item_count) * BigInt(ticks)});
+        const ticks = h.kind === v.FrameKind.ADC_DATA ? v.timing.adc_pair_period_ticks : this.gpioPeriod;
+        writeFields(bytes, 'header', 0, {sequence: sequence >>> 0, run_id: this.generation,
+          flags: (this.synthetic ? v.FrameFlag.SYNTHETIC : 0) | (sequence === 0 ? v.FrameFlag.EPOCH_START : this.gap && !offset ? v.FrameFlag.GAP_BEFORE : 0),
+          first_sample_ticks: BigInt(sequence) * BigInt(h.item_count) * BigInt(ticks)});
         sealFrame(bytes);
         if (this.scenario === 'malformed' && index === 1 && file === 'gpio8-raw.bin') bytes[bytes.length - 1] ^= 1;
         this.frames.push(bytes);
@@ -158,18 +188,32 @@ class FixtureDevice {
     const name = Object.keys(v.CommandKind).find(key => v.CommandKind[key] === kind);
     const template = this.fixtures.get(name.toLowerCase() + '-response.bin');
     requireWire(template, 'Unsupported fixture command ' + name);
-    const reply = template.slice();
+    let reply = template.slice();
     let fields = {}, run_id = 0;
     switch (kind) {
       case v.CommandKind.GET_CAPABILITIES: {
-        requireWire(!request.header.payload_length, 'Fixture supports only the default capability page');
+        const profile = request.fields.rate_profile ?? v.RateProfile.ADC_1MHZ_GPIO_1MHZ;
+        const tuples = this.page(profile);
+        if (!tuples.length) {
+          reply = this.fixtures.get('get_capabilities-error.bin').slice();
+          fields = {error_code: v.ErrorCode.UNSUPPORTED_CONFIGURATION};
+          break;
+        }
         const table = new Uint8Array(v.layouts.capabilities_response.fields.configurations[2]);
-        table.set(this.settings);
-        fields = {defaults: this.settings, configuration_count: 1, configurations: table};
+        tuples.forEach((raw, i) => table.set(unhex(raw), i * v.layouts.settings.size));
+        const rate = [...v.RATE_PROFILES, ...v.EXPERIMENTAL_RATE_PROFILES].map(unhex)
+          .find(raw => record('rate_profile_info', raw).rate_profile === profile);
+        fields = {defaults: unhex(tuples[0]), configuration_count: tuples.length, configurations: table, rate_profiles: rate};
         break;
       }
-      case v.CommandKind.CONFIGURE:
-        requireWire(hex(bytes.subarray(v.layouts.header.size, -4)) === hex(this.settings), 'Unsupported fixture settings');
+      case v.CommandKind.CONFIGURE: {
+        const settings = request.fields.settings;
+        requireWire(this.page(record('settings', settings).rate_profile).includes(hex(settings)), 'Unsupported fixture settings');
+        this.applySettings(settings);
+        fields = {settings: this.settings};
+        break;
+      }
+      case v.CommandKind.GET_SETTINGS:
         fields = {settings: this.settings};
         break;
       case v.CommandKind.START:
@@ -187,17 +231,18 @@ class FixtureDevice {
         run_id = this.batch ? this.generation : 0;
         fields = {run_id, state: this.started ? v.DeviceState.RUNNING : v.DeviceState.STOPPED};
         for (const stream of ['gpio', 'adc']) {
-          const file = this.streamFiles.find(([name]) => name === stream)?.[1];
-          const items = file ? BigInt(record('header', this.fixtures.get(file)).item_count) : 0n;
-          fields[stream + '_frames_produced'] = file ? BigInt(this.batch) : 0n;
-          fields[stream + '_items_produced'] = BigInt(this.batch) * items;
-          fields[stream + '_frames_dropped'] = file ? BigInt(this.dropped) : 0n;
-          fields[stream + '_items_dropped'] = BigInt(this.dropped) * items;
+          const first = this.batchFrames.find(f => f.stream === stream);
+          const frames = BigInt(first?.frames ?? 0);
+          const items = first ? BigInt(record('header', this.fixtures.get(first.file)).item_count) : 0n;
+          fields[stream + '_frames_produced'] = BigInt(this.batch) * frames;
+          fields[stream + '_items_produced'] = BigInt(this.batch) * frames * items;
+          fields[stream + '_frames_dropped'] = BigInt(this.dropped) * frames;
+          fields[stream + '_items_dropped'] = BigInt(this.dropped) * frames * items;
         }
         break;
     }
     writeFields(reply, 'header', 0, {request_id, run_id});
-    writeFields(reply, v.frames[record('header', reply).kind].layout, v.layouts.header.size, fields);
+    writeFields(reply, record('header', reply).flags & v.FrameFlag.RESPONSE_ERROR ? 'response_prefix' : v.frames[record('header', reply).kind].layout, v.layouts.header.size, fields);
     this.frames.push(sealFrame(reply));
     this.deliver();
     if (kind === v.CommandKind.START) {

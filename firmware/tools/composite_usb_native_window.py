@@ -2,6 +2,7 @@
 
 import os
 import platform
+import struct
 import time
 from dataclasses import asdict
 from operator import ne
@@ -10,7 +11,7 @@ from thingdone_daq import ADCBlock, GPIOBlock, ThingDAQ, discovery, soak
 from thingdone_daq.client import BlockTimeoutError
 from thingdone_daq.identity import ExpectedDeviceIdentity
 from thingdone_daq.models import HostQueueLoss
-from thingdone_daq.models_v3 import V3Settings
+from thingdone_daq.models_v3 import V3Rate, V3Settings
 from thingdone_daq.simulator_v3 import SimulatedV3Device
 from thingdone_daq.synthetic import validate_synthetic_block
 from thingdone_daq.usb_bulk import UsbBulkTransport
@@ -59,7 +60,9 @@ def capture_native(req, raw):
         elif workload in RECOVERY:
             device = SimulatedV3Device()
         else:
-            device = SeededDevice(req["case"]["fixture_seed"])
+            device = SeededDevice(
+                req["case"]["fixture_seed"], experimental_rates="sweep" in req["case"]
+            )
         link = SimulatedBulkTransport(
             device,
             policy=BATCHED,
@@ -146,8 +149,29 @@ def capture_native(req, raw):
                 f"no observed {expected_speed} Mb/s path for this board"
             )
             return
+        if (
+            "sweep" in req["case"]
+            and settings.rate_profile != daq.capabilities.defaults.rate_profile
+        ):
+            daq.get_capabilities(settings.rate_profile).require_supported(settings)
         applied = daq.configure(settings)
         raw["applied_settings_hex"] = applied.settings.to_bytes().hex()
+        raw["applied_timing"] = {
+            **asdict(V3Rate.for_profile(applied.settings.rate_profile)),
+            "timestamp_hz": applied.clocks.timestamp_hz,
+        }
+        patterns = {}
+        for stream, words in req.get("reference_patterns", {}).items():
+            fmt = (
+                "I"
+                if stream == "adc"
+                else "B"
+                if settings.gpio_width_bits == 8
+                else "H"
+            )
+            patterns[stream] = struct.pack(f"<{len(words)}{fmt}", *words)
+        checked = {"gpio": 0, "adc": 0}
+        mismatches = checked.copy()
         if settings != applied.settings:
             raise ValueError("CONFIGURE echo differs from matrix")
         cursors = {s: {"index": None, "tick": None} for s in ("gpio", "adc")}
@@ -178,6 +202,8 @@ def capture_native(req, raw):
             reader = daq.reader_counters
             return {
                 "time_ns": time.monotonic_ns(),
+                "checked": checked.copy(),
+                "mismatches": mismatches.copy(),
                 "cpu_ns": time.process_time_ns(),
                 "rss_bytes": soak._current_rss_bytes(),
                 "load": host_load(),
@@ -228,6 +254,24 @@ def capture_native(req, raw):
                     continue
                 if isinstance(item, (GPIOBlock, ADCBlock)):
                     adc = isinstance(item, ADCBlock)
+                    stream = "adc" if adc else "gpio"
+                    if stream in patterns:
+                        pattern = patterns[stream]
+                        index = (
+                            item.first_pair_index if adc else item.first_sample_index
+                        )
+                        width = len(item.payload) // item.item_count
+                        start = (index * width) % len(pattern)
+                        end = start + len(item.payload)
+                        expected = (
+                            pattern * ((end + len(pattern) - 1) // len(pattern))
+                        )[start:end]
+                        checked[stream] += item.item_count
+                        if item.payload != expected:
+                            mismatches[stream] += sum(
+                                item.payload[i : i + width] != expected[i : i + width]
+                                for i in range(0, len(expected), width)
+                            )
                     if workload == "capacity":
                         source_cycles += check_capacity_block(item, simulated)
                         capacity_frames += 1
