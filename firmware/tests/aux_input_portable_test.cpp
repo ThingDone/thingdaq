@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -581,19 +582,19 @@ void testAuxiliaryPackerUsesDynamicPacketShapesAndCounters() {
 
 }  // namespace
 
-void testPublicLayoutCountsAndPairedStopTail() {
+void testPublicLayoutCountsAndPairedStopTail(thingdaq::settings::Record settings) {
   JoinFixture fixture{};
   constexpr std::uint32_t count = 2016U;
-  auto settings = thingdaq::settings::kBoardDefaults;
   settings[thingdaq::protocol_v3::kSettingsGpioPolicyOffset] = 0U;
   settings[thingdaq::protocol_v3::kSettingsAdcPolicyOffset] = 0U;
   settings[thingdaq::protocol_v3::kSettingsAuxBankModeOffset] = 1U;
   settings[thingdaq::protocol_v3::kSettingsGpioWidthBitsOffset] = 16U;
   const auto selected = layout::publicV3(settings);
+  const auto period = selected.layout.streams[1].item_period_ticks;
   expect(selected.ok() && selected.layout.streams[0].item_count == 1008U &&
          selected.layout.streams[1].item_count == count, "public production counts fit packet pages");
-  expect(!fixture.ring.prime(71U, 8U, 0U, 0U, 2025U).ok(), "oversized raw block is rejected");
-  const auto primed = fixture.ring.prime(71U, 8U, 0U, 0U, count);
+  expect(!fixture.ring.prime(71U, period, 0U, 0U, 2025U).ok(), "oversized raw block is rejected");
+  const auto primed = fixture.ring.prime(71U, period, 0U, 0U, count);
   expect(primed.ok(), "public DMA count primes existing storage");
   for (auto bank : {join::Bank::kPrimary, join::Bank::kAuxiliary}) {
     const auto done = fixture.ring.onMajorLoopComplete(bank, 71U, 0U,
@@ -609,14 +610,14 @@ void testPublicLayoutCountsAndPairedStopTail() {
   expect(fixture.ring.release(lease.handle) == join::OperationStatus::kOk, "exact lease releases");
   for (auto bank : {join::Bank::kPrimary, join::Bank::kAuxiliary})
     expect(fixture.ring.onMajorLoopComplete(bank, 71U, 1U, primed.queued_destination,
-        count * 8U, count).ok(), "second block uses logical coverage");
+        count * period, count).ok(), "second block uses logical coverage");
   static packet::OwnedPacketBufferStorage storage{};
   packet::PacketBufferPipeline pipeline{storage};
   expect(pipeline.startRun(71U, protocol_v1::ChecksumAlgorithm::kAdler32,
       packet::kGpioStreamMask, selected.layout) == packet::OperationStatus::kOk, "public packet layout starts");
   packer::AuxiliaryBatchPacker gpio{fixture.ring};
   expect(gpio.startRun(71U, protocol_v1::ChecksumAlgorithm::kAdler32,
-      protocol_v2::RateProfile::kAdc1mhzGpio1mhz, pipeline) == packer::OperationStatus::kOk,
+      selected.layout.rate_profile, pipeline) == packer::OperationStatus::kOk,
       "public auxiliary packer accepts selected layout");
   const auto packed = gpio.service(pipeline, 1U);
   expect(!packed.source_error && !packed.pipeline_error && packed.frames_framed == 1U,
@@ -626,11 +627,22 @@ void testPublicLayoutCountsAndPairedStopTail() {
   expect(bytes.size == 4092U && protocol::validV3DataView(bytes), "RAW envelope uses actual wire length");
   std::uint64_t ticks = 0U;
   protocol::loadU64(bytes, 32U, ticks);
-  expect(ticks == count * 8U, "frame timestamp follows logical DMA count");
+  expect(ticks == count * period, "frame timestamp follows logical DMA count");
+  std::array<std::uint8_t, protocol_v1::kDataFrameBytes> copy{};
+  std::copy_n(bytes.data, bytes.size, copy.data());
+  const protocol::ByteView view{copy.data(), bytes.size};
+  const protocol::MutableByteView edit{copy.data(), bytes.size};
+  protocol::storeU64(edit, 32U, period);
+  expect(protocol::validV3DataView(view, period), "selected period admits aligned start");
+  expect(!protocol::validV3DataView(view, 3U), "unknown period rejected");
+  protocol::storeU64(edit, 32U, period + 1U);
+  expect(!protocol::validV3DataView(view, period), "fractional sample rejected");
+  protocol::storeU64(edit, 32U, std::numeric_limits<std::uint64_t>::max() - period + 1U);
+  expect(!protocol::validV3DataView(view, period), "coverage cannot overflow ticks");
   pipeline.releaseFrontFrame();
   const auto next = fixture.ring.reserveGeneration(71U, 2U);
   std::array<join::BankStopState, 2U> stop{};
-  for (auto &bank : stop) bank = {2U, next.destination, count * 16U, 7U};
+  for (auto &bank : stop) bank = {2U, next.destination, count * 2U * period, 7U};
   expect(fixture.ring.stop(stop).ok(), "public partial STOP tail accepted");
   fixture.ring.serviceDiscarded();
   const auto snapshot = fixture.ring.snapshot();
@@ -709,7 +721,17 @@ void testV2InfoPublishesActiveLayoutAndPriorities() {
 }
 
 int main() {
-  testPublicLayoutCountsAndPairedStopTail();
+  testPublicLayoutCountsAndPairedStopTail(thingdaq::settings::kBoardDefaults);
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  for (const auto &rate : thingdaq::protocol_v3::kExperimentalRateProfiles) {
+    for (const auto &row : thingdaq::protocol_v3::kExperimentalConfigurations) {
+      if (row[thingdaq::protocol_v3::kSettingsRateProfileOffset] == rate[0]) {
+        testPublicLayoutCountsAndPairedStopTail(thingdaq::settings::record(row));
+        break;
+      }
+    }
+  }
+#endif
   testV2InfoPublishesActiveLayoutAndPriorities();
   testV2ConfigureThroughIncrementalParser();
   testExactSchedulesAndTransactionalRollback();

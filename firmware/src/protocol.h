@@ -171,7 +171,7 @@ static_assert(protocol_v3::kCapabilitiesResponsePayloadSize +
 Result decodeFrame(ByteView input, DecodedFrame &frame);
 // O(1) envelope/prefix guard for immutable, already checksummed packet pages.
 // Does not decode samples or recompute the checksum on each USB short write.
-bool validV3DataView(ByteView bytes);
+bool validV3DataView(ByteView bytes, std::uint32_t selected_period = 0U);
 Result encodeFrameTo(FrameFields fields, ByteView payload,
                      MutableByteView output, std::size_t &written);
 

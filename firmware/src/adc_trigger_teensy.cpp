@@ -246,7 +246,22 @@ void captureCompletionStatusTransitions() {
 // before the first observation, producing a false zero phase difference.
 THINGDAQ_ADC_TRIGGER_TARGET_HOT_CODE
 bool armTimersAndObserve(bool completion_diagnostic) {
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  // RT1060 RM 53.4.1.1: LDVAL written while enabled takes effect on
+  // reload. Start PIT1 on the first GPIO edge, then divide subsequent edges.
+  const std::uint32_t reload = pairPit().LDVAL;
+  const bool prime_epoch = !completion_diagnostic && reload != 0U;
+  if (prime_epoch) pairPit().LDVAL = 0U;
+#endif
   pairPit().TCTRL = PIT_TCTRL_CHN | PIT_TCTRL_TEN;
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  if (prime_epoch) {
+    barrier();
+    pairPit().LDVAL = reload;
+    barrier();
+    if (pairPit().LDVAL != reload || pairPit().CVAL != 0U) return false;
+  }
+#endif
   masterPit().TCTRL = PIT_TCTRL_TEN;
   barrier();
   const bool armed =

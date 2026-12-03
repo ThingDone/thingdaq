@@ -19,6 +19,12 @@ enum class Mode : std::uint8_t {
   kUnpacedDiagnostic = 1U,
 };
 
+#ifdef THINGDAQ_CAPACITY_DIAGNOSTIC
+inline constexpr Mode kBuildMode = Mode::kUnpacedDiagnostic;
+#else
+inline constexpr Mode kBuildMode = Mode::kRealtime;
+#endif
+
 constexpr const char *modeName(Mode mode) {
   return mode == Mode::kRealtime ? "realtime" : "unpaced-diagnostic";
 }

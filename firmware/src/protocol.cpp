@@ -2545,6 +2545,28 @@ void saturatingIncrement(std::uint64_t &value) {
   }
 }
 
+// The transport sees no rate ID in a v3 data frame. The producer and queue
+// additionally bind this check to the exact period in their selected layout.
+bool validV3Time(bool adc, std::uint32_t selected_period, std::uint64_t ticks,
+                 std::uint32_t items) {
+  const auto fits = [&](std::uint32_t period) {
+    const auto span = static_cast<std::uint64_t>(items) * period;
+    return (selected_period == 0U || selected_period == period) &&
+           ticks % period == 0U &&
+           ticks <= std::numeric_limits<std::uint64_t>::max() - span;
+  };
+  if (adc) return fits(protocol_v3::kAdcPairPeriodTicks);
+  if (fits(protocol_v3::kGpioSamplePeriodTicks)) return true;
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  for (const auto &row : protocol_v3::kExperimentalRateProfiles) {
+    const auto period = board_profile::field<
+        protocol_v3::kRateProfileInfoGpioSamplePeriodTicksOffset, 2U>(row);
+    if (fits(period)) return true;
+  }
+#endif
+  return false;
+}
+
 bool dataFrameShapeMatchesContract(protocol_v1::FrameKind kind,
                                    const DataFrameShape &shape) {
   if (!isDataKind(kind) || shape.item_count == 0U ||
@@ -2560,7 +2582,7 @@ bool dataFrameShapeMatchesContract(protocol_v1::FrameKind kind,
   if (shape.protocol_version == protocol_v3::kProtocolVersion) {
     return payload + protocol_v3::kDataPrefixBytes == shape.payload_bytes &&
         total + protocol_v3::kDataPrefixBytes == shape.frame_bytes &&
-        shape.frame_bytes <= protocol_v1::kDataFrameBytes && shape.item_period_ticks == 8U &&
+        shape.frame_bytes <= protocol_v1::kDataFrameBytes &&
         (kind == protocol_v1::FrameKind::kAdcData ? shape.item_bytes == 4U
              : (shape.item_bytes == 1U || shape.item_bytes == 2U));
   }
@@ -3079,6 +3101,8 @@ Result encodeDataFrameInPlace(FrameFields fields, MutableByteView frame,
   header.item_count = fields.item_count;
   Result result = Result::success();
   if (shape.protocol_version == protocol_v3::kProtocolVersion) {
+    if (!validV3Time(fields.kind == protocol_v1::FrameKind::kAdcData, shape.item_period_ticks,
+                     fields.first_sample_ticks, fields.item_count)) return badPayload();
     const auto offset = protocol_v3::kHeaderSize;
     for (std::size_t i = 0; i < protocol_v3::kDataPrefixBytes; ++i) frame.data[offset + i] = 0U;
     frame.data[offset + protocol_v3::kDataPrefixItemBytesOffset] = static_cast<std::uint8_t>(shape.item_bytes);
@@ -3116,7 +3140,7 @@ Result encodeDataFrameInPlace(FrameFields fields, MutableByteView frame,
 }
 
 THINGDAQ_PROTOCOL_COLD_CODE(".flashmem.protocol.v3_data_shape")
-bool validV3DataView(ByteView b) {
+bool validV3DataView(ByteView b, std::uint32_t selected_period) {
   using namespace protocol_v3;
   if (!b.valid() || b.size < kMinFrameBytes + kDataPrefixBytes ||
       b.size > protocol_v1::kDataFrameBytes) return false;
@@ -3144,12 +3168,11 @@ bool validV3DataView(ByteView b) {
       b.data[kHeaderChecksumAlgorithmOffset] != 1U || (!adc && !gpio) ||
       (flags & ~std::uint16_t{15U}) != 0U || ((flags & 8U) != 0U && (flags & 2U) == 0U) ||
       total != b.size || payload != total - kMinFrameBytes || run == 0U || request != 0U ||
-      items == 0U || ticks % 8U != 0U ||
+      items == 0U || !validV3Time(adc, selected_period, ticks, items) ||
       (adc ? width != 4U : (width != 1U && width != 2U)) ||
       !zeroBytes(b, kHeaderSize + 2U, 2U) ||
       static_cast<std::uint64_t>(items) * width != decoded ||
-      decoded > protocol_v1::kDataFrameBytes - kMinFrameBytes - kDataPrefixBytes ||
-      ticks > std::numeric_limits<std::uint64_t>::max() - static_cast<std::uint64_t>(items) * 8U)
+      decoded > protocol_v1::kDataFrameBytes - kMinFrameBytes - kDataPrefixBytes)
     return false;
   const auto encoded = payload - kDataPrefixBytes;
   if (encoding == Encoding::kRaw) return records == 0U && encoded == decoded;

@@ -119,4 +119,13 @@ Build with `--profile composite --experimental-rates`. The ordinary empty v3 `GE
 
 PIT0 divides the 24 MHz crystal clock to trigger each GPIO sample. PIT1 divides GPIO triggers to produce 1 million ADC pairs/s. ADC1 follows ADC0 by 4 timestamp ticks (75 IPG cycles). A frame covers its logical item count times its stream period, including when compressed. ID 0 preserves the historical 1 MHz ADC / 4 MHz GPIO definition. Historical ID 1 specifies 500 kHz ADC and cannot represent the 2 MS/s experiment.
 
-At the capability-table checkpoint, CONFIGURE records the selected software settings. High-rate START returns UNSUPPORTED_CONFIGURATION pending capture-path integration. Register readback, physical cadence and GPIO values require separate acquisition evidence. [[runtime-clock-dependency-audit]]
+The gated START installs the selected master and divider before enabling GPIO. In combined mode PIT1 starts with a zero countdown, then loads the repeating divider so ADC pair zero coincides with GPIO sample zero. Each GPIO DMA block yields one v3 RAW frame. GPIO16 joins banks by generation and first tick. A missed GPIO descriptor interrupt lands on a terminal one-word scratch transfer and records a capture fault. Deliberately scheduled pressure-sink transfers retain their normal block length and drop counts.
+
+| GPIO rate and width | Samples/block | Descriptor deadline at 600 MHz (cycles) | Raw slack after two reserved blocks (ms) | Shared RAW packet pool, GPIO only / with ADC (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 2 MS/s GPIO8 | 4,032 | 1,209,600 | 4.032 | 403.2 / 134.4 |
+| 2 MS/s GPIO16 | 2,016 | 604,800 | 2.016 | 201.6 / 100.8 |
+| 4 MS/s GPIO8 | 4,032 | 604,800 | 2.016 | 201.6 / 100.8 |
+| 4 MS/s GPIO16 | 2,016 | 302,400 | 1.008 | 100.8 / 67.2 |
+
+Packet-pool durations use average frame arrivals, an empty 200-page pool, and incompressible input. Coincident completions fill pages in bursts. Combined acquisition adds a 1,008-pair ADC frame every 604,800 CPU cycles. At 4 MS/s GPIO16 with ADC, packing, checksums, USB, and interrupts together have an average of 201,600 cycles per arriving frame. Simultaneous bank completions share the same descriptor deadline. The build manifest records each layout’s linked ring geometry, bus demand, and CPU budgets. The linked image provides 32,864 bytes for RAM1 locals and stack, with 4,128 bytes free in RAM2. Both rates use the same interrupt handlers. GCC reports a 32-byte GPIO8 ISR entry frame, 8-byte GPIO16 ISR entry frames with an 88-byte shared completion helper, and an 8-byte ADC ISR entry frame. The independent diagnostic USB IRQ estimate uses 236 of its 256-byte budget. These static frames exclude deeper callees and runtime interrupt nesting. Physical worst-case execution time, ADC/GPIO phase, and sustainable rate require rig measurements. [[runtime-clock-dependency-audit]]

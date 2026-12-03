@@ -125,6 +125,9 @@ int main() {
     assert(schedule.gpio_sample_period_ticks == 8U / multiplier);
     assert(schedule.adc_pair_period_ticks == 8U && schedule.adc1_phase_ticks == 4U);
     assert(schedule.adc1_initial_delay == 75U && schedule.completion_expected_dwt_cycles == 300U);
+    // Internal key used by the scheduler, both GPIO adapters and rollback.
+    const auto target = td::variable_rate::derive(schedule.profile);
+    assert(target.ok() && target.schedule == schedule);
     const auto& gpio = result.layout.streams[1];
     const auto& adc = result.layout.streams[0];
     assert(gpio.coverage_ticks == gpio.item_count * (8U / multiplier));

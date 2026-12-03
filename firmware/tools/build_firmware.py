@@ -1155,6 +1155,90 @@ def auxiliary_input_resource_contract(
     }
 
 
+def experimental_capture_budgets(packet, gpio_raw, resources):
+    """Compute RAW deadlines and shared-pool retention for the linked image."""
+    pages = packet["total_frames"]
+    page_bytes = packet["total_bytes"] // pages
+    overhead = (
+        V3_CONTRACT["header"]["size"]
+        + V3_CONTRACT["trailer"]["size"]
+        + V3_CONTRACT["limits"]["data_prefix_bytes"]
+    )
+    payload = (
+        (page_bytes - overhead) // PACKET_BUFFER_ALIGNMENT * PACKET_BUFFER_ALIGNMENT
+    )
+    if payload != 4032:
+        raise BuildError(
+            "experimental DMA geometry requires 4032 decoded bytes per page"
+        )
+    layouts = V3_CONTRACT["data_layouts"]
+    depth = resources["raw_ring_depth_per_bank"]
+    rows = []
+    for rate in V3_CONTRACT["experimental_rate_pages"]["rate_profiles"]:
+        gpio_hz, adc_hz = rate["gpio_sample_rate_hz"], rate["adc_pair_rate_hz"]
+        for mode, width in (("DISABLED", 8), ("INPUT", 16)):
+            banks = gpio_raw["mode_views"][mode]
+            gpio_samples = payload // layouts[f"gpio{width}"]["item_bytes"]
+            adc_pairs = payload // layouts["adc"]["item_bytes"]
+            if any(
+                bank["RING"]["bytes"] < depth * gpio_samples * 4
+                for bank in banks.values()
+            ):
+                raise BuildError(
+                    "experimental GPIO DMA blocks exceed the linked raw ring"
+                )
+            if not (0 < gpio_samples <= 0x7FFF and depth > 2):
+                raise BuildError(
+                    "experimental GPIO TCD or two-block lookahead exceeds capacity"
+                )
+            for mask in V3_CONTRACT["experimental_rate_pages"]["stream_masks"]:
+                combined = bool(mask & 1)
+                # Each channel needs at least one peripheral read and memory write.
+                dma_beats = 2 * len(banks) * gpio_hz + (4 * adc_hz if combined else 0)
+                if dma_beats > BOARD_CLOCKS["ipg_clock_hz"]:
+                    raise BuildError("minimum DMA bus demand exceeds the IPG clock")
+                # Integer arithmetic through the last division. Count aggregate
+                # frame arrivals because both streams occupy the same pages.
+                arrivals = gpio_hz * adc_pairs + (
+                    adc_hz * gpio_samples if combined else 0
+                )
+                rows.append(
+                    {
+                        "rate_profile": rate["rate_profile"],
+                        "gpio_hz": gpio_hz,
+                        "gpio_width_bits": width,
+                        "stream_mask": mask,
+                        "gpio_raw_block_samples": gpio_samples,
+                        "ring_blocks_per_bank": depth,
+                        "raw_retention_us": depth * gpio_samples * 1_000_000 // gpio_hz,
+                        "raw_service_slack_us_after_lookahead": (depth - 2)
+                        * gpio_samples
+                        * 1_000_000
+                        // gpio_hz,
+                        "gpio_descriptor_deadline_cycles": DEFAULT_CPU_HZ
+                        * gpio_samples
+                        // gpio_hz,
+                        "shortest_service_interval_cycles": min(
+                            DEFAULT_CPU_HZ * gpio_samples // gpio_hz,
+                            DEFAULT_CPU_HZ * adc_pairs // adc_hz,
+                        )
+                        if combined
+                        else DEFAULT_CPU_HZ * gpio_samples // gpio_hz,
+                        "minimum_dma_bus_beats_per_second": dma_beats,
+                        "shared_cpu_cycles_per_raw_frame_average": DEFAULT_CPU_HZ
+                        * gpio_samples
+                        * adc_pairs
+                        // arrivals,
+                        "empty_packet_pool_capacity_us": pages
+                        * gpio_samples
+                        * adc_pairs
+                        * 1_000_000
+                        // arrivals,
+                    }
+                )
+    return {"layouts": rows, "physical_worst_case_execution_cycles": None}
+
+
 def packet_retention_usage(
     packet_buffers: Mapping[str, Any],
     contract: Mapping[str, Any] | None = None,
@@ -1987,6 +2071,19 @@ def build(
         if profile.capacity:
             manifest["usb_profile"]["capacity_source"] = "unpaced-xorshift32-v1"
         if profile.experimental_rates:
+            manifest["binary_inspection"]["experimental_capture_budgets"] = (
+                experimental_capture_budgets(
+                    packet_buffers, gpio_raw_dma_buffers, auxiliary_resources
+                )
+            )
+            manifest["binary_inspection"]["experimental_capture_budgets"][
+                "deadline_stop_tcd"
+            ] = dma_allocation_usage(
+                nm_result.stdout,
+                {"terminal": ("thingdaq::gpio_capture::deadline_stop_descriptor", 32)},
+                owner="high-rate GPIO deadline stop",
+                alignment=GPIO_RAW_DMA_BUFFER_ALIGNMENT,
+            )["allocations"]["terminal"]
             manifest["usb_profile"]["experimental_rate_pages"] = V3_CONTRACT[
                 "experimental_rate_pages"
             ]

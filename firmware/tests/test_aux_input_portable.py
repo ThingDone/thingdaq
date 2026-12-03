@@ -15,6 +15,12 @@ CPP_TEST = REPOSITORY_ROOT / "firmware/tests/aux_input_portable_test.cpp"
 
 class AuxiliaryInputPortableTests(unittest.TestCase):
     def test_scheduler_joiner_packer_and_dynamic_packet_layouts(self) -> None:
+        self.check_portable([])
+
+    def test_experimental_paired_dma_to_wire(self) -> None:
+        self.check_portable(["-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1"])
+
+    def check_portable(self, flags) -> None:
         compiler = shutil.which("g++")
         if compiler is None:
             self.skipTest("g++ is required for portable firmware tests")
@@ -24,6 +30,7 @@ class AuxiliaryInputPortableTests(unittest.TestCase):
             compile_result = subprocess.run(
                 [
                     compiler,
+                    *flags,
                     "-std=c++17",
                     "-O3",
                     "-flto",

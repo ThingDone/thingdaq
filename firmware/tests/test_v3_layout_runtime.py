@@ -11,12 +11,14 @@ from thingdone_daq.models_v3 import decode_v3_response
 from thingdone_daq.protocol_v3 import V3FrameParser
 
 
-@pytest.fixture(scope="module", params=[450, 600])
+@pytest.fixture(scope="module", params=[(450, False), (600, False), (600, True)])
 def runtime_binary(request, tmp_path_factory):
     output = tmp_path_factory.mktemp("v3-layout") / "runtime"
+    cpu, experimental = request.param
     flags = [
+        f"-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES={int(experimental)}",
         "-DTHINGDAQ_RELEASE_FIXED_1MHZ=1",
-        f"-DTHINGDAQ_EXPERIMENT_CPU_HZ={request.param}000000U",
+        f"-DTHINGDAQ_EXPERIMENT_CPU_HZ={cpu}000000U",
     ]
     compiled = subprocess.run(
         [
@@ -42,17 +44,24 @@ def runtime_binary(request, tmp_path_factory):
         text=True,
     )
     assert compiled.returncode == 0, compiled.stderr
-    return output, request.param
+    return output, cpu, experimental
 
 
 @pytest.mark.parametrize("width", [8, 16])
 @pytest.mark.parametrize("compressed", [False, True])
 def test_selected_layout_and_wire_accounting(runtime_binary, width, compressed):
-    binary, cpu = runtime_binary
+    binary, cpu, experimental = runtime_binary
     if compressed and cpu == 450:
         pytest.skip("450 MHz advertises RAW only")
+    for ratio in [2, 4] if experimental else [1]:
+        check_wire_accounting(binary, width, compressed, ratio)
+
+
+def check_wire_accounting(binary, width, compressed, ratio):
     result = subprocess.run(
-        [str(binary), str(width), str(int(compressed))], check=True, capture_output=True
+        [str(binary), str(width), str(int(compressed)), str(ratio)],
+        check=True,
+        capture_output=True,
     )
     parser = V3FrameParser()
     frames = []
@@ -77,10 +86,11 @@ def test_selected_layout_and_wire_accounting(runtime_binary, width, compressed):
             data = [
                 f for f in frames if f.header.kind == kind and f.header.run_id == run
             ]
-            assert len(data) == 4032 // count * multiplier
+            period = 8 // ratio if kind == 2 else 8
+            assert len(data) == 32256 // (count * period) * multiplier
             assert getattr(status, f"{name}_items_per_frame") == count
             assert getattr(status, f"{name}_max_frame_bytes") == 4092
-            assert getattr(status, f"{name}_retention_ticks") == 200 * count * 8
+            assert getattr(status, f"{name}_retention_ticks") == 200 * count * period
             assert getattr(status, f"{name}_wire_bytes_transmitted") == sum(
                 f.header.total_length for f in data
             )
@@ -97,7 +107,7 @@ def test_selected_layout_and_wire_accounting(runtime_binary, width, compressed):
             for sequence, frame in enumerate(data):
                 assert frame.header.sequence == sequence
                 assert frame.header.item_count == count
-                assert frame.header.first_sample_ticks == sequence * count * 8
+                assert frame.header.first_sample_ticks == sequence * count * period
                 assert frame.header.total_length == (
                     3084
                     if compressed and kind == 1

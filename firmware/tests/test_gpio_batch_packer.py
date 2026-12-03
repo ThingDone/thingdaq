@@ -20,11 +20,12 @@ PRODUCTION_SOURCES = (
 
 
 def _compile(
-    compiler: str, source: Path, output: Path
+    compiler: str, source: Path, output: Path, *flags: str
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
             compiler,
+            *flags,
             "-std=c++17",
             "-O3",
             "-flto",
@@ -57,13 +58,19 @@ def _compile(
 
 class GpioBatchPackerTests(unittest.TestCase):
     def test_mapping_framing_gaps_counters_and_diagnostic_boundary(self) -> None:
+        self.check_packer()
+
+    def test_high_rate_gpio8_blocks_and_stop_tails(self) -> None:
+        self.check_packer("-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1")
+
+    def check_packer(self, *flags: str) -> None:
         compiler = shutil.which("g++")
         if compiler is None:
             self.skipTest("g++ is required for portable firmware tests")
 
         with tempfile.TemporaryDirectory(prefix="thingdaq-gpio-packer-") as directory:
             executable = Path(directory) / "gpio-batch-packer-test"
-            compiled = _compile(compiler, CPP_TEST, executable)
+            compiled = _compile(compiler, CPP_TEST, executable, *flags)
             self.assertEqual(0, compiled.returncode, compiled.stdout + compiled.stderr)
             completed = subprocess.run(
                 [str(executable)], capture_output=True, check=False, text=True

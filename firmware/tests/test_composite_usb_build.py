@@ -336,3 +336,31 @@ def test_composite_diagnostic_memory_and_irq_gates(tmp_path):
         core.write_text(f"usb.c:10:6:{report}\n")
         with pytest.raises(base.BuildError, match=error):
             base.composite_diagnostic_budget(symbols, tmp_path)
+
+
+def test_experimental_raw_budgets_and_capacity_gates():
+    base = builder.base
+    packet = {"total_frames": 200, "total_bytes": 819200}
+    resources = base.auxiliary_input_resource_contract()
+    bank = {"RING": {"bytes": 32384}}
+    raw = {
+        "mode_views": {
+            "INPUT": {"PRIMARY": bank, "AUXILIARY": bank},
+            "DISABLED": {"PRIMARY": {"RING": {"bytes": 64768}}},
+        }
+    }
+    budgets = base.experimental_capture_budgets(packet, raw, resources)
+    rows = budgets["layouts"]
+    assert len(rows) == 8 and budgets["physical_worst_case_execution_cycles"] is None
+    fast = next(
+        r
+        for r in rows
+        if (r["gpio_hz"], r["gpio_width_bits"], r["stream_mask"]) == (4_000_000, 16, 3)
+    )
+    assert fast["gpio_descriptor_deadline_cycles"] == 302400
+    assert fast["raw_service_slack_us_after_lookahead"] == 1008
+    assert fast["shared_cpu_cycles_per_raw_frame_average"] == 201600
+    assert fast["empty_packet_pool_capacity_us"] == 67200
+    bank["RING"]["bytes"] = 4 * 2016 * 4 - 1
+    with pytest.raises(base.BuildError, match="linked raw ring"):
+        base.experimental_capture_budgets(packet, raw, resources)

@@ -600,6 +600,44 @@ void testFixed600MHzProjectionMatchesAcquisitionRegisters() {
          "stale historical 4 MHz GPIO divider fails register readback");
 }
 
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+void testCompositeFirstEdgeAndReload() {
+  namespace rate = thingdaq::variable_rate;
+  namespace v3 = thingdaq::protocol_v3;
+  resetFakeRegisters();
+  rate::TeensyRatePlatform platform;
+  rate::Scheduler scheduler(platform);
+  trigger::TeensyPlatform triggers;
+  for (const auto id : {5U, 0U, 4U, 5U}) {
+    const auto profile = static_cast<thingdaq::protocol_v2::RateProfile>(id);
+    const auto result = scheduler.configure(profile);
+    const auto expected = thingdaq::board_profile::rateFor(static_cast<v3::RateProfile>(id));
+    expect(result.ok() && rate::registerReadbackMatches(result.requested),
+           "target accepts exact experimental timing and the returning control");
+    auto &pair = fake_imxrt::pit_channels[1];
+    auto &master = fake_imxrt::pit_channels[0];
+    const auto reload = expected.gpio_hz / expected.adc_pair_hz - 1U;
+    fake_imxrt::clearRegisterWrites();
+    expect(triggers.armFromStopped(false), "arm experimental common epoch");
+    const auto enabled = writeIndex(pair.TCTRL, PIT_TCTRL_CHN | PIT_TCTRL_TEN);
+    const auto started = writeIndex(master.TCTRL, PIT_TCTRL_TEN);
+    expect(writeIndex(pair.LDVAL, 0U) < enabled && enabled < started,
+           "first ADC trigger shares the first GPIO edge");
+    if (reload != 0U) {
+      bool found = false;
+      for (std::size_t i = enabled + 1U; i < started && i < fake_imxrt::register_write_count; ++i) {
+        const auto &write = fake_imxrt::register_writes[i];
+        if (write.address == &pair.LDVAL && write.value == reload) found = true;
+      }
+      expect(found, "running chained timer gets the repeated divider before master enable");
+    }
+    expect(pair.LDVAL == reload && master.LDVAL == 24000000U / expected.gpio_hz - 1U &&
+           triggers.stop() && rate::registerReadbackMatches(result.requested),
+           "STOP restores a reusable verified schedule");
+  }
+}
+#endif
+
 int main() {
   testInterruptGuardPreservesCallerAndEarlyReturns();
   testFixedPinModuleRoutesAndLegalResolutionModes();
@@ -609,6 +647,9 @@ int main() {
   testCombinedRegisterResourcesCoexistWithPriorityIsolation();
   testRateAdapterIgnoresLatchedStatusAndPreservesFullDelay();
   testFixed600MHzProjectionMatchesAcquisitionRegisters();
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  testCompositeFirstEdgeAndReload();
+#endif
   if (failures != 0) {
     std::cerr << failures << " ADC register-adapter assertion(s) failed\n";
     return 1;

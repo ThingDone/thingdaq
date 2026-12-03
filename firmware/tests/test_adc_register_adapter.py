@@ -64,6 +64,14 @@ class AdcRegisterAdapterTests(unittest.TestCase):
         self.assertNotIn("TCTRL = PIT_TCTRL_TEN", source[cold_start:cold_end])
 
     def test_routes_timing_order_and_resource_isolation(self) -> None:
+        self.check_registers([])
+
+    def test_experimental_rate_registers(self) -> None:
+        self.check_registers(
+            ["-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1", "-DUSB_THINGDAQ_COMPOSITE"]
+        )
+
+    def check_registers(self, flags) -> None:
         compiler = shutil.which("g++")
         if compiler is None:
             self.skipTest("g++ is required for target-register adapter tests")
@@ -73,6 +81,7 @@ class AdcRegisterAdapterTests(unittest.TestCase):
             compiled = subprocess.run(
                 [
                     compiler,
+                    *flags,
                     "-std=c++17",
                     "-O3",
                     "-flto",

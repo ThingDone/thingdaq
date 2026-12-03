@@ -25,6 +25,14 @@ enum class RawStorageOwner : std::uint8_t {
 
 extern SharedRawBufferStorage g_gpio_raw_dma_buffers;
 
+// A scatter/gather handoff must point inside the scheduled block. DADDR
+// never advances in a pressure sink, so its neighboring scratch word is distinct.
+constexpr bool containsDmaDestination(std::uintptr_t first, std::uintptr_t current,
+                                      std::size_t samples, bool sink) {
+  return sink ? current == first
+              : current >= first && current - first < samples * sizeof(std::uint32_t);
+}
+
 bool rawStorageAvailable(RawStorageOwner owner);
 bool rawStorageActive(RawStorageOwner owner);
 bool rawStorageOwned(RawStorageOwner owner);
@@ -33,6 +41,11 @@ void releaseRawStorage(RawStorageOwner owner);
 RawBufferStorage &legacyRawStorage();
 gpio_join::PairedRawStorage &pairedRawStorage();
 void *primaryRawDescriptorStorage();
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+// Both GPIO paths share the raw workspace exclusively. If an ISR misses the
+// next ESG update, this terminal TCD writes once to a distinct scratch word.
+std::int32_t prepareDeadlineStopDescriptor();
+#endif
 
 static_assert(sizeof(SharedRawBufferStorage) ==
               board::kGpioRawDmaRingBytes);

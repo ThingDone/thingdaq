@@ -15,6 +15,12 @@ CPP_TEST = REPOSITORY_ROOT / "firmware/tests/gpio_raw_capture_test.cpp"
 
 class GpioRawCaptureTests(unittest.TestCase):
     def test_rotating_dma_ownership_and_exact_overrun_accounting(self) -> None:
+        self.check_ring([])
+
+    def test_experimental_block_geometry_and_recovery(self) -> None:
+        self.check_ring(["-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1"])
+
+    def check_ring(self, flags) -> None:
         compiler = shutil.which("g++")
         if compiler is None:
             self.skipTest("g++ is required for portable firmware tests")
@@ -24,6 +30,7 @@ class GpioRawCaptureTests(unittest.TestCase):
             compile_result = subprocess.run(
                 [
                     compiler,
+                    *flags,
                     "-std=c++17",
                     "-O3",
                     "-flto",
@@ -85,6 +92,31 @@ class GpioRawCaptureTests(unittest.TestCase):
         self.assertIn("kOverflowDestination", source)
         self.assertIn("invalidateBeforeCpuRead", source)
         self.assertIn("discardBeforeDmaWrite", source)
+
+    def test_high_rate_descriptor_fallback_terminates_and_reports_missed_irqs(self):
+        raw = (FIRMWARE_SOURCE / "gpio_raw_capture_teensy.cpp").read_text()
+        paired = (FIRMWARE_SOURCE / "gpio_dual_bank_capture_teensy.cpp").read_text()
+        terminal = raw.split("std::int32_t prepareDeadlineStopDescriptor() {")[1].split(
+            "}"
+        )[0]
+        for assignment in (
+            "tcd.DADDR = &g_gpio_raw_dma_overflow_sink.words[1]",
+            "tcd.CITER_ELINKNO = 1U",
+            "tcd.BITER_ELINKNO = 1U",
+            "tcd.CSR = DMA_TCD_CSR_DREQ | DMA_TCD_CSR_INTMAJOR",
+            "arm_dcache_flush_delete(&tcd, sizeof(tcd))",
+        ):
+            self.assertIn(assignment, terminal)
+        for source, isr in (
+            (raw, "void dmaMajorLoopIsr() {"),
+            (paired, "bool publishCompletion(Bank bank) {"),
+        ):
+            self.assertIn("prepareDeadlineStopDescriptor()", source)
+            self.assertIn("containsDmaDestination(first, current,", source)
+            publish = source.split(isr)[1].split("!hardwareDestinationMatches(", 1)[1]
+            self.assertLess(
+                publish.index("return"), publish.index("onMajorLoopComplete")
+            )
 
     def test_target_adapter_uses_fixed_gpio_psr_scatter_gather_route(self) -> None:
         raw_source = (FIRMWARE_SOURCE / "gpio_raw_capture_teensy.cpp").read_text(

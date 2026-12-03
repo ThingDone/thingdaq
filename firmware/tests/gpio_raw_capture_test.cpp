@@ -6,6 +6,7 @@
 #include <string>
 
 #include "gpio_raw_capture.h"
+#include "gpio_raw_storage_teensy.h"
 
 namespace {
 
@@ -13,6 +14,14 @@ namespace board = thingdaq::board;
 namespace capture = thingdaq::gpio_capture;
 namespace constants = thingdaq::protocol_v1;
 namespace stats = thingdaq::stats;
+
+// The last word belongs to this major loop. The following bank/block and
+// the terminal scratch word must never satisfy a pending completion.
+static_assert(capture::containsDmaDestination(0x1000, 0x1000 + 4031 * 4, 4032, false));
+static_assert(!capture::containsDmaDestination(0x1000, 0x1000 + 4032 * 4, 4032, false));
+static_assert(!capture::containsDmaDestination(0x1000, 0x0ffc, 2016, false));
+static_assert(capture::containsDmaDestination(0x1000, 0x1000, 2016, true));
+static_assert(!capture::containsDmaDestination(0x1000, 0x1004, 2016, true));
 
 int failures = 0;
 
@@ -87,6 +96,29 @@ struct Fixture {
   FakeCriticalSection critical{};
   capture::RawCaptureRing ring{storage, overflow, cache, critical};
 };
+
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+void testShortBlocksUnderPressure() {
+  Fixture fixture{};
+  auto &ring = fixture.ring;
+  expect(!ring.prime(0U).ok() && !ring.prime(4049U).ok(), "reject impossible TCD lengths");
+  for (const std::uint16_t samples : {std::uint16_t{4032}, std::uint16_t{4048}}) {
+    expect(ring.prime(samples).ok(), "start high-rate or control block size");
+    for (unsigned n = 0; n < 7U; ++n) expect(ring.onMajorLoopComplete().ok(), "complete DMA");
+    expect(ring.stop(23U).ok(), "stop in overflow sink");
+    for (unsigned n = 0; n < 4U; ++n) {
+      const auto handle = ring.acquireReady().handle;
+      expect(handle.valid() && handle.first_sample == n * samples &&
+             handle.sample_count == samples, "held blocks retain indices after overrun");
+      expect(ring.release(handle) == capture::OperationStatus::kOk, "release stopped lease");
+    }
+    const auto state = ring.snapshot();
+    expect(state.quiescent && state.progress.samples_captured == 7U * samples + 23U &&
+           state.progress.samples_lost == 3U * samples + 23U &&
+           state.progress.samples_delivered == 4U * samples, "final sample conservation");
+  }
+}
+#endif
 
 void testSelectiveInputRemap() {
   volatile std::uint32_t gpr27 = 0xF5A55A5FU;
@@ -355,6 +387,9 @@ void testCommonStatisticsProjectionAndSaturation() {
 }  // namespace
 
 int main() {
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  testShortBlocksUnderPressure();
+#endif
   testSelectiveInputRemap();
   testOwnershipCacheAndContinuousOverflow();
   testStopDrainsCompleteBuffersAndCountsPartialLoss();

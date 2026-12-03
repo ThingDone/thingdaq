@@ -454,10 +454,7 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
       if (!readiness.start_ready || readiness.pending_frames != 0U || pending_event_mask_ != 0U)
         return reject(request, ErrorCode::kBusy, response);
       const auto candidate = protocol::publicConfiguration(active_settings_.settings);
-      // High-rate capture adapters must verify their DMA schedule before START.
-      // CONFIGURE/readback and rate-page discovery can be exercised independently.
-      if (candidate.rate_profile != protocol_v2::RateProfile::kAdc1mhzGpio1mhz ||
-          !stream_layout::publicV3(candidate.public_settings).ok())
+      if (!stream_layout::publicV3(candidate.public_settings).ok())
         return reject(request, ErrorCode::kUnsupportedConfiguration, response);
       const auto next_run = nextRunId(run_id_);
       result = protocol::encodeV3SettingsResponse(request, next_run, active_settings_, response);

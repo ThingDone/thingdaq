@@ -408,19 +408,15 @@ def test_rate_page_and_settings_readback(rate_device, profile, hz, ticks):
             s.cpu_profile == c.CpuProfile.CPU_600MHZ and s.adc_pair_rate_hz == 1_000_000
         )
         assert s.stream_mask & c.StreamMask.GPIO
-        applied, readback, start, restored = exchange(
+        applied, readback, start = exchange(
             rate_device,
             command(17, s.to_bytes())
             + command(29, request_id=2)
-            + command(18, request_id=3)
-            + command(17, c.DEFAULT_SETTINGS[0], 4),
+            + command(18, request_id=3),
         )
         assert applied.value.settings == readback.value.settings == s
-        assert (
-            start.error_code == c.ErrorCode.UNSUPPORTED_CONFIGURATION
-            and start.run_id == 0
-        )
-        assert restored.value.settings == V3Settings.defaults()
+        assert start.error_code == c.ErrorCode.OK and start.run_id == 1
+        assert start.value.settings == s
 
 
 def test_rate_page_is_opt_in(executable, rate_device):
