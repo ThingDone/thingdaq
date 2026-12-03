@@ -1,0 +1,88 @@
+{
+  "acquisition": [
+    {
+      "cadence_error_ppm": null,
+      "gpio_width_bits": 16,
+      "max_verified_lossless_gpio_hz": null,
+      "measured_seconds": 0,
+      "streams": "digital-only",
+      "sustained_runs": 0,
+      "useful_payload_MB_s": null,
+      "wire_MB_s": null
+    },
+    {
+      "cadence_error_ppm": null,
+      "gpio_width_bits": 8,
+      "max_verified_lossless_gpio_hz": null,
+      "measured_seconds": 0,
+      "streams": "digital-only",
+      "sustained_runs": 0,
+      "useful_payload_MB_s": null,
+      "wire_MB_s": null
+    },
+    {
+      "cadence_error_ppm": null,
+      "gpio_width_bits": 16,
+      "max_verified_lossless_gpio_hz": null,
+      "measured_seconds": 0,
+      "streams": "combined",
+      "sustained_runs": 0,
+      "useful_payload_MB_s": null,
+      "wire_MB_s": null
+    },
+    {
+      "cadence_error_ppm": null,
+      "gpio_width_bits": 8,
+      "max_verified_lossless_gpio_hz": null,
+      "measured_seconds": 0,
+      "streams": "combined",
+      "sustained_runs": 0,
+      "useful_payload_MB_s": null,
+      "wire_MB_s": null
+    }
+  ],
+  "candidate_sha256": "5052a72582fe6541d11fe0323a8cc5a8f56fd25642cee5ff950d0db57d36a64c",
+  "control": {
+    "acquisition_image": "rates",
+    "adc_pair_hz": 1000000,
+    "cpu_hz": 600000000,
+    "firmware": {
+      "copy_bytes": 1024,
+      "short_tail": 0,
+      "slots": 2,
+      "tx_budget": 8192
+    },
+    "gpio_default_hz": 1000000,
+    "host_in_pool": {
+      "in_transfers": 4,
+      "transfer_bytes": 16384
+    },
+    "ranked_candidate": null,
+    "serial_control_image": "serial"
+  },
+  "kind": "composite-usb-qualification-rate-envelope",
+  "matched_vendor_minus_serial": {
+    "gpio_retention_seconds": null,
+    "host_cpu_fraction": null,
+    "packet_ready_high_water": null,
+    "useful_payload_MB_s": null,
+    "wire_bytes_per_payload_byte": null
+  },
+  "opt_in_gpio_hz": [
+    2000000,
+    4000000
+  ],
+  "phase07_envelope": {
+    "path": "doc/results/composite-usb-rate-envelope.json",
+    "sha256": "c43300231325bf870dcbb57db9db347d478802022ec6073467b1e65deb04c8cb"
+  },
+  "physical_measured_seconds": 0,
+  "promotion_eligible": false,
+  "qualification": {
+    "path": "composite-usb-qualification.json",
+    "sha256": "3a1c8673be25bde6c68b25c45737b3c5d2844d1b06bc14f5310da1ff0e086a67"
+  },
+  "recommendation": "keep Serial as default",
+  "schema_version": 1,
+  "verified_capture_rates_hz": []
+}

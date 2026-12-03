@@ -12,6 +12,8 @@ related:
 
 **Retain the 1 MS/s GPIO default and the four-transfer, 16 KiB host control.** None of the 51 physical admission checks reached a measurement window. The experiment therefore establishes neither a maximum lossless hardware rate nor a tuning winner. The 2 and 4 MS/s settings remain opt-in. [Machine-readable envelope](composite-usb-rate-envelope.json)
 
+The final candidate has nine passing local gates and zero measured hardware seconds. Its four control modes retain unknown lossless rates. [Final operating report](composite-usb-qualification.md) · [Qualification rate envelope](composite-usb-qualification-rate-envelope.json)
+
 ## Acquisition
 
 | Streams | Highest lossless GPIO setting in simulation | Maximum lossless GPIO rate on hardware | Physical cadence and pin values |

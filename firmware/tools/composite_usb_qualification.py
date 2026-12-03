@@ -890,6 +890,13 @@ def comparison_markdown(report):
         + (", ".join(map(str, report["verified_capture_rates_hz"])) or "none")
         + ".",
         "",
+        *comparison_tables(report),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def comparison_tables(report):
+    lines = [
         "| Matched run IDs | Metric | Vendor − Serial | Outcome |",
         "|---|---|---:|---|",
     ]
@@ -911,7 +918,7 @@ def comparison_markdown(report):
         lines.append(
             f"| {name} | {verdict['status']} | {cell(verdict['reason'])} | {runs} |"
         )
-    return "\n".join(lines) + "\n"
+    return lines
 
 
 def main(argv=None):

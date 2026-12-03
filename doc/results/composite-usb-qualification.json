@@ -1,0 +1,526 @@
+{
+  "additional_cells": {},
+  "candidate_sha256": "5052a72582fe6541d11fe0323a8cc5a8f56fd25642cee5ff950d0db57d36a64c",
+  "cells": {
+    "Linux/browser-foreground/gpio16/combined/high-transition/1000000": {
+      "reason": "Physical WebUSB needs an existing dedicated browser profile with a grant",
+      "runs": [
+        "p08-linux-browser-vendor-on-combined-gpio16-high-transition"
+      ],
+      "status": "unverified"
+    },
+    "Linux/browser-foreground/gpio16/combined/static/1000000": {
+      "reason": "Physical WebUSB needs an existing dedicated browser profile with a grant",
+      "runs": [
+        "p08-linux-browser-vendor-on-combined-gpio16-static"
+      ],
+      "status": "unverified"
+    },
+    "Linux/browser-foreground/gpio16/digital-only/high-transition/1000000": {
+      "reason": "Physical WebUSB needs an existing dedicated browser profile with a grant",
+      "runs": [
+        "p08-linux-browser-vendor-on-digital-only-gpio16-high-transition"
+      ],
+      "status": "unverified"
+    },
+    "Linux/browser-foreground/gpio16/digital-only/static/1000000": {
+      "reason": "Physical WebUSB needs an existing dedicated browser profile with a grant",
+      "runs": [
+        "p08-linux-browser-vendor-on-digital-only-gpio16-static"
+      ],
+      "status": "unverified"
+    },
+    "Linux/browser-foreground/gpio8/combined/high-transition/1000000": {
+      "reason": "Physical WebUSB needs an existing dedicated browser profile with a grant",
+      "runs": [
+        "p08-linux-browser-vendor-on-combined-gpio8-high-transition"
+      ],
+      "status": "unverified"
+    },
+    "Linux/browser-foreground/gpio8/combined/static/1000000": {
+      "reason": "Physical WebUSB needs an existing dedicated browser profile with a grant",
+      "runs": [
+        "p08-linux-browser-vendor-on-combined-gpio8-static"
+      ],
+      "status": "unverified"
+    },
+    "Linux/browser-foreground/gpio8/digital-only/high-transition/1000000": {
+      "reason": "Physical WebUSB needs an existing dedicated browser profile with a grant",
+      "runs": [
+        "p08-linux-browser-vendor-on-digital-only-gpio8-high-transition"
+      ],
+      "status": "unverified"
+    },
+    "Linux/browser-foreground/gpio8/digital-only/static/1000000": {
+      "reason": "Physical WebUSB needs an existing dedicated browser profile with a grant",
+      "runs": [
+        "p08-linux-browser-vendor-on-digital-only-gpio8-static"
+      ],
+      "status": "unverified"
+    },
+    "Linux/native-vendor/gpio16/combined/high-transition/1000000": {
+      "reason": "matching rig-declared input condition, board and safe pin mapping unavailable",
+      "runs": [
+        "p08-linux-native-vendor-combined-gpio16-high-transition"
+      ],
+      "status": "unverified"
+    },
+    "Linux/native-vendor/gpio16/combined/static/1000000": {
+      "reason": "matching rig-declared input condition, board and safe pin mapping unavailable",
+      "runs": [
+        "p08-linux-native-vendor-combined-gpio16-static"
+      ],
+      "status": "unverified"
+    },
+    "Linux/native-vendor/gpio16/digital-only/high-transition/1000000": {
+      "reason": "matching rig-declared input condition, board and safe pin mapping unavailable",
+      "runs": [
+        "p08-linux-native-vendor-digital-only-gpio16-high-transition"
+      ],
+      "status": "unverified"
+    },
+    "Linux/native-vendor/gpio16/digital-only/static/1000000": {
+      "reason": "matching rig-declared input condition, board and safe pin mapping unavailable",
+      "runs": [
+        "p08-linux-native-vendor-digital-only-gpio16-static"
+      ],
+      "status": "unverified"
+    },
+    "Linux/native-vendor/gpio8/combined/high-transition/1000000": {
+      "reason": "matching rig-declared input condition, board and safe pin mapping unavailable",
+      "runs": [
+        "p08-linux-native-vendor-combined-gpio8-high-transition"
+      ],
+      "status": "unverified"
+    },
+    "Linux/native-vendor/gpio8/combined/static/1000000": {
+      "reason": "matching rig-declared input condition, board and safe pin mapping unavailable",
+      "runs": [
+        "p08-linux-native-vendor-combined-gpio8-static"
+      ],
+      "status": "unverified"
+    },
+    "Linux/native-vendor/gpio8/digital-only/high-transition/1000000": {
+      "reason": "matching rig-declared input condition, board and safe pin mapping unavailable",
+      "runs": [
+        "p08-linux-native-vendor-digital-only-gpio8-high-transition"
+      ],
+      "status": "unverified"
+    },
+    "Linux/native-vendor/gpio8/digital-only/static/1000000": {
+      "reason": "matching rig-declared input condition, board and safe pin mapping unavailable",
+      "runs": [
+        "p08-linux-native-vendor-digital-only-gpio8-static"
+      ],
+      "status": "unverified"
+    },
+    "Windows/browser-foreground/gpio16/combined/high-transition/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "Windows/browser-foreground/gpio16/combined/static/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "Windows/browser-foreground/gpio16/digital-only/high-transition/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "Windows/browser-foreground/gpio16/digital-only/static/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "Windows/browser-foreground/gpio8/combined/high-transition/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "Windows/browser-foreground/gpio8/combined/static/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "Windows/browser-foreground/gpio8/digital-only/high-transition/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "Windows/browser-foreground/gpio8/digital-only/static/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "Windows/native-vendor/gpio16/combined/high-transition/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "Windows/native-vendor/gpio16/combined/static/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "Windows/native-vendor/gpio16/digital-only/high-transition/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "Windows/native-vendor/gpio16/digital-only/static/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "Windows/native-vendor/gpio8/combined/high-transition/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "Windows/native-vendor/gpio8/combined/static/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "Windows/native-vendor/gpio8/digital-only/high-transition/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "Windows/native-vendor/gpio8/digital-only/static/1000000": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "browser": {
+      "reason": "all required probe steps passed",
+      "runs": [
+        "phase08-local-569395e-cbEjjd-browser"
+      ],
+      "status": "passed"
+    },
+    "browser-suspension": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "capabilities": {
+      "reason": "all required probe steps passed",
+      "runs": [
+        "phase08-local-569395e-cbEjjd-capabilities"
+      ],
+      "status": "passed"
+    },
+    "cdc-coexistence": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "descriptors": {
+      "reason": "all required probe steps passed",
+      "runs": [
+        "phase08-local-569395e-cbEjjd-descriptors"
+      ],
+      "status": "passed"
+    },
+    "deterministic-build": {
+      "reason": "all required probe steps passed",
+      "runs": [
+        "phase08-local-569395e-cbEjjd-deterministic-build"
+      ],
+      "status": "passed"
+    },
+    "endpoint-recovery": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "endurance": {
+      "reason": "missing 3 sustained runs for (16, 'combined', 1000000); missing 3 sustained runs for (16, 'digital-only', 1000000); missing 3 sustained runs for (8, 'combined', 1000000); missing 3 sustained runs for (8, 'digital-only', 1000000)",
+      "runs": [],
+      "status": "unverified"
+    },
+    "full-speed": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "generated-protocol": {
+      "reason": "all required probe steps passed",
+      "runs": [
+        "phase08-local-569395e-cbEjjd-generated-protocol"
+      ],
+      "status": "passed"
+    },
+    "high-speed": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "host-stall": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "lease-expiry": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "linux-binding": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "matched-benefit": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "ownership": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "portable-firmware": {
+      "reason": "all required probe steps passed",
+      "runs": [
+        "phase08-local-569395e-cbEjjd-portable-firmware"
+      ],
+      "status": "passed"
+    },
+    "python": {
+      "reason": "all required probe steps passed",
+      "runs": [
+        "phase08-local-569395e-cbEjjd-python"
+      ],
+      "status": "passed"
+    },
+    "repeat-lifecycle": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "resources": {
+      "reason": "all required probe steps passed",
+      "runs": [
+        "phase08-local-569395e-cbEjjd-resources"
+      ],
+      "status": "passed"
+    },
+    "runtime-resources": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "sdk-package": {
+      "reason": "all required probe steps passed",
+      "runs": [
+        "phase08-local-569395e-cbEjjd-sdk-package"
+      ],
+      "status": "passed"
+    },
+    "serial-rollback": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "timing-and-values": {
+      "reason": "Physical WebUSB needs an existing dedicated browser profile with a grant; matching rig-declared input condition, board and safe pin mapping unavailable; missing Windows/browser-foreground/gpio16/combined/high-transition/1000000; missing Windows/browser-foreground/gpio16/combined/static/1000000; missing Windows/browser-foreground/gpio16/digital-only/high-transition/1000000; missing Windows/browser-foreground/gpio16/digital-only/static/1000000; missing Windows/browser-foreground/gpio8/combined/high-transition/1000000; missing Windows/browser-foreground/gpio8/combined/static/1000000; missing Windows/browser-foreground/gpio8/digital-only/high-transition/1000000; missing Windows/browser-foreground/gpio8/digital-only/static/1000000; missing Windows/native-vendor/gpio16/combined/high-transition/1000000; missing Windows/native-vendor/gpio16/combined/static/1000000; missing Windows/native-vendor/gpio16/digital-only/high-transition/1000000; missing Windows/native-vendor/gpio16/digital-only/static/1000000; missing Windows/native-vendor/gpio8/combined/high-transition/1000000; missing Windows/native-vendor/gpio8/combined/static/1000000; missing Windows/native-vendor/gpio8/digital-only/high-transition/1000000; missing Windows/native-vendor/gpio8/digital-only/static/1000000",
+      "runs": [
+        "p08-linux-browser-vendor-on-combined-gpio16-high-transition",
+        "p08-linux-browser-vendor-on-combined-gpio16-static",
+        "p08-linux-browser-vendor-on-combined-gpio8-high-transition",
+        "p08-linux-browser-vendor-on-combined-gpio8-static",
+        "p08-linux-browser-vendor-on-digital-only-gpio16-high-transition",
+        "p08-linux-browser-vendor-on-digital-only-gpio16-static",
+        "p08-linux-browser-vendor-on-digital-only-gpio8-high-transition",
+        "p08-linux-browser-vendor-on-digital-only-gpio8-static",
+        "p08-linux-native-vendor-combined-gpio16-high-transition",
+        "p08-linux-native-vendor-combined-gpio16-static",
+        "p08-linux-native-vendor-combined-gpio8-high-transition",
+        "p08-linux-native-vendor-combined-gpio8-static",
+        "p08-linux-native-vendor-digital-only-gpio16-high-transition",
+        "p08-linux-native-vendor-digital-only-gpio16-static",
+        "p08-linux-native-vendor-digital-only-gpio8-high-transition",
+        "p08-linux-native-vendor-digital-only-gpio8-static"
+      ],
+      "status": "unverified"
+    },
+    "usb-reset": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    },
+    "windows-binding": {
+      "reason": "no retained evidence",
+      "runs": [],
+      "status": "unverified"
+    }
+  },
+  "comparisons": [],
+  "evidence": [
+    {
+      "path": "experiments/composite-usb-candidate.json",
+      "sha256": "5052a72582fe6541d11fe0323a8cc5a8f56fd25642cee5ff950d0db57d36a64c"
+    },
+    {
+      "path": "doc/results/composite-usb-qualification-local.json",
+      "sha256": "7d2c1987f245c92344763aec5d216e095b7da7c8b53076f8fa24165a5006b03a"
+    },
+    {
+      "path": "doc/results/composite-usb-qualification-admission.json",
+      "sha256": "7468822c8a0084747e286643332845c2035b5169db5695ef0034b0dc857d629d"
+    }
+  ],
+  "higher_accurate_rate_observed": false,
+  "incomparable": [],
+  "kind": "composite-usb-qualification",
+  "optional_observations": {
+    "ambient-and-power": "Record external power and ambient temperature if instrumentation is available.",
+    "full-composite-cdc-acquisition": "Deferred. The Serial-only image supplies independent acquisition and rollback.",
+    "higher-rate-exploration": "2 and 4 MS/s remain exploratory until physical admission for the exact mode and width."
+  },
+  "physical_measured_seconds": 0,
+  "physical_measurement_windows": 0,
+  "promotion_eligible": false,
+  "recommendation": "keep Serial as default",
+  "required_gate_counts": {
+    "failed": 0,
+    "passed": 9,
+    "unverified": 49
+  },
+  "run_directory_base": "playbook Working",
+  "runs": {
+    "p08-linux-browser-vendor-on-combined-gpio16-high-transition": {
+      "directory": "phase08-live/local-windows/p08-linux-browser-vendor-on-combined-gpio16-high-transition",
+      "raw_sha256": "8d50cb0ec08700f902aa908c244adc4743e517e3f464d17abf36a6261bc66815",
+      "request_sha256": "992645757f391679f61ce2c1a1a9b4aa81315bc4e5a42484eb28e8bea028eabe"
+    },
+    "p08-linux-browser-vendor-on-combined-gpio16-static": {
+      "directory": "phase08-live/local-windows/p08-linux-browser-vendor-on-combined-gpio16-static",
+      "raw_sha256": "0741c8bfd2501ba0568c1f07ad60b3fcd6600088067ec433a0bd58fec51e21a4",
+      "request_sha256": "0e078daffcbbe7c5acc010331e60eeb0e911482dc4813fe69a65ff649e826a11"
+    },
+    "p08-linux-browser-vendor-on-combined-gpio8-high-transition": {
+      "directory": "phase08-live/local-windows/p08-linux-browser-vendor-on-combined-gpio8-high-transition",
+      "raw_sha256": "897bea3b8ec63c673cf292175997e98b8d69e7cd37160d3ddefdaf1e36be2118",
+      "request_sha256": "5c8a690992bc3667bd2842daceb877484c43c00dba23ebc39bbe96b5e2f2eaca"
+    },
+    "p08-linux-browser-vendor-on-combined-gpio8-static": {
+      "directory": "phase08-live/local-windows/p08-linux-browser-vendor-on-combined-gpio8-static",
+      "raw_sha256": "05130a0c0873e8313342cd5679dcea0af8321be19a407ce8ae4027ac1780d445",
+      "request_sha256": "dc65355e8e2877b4c4abd64e1da518137d9f0c3c2d9007204578f8901f98d8cc"
+    },
+    "p08-linux-browser-vendor-on-digital-only-gpio16-high-transition": {
+      "directory": "phase08-live/local-windows/p08-linux-browser-vendor-on-digital-only-gpio16-high-transition",
+      "raw_sha256": "dd8b29be582c211a0c59194581d5ef9dc3d0fbcbe56606ba918e6a729a62bef7",
+      "request_sha256": "dc252a2b2f7327facb6ebc90b83f7b833fd5c57a122beb8829615c298b02a4a1"
+    },
+    "p08-linux-browser-vendor-on-digital-only-gpio16-static": {
+      "directory": "phase08-live/local-windows/p08-linux-browser-vendor-on-digital-only-gpio16-static",
+      "raw_sha256": "093f578dfc89fb7ee58b03219180afd3c4f4ad25007cdfe42bd9480515150b57",
+      "request_sha256": "368fa0627a099c152d319a9e09aca83aba37bbe5b266c5db69b754aa4ad96c1d"
+    },
+    "p08-linux-browser-vendor-on-digital-only-gpio8-high-transition": {
+      "directory": "phase08-live/local-windows/p08-linux-browser-vendor-on-digital-only-gpio8-high-transition",
+      "raw_sha256": "a11c12d8b0b875b98d6fcf2f60448b96acfe07d1cbcf8b226dbbecbaae0a76f0",
+      "request_sha256": "abc541a5fcae2d33b26bade3bb7a6919d8471f48ff59b594f3d938983f414892"
+    },
+    "p08-linux-browser-vendor-on-digital-only-gpio8-static": {
+      "directory": "phase08-live/local-windows/p08-linux-browser-vendor-on-digital-only-gpio8-static",
+      "raw_sha256": "2195a968efdd07985411649f9377a78a995aea90e2e5d457b1788007b5c261e3",
+      "request_sha256": "5afb16e565742ec1a0ff9b709503fd6072f8a615f67e7e4bcf5b85181e599f96"
+    },
+    "p08-linux-native-vendor-combined-gpio16-high-transition": {
+      "directory": "phase08-live/local-windows/p08-linux-native-vendor-combined-gpio16-high-transition",
+      "raw_sha256": "247d6df96a8538a236e1cf34610feccb2222efc7b26cbe63e349061f229095ec",
+      "request_sha256": "b4581b5a6034f0a3cf84e1e637b502a289e6b3ee043434582df42bcb9bfb9753"
+    },
+    "p08-linux-native-vendor-combined-gpio16-static": {
+      "directory": "phase08-live/local-windows/p08-linux-native-vendor-combined-gpio16-static",
+      "raw_sha256": "c836ba4b4725ac2e39c89f45a234a45aa6d52a07987ec60bc46223838bd85133",
+      "request_sha256": "414b0ce931c4c93e5f51a53e11b45c7bfc6c653ac0923ecd885edf51a794fda3"
+    },
+    "p08-linux-native-vendor-combined-gpio8-high-transition": {
+      "directory": "phase08-live/local-windows/p08-linux-native-vendor-combined-gpio8-high-transition",
+      "raw_sha256": "19e360dd1fa27e87a5e73fbf4932eee6b6a7bd5fd3a79088a95b3e72d89a7a78",
+      "request_sha256": "9f0f09a708b76755cb9d2a4af1bd814f7f2ab5a80e9a3067e7ecf6240c4eb818"
+    },
+    "p08-linux-native-vendor-combined-gpio8-static": {
+      "directory": "phase08-live/local-windows/p08-linux-native-vendor-combined-gpio8-static",
+      "raw_sha256": "03b3324df7a426927f2fa7a5a232d7047614934ce4f21dc571b090a15005fafc",
+      "request_sha256": "96ec32627f54c790d93ce93619a0417ade665cc97331cb142181af8c27f0fdb8"
+    },
+    "p08-linux-native-vendor-digital-only-gpio16-high-transition": {
+      "directory": "phase08-live/local-windows/p08-linux-native-vendor-digital-only-gpio16-high-transition",
+      "raw_sha256": "33588ff11557a479c9b7d74fb2c5c5766da40aa7de0ac8eb8ce76419bfdb709a",
+      "request_sha256": "a7249965f0aaad86cbb3e351adffaaf86a2c4d51941e6cdf647b0011d9965365"
+    },
+    "p08-linux-native-vendor-digital-only-gpio16-static": {
+      "directory": "phase08-live/local-windows/p08-linux-native-vendor-digital-only-gpio16-static",
+      "raw_sha256": "8509b7067449f4728dc2f2390f3d4b70f87b388161b9731b3bb52e17873720b7",
+      "request_sha256": "35b128b0f3dcf1bb43d827c4520d8076eb9557359c2113a7af1cb858edeba263"
+    },
+    "p08-linux-native-vendor-digital-only-gpio8-high-transition": {
+      "directory": "phase08-live/local-windows/p08-linux-native-vendor-digital-only-gpio8-high-transition",
+      "raw_sha256": "662fd0aa3a13de7fa939feb90b973c424d038ddaba5dc95e5ed2fe4f7ba79afa",
+      "request_sha256": "b697a059912c153c8a72c23e3523a5e71cc5f62c87bc72adef84f05caecebd6c"
+    },
+    "p08-linux-native-vendor-digital-only-gpio8-static": {
+      "directory": "phase08-live/local-windows/p08-linux-native-vendor-digital-only-gpio8-static",
+      "raw_sha256": "c3df8d02986a35e98d77cb437474aaffe31009d34d84bf82be6a6464970f4f91",
+      "request_sha256": "d3b9b43b0bd28e3909e266fc291aa296b1db65daf5a36824a78a0ae1d0608fdf"
+    },
+    "phase08-local-569395e-cbEjjd-browser": {
+      "directory": "phase08-local-569395e-cbEjjd/observations/browser",
+      "raw_sha256": "110c142d2adb44e23c7dc1f3e13f6f6b4b6697def586bd258317ac2c5c588bdd",
+      "request_sha256": "ef2d1791807bb12ee5f6cc8b45bf334a21654636e9b2882ca157d79275712c93"
+    },
+    "phase08-local-569395e-cbEjjd-capabilities": {
+      "directory": "phase08-local-569395e-cbEjjd/observations/capabilities",
+      "raw_sha256": "05606157529a400367bb25a2337872b76ce4b086209a1f89b90c46f1cc82f8aa",
+      "request_sha256": "d5b26ec2567af8bf8d02e1c91cbad8d154e5e9e29e42d20065de00c56ceac2f1"
+    },
+    "phase08-local-569395e-cbEjjd-descriptors": {
+      "directory": "phase08-local-569395e-cbEjjd/observations/descriptors",
+      "raw_sha256": "7a45612a5acd7a3d0fb6a0f169c576444ad94674e0e2d3128b9779dc69b163d9",
+      "request_sha256": "3dbba4c4518b4d85645fcc80e209c86972f778881e1444181dc24b6bf0488f54"
+    },
+    "phase08-local-569395e-cbEjjd-deterministic-build": {
+      "directory": "phase08-local-569395e-cbEjjd/observations/deterministic-build",
+      "raw_sha256": "de941d579f0d6ecc2c82dab503f5978067e7febbe2612a81deeb634038c68f5f",
+      "request_sha256": "7a6040955ea7ab9b55dcf605acfd43eeff9802ff48111b048fe3406b60aaa922"
+    },
+    "phase08-local-569395e-cbEjjd-generated-protocol": {
+      "directory": "phase08-local-569395e-cbEjjd/observations/generated-protocol",
+      "raw_sha256": "6444c6ee9af92ac8fb318462c1348ab14eca51c32f3a4f30538c1cb483d20ba8",
+      "request_sha256": "0ceeae812545e4dcdcf9272b3b1e8bd170ef384708766b0350d700e67901a6b3"
+    },
+    "phase08-local-569395e-cbEjjd-portable-firmware": {
+      "directory": "phase08-local-569395e-cbEjjd/observations/portable-firmware",
+      "raw_sha256": "1444ea58f70d99d71b81a528bbcfd77ff6c3f7e8f1c7374c94d68d1705b69c77",
+      "request_sha256": "4882070a081df63b05e79aae502fa1e1621bf4817fbd828c830e20b18b4966cc"
+    },
+    "phase08-local-569395e-cbEjjd-python": {
+      "directory": "phase08-local-569395e-cbEjjd/observations/python",
+      "raw_sha256": "9a86956931b26269f77ddd64f6668f779a23834ba1f696e399d94a49252bfc6e",
+      "request_sha256": "147c3e6c66b7fe1a01f7bf08748b93f5639a477ff8da6ac70e242170e679c548"
+    },
+    "phase08-local-569395e-cbEjjd-resources": {
+      "directory": "phase08-local-569395e-cbEjjd/observations/resources",
+      "raw_sha256": "af59f309dbe23f687ec1367e9be32d0da4a31395e64177da8c5e1b82481c7fd3",
+      "request_sha256": "568eed938745f33ddd9d86fcf242825869656caa73db1907e87a22c52119c6b9"
+    },
+    "phase08-local-569395e-cbEjjd-sdk-package": {
+      "directory": "phase08-local-569395e-cbEjjd/observations/sdk-package",
+      "raw_sha256": "a4ce0f8ae17f118999a277e07676358ff88942c9185704a997925bb79d41b1b4",
+      "request_sha256": "47400af75e57cb18be6eeec7e35f1facb0c50045934b38a873e69bc3dbc86973"
+    }
+  },
+  "schema_version": 1,
+  "transport_throughput_outcome": "unverified",
+  "verified_capture_rates_hz": []
+}
