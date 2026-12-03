@@ -53,6 +53,29 @@ test('frozen command bytes and decoded samples agree with the cross-language fix
   }
 });
 
+test('explicit rate pages preserve the capability envelope and exact tuple membership', () => {
+  for (const [id, hz, ticks] of [[5, 2000000, 4], [0, 4000000, 2]]) {
+    const query = command(v.CommandKind.GET_CAPABILITIES, 7, Uint8Array.of(id));
+    assert.equal(decode(query).fields.rate_profile, id);
+    const fields = decode(fixture('get_capabilities-response')).fields;
+    const rate = v.EXPERIMENTAL_RATE_PROFILES.map(h => Buffer.from(h, 'hex')).find(b => b[0] === id);
+    assert.equal(rate.readUInt32LE(8), hz);
+    assert.equal(rate.readUInt16LE(14), ticks);
+    const rows = v.EXPERIMENTAL_CONFIGURATIONS.map(h => Buffer.from(h, 'hex')).filter(b => b[5] === id);
+    fields.rate_profiles = rate;
+    fields.defaults = rows[0];
+    fields.configurations.fill(0);
+    fields.configurations.set(Buffer.concat(rows));
+    fields.configuration_count = rows.length;
+    const settings = advertised(fields, id);
+    assert.equal(settings.length, 32);
+    assert.ok(settings.every(s => s.cpu_profile === 1 && s.gpio_sample_rate_hz === hz));
+    assert.throws(() => advertised(fields), /Wrong capability rate page/);
+    fields.configurations[16] ^= 1;
+    assert.throws(() => advertised(fields, id), /Unsupported or duplicate/);
+  }
+});
+
 test('every two-transfer split of every frozen frame matches its contiguous decode', () => {
   for (const {name} of schema.golden_fixtures) {
     const bytes = fixture(name), expected = decode(bytes);

@@ -35,8 +35,7 @@ struct Projection {
     value.ipg_clock_hz = cpu.ipg_hz;
     value.gpio_master_rate_hz = schedule.gpio_sample_rate_hz;
     value.pair_rate_hz = schedule.adc_pair_rate_hz;
-    // Exact public tuples use loads 23/0, which fit the legacy diagnostic
-    // fields. The general scheduler retains 16-bit loads for historical rates.
+    // project() checks these narrower diagnostic fields before publication.
     value.gpio_master_pit_load =
         static_cast<std::uint8_t>(schedule.gpio_master_pit_load);
     value.pair_pit_load =
@@ -58,6 +57,11 @@ inline Projection project(const settings::Record& selected) {
   const auto derived = variable_rate::derive(selected);
   value.status = derived.status;
   if (!derived.ok()) return value;
+  if (derived.schedule.gpio_master_pit_load > UINT8_MAX ||
+      derived.schedule.adc_pair_pit_load > UINT8_MAX) {
+    value.status = variable_rate::Status::kArithmeticOverflow;
+    return value;
+  }
   const auto id = selected[protocol_v3::kSettingsCpuProfileOffset];
   value.cpu = board_profile::cpuFor(static_cast<protocol_v3::CpuProfile>(id));
   value.schedule = derived.schedule;

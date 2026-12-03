@@ -79,9 +79,22 @@ class V3Session:
         return value
 
     def get_capabilities(self) -> V3Capabilities:
-        value = self.command(c.CommandKind.GET_CAPABILITIES).value
-        assert isinstance(value, V3Capabilities)
+        value = self.get_rate_page()
         self.capabilities = value
+        return value
+
+    def get_rate_page(self, profile: c.RateProfile | None = None) -> V3Capabilities:
+        """Read one capability page without changing the active settings."""
+        from .client import UnexpectedMessageError
+
+        payload = bytes([c.RateProfile(profile)]) if profile is not None else b""
+        expected = c.RateProfile.ADC_1MHZ_GPIO_1MHZ if profile is None else profile
+        value = self.command(c.CommandKind.GET_CAPABILITIES, payload).value
+        if (
+            not isinstance(value, V3Capabilities)
+            or value.rate_profiles[0].rate_profile != expected
+        ):
+            raise UnexpectedMessageError("wrong capability rate page")
         return value
 
     def get_settings(self) -> V3AppliedSettings:

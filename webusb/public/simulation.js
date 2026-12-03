@@ -162,6 +162,7 @@ class FixtureDevice {
     let fields = {}, run_id = 0;
     switch (kind) {
       case v.CommandKind.GET_CAPABILITIES: {
+        requireWire(!request.header.payload_length, 'Fixture supports only the default capability page');
         const table = new Uint8Array(v.layouts.capabilities_response.fields.configurations[2]);
         table.set(this.settings);
         fields = {defaults: this.settings, configuration_count: 1, configurations: table};

@@ -1036,7 +1036,11 @@ def validate_v3_contract(
         )
     expected_enums = {
         "cpu_profile": {"CPU_600MHZ": 1, "CPU_450MHZ": 2},
-        "rate_profile": {"ADC_1MHZ_GPIO_1MHZ": 4},
+        "rate_profile": {
+            "ADC_1MHZ_GPIO_1MHZ": 4,
+            "ADC_1MHZ_GPIO_2MHZ": 5,
+            "ADC_1MHZ_GPIO_4MHZ": 0,
+        },
         "gpio_policy": {"RAW": 0, "RLE_AUTO": 1},
         "adc_policy": {"RAW": 0, "PACK12": 1},
         "encoding": {"RAW": 0, "GPIO_RLE": 1, "ADC_PACK12": 2},
@@ -1074,6 +1078,7 @@ def validate_v3_contract(
         "cpu_profile_info": 24,
         "rate_profile_info": 20,
         "configure_request": 20,
+        "rate_page_request": 1,
         "settings_response": 48,
         "info_response": 132,
         "capabilities_response": 1404,
@@ -1161,6 +1166,48 @@ def validate_v3_contract(
         ],
         "invalid rate definitions",
     )
+    pages = contract["experimental_rate_pages"]
+    require(
+        pages["cpu_profile"] == 1 and pages["stream_masks"] == [2, 3],
+        "experimental pages require 600 MHz and a GPIO stream",
+    )
+    cpu = expected_cpus[0]
+    historical = {row["value"]: row for row in v2_contract["rate_profiles"]}
+    candidates = pages["rate_profiles"]
+    require(
+        [r["rate_profile"] for r in candidates] == [5, 0], "invalid experimental IDs"
+    )
+    for row in candidates:
+        adc, gpio = row["adc_pair_rate_hz"], row["gpio_sample_rate_hz"]
+        require(
+            adc == timing["adc_pair_rate_hz"] and gpio > adc and gpio % adc == 0,
+            "invalid experimental ADC/GPIO ratio",
+        )
+        require(
+            cpu["pit_clock_hz"] % gpio == 0
+            and 1 <= cpu["pit_clock_hz"] // gpio <= 65535
+            and gpio // adc <= 65535,
+            "nonintegral or out-of-range chained PIT divider",
+        )
+        require(
+            row["adc_pair_period_ticks"] * adc == cpu["timestamp_hz"]
+            and row["gpio_sample_period_ticks"] * gpio == cpu["timestamp_hz"]
+            and 2 * row["adc1_phase_ticks"] == row["adc_pair_period_ticks"],
+            "experimental wire timing contradicts clocks",
+        )
+        require(
+            gpio == (2_000_000 if row["rate_profile"] == 5 else 4_000_000),
+            "experimental ID contradicts named rate",
+        )
+        if row["rate_profile"] in historical:
+            require(
+                all(
+                    row[k] == historical[row["rate_profile"]][k]
+                    for k in row
+                    if k != "rate_profile"
+                ),
+                "historical rate ID reinterpreted",
+            )
     configurations = contract["selectable_configurations"]
     require(
         0 < len(configurations) <= limits["max_configuration_tuples"],
@@ -1168,6 +1215,11 @@ def validate_v3_contract(
     )
     encoded_configurations = set()
     for settings in configurations:
+        require(
+            settings["rate_profile"] == contract["rate_profiles"][0]["rate_profile"]
+            and settings["gpio_sample_rate_hz"] == timing["gpio_sample_rate_hz"],
+            "experimental rate in release configuration",
+        )
         for field in settings_fields:
             if "required" in field:
                 continue
@@ -1281,6 +1333,11 @@ def validate_v3_contract(
         )
         request = by_name[cmd["request_kind"]]
         response = by_name[cmd["response_kind"]]
+        require(
+            request.get("experimental_payload_schema")
+            == ("rate_page_request" if name == "GET_CAPABILITIES" else None),
+            "invalid experimental query layout",
+        )
         require(
             request["class"] == "request"
             and request["response_kind"] == cmd["response_kind"]
@@ -1479,12 +1536,26 @@ def v3_enum_specs(
 
 
 def v3_record_tables(contract: Mapping[str, Any]) -> dict[str, list[bytes]]:
+    pages = contract["experimental_rate_pages"]
+    experimental = [
+        dict(
+            base,
+            rate_profile=rate["rate_profile"],
+            gpio_sample_rate_hz=rate["gpio_sample_rate_hz"],
+        )
+        for rate in pages["rate_profiles"]
+        for base in contract["selectable_configurations"]
+        if base["cpu_profile"] == pages["cpu_profile"]
+        and base["stream_mask"] in pages["stream_masks"]
+    ]
     return {
         name: [encode_schema_payload(contract, schema, record) for record in records]
         for name, schema, records in (
             ("DEFAULT_SETTINGS", "settings", [contract["defaults"]]),
             ("CPU_PROFILES", "cpu_profile_info", contract["cpu_profiles"]),
             ("RATE_PROFILES", "rate_profile_info", contract["rate_profiles"]),
+            ("EXPERIMENTAL_RATE_PROFILES", "rate_profile_info", pages["rate_profiles"]),
+            ("EXPERIMENTAL_CONFIGURATIONS", "settings", experimental),
             (
                 "SELECTABLE_CONFIGURATIONS",
                 "settings",
@@ -1517,6 +1588,11 @@ def render_javascript_v3(contract: Mapping[str, Any], source_hash: str) -> bytes
             entry["value"]: {
                 "type": entry["class"],
                 "layout": entry["payload_schema"],
+                **(
+                    {"pageLayout": entry["experimental_payload_schema"]}
+                    if "experimental_payload_schema" in entry
+                    else {}
+                ),
                 "flags": sum(
                     flag["value"]
                     for flag in contract["flags"]

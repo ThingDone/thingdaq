@@ -106,3 +106,17 @@ Build the control with `build_composite_usb.py --profile composite --buffer-prof
 Pass the matching `--buffer-profile` to the benchmark collector's `collect` command. Both native USB and WebUSB accept `--in-transfers` and `--transfer-bytes`. Begin with 4 × 16 KiB, 4 × 32 KiB, and 2 × 16 KiB on the same control image. The experiment reserves up to 1 MiB for transfer payloads, charging three IN pools for application, backend and consumer buffers, plus two OUT buffers. The application block queues retain the Phase 06 limits.
 
 The collector's `report` command compares matched physical windows at the same source revision and requires three lossless, scheduled 60-second repeats. The STOP limit is 1 second. Acquisition cadence must agree with nominal within 1% on both the device and the independent reference. Capacity windows use the generator's verified frames. Among arms whose throughput ranges overlap the fastest mean, selection uses peak pending TX bytes, host CPU seconds per second, then USB IRQ and bulk I/O cycles per second. Overlapping repeat ranges tie at each step. A final tie favors the control. JSON and Markdown exports identify each configuration and its source runs.
+
+### Experimental digital-rate discovery
+
+Build with `--profile composite --experimental-rates`. The ordinary empty v3 `GET_CAPABILITIES` request returns the 1 MS/s boot page. An explicit one-byte payload selects a rate ID. The response uses the existing single-rate layout, and its defaults field supplies a representative tuple for that page. Querying a page leaves active settings intact. Each experimental page offers 32 complete settings at 600 MHz for GPIO8 or GPIO16 with optional ADC. A client can send a listed tuple to CONFIGURE and compare the echo with GET_SETTINGS.
+
+| GPIO rate | Rate ID | PIT0 load | Chained PIT1 load | GPIO period in 8 MHz ticks |
+| --- | --- | --- | --- | --- |
+| 1 MS/s | 4 | 23 | 0 | 8 |
+| 2 MS/s | 5 | 11 | 1 | 4 |
+| 4 MS/s | 0 | 5 | 3 | 2 |
+
+PIT0 divides the 24 MHz crystal clock to trigger each GPIO sample. PIT1 divides GPIO triggers to produce 1 million ADC pairs/s. ADC1 follows ADC0 by 4 timestamp ticks (75 IPG cycles). A frame covers its logical item count times its stream period, including when compressed. ID 0 preserves the historical 1 MHz ADC / 4 MHz GPIO definition. Historical ID 1 specifies 500 kHz ADC and cannot represent the 2 MS/s experiment.
+
+At the capability-table checkpoint, CONFIGURE records the selected software settings. High-rate START returns UNSUPPORTED_CONFIGURATION pending capture-path integration. Register readback, physical cadence and GPIO values require separate acquisition evidence. [[runtime-clock-dependency-audit]]

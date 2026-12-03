@@ -53,7 +53,8 @@ DeriveResult deriveKnown(const protocol_v2::RateProfileTiming &timing,
     result.status = Status::kArithmeticOverflow;
     return result;
   }
-  if (four_adc != timing.gpio_sample_rate_hz) {
+  if (legacy ? four_adc != timing.gpio_sample_rate_hz
+             : timing.gpio_sample_rate_hz % timing.adc_pair_rate_hz != 0U) {
     result.status = Status::kInvalidFourToOneRatio;
     return result;
   }
@@ -74,17 +75,18 @@ DeriveResult deriveKnown(const protocol_v2::RateProfileTiming &timing,
       clocks.pit_hz / timing.gpio_sample_rate_hz;
   const std::uint64_t pit1_divider =
       timing.gpio_sample_rate_hz / timing.adc_pair_rate_hz;
+  const std::uint64_t half_pair_hz = 2ULL * timing.adc_pair_rate_hz;
   if ((adc_period & 1U) != 0U ||
-      clocks.ipg_hz % (2U * timing.adc_pair_rate_hz) != 0U ||
-      clocks.dwt_hz % (2U * timing.adc_pair_rate_hz) != 0U) {
+      clocks.ipg_hz % half_pair_hz != 0U ||
+      clocks.dwt_hz % half_pair_hz != 0U) {
     result.status = Status::kNonIntegralDivider;
     return result;
   }
   const std::uint64_t phase_ticks = adc_period / 2U;
   const std::uint64_t phase_ipg =
-      clocks.ipg_hz / (2U * timing.adc_pair_rate_hz);
+      clocks.ipg_hz / half_pair_hz;
   const std::uint64_t expected_dwt =
-      clocks.dwt_hz / (2U * timing.adc_pair_rate_hz);
+      clocks.dwt_hz / half_pair_hz;
   if (pit0_divider == 0U || pit1_divider == 0U ||
       !fitsU16(adc_period) || !fitsU16(gpio_period) ||
       !fitsU16(phase_ticks) || !fitsU16(pit0_divider) ||

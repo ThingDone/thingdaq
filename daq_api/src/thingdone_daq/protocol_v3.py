@@ -221,7 +221,11 @@ def _decode_v3_header(data: BytesLike, offset: int = 0) -> V3FrameHeader:
                 )
             if header.kind == c.FrameKind.START_RESPONSE and not is_error:
                 _require(run != 0, "START requires a nonzero run ID")
-        _require(payload == expected, "incorrect control payload size")
+        page = (
+            header.kind == c.FrameKind.GET_CAPABILITIES_REQUEST
+            and payload == c.RATE_PAGE_REQUEST_PAYLOAD_SIZE
+        )
+        _require(payload == expected or page, "incorrect control payload size")
     return header
 
 
@@ -390,6 +394,8 @@ def _validate_payload(frame: V3Frame) -> None:
         decode_data_payload(frame.header.kind, frame.payload, frame.header.item_count)
     elif frame.header.kind == c.FrameKind.CONFIGURE_REQUEST:
         V3Settings.from_bytes(frame.payload)
+    elif frame.header.kind == c.FrameKind.GET_CAPABILITIES_REQUEST and frame.payload:
+        _require(frame.payload[0] in tuple(c.RateProfile), "unknown rate page")
     elif frame.header.kind not in _REQUEST_KINDS:
         decode_v3_response(frame)
 

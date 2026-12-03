@@ -222,7 +222,14 @@ def main() -> int:
         choices=base.BUFFER_PROFILES,
         help="build a single-factor Phase 07 composite variant",
     )
+    parser.add_argument(
+        "--experimental-rates",
+        action="store_true",
+        help="enable opt-in 600 MHz digital-rate capability pages",
+    )
     args = parser.parse_args()
+    if args.experimental_rates and args.profile != "composite":
+        parser.error("--experimental-rates requires --profile composite")
     if args.buffer_profile and args.profile != "composite":
         parser.error("--buffer-profile requires --profile composite")
     try:
@@ -231,7 +238,11 @@ def main() -> int:
         )
         print(f"Staged platform: {workspace / 'data' / PLATFORM}", flush=True)
         profile = build_profile(workspace, args.arduino_data, args.profile)
-        profile = replace(profile, buffer_profile=args.buffer_profile)
+        profile = replace(
+            profile,
+            buffer_profile=args.buffer_profile,
+            experimental_rates=args.experimental_rates,
+        )
         if args.capacity:
             profile = replace(
                 profile,

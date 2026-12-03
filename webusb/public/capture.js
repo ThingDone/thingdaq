@@ -19,7 +19,7 @@ function table(bytes, count, layout, known) {
   return entries;
 }
 
-export function advertised(c) {
+export function advertised(c, expectedRate = v.RateProfile.ADC_1MHZ_GPIO_1MHZ) {
   for (const [name, limit] of Object.entries(v.limits)) {
     if (name in c) requireWire(c[name] > 0 && c[name] <= limit, 'Unsupported capability ' + name);
   }
@@ -28,8 +28,9 @@ export function advertised(c) {
     c.max_adc_pairs * 4 <= c.max_logical_payload_bytes && c.max_gpio8_samples <= c.max_logical_payload_bytes &&
     c.max_gpio16_samples * 2 <= c.max_logical_payload_bytes, 'Inconsistent capability limits');
   const cpus = table(c.cpu_profiles, c.cpu_profile_count, 'cpu_profile_info', v.CPU_PROFILES);
-  const rates = table(c.rate_profiles, c.rate_profile_count, 'rate_profile_info', v.RATE_PROFILES);
-  const settings = table(c.configurations, c.configuration_count, 'settings', v.SELECTABLE_CONFIGURATIONS);
+  const rates = table(c.rate_profiles, c.rate_profile_count, 'rate_profile_info', [...v.RATE_PROFILES, ...v.EXPERIMENTAL_RATE_PROFILES]);
+  requireWire(rates[0].rate_profile === expectedRate, 'Wrong capability rate page');
+  const settings = table(c.configurations, c.configuration_count, 'settings', [...v.SELECTABLE_CONFIGURATIONS, ...v.EXPERIMENTAL_CONFIGURATIONS]);
   for (const s of settings) requireWire(cpus.some(p => p.cpu_profile === s.cpu_profile) &&
     rates.some(p => p.rate_profile === s.rate_profile), 'Missing advertised profile');
   const index = settings.findIndex(s => hex(s.raw) === hex(c.defaults));

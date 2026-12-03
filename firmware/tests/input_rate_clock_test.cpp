@@ -94,7 +94,9 @@ void testRuntimeProjection() {
   }
   assert(!td::board_profile::cpuFor(static_cast<CpuProfile>(3U)).valid());
   assert(td::board_profile::cpuIdForHz(528000000U) == 0U);
-  assert(!td::board_profile::rateFor(static_cast<RateProfile>(0U)).valid());
+  assert(td::board_profile::rateFor(RateProfile::kAdc1mhzGpio4mhz).valid() ==
+         bool(THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES));
+  assert(!td::board_profile::rateFor(static_cast<RateProfile>(1U)).valid());
   assert(!td::runtime_timing::project(td::settings::defaultsFor(static_cast<CpuProfile>(3U))).ok());
   assert(td::gpio_clock::makePlan({}, static_cast<CpuProfile>(3U)).rate_hz == 0U);
   auto compressed450 = td::settings::kBoardDefaults;
@@ -110,6 +112,35 @@ void testRuntimeProjection() {
 
 int main() {
   testRuntimeProjection();
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  for (const auto& bytes : td::protocol_v3::kExperimentalConfigurations) {
+    const auto selected = td::settings::record(bytes);
+    const auto projected = td::runtime_timing::project(selected);
+    const auto result = td::stream_layout::publicV3(selected);
+    assert(projected.ok() && result.ok());
+    const auto& schedule = projected.schedule;
+    const auto multiplier = bytes[td::protocol_v3::kSettingsRateProfileOffset] == 5U ? 2U : 4U;
+    assert(schedule.gpio_master_pit_load == 24U / multiplier - 1U);
+    assert(schedule.adc_pair_pit_load == multiplier - 1U);
+    assert(schedule.gpio_sample_period_ticks == 8U / multiplier);
+    assert(schedule.adc_pair_period_ticks == 8U && schedule.adc1_phase_ticks == 4U);
+    assert(schedule.adc1_initial_delay == 75U && schedule.completion_expected_dwt_cycles == 300U);
+    const auto& gpio = result.layout.streams[1];
+    const auto& adc = result.layout.streams[0];
+    assert(gpio.coverage_ticks == gpio.item_count * (8U / multiplier));
+    assert(adc.coverage_ticks == adc.item_count * 8U);
+    // Adjacent GPIO frame boundaries align with this ADC pair in both widths,
+    // including a stream beyond the 32-bit index and timestamp domains.
+    const std::uint64_t index = (1ULL << 32) * gpio.item_count;
+    const auto end = index * gpio.item_period_ticks + gpio.coverage_ticks;
+    assert(end / gpio.item_period_ticks == index + gpio.item_count);
+    assert(end / adc.item_period_ticks == (index + gpio.item_count) / multiplier);
+    assert(!td::stream_layout::publicV3(selected, UINT32_MAX, UINT32_MAX).ok());
+    auto invalid = selected;
+    ++invalid[td::protocol_v3::kSettingsGpioSampleRateHzOffset];
+    assert(!td::runtime_timing::project(invalid).ok());
+  }
+#endif
   assert(td::identity::kExpectedCpuHz == THINGDAQ_EXPERIMENT_CPU_HZ);
   constexpr unsigned ipg = THINGDAQ_EXPERIMENT_CPU_HZ == 528000000U ? 132000000U : 150000000U;
   const td::adc::Settings adc{};

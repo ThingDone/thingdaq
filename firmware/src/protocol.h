@@ -229,7 +229,7 @@ inline Configuration publicConfiguration(const settings::Record &record) {
   // The selected RAW maximum includes the public prefix (4032 + 60).
   result.data_frame_bytes = settings::kRawFrameBytes;
   result.aux_bank_mode = static_cast<protocol_v2::AuxBankMode>(record[protocol_v3::kSettingsAuxBankModeOffset]);
-  result.rate_profile = protocol_v2::RateProfile::kAdc1mhzGpio1mhz;
+  result.rate_profile = static_cast<protocol_v2::RateProfile>(record[protocol_v3::kSettingsRateProfileOffset]);
   result.protocol_version = protocol_v3::kProtocolVersion;
   result.public_settings = record;
   return result;
@@ -281,6 +281,7 @@ struct Request {
   std::uint32_t request_id = 0U;
   Configuration configuration{};
   settings::Record settings = settings::kBuildDefaults;
+  std::uint8_t capability_rate = settings::kBoardDefaults[protocol_v3::kSettingsRateProfileOffset];
   ChecksumBenchmarkRequest checksum_benchmark{};
   GpioClockDiagnosticRequest gpio_clock_diagnostic{};
   std::uint64_t nonce = 0U;

@@ -332,6 +332,14 @@
       {
         "name": "ADC_1MHZ_GPIO_1MHZ",
         "value": 4
+      },
+      {
+        "name": "ADC_1MHZ_GPIO_2MHZ",
+        "value": 5
+      },
+      {
+        "name": "ADC_1MHZ_GPIO_4MHZ",
+        "value": 0
       }
     ],
     "gpio_policy": [
@@ -497,7 +505,9 @@
           "name": "gpio_sample_rate_hz",
           "type": "u32",
           "allowed": [
-            1000000
+            1000000,
+            2000000,
+            4000000
           ],
           "offset": 16
         }
@@ -1327,6 +1337,17 @@
           "name": "value",
           "type": "u16",
           "offset": 2
+        }
+      ]
+    },
+    "rate_page_request": {
+      "size": 1,
+      "fields": [
+        {
+          "name": "rate_profile",
+          "type": "u8",
+          "enum": "rate_profile",
+          "offset": 0
         }
       ]
     }
@@ -2277,7 +2298,7 @@
     }
   ],
   "capability_semantics": {
-    "profiles": "CPU and rate records define known IDs and clocks, not permission to select their Cartesian product. Only a byte-exact settings record in configurations is selectable. Devices may advertise a nonempty subset of the canonical selectable_configurations, with build-specific defaults selected from that subset; every nonreserved setting participates even when its stream is disabled.",
+    "profiles": "CPU and rate records define known IDs and clocks, not permission to select their Cartesian product. Only a byte-exact settings record in configurations is selectable. Devices may advertise a nonempty subset of the canonical selectable_configurations, with build-specific defaults selected from that subset; every nonreserved setting participates even when its stream is disabled. Each experimental page projects its rate ID and GPIO frequency onto the release tuples matching its CPU and stream masks.",
     "tables": "Fixed capacity: 2 CPU records, 1 rate record, 64 complete settings records. Counts select leading valid records; all bytes of unused records MUST be zero (including normally nonzero fields). Reject zero counts, counts above capacity, duplicate IDs/tuples, unknown IDs, inconsistent clock/rate/width/policy fields or defaults absent from configurations. CPU/rate definitions can be known without appearing in a selectable tuple. No trailing extension bytes in v3.",
     "identity": "Only Teensy 4.0/IMXRT1062 is defined. simulated=1 identifies emulated board metadata; hardware_serial must start SIM- in that case. nul_ascii fields require printable ASCII, one terminator and all-zero trailing padding; hardware_serial, firmware_version and build_id are nonempty. INFO clocks report active settings; GET_SETTINGS also returns these clocks.",
     "limits": "Advertised device limits are positive and no greater than the canonical v3 bounds. max_control_frame_bytes must fit the capability response; max_data_frame_bytes must fit the advertised encoded sample bound plus framing and encoding prefix. Logical item maxima must fit max_logical_payload_bytes. All bounds apply before allocation/decompression. Hardware queues remain internal."
@@ -2403,7 +2424,8 @@
       "class": "request",
       "payload_schema": "empty",
       "response_kind": "GET_CAPABILITIES_RESPONSE",
-      "allowed_flags": []
+      "allowed_flags": [],
+      "experimental_payload_schema": "rate_page_request"
     },
     {
       "name": "GET_CAPABILITIES_RESPONSE",
@@ -2505,14 +2527,14 @@
   },
   "command_semantics": {
     "INFO": "Allowed in all states; identity and active clock snapshot; no mutation.",
-    "GET_CAPABILITIES": "Allowed in all states; fixed capacity definitions, exact selectable settings and board defaults; no mutation.",
+    "GET_CAPABILITIES": "Allowed in all states; fixed capacity definitions, exact selectable settings and board defaults; no mutation. Experimental builds also accept the single-byte selector defined in experimental_rate_pages.",
     "GET_SETTINGS": "Allowed in all states; active complete settings and clocks, retained across STOP; no mutation.",
     "CONFIGURE": "STOPPED only, pending_frames=0 and no transport data tail. Validate the entire candidate before any clock/pin/settings changes; on application failure roll back all changes and return INTERNAL_ERROR. Success atomically replaces settings and returns exact requested settings plus corresponding clocks. RUNNING returns INVALID_STATE; DRAINING returns BUSY. Unsupported tuple returns UNSUPPORTED_CONFIGURATION; valid but contradictory rate/width/policy fields return UNSUPPORTED_CONFIGURATION; unknown enums/nonzero reserved bytes return INVALID_PAYLOAD. No partial mutation.",
     "START": "STOPPED only with drain complete; reboot defaults are already configured, so explicit CONFIGURE is optional. RUNNING returns INVALID_STATE, DRAINING returns BUSY. Increment u32 run_id modulo 2^32 skipping zero; reset per-stream sequence, relative timestamps and counters. Return exact active settings and clocks before any new-run data. Settings/wire mode are immutable throughout the run.",
     "STOP": "RUNNING stops production and enters DRAINING if complete queued frames or a partial transport tail remain, otherwise STOPPED. Repeated STOP in DRAINING/STOPPED is idempotent. Response reports state/pending complete-or-partial frames and current run_id. Preserve settings and final counters. Continue sending queued complete old-run frames without truncation; automatically enter STOPPED only after every data byte is transmitted. Host drains through ordered GET_STATUS response reporting STOPPED,pending_frames=0 before restarting/reconfiguring.",
     "GET_STATUS": "STATUS uses existing GET_STATUS ID. Allowed in all states; snapshot of state, run_id, pending frames and per-stream run counters. Produced includes dropped; items are logical ADC pairs/GPIO samples regardless of encoding. Counters are u64 saturating, reset only on successful START or reboot; dropped <= produced. Queued/draining frames count as produced. STOPPED requires pending_frames=0; DRAINING requires pending_frames>0. Diagnostics append per-stream codec completed/RAW/deadline/resource counters, accumulated/max work and maximum age in 8 MHz ticks, transmitted complete wire-frame bytes, selected logical items per frame, maximum RAW frame bytes including prefix, and retention_ticks. Retention is an upper bound if every shared packet page belongs to that stream: page count * logical items * period; it is not guaranteed simultaneous retention or a compression ratio. Layout fields describe the active/most recent v3 run, unavailable before the first run and after legacy acquisition. Wire totals include the header, prefix and trailer and count only completed frames. Codec counters saturate at their source widths (u32 counts/maxima, u64 work), reset on START and remain queryable after STOP. STATUS payload is 384 bytes. Offsets 256/264 and 272/280 append ADC and GPIO logical/encoded byte totals for completed transmissions; logical bytes use 4 bytes per ADC pair and 1/2 bytes per GPIO sample, encoded bytes exclude all framing. Offsets 288 through 368 expose parser/transport errors, packet READY/transmit high-water, ADC DMA/ETC errors, GPIO hardware errors, ADC/GPIO raw invariant errors and packet invalid-operation/encoding errors. GPIO hardware/invariant totals include primary and auxiliary owners. Offset 376 holds diagnostic_validity: bit i marks availability of the diagnostic u64 at offset 80+8*i, for i=0..36. Reserved bits must be zero; unavailable fields must contain zero on wire and decode to None/null, never a measured zero. Availability is independent of saturation. Simulator/control-only peers leave unsupported diagnostics unavailable. Temperature, watchdog and full DMA conservation are not provided by this STATUS. Codec compressed completions equal completed minus RAW fallback; RAW policies bypass both counters.",
     "reboot": "Reset to STOPPED, run_id=0, empty queues/counters/replay history and board defaults. Settings are session-only, never persisted. CDC reconnect preserves settings/state; a host must query and STOP/drain as necessary. Wire version changes require a separate stopped, drained session; CONFIGURE wire_version is always 3.",
-    "unsupported_commands": "IDs reserved from v1/v2 are not implemented in v3; return generic ERROR_RESPONSE with UNKNOWN_FRAME_KIND. No auxiliary OUTPUT, 528 MHz profile, higher sampling rates or additional boards are selectable."
+    "unsupported_commands": "IDs reserved from v1/v2 are not implemented in v3; return generic ERROR_RESPONSE with UNKNOWN_FRAME_KIND. No auxiliary OUTPUT, 528 MHz profile, or additional boards are selectable. Higher digital rates require an experimental rate page."
   },
   "data_semantics": {
     "prefix": "Every data payload begins with the 12-byte data_prefix, followed by encoded samples. item_count counts logical ADC pairs or GPIO samples, never runs or encoded bytes. decoded_bytes=item_count*item_bytes; require 1<=item_count<=kind/width maximum before multiplication or allocation. ADC item_bytes=4; GPIO item_bytes=active gpio_width_bits/8. run_count=0 for RAW/PACK12.",
@@ -2520,7 +2542,7 @@
     "rle": "encoding=GPIO_RLE only for GPIO with RLE_AUTO policy. Each record is nonzero u16 LE run length followed by one 8-bit or one u16 LE value. 1<=run_count<=item_count; sample byte length exactly run_count*(2+item_bytes). Sum lengths with checked arithmetic, reject prefix sum exceeding item_count and final sum not equal to item_count. Adjacent records must have different values (maximal runs; max logical count is below 65536). No terminator or padding. Require encoded sample bytes < decoded_bytes; tie/expansion falls back to RAW. RAW policy never emits RLE; RLE_AUTO accepts RAW fallback.",
     "pack12": "encoding=ADC_PACK12 only for ADC with PACK12 policy. ADC0=a, ADC1=b, each 0..4095; exactly 3*item_count bytes. b0=a&255; b1=(a>>8)|((b&15)<<4); b2=b>>4. Decode a=b0|((b1&15)<<8), b=(b1>>4)|(b2<<4). Reject out-of-range input before packing; never mask invalid codes. PACK12 policy always emits PACK12; RAW ADC policy always emits RAW.",
     "bounds": "Wire payload length includes prefix; checksum covers transmitted bytes, never expanded bytes. Max decoded and encoded sample bytes 4048; max wire frame 4108. Lengths and encoding-kind-policy combinations are validated before expansion. No zero-item data frames, truncated records, excess bytes or unknown encodings.",
-    "time_and_loss": "Data request_id=0; run_id nonzero and equal to START. Each stream has independent u32 sequence starting 0 and incremented for every produced frame including dropped frames, modulo 2^32. EPOCH_START marks its first transmitted frame; GAP_BEFORE marks any logical gap, OVERRUN_BEFORE implies GAP_BEFORE. SYNTHETIC iff source=SYNTHETIC. first_sample_ticks is u64 START-relative in the 8 MHz domain, aligned to 8 ticks, unaffected by encoding. ADC0[i]=first+8*i, ADC1[i]=first+8*i+4; GPIO[i]=first+8*i. Contiguous frames advance by prior item_count*8; any omitted logical samples advance timestamps and set loss flags. No timestamp wrap within a run; stop before u64 overflow. Frames need not cover equal durations across streams."
+    "time_and_loss": "Data request_id=0; run_id nonzero and equal to START. Each stream has independent u32 sequence starting 0 and incremented for every produced frame including dropped frames, modulo 2^32. EPOCH_START marks its first transmitted frame; GAP_BEFORE marks any logical gap, OVERRUN_BEFORE implies GAP_BEFORE. SYNTHETIC iff source=SYNTHETIC. first_sample_ticks is u64 START-relative in the 8 MHz domain, aligned to the selected stream period, unaffected by encoding. ADC0[i]=first+8*i, ADC1[i]=first+8*i+4; GPIO[i]=first+gpio_sample_period_ticks*i. Contiguous frames advance by prior item_count times the selected period; any omitted logical samples advance timestamps and set loss flags. No timestamp wrap within a run; stop before u64 overflow. Frames need not cover equal durations across streams."
   },
   "golden_fixtures": [
     {
@@ -4270,5 +4292,32 @@
     "BUSY": "CONFIGURE or START during DRAINING or incomplete transport drain.",
     "INTERNAL_ERROR": "Device cannot execute an otherwise valid command; any attempted CONFIGURE application is fully rolled back.",
     "CHECKSUM_MISMATCH": "Reserved legacy meaning; corrupt checksums are discarded without response."
+  },
+  "experimental_rate_pages": {
+    "request": "GET_CAPABILITIES with one u8 rate_profile selects a page. An empty request retains the release page. Unsupported pages are rejected. Querying does not change active settings.",
+    "response": "Each page uses the original capabilities_response layout and contains exactly one rate. On an experimental page defaults is a selectable representative of that page, not the boot setting. Timestamps are START-relative in the advertised timestamp domain. Frame coverage is logical item_count times the selected stream period.",
+    "cpu_profile": 1,
+    "stream_masks": [
+      2,
+      3
+    ],
+    "rate_profiles": [
+      {
+        "rate_profile": 5,
+        "adc_pair_rate_hz": 1000000,
+        "gpio_sample_rate_hz": 2000000,
+        "adc_pair_period_ticks": 8,
+        "gpio_sample_period_ticks": 4,
+        "adc1_phase_ticks": 4
+      },
+      {
+        "rate_profile": 0,
+        "adc_pair_rate_hz": 1000000,
+        "gpio_sample_rate_hz": 4000000,
+        "adc_pair_period_ticks": 8,
+        "gpio_sample_period_ticks": 2,
+        "adc1_phase_ticks": 4
+      }
+    ]
   }
 }

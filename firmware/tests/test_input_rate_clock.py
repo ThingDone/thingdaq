@@ -13,6 +13,14 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.mark.parametrize("equal", [0, 1])
 @pytest.mark.parametrize("release", [False, True])
 def test_input_rate_clock(cpu, equal, release, tmp_path):
+    check_input_rate_clock(cpu, equal, release, tmp_path)
+
+
+def test_composite_rate_clock(tmp_path):
+    check_input_rate_clock(600_000_000, 0, True, tmp_path, experimental=True)
+
+
+def check_input_rate_clock(cpu, equal, release, tmp_path, experimental=False):
     if release and equal:
         pytest.skip("fixed-rate policy does not support the equal-rate override")
     source = ROOT / "firmware/src"
@@ -22,6 +30,7 @@ def test_input_rate_clock(cpu, equal, release, tmp_path):
             "g++",
             "-std=c++17",
             "-O2",
+            f"-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES={int(experimental)}",
             "-Wall",
             "-Wextra",
             "-Werror",

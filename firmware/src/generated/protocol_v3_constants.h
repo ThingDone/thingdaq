@@ -1,6 +1,6 @@
 // Generated public protocol-v3 constants. Do not edit by hand.
 // Source: protocol/protocol-v3.json
-// Source SHA-256: ada4cb467d8572147f2a5f418b3b3f43b15de6079c250f5e3ffeb0efb27ecd3c
+// Source SHA-256: 1cf07792f04a720153e21ccb759fe1c8c171be1cbd46e2f3d37ddd4bc3966a50
 #pragma once
 
 #include <cstdint>
@@ -16,7 +16,7 @@
 
 namespace thingdaq::protocol_v3 {
 
-inline constexpr char kSourceSha256[] = "ada4cb467d8572147f2a5f418b3b3f43b15de6079c250f5e3ffeb0efb27ecd3c";
+inline constexpr char kSourceSha256[] = "1cf07792f04a720153e21ccb759fe1c8c171be1cbd46e2f3d37ddd4bc3966a50";
 inline constexpr bool kWireIsLittleEndian = true;
 inline constexpr std::uint32_t kMagic = 3735928559U;
 inline constexpr std::uint32_t kProtocolVersion = 3U;
@@ -238,6 +238,8 @@ inline constexpr std::uint32_t kGpio8RleRecordValueOffset = 2U;
 inline constexpr std::uint32_t kGpio16RleRecordPayloadSize = 4U;
 inline constexpr std::uint32_t kGpio16RleRecordRunLengthOffset = 0U;
 inline constexpr std::uint32_t kGpio16RleRecordValueOffset = 2U;
+inline constexpr std::uint32_t kRatePageRequestPayloadSize = 1U;
+inline constexpr std::uint32_t kRatePageRequestRateProfileOffset = 0U;
 
 enum class FrameKind : std::uint8_t {
   kAdcData = 1U,
@@ -338,6 +340,8 @@ enum class CpuProfile : std::uint8_t {
 
 enum class RateProfile : std::uint8_t {
   kAdc1mhzGpio1mhz = 4U,
+  kAdc1mhzGpio2mhz = 5U,
+  kAdc1mhzGpio4mhz = 0U,
 };
 
 enum class GpioPolicy : std::uint8_t {
@@ -367,6 +371,78 @@ inline constexpr std::uint8_t kCpuProfiles[][24] THINGDAQ_V3_TABLE_DATA("CPU_PRO
 
 inline constexpr std::uint8_t kRateProfiles[][20] THINGDAQ_V3_TABLE_DATA("RATE_PROFILES") = {
   {4U, 0U, 0U, 0U, 64U, 66U, 15U, 0U, 64U, 66U, 15U, 0U, 8U, 0U, 8U, 0U, 4U, 0U, 0U, 0U},
+};
+
+inline constexpr std::uint8_t kExperimentalRateProfiles[][20] THINGDAQ_V3_TABLE_DATA("EXPERIMENTAL_RATE_PROFILES") = {
+  {5U, 0U, 0U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U, 8U, 0U, 4U, 0U, 4U, 0U, 0U, 0U},
+  {0U, 0U, 0U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U, 8U, 0U, 2U, 0U, 4U, 0U, 0U, 0U},
+};
+
+inline constexpr std::uint8_t kExperimentalConfigurations[][20] THINGDAQ_V3_TABLE_DATA("EXPERIMENTAL_CONFIGURATIONS") = {
+  {2U, 0U, 1U, 3U, 1U, 5U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 5U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 5U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 5U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 5U, 0U, 8U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 5U, 0U, 8U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 5U, 0U, 8U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 5U, 0U, 8U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 5U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 5U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 5U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 5U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 5U, 0U, 8U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 5U, 0U, 8U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 5U, 0U, 8U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 5U, 0U, 8U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 5U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 5U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 5U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 5U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 5U, 1U, 16U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 5U, 1U, 16U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 5U, 1U, 16U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 5U, 1U, 16U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 5U, 1U, 16U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 5U, 1U, 16U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 5U, 1U, 16U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 5U, 1U, 16U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 5U, 1U, 16U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 5U, 1U, 16U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 5U, 1U, 16U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 5U, 1U, 16U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 0U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 0U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 0U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 0U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 0U, 0U, 8U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 0U, 0U, 8U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 0U, 0U, 8U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 0U, 0U, 8U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 0U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 0U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 0U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 0U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 0U, 0U, 8U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 0U, 0U, 8U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 0U, 0U, 8U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 0U, 0U, 8U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 0U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 0U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 0U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 0U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 0U, 1U, 16U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 0U, 1U, 16U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 0U, 1U, 16U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 0U, 1U, 16U, 0U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 0U, 1U, 16U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 0U, 1U, 16U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 0U, 1U, 16U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 0U, 1U, 16U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 0U, 1U, 16U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 0U, 1U, 16U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 0U, 1U, 3U, 1U, 0U, 1U, 16U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {3U, 1U, 1U, 3U, 1U, 0U, 1U, 16U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
 };
 
 inline constexpr std::uint8_t kSelectableConfigurations[][20] THINGDAQ_V3_TABLE_DATA("SELECTABLE_CONFIGURATIONS") = {

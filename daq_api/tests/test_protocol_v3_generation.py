@@ -255,6 +255,15 @@ def test_hand_derived_codec_sample_bytes(name: str, expected: bytes) -> None:
         (("cpu_profiles", 0, "cpu_clock_hz"), 528_000_000),
         (("cpu_profiles", 1, "adc_clock_hz"), 0),
         (("rate_profiles", 0, "gpio_sample_rate_hz"), 4_000_000),
+        (
+            ("experimental_rate_pages", "rate_profiles", 0, "gpio_sample_period_ticks"),
+            8,
+        ),
+        (
+            ("experimental_rate_pages", "rate_profiles", 1, "gpio_sample_rate_hz"),
+            3_000_000,
+        ),
+        (("experimental_rate_pages", "rate_profiles", 0, "rate_profile"), 1),
         (("defaults", "cpu_profile"), 2),
         (("command_kinds", 5, "value"), 27),
         (("command_kinds", 5, "response_kind"), "INFO_RESPONSE"),

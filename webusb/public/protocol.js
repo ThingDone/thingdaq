@@ -54,9 +54,15 @@ export function sealFrame(bytes) {
   return bytes;
 }
 
+function ratePage(kind, length) {
+  const layout = v.frames[kind]?.pageLayout;
+  return layout && length === v.layouts[layout].size;
+}
+
 export function command(kind, requestId, payload = new Uint8Array()) {
   const spec = v.frames[kind];
-  requireWire(spec?.type === 'request' && payload.length === v.layouts[spec.layout].size &&
+  requireWire(spec?.type === 'request' && (payload.length === v.layouts[spec.layout].size ||
+    (ratePage(kind, payload.length) && Object.values(v.RateProfile).includes(payload[0]))) &&
     Number.isInteger(requestId) && requestId > 0 && requestId <= 0xffffffff, 'Invalid v3 command');
   const bytes = new Uint8Array(v.limits.min_frame_bytes + payload.length);
   writeFields(bytes, 'header', 0, {
@@ -86,7 +92,7 @@ function checkHeader(h) {
     requireWire(!h.sequence && !h.first_sample_ticks && !h.item_count && (h.request_id || failed) &&
       (f.type !== 'request' || !h.run_id) && (f.type !== 'error_response' || failed) &&
       (h.kind !== v.FrameKind.START_RESPONSE || failed || h.run_id) &&
-      h.payload_length === v.layouts[layout].size && h.total_length <= v.limits.max_control_frame_bytes,
+      (h.payload_length === v.layouts[layout].size || ratePage(h.kind, h.payload_length)) && h.total_length <= v.limits.max_control_frame_bytes,
       'Invalid control header');
   }
 }
@@ -170,7 +176,10 @@ export class FrameParser {
           if (spec.type === 'data') frame = {header: h, data: decodeSamples(h, payload)};
           else {
             const failed = Boolean(h.flags & v.FrameFlag.RESPONSE_ERROR);
-            const fields = record(failed && spec.type === 'response' ? 'response_prefix' : spec.layout, payload);
+            const page = ratePage(h.kind, payload.length);
+            const layout = page ? spec.pageLayout : failed && spec.type === 'response' ? 'response_prefix' : spec.layout;
+            const fields = record(layout, payload);
+            if (page) requireWire(Object.values(v.RateProfile).includes(fields.rate_profile), 'Unknown rate page');
             if (spec.type !== 'request') {
               requireWire(fields.response_status === (failed ? v.ResponseStatus.ERROR : v.ResponseStatus.OK) &&
                 (failed ? fields.error_code !== 0 : fields.error_code === 0), 'Invalid response prefix');

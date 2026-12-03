@@ -454,7 +454,10 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
       if (!readiness.start_ready || readiness.pending_frames != 0U || pending_event_mask_ != 0U)
         return reject(request, ErrorCode::kBusy, response);
       const auto candidate = protocol::publicConfiguration(active_settings_.settings);
-      if (!stream_layout::publicV3(candidate.public_settings).ok())
+      // High-rate capture adapters must verify their DMA schedule before START.
+      // CONFIGURE/readback and rate-page discovery can be exercised independently.
+      if (candidate.rate_profile != protocol_v2::RateProfile::kAdc1mhzGpio1mhz ||
+          !stream_layout::publicV3(candidate.public_settings).ok())
         return reject(request, ErrorCode::kUnsupportedConfiguration, response);
       const auto next_run = nextRunId(run_id_);
       result = protocol::encodeV3SettingsResponse(request, next_run, active_settings_, response);
@@ -512,6 +515,8 @@ protocol::Result ControlState::encodeQuery(const protocol::Request& request,
       return protocol::encodeV3InfoResponse(request, run_id_, hardware_serial_,
                                             active_settings_.clocks, response);
     case CommandKind::kGetCapabilities:
+      if (!board_profile::rateRecordFor(request.capability_rate))
+        return reject_query(ErrorCode::kUnsupportedConfiguration);
       return protocol::encodeV3CapabilitiesResponse(request, run_id_, settings_application_, response);
     case CommandKind::kGetSettings:
       if (negotiated_version_ == protocol_v2::kProtocolVersion && has_configuration_ &&

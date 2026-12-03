@@ -220,6 +220,7 @@ class StagedUsbProfile:
     cdc_tx_bytes: int = PINNED_USB_TX_BUFFER_BYTES
     capacity: bool = False
     buffer_profile: str | None = None
+    experimental_rates: bool = False
 
 
 def run_command(
@@ -1771,11 +1772,17 @@ def build(
         if profile.name != "composite" or profile.buffer_profile not in BUFFER_PROFILES:
             raise BuildError("buffer tuning requires a known composite build profile")
         buffer_settings = BUFFER_PROFILES[profile.buffer_profile]
+    if profile and profile.experimental_rates and profile.name != "composite":
+        raise BuildError("experimental rate pages require composite USB")
     if profile and profile.extra_inputs:
         fingerprint = profile.platform["staged_sha256"]
         if profile.capacity:
             fingerprint = hashlib.sha256(
                 bytes.fromhex(fingerprint) + b"unpaced-xorshift32-v1"
+            ).hexdigest()
+        if profile.experimental_rates:
+            fingerprint = hashlib.sha256(
+                bytes.fromhex(fingerprint) + b"rate-pages-v1"
             ).hexdigest()
         if buffer_settings:
             fingerprint = hashlib.sha256(
@@ -1789,6 +1796,8 @@ def build(
     output_directory.mkdir(parents=True, exist_ok=True)
     (output_directory / LINKER_MAP_NAME).unlink(missing_ok=True)
     compiler_flags = properties["build.flags.defs"]
+    if profile and profile.experimental_rates:
+        compiler_flags += " -DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1"
     if buffer_settings:
         for key, value in buffer_settings.items():
             compiler_flags += f" -DTHINGDAQ_EP5_{key.upper()}={value}"
@@ -1977,6 +1986,10 @@ def build(
         }
         if profile.capacity:
             manifest["usb_profile"]["capacity_source"] = "unpaced-xorshift32-v1"
+        if profile.experimental_rates:
+            manifest["usb_profile"]["experimental_rate_pages"] = V3_CONTRACT[
+                "experimental_rate_pages"
+            ]
         if profile.name == "composite":
             settings = buffer_settings or BUFFER_CONTROL
             if buffer_settings:
