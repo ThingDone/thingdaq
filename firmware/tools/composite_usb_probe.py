@@ -8,7 +8,7 @@ import os
 import shlex
 import subprocess
 import sys
-from datetime import date
+from datetime import datetime
 from itertools import product
 from pathlib import Path
 
@@ -238,7 +238,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.markdown:
         replay.extend(["--markdown", os.path.relpath(args.markdown.resolve(), ROOT)])
     report.update(
-        created=date.today().isoformat(), reproduction_command=shlex.join(replay)
+        created=datetime.now().astimezone().date().isoformat(),
+        reproduction_command=shlex.join(replay),
     )
     console, html, markdown = render(report, plan)
     result_path = args.output / "acquisition.json"

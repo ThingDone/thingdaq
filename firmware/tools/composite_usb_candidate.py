@@ -32,10 +32,21 @@ def freeze_build(working, relative, index, source_revision, toolchain):
     path = working / relative
     if sha256_file(path) != index["manifest_sha256"]:
         raise ValueError(f"build manifest SHA-256 mismatch: {relative}")
+    image = inspect_build(path, toolchain)
+    if image["source_revision"] != source_revision:
+        raise ValueError(f"firmware source mismatch: {relative}")
+    return {
+        **image,
+        "manifest_relative_to_working": relative.as_posix(),
+        "manifest_sha256": index["manifest_sha256"],
+    }
+
+
+def inspect_build(path, toolchain):
     manifest = load_json_object(path)
     source = manifest["source"]
-    if source["git_commit"] != source_revision or not source["firmware_inputs_clean"]:
-        raise ValueError(f"firmware source mismatch: {relative}")
+    if not source["firmware_inputs_clean"]:
+        raise ValueError(f"dirty firmware source: {path}")
     artifacts = freeze.manifest_artifacts(path.parent, manifest)
     usb = manifest["usb_profile"]
     platform = usb["platform"]
@@ -44,7 +55,7 @@ def freeze_build(working, relative, index, source_revision, toolchain):
         builder.platform_hash(workspace / "data" / builder.PLATFORM)
         != platform["staged_sha256"]
     ):
-        raise ValueError(f"staged core mismatch: {relative}")
+        raise ValueError(f"staged core mismatch: {path}")
     # Resolve the compiler within the retained workspace even if it has moved.
     compiler = (
         workspace
@@ -65,14 +76,12 @@ def freeze_build(working, relative, index, source_revision, toolchain):
     objdump = compiler.with_name("arm-none-eabi-objdump")
     arrays = descriptors.linked_arrays(elf, objdump)
     if descriptors.inspect(elf, objdump) != usb["linked_descriptors"]:
-        raise ValueError(f"linked USB descriptors differ: {relative}")
+        raise ValueError(f"linked USB descriptors differ: {path}")
     return {
-        "source_revision": source_revision,
+        "source_revision": source["git_commit"],
         "source_id": source["source_id"],
         "build_id": source["build_id"],
         "source_date_epoch": source["timestamp_epoch"],
-        "manifest_relative_to_working": relative.as_posix(),
-        "manifest_sha256": index["manifest_sha256"],
         "artifacts": artifacts,
         "fqbn": manifest["target"]["fqbn"],
         "core_version": manifest["target"]["core_version"],
@@ -183,16 +192,71 @@ def make_candidate(working):
     }
 
 
+def staged_build_root(manifest):
+    command = load_json_object(manifest)["command"]
+    build = Path(command[command.index("--build-path") + 1])
+    if not build.is_absolute() or build.name != "build":
+        raise ValueError(f"unexpected staged build path: {build}")
+    return build.parent
+
+
+def normalized_linker_map(manifest):
+    # GNU ld embeds the absolute staging directory in object and archive paths.
+    return (
+        (manifest.parent / "firmware.ino.map")
+        .read_bytes()
+        .replace(str(staged_build_root(manifest)).encode() + b"/", b"<workspace>/")
+    )
+
+
+def verify_rebuild(working, profile, manifest, candidate):
+    """Compare a fresh staged build to its already-verified frozen counterpart."""
+    expected = candidate["firmware"][profile]
+    original = working / expected["manifest_relative_to_working"]
+    manifest = manifest.resolve()
+    if staged_build_root(manifest) == staged_build_root(original):
+        raise ValueError(f"{profile}: expected an independent staged build")
+    observed = inspect_build(manifest, candidate["toolchain"])
+    # The checkout can advance while the effective source ID stays frozen.
+    for name, value in observed.items():
+        if name not in ("source_revision", "artifacts") and value != expected[name]:
+            raise ValueError(f"{profile}: rebuilt {name} differs")
+
+    def binaries(image):
+        return [a for a in image["artifacts"] if a["path"] != "firmware.ino.map"]
+
+    if binaries(observed) != binaries(expected) or len(observed["artifacts"]) != len(
+        expected["artifacts"]
+    ):
+        raise ValueError(f"{profile}: rebuilt binary artifacts differ")
+    if normalized_linker_map(original) != normalized_linker_map(manifest):
+        raise ValueError(f"{profile}: rebuilt linker map differs")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--working", type=Path, required=True)
     parser.add_argument("--print", dest="emit", action="store_true")
+    parser.add_argument(
+        "--rebuilds",
+        type=Path,
+        nargs=2,
+        metavar=("RATES_MANIFEST", "SERIAL_MANIFEST"),
+        help="compare two independently rebuilt images with the frozen candidate",
+    )
     args = parser.parse_args()
     candidate = make_candidate(args.working)
+    if (args.rebuilds or not args.emit) and candidate != load_json_object(CANDIDATE):
+        parser.exit(1, "Candidate differs from frozen inputs.\n")
+    if args.rebuilds:
+        for profile, manifest in zip(("rates", "serial"), args.rebuilds):
+            verify_rebuild(args.working, profile, manifest, candidate)
     if args.emit:
         print(json.dumps(candidate, indent=2, sort_keys=True))
-    elif candidate != load_json_object(CANDIDATE):
-        parser.exit(1, "Candidate differs from frozen inputs.\n")
+    elif args.rebuilds:
+        print(
+            "Verified both rebuilds, linked descriptors, binary artifacts and normalized maps."
+        )
     else:
         print("Verified candidate, Serial rollback and qualification plan.")
 

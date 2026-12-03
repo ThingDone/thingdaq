@@ -86,18 +86,37 @@ def stop_boundary_executable(tmp_path_factory):
     (directory / "adc_dma_stop_under_test.h").write_text("\n".join(functions))
     executable = directory / "stop-boundary"
     subprocess.run(
-        ["g++", "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
-         f"-I{directory}",
-         str(ROOT / "firmware/tests/adc_dma_stop_boundary_test.cpp"),
-         "-o", str(executable)],
-        check=True, capture_output=True,
+        [
+            "g++",
+            "-std=c++17",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            f"-I{directory}",
+            str(ROOT / "firmware/tests/adc_dma_stop_boundary_test.cpp"),
+            "-o",
+            str(executable),
+        ],
+        check=True,
+        capture_output=True,
     )
     return executable
 
 
-@pytest.mark.parametrize("scenario", [
-    "ordinary", "adc0-done", "adc1-done", "both-done", "unprepared",
-    "faulted", "insufficient-headroom",
-])
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "ordinary",
+        "adc0-done",
+        "adc1-done",
+        "both-done",
+        "unprepared",
+        "faulted",
+        "insufficient-headroom",
+    ],
+)
 def test_stop_boundary_preserves_scatter_gather(stop_boundary_executable, scenario):
-    subprocess.run([str(stop_boundary_executable), scenario], check=True, capture_output=True)
+    subprocess.run(
+        [str(stop_boundary_executable), scenario], check=True, capture_output=True
+    )

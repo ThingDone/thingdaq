@@ -1,5 +1,6 @@
 """Guard the qualification freeze independently of access to the bench or build cache."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -74,3 +75,58 @@ def test_refuse_replaced_build_manifest(tmp_path):
     (tmp_path / relative).write_text("{}")
     with pytest.raises(ValueError, match="manifest SHA-256 mismatch"):
         candidate.freeze_build(tmp_path, relative, index, builds["source_revision"], {})
+
+
+def test_linker_map_compares_everything_except_workspace_prefix(tmp_path):
+    def make_map(label, address):
+        output = tmp_path / label / "artifacts"
+        output.mkdir(parents=True)
+        manifest = output / "build-manifest.json"
+        manifest.write_text(
+            json.dumps(
+                {"command": ["compile", "--build-path", str(output.parent / "build")]}
+            )
+        )
+        (output / "firmware.ino.map").write_text(
+            f"{address} {output.parent}/build/core/core.a\n"
+        )
+        return candidate.normalized_linker_map(manifest)
+
+    frozen = make_map("frozen", "0x42")
+    assert frozen == make_map("fresh", "0x42")
+    assert frozen != make_map("moved-symbol", "0x43")
+
+
+@pytest.mark.parametrize("difference", ["stage", "source_date_epoch", "artifacts"])
+def test_rebuild_rejects_reused_stage_or_changed_identity(
+    tmp_path, monkeypatch, difference
+):
+    frozen = load_json_object(candidate.CANDIDATE)
+    image = frozen["firmware"]["rates"]
+    for name in ("old", "new"):
+        path = tmp_path / name
+        path.mkdir()
+        stage = "old" if difference == "stage" else name
+        (path / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "command": [
+                        "compile",
+                        "--build-path",
+                        str(tmp_path / stage / "build"),
+                    ]
+                }
+            )
+        )
+    image["manifest_relative_to_working"] = "old/manifest.json"
+    observed = dict(image)
+    if difference == "source_date_epoch":
+        observed[difference] += 1
+    elif difference == "artifacts":
+        observed[difference] = [dict(a, sha256="f" * 64) for a in image[difference]]
+    monkeypatch.setattr(candidate, "inspect_build", lambda *_: observed)
+    match = "independent staged build" if difference == "stage" else difference
+    with pytest.raises(ValueError, match=match):
+        candidate.verify_rebuild(
+            tmp_path, "rates", tmp_path / "new/manifest.json", frozen
+        )

@@ -9,7 +9,7 @@ import platform
 import subprocess
 import sys
 import time
-from datetime import date
+from datetime import datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -430,7 +430,7 @@ def observe(req, args):
         except OSError:
             pass
     raw = {
-        "created": date.today().isoformat(),
+        "created": datetime.now().astimezone().date().isoformat(),
         "errors": [],
         "started_utc_ns": time.time_ns(),
         "host": {
