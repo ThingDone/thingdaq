@@ -141,3 +141,7 @@ python3 -m firmware.tools.composite_usb_candidate --working "$WORKING"
 ```
 
 The verifier checks both artifact sets, their linked descriptor bytes, staged cores and tool identities, and the SDK, browser, configuration and plan fingerprints. Its default operation is read-only.
+
+## Qualification outcome
+
+Keep Serial as default. Nine local gates passed. The rig loader timed out before programming, leaving all 49 required physical entries unverified and zero measured acquisition time. The [operating report](../results/composite-usb-qualification.md) identifies the frozen images and gives the commands to collect missing evidence. The [qualification JSON](../results/composite-usb-qualification.json) records each gate, and the [rate envelope](../results/composite-usb-qualification-rate-envelope.json) records the limits for each capture mode.
