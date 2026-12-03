@@ -617,6 +617,14 @@ void testCompositeFirstEdgeAndReload() {
     auto &pair = fake_imxrt::pit_channels[1];
     auto &master = fake_imxrt::pit_channels[0];
     const auto reload = expected.gpio_hz / expected.adc_pair_hz - 1U;
+    const std::uint32_t master_load = master.LDVAL;
+    expect((master_load + 1U) * expected.gpio_hz == 24000000U &&
+           (reload + 1U) * (master_load + 1U) * expected.adc_pair_hz == 24000000U &&
+           expected.gpio_period_ticks * expected.gpio_hz == 8000000U,
+           "PIT and timestamp divisors exactly represent both sample periods");
+    master.LDVAL = master_load + 1U;
+    expect(!rate::registerReadbackMatches(result.requested), "one late PIT tick invalidates readback");
+    master.LDVAL = master_load;
     fake_imxrt::clearRegisterWrites();
     expect(triggers.armFromStopped(false), "arm experimental common epoch");
     const auto enabled = writeIndex(pair.TCTRL, PIT_TCTRL_CHN | PIT_TCTRL_TEN);

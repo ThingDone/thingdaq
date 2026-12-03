@@ -44,11 +44,12 @@ def test_sweep_strata_and_first_failure_recovery(cells):
     ]
 
 
-def test_independent_values_and_cadence_are_required_for_every_active_stream():
+@pytest.mark.parametrize("hz", [1_000_000, 2_000_000, 4_000_000])
+def test_independent_values_and_cadence_are_required_for_every_active_stream(hz):
     req = {
         "simulate": False,
         "case": {
-            "gpio_sample_rate_hz": 2_000_000,
+            "gpio_sample_rate_hz": hz,
             "streams": "combined",
             "workload": "high-transition",
         },
@@ -65,9 +66,9 @@ def test_independent_values_and_cadence_are_required_for_every_active_stream():
     metrics = {
         "gpio_device_index_span": 14,
         "adc_device_index_span": 7,
-        "gpio_reference_hz": 2_000_000,
+        "gpio_reference_hz": hz,
         "adc_reference_hz": 1_000_000,
-        "gpio_device_items_s": 2_000_000,
+        "gpio_device_items_s": hz,
         "adc_device_items_s": 1_000_000,
     }
     assert capture_checks(req, raw, metrics, [])["result"] == "VERIFIED"
@@ -86,7 +87,7 @@ def test_independent_values_and_cadence_are_required_for_every_active_stream():
         == "UNVERIFIED"
     )
     assert (
-        capture_checks(req, raw, {**metrics, "gpio_reference_hz": 1_000_000}, [])[
+        capture_checks(req, raw, {**metrics, "gpio_reference_hz": hz // 2}, [])[
             "result"
         ]
         == "FAILED"
@@ -97,6 +98,24 @@ def test_independent_values_and_cadence_are_required_for_every_active_stream():
         ]
         == "UNVERIFIED"
     )
+    for stream, nominal in (("adc", 1_000_000), ("gpio", hz)):
+        for key in (stream + "_reference_hz", stream + "_device_items_s"):
+            assert (
+                capture_checks(req, raw, {**metrics, key: None}, [])["result"]
+                == "UNVERIFIED"
+            )
+            for sign in (-1, 1):
+                limit = nominal + sign * (nominal // 100)
+                assert (
+                    capture_checks(req, raw, {**metrics, key: limit}, [])["result"]
+                    == "VERIFIED"
+                )
+                assert (
+                    capture_checks(req, raw, {**metrics, key: limit + sign}, [])[
+                        "result"
+                    ]
+                    == "FAILED"
+                )
     corrupt = deepcopy(raw)
     corrupt["end"]["mismatches"]["gpio"] = 1
     assert capture_checks(req, corrupt, metrics, [])["result"] == "FAILED"

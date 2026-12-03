@@ -135,16 +135,17 @@ struct JoinFixture {
 join::CompletionResult completeGeneration(
     JoinFixture &fixture, std::uint32_t epoch, std::uint32_t generation,
     std::uint8_t destination, std::uint64_t first_ticks,
-    join::Bank first_bank = join::Bank::kPrimary) {
+    join::Bank first_bank = join::Bank::kPrimary,
+    std::uint32_t count = join::kSamplesPerBlock) {
   const join::Bank second_bank =
       first_bank == join::Bank::kPrimary ? join::Bank::kAuxiliary
                                          : join::Bank::kPrimary;
   const join::CompletionResult first = fixture.ring.onMajorLoopComplete(
-      first_bank, epoch, generation, destination, first_ticks);
+      first_bank, epoch, generation, destination, first_ticks, count);
   expect(first.consumed && !first.pair_ready,
          "one GPIO bank never publishes a raw generation");
   return fixture.ring.onMajorLoopComplete(
-      second_bank, epoch, generation, destination, first_ticks);
+      second_bank, epoch, generation, destination, first_ticks, count);
 }
 
 void testExactSchedulesAndTransactionalRollback() {
@@ -462,6 +463,78 @@ void testGenerationWrapPreservesChronologyAndRejectsStaleCompletions() {
   (void)fixture.ring.cancel(17U);
 }
 
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+void testDelayedPairedServiceAtPublicRates() {
+  JoinFixture fixture{};
+  constexpr std::uint32_t count = 2016U;  // Public GPIO16 frame.
+  std::uint32_t epoch = 0U;
+  for (const std::uint32_t period : {4U, 2U, 8U}) {
+    ++epoch;
+    const std::uint64_t coverage = count * period;
+    const auto last_tick = UINT64_MAX - UINT64_MAX % period;
+    const auto last_start = last_tick - 2U * coverage;
+    expect(fixture.ring.prime(epoch, period, 0U, last_start + period, count).status ==
+               join::OperationStatus::kTimestampOverflow,
+           "one sample beyond the two-descriptor lookahead cannot prime DMA");
+    expect(fixture.ring.prime(epoch, period, 0U, last_start, count).ok(),
+           "last representable two-descriptor window can prime DMA");
+    expect(fixture.ring.cancel(epoch).ok(), "boundary probe releases both descriptors");
+
+    // Cross the 32-bit tick and generation boundaries while the packer stalls.
+    const std::uint64_t start = (std::uint64_t{1} << 32U) - period;
+    expect(fixture.ring.prime(epoch, period, UINT32_MAX, start, count).ok(),
+           "paired ring restarts at the requested period");
+    join::BufferHandle oldest{};
+    for (std::uint32_t block = 0; block < 8U; ++block) {
+      const auto gen = UINT32_MAX + block;
+      const auto slot = fixture.ring.reserveGeneration(epoch, gen);
+      const auto tick = start + coverage * block;
+      expect(slot.ok() && slot.first_sample_ticks == tick, "DMA block tick stays exact");
+      const auto done = completeGeneration(fixture, epoch, gen, slot.destination, tick,
+                                           join::Bank::kAuxiliary, count);
+      // Four buffers fill, then the sink remains scheduled until lookahead
+      // reaches the first descriptor reserved after the consumer catches up.
+      const bool lost = block >= 4U && block <= 6U;
+      expect(done.ok() && done.pair_lost == lost && done.pair_ready == !lost,
+             "each paired completion is accounted exactly once");
+      if (block == 4U) {
+        for (std::uint32_t i = 0; i < join::kRingDepth; ++i) {
+          const auto ready = fixture.ring.acquireReady();
+          expect(ready.ok() && ready.handle.first_sample_ticks == start + coverage * i &&
+                     ready.handle.sample_count == count, "stalled pairs drain in order");
+          if (i == 0U) oldest = ready.handle;
+          expect(fixture.ring.release(ready.handle) == join::OperationStatus::kOk,
+                 "consumer returns paired descriptor");
+        }
+      } else if (block == 7U) {
+        const auto reused = fixture.ring.acquireReady();
+        expect(reused.ok() && reused.handle.first_sample_ticks == tick &&
+                   reused.handle.buffer_index == oldest.buffer_index,
+               "recycled descriptor carries the new generation");
+        expect(fixture.ring.release(oldest) == join::OperationStatus::kInvalidHandle &&
+                   fixture.ring.release(reused.handle) == join::OperationStatus::kOk,
+               "old lease cannot free the recycled pair");
+      }
+    }
+    const auto tail = fixture.ring.reserveGeneration(epoch, 7U);
+    const auto first = fixture.ring.onMajorLoopComplete(
+        join::Bank::kPrimary, epoch, 7U, tail.destination, tail.first_sample_ticks, count);
+    expect(first.ok() && !first.pair_ready, "leading bank waits for its partner");
+    const std::array<join::BankStopState, 2> stop{{
+        {8U, join::kInvalidDestination, 0U, 0U},
+        {7U, tail.destination, tail.first_sample_ticks, count - 1U},
+    }};
+    expect(fixture.ring.stop(stop).ok() && fixture.ring.quiescent(), "skewed STOP drains");
+    const auto progress = fixture.ring.snapshot().progress;
+    expect(progress.conserved() && progress.sample_instants_captured == 9U * count &&
+               progress.sample_instants_delivered == 5U * count &&
+               progress.sample_instants_lost == 4U * count && progress.raw_ring_overruns == 3U &&
+               progress.generation_skew_samples == 1U && progress.stop_tail_samples == count,
+           "all delivered, sink and skewed tail samples reconcile before restart");
+  }
+}
+#endif
+
 void testAuxiliaryPackerUsesDynamicPacketShapesAndCounters() {
   JoinFixture fixture{};
   constexpr std::uint32_t run_id = 29U;
@@ -723,6 +796,7 @@ void testV2InfoPublishesActiveLayoutAndPriorities() {
 int main() {
   testPublicLayoutCountsAndPairedStopTail(thingdaq::settings::kBoardDefaults);
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  testDelayedPairedServiceAtPublicRates();
   for (const auto &rate : thingdaq::protocol_v3::kExperimentalRateProfiles) {
     for (const auto &row : thingdaq::protocol_v3::kExperimentalConfigurations) {
       if (row[thingdaq::protocol_v3::kSettingsRateProfileOffset] == rate[0]) {

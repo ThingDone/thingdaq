@@ -44,6 +44,8 @@ def test_flash_tables_survive_partial_use_in_multiple_translation_units(tmp_path
         "CpuProfiles",
         "RateProfiles",
         "SelectableConfigurations",
+        "ExperimentalRateProfiles",
+        "ExperimentalConfigurations",
     )
     second.write_text(
         '#include "generated/protocol_v3_constants.h"\n'
@@ -82,6 +84,8 @@ def test_flash_tables_survive_partial_use_in_multiple_translation_units(tmp_path
             v3.CPU_PROFILES,
             v3.RATE_PROFILES,
             v3.SELECTABLE_CONFIGURATIONS,
+            v3.EXPERIMENTAL_RATE_PROFILES,
+            v3.EXPERIMENTAL_CONFIGURATIONS,
         )
     )
     assert result.stdout == expected

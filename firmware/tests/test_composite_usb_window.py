@@ -8,6 +8,7 @@ import pytest
 from firmware.tools import collect_composite_benchmark as collector
 from firmware.tools import composite_usb_window_report as report
 from firmware.tools.composite_usb_benchmark import make_plan
+from firmware.tools.composite_usb_tuning import select_buffers
 
 
 @pytest.fixture
@@ -360,3 +361,55 @@ def test_browser_window_requires_final_worker_loss_counters(screen):
     del raw["final_loss"]["missing_items"]
     row = report.normalize(req, raw, ref)
     assert row["result"] == "UNVERIFIED" and "missing_items" in row["unavailable"]
+
+
+def test_normalized_single_missing_item_disqualifies_fastest_capacity_arm(screen):
+    req, raw, provenance = screen
+    req.update(transport="usb", phase="measured", window_seconds=60, duration=60)
+    capacity = next(
+        (key, case)
+        for key, case in make_plan()["workload_cells"].items()
+        if case["workload"] == "capacity" and case["condition"] == "native-vendor"
+    )
+    req["cell"], req["case"] = capacity
+    raw["applied_settings_hex"] = req["case"]["v3_settings_hex"]
+    req["stimulus"] = "capacity fixture"
+    policy = collector.evidence.load_json_object(collector.POLICY)["buffer_tuning"]
+    rows = []
+    for depth in (4, 2):
+        cfg = collector.transfer_configuration(
+            policy, req["controls"], "usb", "control", 16384, depth
+        )
+        request = dict(
+            req,
+            controls={**req["controls"], "vendor": cfg["host"]},
+            buffer_tuning=cfg,
+            tuning_policy_sha256="fixture",
+        )
+        for boundary, seconds, frames in (("begin", 6, 1), ("end", 66, 300)):
+            snap = raw[boundary]
+            snap.update(
+                time_ns=seconds * 10**9,
+                verified_capacity_frames=frames,
+                transfers=cfg["host"],
+                cpu_ns=seconds * 1000,
+                diagnostics={
+                    "usb_irq_cycles": seconds,
+                    "bulk_io_cycles": seconds,
+                    "peak_pending_bytes": 512,
+                },
+            )
+        raw["end"]["decoded_bytes"] = 60_000_000 if depth == 4 else 120_000_000
+        for rep in (1, 2, 3):
+            request = dict(request, repetition=rep, request_id=f"{depth}-{rep}")
+            rows.append(report.normalize(request, raw, provenance))
+    assert all(row["result"] == "OBSERVED" for row in rows)
+    assert select_buffers(rows)["comparisons"][0]["selected"] == cfg
+    raw["gaps"] = {"StreamGap": {"events": 1, "missing_items": 1, "missing_frames": 0}}
+    rows[-1] = report.normalize(request, raw, provenance)
+    assert rows[-1]["result"] == "FAILED"
+    assert (
+        rows[-1]["metrics"]["useful_payload_MB_s"]
+        > rows[0]["metrics"]["useful_payload_MB_s"]
+    )
+    assert select_buffers(rows)["comparisons"][0]["selected"]["control"]

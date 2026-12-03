@@ -283,6 +283,8 @@ def test_ranking_uses_variation_pressure_cpu_and_stable_control(configuration):
         "swapped-image",
         "failed-screen",
         "bad-cadence",
+        "unverified-values",
+        "failed-values",
     ],
 )
 def test_faster_faulty_arm_cannot_win(configuration, fault):
@@ -308,10 +310,31 @@ def test_faster_faulty_arm_cannot_win(configuration, fault):
     elif fault == "swapped-image":
         for r in candidate:
             r["request"]["build"]["firmware_sha256"] = "other"
-    elif fault == "bad-cadence":
-        row["workload"] = "static"
-        row["request"]["case"] = next(iter(tuning.make_plan()["cells"].values()))
-        row["metrics"].update(gpio_reference_hz=900000, gpio_device_items_s=1000000)
+    elif fault in ("bad-cadence", "unverified-values", "failed-values"):
+        case = next(
+            case
+            for case in tuning.make_plan()["workload_cells"].values()
+            if case["workload"] == "static"
+            and case["streams"] == "digital-only"
+            and case["condition"] == "native-vendor"
+        )
+        for run in control + candidate:
+            run["workload"] = "static"
+            run["cell"] = run["request"]["cell"] = "static-fixture"
+            run["request"]["case"] = case
+            run["capture_correctness"] = {"result": "VERIFIED"}
+            run["metrics"].update(
+                gpio_reference_hz=1_000_000, gpio_device_items_s=1_000_000
+            )
+        assert tuning.select_buffers(control + candidate)["comparisons"][0][
+            "selected"
+        ] == configuration(size=32768)
+        if fault == "bad-cadence":
+            row["metrics"]["gpio_reference_hz"] = 900_000
+        else:
+            row["capture_correctness"]["result"] = (
+                "FAILED" if fault == "failed-values" else "UNVERIFIED"
+            )
     else:
         screen = copy.deepcopy(row)
         screen.update(
@@ -320,3 +343,36 @@ def test_faster_faulty_arm_cannot_win(configuration, fault):
         candidate.append(screen)
     choices = tuning.select_buffers(control + candidate)["comparisons"]
     assert all(c["selected"] in (None, configuration()) for c in choices)
+
+
+@pytest.mark.parametrize("backend", ["usb", "webusb"])
+def test_transfer_reservation_accepts_exact_budget_and_rejects_one_byte_less(backend):
+    policy = tuning.evidence.load_json_object(tuning.POLICY)["buffer_tuning"]
+    controls = tuning.make_plan()["policy"]["host_controls"]
+    for size in policy["transfer_bytes"]:
+        for depth in policy["in_transfers"]:
+            budget = (3 * depth + 2) * size
+            exact = {**policy, "host_transfer_memory_limit_bytes": budget}
+            args = (controls, backend, "control", size, depth)
+            assert (
+                tuning.transfer_configuration(exact, *args)[
+                    "host_transfer_budget_bytes"
+                ]
+                == budget
+            )
+            with pytest.raises(ValueError, match="memory budget"):
+                tuning.transfer_configuration(
+                    {**exact, "host_transfer_memory_limit_bytes": budget - 1}, *args
+                )
+
+
+def test_overlapping_noisy_repeats_do_not_chain_ties(configuration):
+    from itertools import permutations
+
+    control = arm(configuration(), (8, 9, 10), queue=32)
+    middle = arm(configuration(depth=2), (10, 11, 12), queue=64)
+    fastest = arm(configuration(size=32768), (12, 13, 14), queue=128)
+    for order in permutations([control, middle, fastest]):
+        rows = [row for group in order for row in reversed(group)]
+        (choice,) = tuning.select_buffers(rows)["comparisons"]
+        assert choice["selected"] == configuration(depth=2)
