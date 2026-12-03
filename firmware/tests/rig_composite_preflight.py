@@ -150,9 +150,16 @@ def preflight(profile, serial, build_id, wait_seconds):
         )
         if system == "Linux":
             try:
-                row["linux_usb"] = linux_usb_node(found.candidate)
+                row["linux_usb"] = linux_usb_node(found.candidate, binding=composite)
             except OSError as exc:
-                row["linux_usb"] = {"error": str(exc)}
+                if composite:
+                    try:
+                        row["linux_usb"] = linux_usb_node(found.candidate)
+                    except OSError as node_error:
+                        row["linux_usb"] = {"error": str(node_error)}
+                    row["linux_usb"]["binding_error"] = str(exc)
+                else:
+                    row["linux_usb"] = {"error": str(exc)}
         if composite:
             device = wait_for_vendor(serial, deadline)
             reported = {"full": 12, "high": 480}.get(device.speed)

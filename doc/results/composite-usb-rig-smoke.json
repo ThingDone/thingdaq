@@ -1,0 +1,113 @@
+{
+  "composite_cdc": {
+    "build_id": "thingdaq-b0837465283b04ef",
+    "cdc_port": "/dev/ttyACM0",
+    "expected_build_id": "thingdaq-b0837465283b04ef",
+    "expected_serial": "20428100",
+    "hardware_serial": "20428100",
+    "kind": "shared-rig-usb-preflight",
+    "libusb": "UsbBindingUnavailable",
+    "linux_usb": {
+      "configuration_value": 1,
+      "controller": "0000:00:14.0",
+      "error": "[Errno 2] No such file or directory: '/dev/bus/usb/001/111'",
+      "negotiated_mbps": 480.0,
+      "node": "/dev/bus/usb/001/111",
+      "port_path": "1-4.4.4.1.3",
+      "read_write": false
+    },
+    "os": "Linux",
+    "os_release": "7.0.0-29-generic",
+    "pid": 1266,
+    "profile": "composite",
+    "reason": "Install the optional Python binding with pip install 'thingdone-daq[usb]'.",
+    "result": "UNVERIFIED",
+    "runner_revision": "72e7a1e17d6ddbfc2158e4eca373c055945a5112",
+    "vid": 5824
+  },
+  "coverage": {
+    "linux_binding": "UNVERIFIED",
+    "simulated_baseline_sha256": "932a1dda12ce9a765c9a5f2d3eb7bf8633b845f43f8c03b9d6a0fcf1b3234a89",
+    "webusb_hardware": "UNVERIFIED",
+    "webusb_simulation": {
+      "browser-vendor-off": 32,
+      "browser-vendor-on": 32
+    },
+    "windows_binding": "UNVERIFIED; no Windows Teensy worker configured"
+  },
+  "date": "2026-12-02",
+  "hardware_serial": "20428100",
+  "hub_port": 15,
+  "jobs": {
+    "composite-smoke": {
+      "build": {
+        "build_id": "thingdaq-b0837465283b04ef",
+        "firmware_sha256": "6a7695000c76100876a02ae3a8dc6066bbcf83d56a7f0bd7c3bab187eca4344b",
+        "manifest_sha256": "f3f03f34711d7445b4a1e29dd3eb3b47549a782e26b7b9dd6e033baa4de31c3b",
+        "packet_bytes": 819200,
+        "source_revision": "2131e42f6277e8e0ae6daf2eb5d17891d5f3fe1a"
+      },
+      "completed": true,
+      "grade": "UNVERIFIED",
+      "program_sha256": "ef839395fb912af0a2fae6bb4a3d4e94abb8df69cdce884bf5cdd337c7e25484",
+      "programmed": true,
+      "raw_sha256": "38ea54227ea2ae11565b182c3bb09b1c20870a09b86f0800ea006b78d154f894",
+      "revision": "72e7a1e17d6ddbfc2158e4eca373c055945a5112",
+      "test_id": "c15b1c26-821a-43eb-8f0c-d48b61606655",
+      "worker_exit_or_service_code": 2
+    },
+    "serial-smoke": {
+      "build": {
+        "build_id": "thingdaq-f7e3cdecb96756b8",
+        "firmware_sha256": "8bd20cfdac235bc387332c1431394c07a85d5d5d0c1ea13658c91e6f9aa478f4",
+        "manifest_sha256": "0db6d118aa2de591a0b4d5e518ccacaaf31fb320adb571226a3c61d130290050",
+        "packet_bytes": 819200,
+        "source_revision": "2131e42f6277e8e0ae6daf2eb5d17891d5f3fe1a"
+      },
+      "completed": true,
+      "grade": "INFRASTRUCTURE_FAIL",
+      "program_sha256": "5b9bb0698938360597f358edbb727ff1c82270d0a9e582d315a4ea4eb21199cc",
+      "programmed": false,
+      "raw_sha256": "df6dbac1c0dd9341b7f8d62a00989ce11dcb9441e2ad1fd0ae259fdf953223b4",
+      "revision": "72e7a1e17d6ddbfc2158e4eca373c055945a5112",
+      "test_id": "988c7b7f-d685-4b45-9d8a-b674b861ea5e",
+      "worker_exit_or_service_code": -130
+    }
+  },
+  "physical_cells": {
+    "baseline": 32,
+    "by_workload": {
+      "capacity": 4,
+      "disconnected": 64,
+      "high-transition": 64,
+      "lease-expiry": 2,
+      "read-pause": 4,
+      "reset-reconnect": 2,
+      "static": 64
+    },
+    "grade": "UNVERIFIED",
+    "index_sha256": "1f4ae24178e17645f0c7749813e42406eaba7eb0627f1a87d609068d7cf253ff",
+    "reasons": {
+      "B": "No configured compatible browser with a prior grant and this physical board.",
+      "F": "No 12 Mb/s path identified. The composite CDC observation on port 15 was at 480 Mb/s.",
+      "H": "No independent high-transition stimulus and cadence reference for this board.",
+      "P": "No current fixture declaration and safe per-pin mapping for this board and condition.",
+      "S": "Matched Serial rollback timed out before programming or starting a worker.",
+      "V": "Linux container lacks the raw USB device node and Python libusb binding."
+    },
+    "retained_index": "Working/phase06-live/physical-cells.json"
+  },
+  "physical_comparisons": 0,
+  "physical_windows": 0,
+  "postflight": {
+    "hub_power_after_job": "off",
+    "journal_sha256": "09fa5263e642aca0becaeacbef1ad84ec92e45367ab5c9014540d5953e592bb5",
+    "local_linux_reason": "Unavailable: selected board has no visible composite CDC port",
+    "service_health": "healthy"
+  },
+  "promotion": "BLOCKED",
+  "retained_directory": "Working/phase06-live",
+  "rollback_log": "Error opening USB device: No error\nWaiting for Teensy device...\n (hint: press the reset button)\n\nTeensy loader timed out after 75 seconds.",
+  "serial_rollback": "FAILED before programming; last confirmed image is composite",
+  "service_version": "1.2.0"
+}

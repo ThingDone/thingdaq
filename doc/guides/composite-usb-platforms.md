@@ -17,6 +17,14 @@ Run from the `experiment/composite-webusb` checkout with an idle board running t
 python -m pip install "./daq_api[usb]"
 ```
 
+## Shared rig recovery on port 15
+
+The December 2 composite smoke read the expected CDC identity for serial `20428100` at 480 Mb/s. The Linux container lacked both its raw USB node and the Python USB binding. The next job failed to restore the matched Serial image. The service runs its loader before it starts the uploaded Python program. The loader waited 75 seconds for HalfKay and returned before it wrote the image. The last confirmed image on this board is `thingdaq-b0837465283b04ef`. [Retained job IDs and evidence hashes](../results/composite-usb-rig-smoke.json)
+
+The rig uses the Linux soft-reboot option of Teensy Loader CLI 2.2. Upstream selects `16c0:0483` for that operation. This explains the observed timeout with the experimental `16c0:04f2`. Another submission with the same loader and board state would encounter the same pre-worker barrier. [Loader 2.2 soft-reboot source](https://github.com/PaulStoffregen/teensy_loader_cli/blob/2.2/teensy_loader_cli.c#L311-L322)
+
+To restore this unit, the rig operator can place serial `20428100` in HalfKay during the matched Serial rollback job using the board's PROGRAM button, or provision a host-side reboot for that serial and experimental PID before the loader runs. Confirm CDC INFO reports `thingdaq-f7e3cdecb96756b8` on `16c0:0483`. Future unattended composite runs on this rig depend on a working return path and scoped raw USB access in the worker.
+
 ## Linux
 
 For logind desktops, the packaged `70-thingdaq-composite.rules` grants the active local user access to the USB device and its CDC tty for `16c0:04f2`. A host administrator can install it in `/etc/udev/rules.d/` and reload udev rules before the next normal enumeration. The `70-` ordering lets the seat's `uaccess` processing apply the ACL. [Scoped udev rule](../../firmware/tools/udev/70-thingdaq-composite.rules)

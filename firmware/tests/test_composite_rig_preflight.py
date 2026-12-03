@@ -92,7 +92,13 @@ def test_missing_vendor_capability_preserves_cdc_evidence(monkeypatch, clock, er
     monkeypatch.setattr(
         worker, "wait_for_board", lambda *a: board(port("/dev/ttyACM9"))
     )
-    monkeypatch.setattr(worker, "linux_usb_node", lambda *a: {"read_write": False})
+    usb_node = {"read_write": False, "cdc_driver": "cdc_acm", "descriptors_hex": "1201"}
+
+    def linux_node(candidate, *, binding):
+        assert binding and candidate.port == "/dev/ttyACM9"
+        return usb_node
+
+    monkeypatch.setattr(worker, "linux_usb_node", linux_node)
 
     def denied(**_):
         raise error("unavailable")
@@ -101,7 +107,33 @@ def test_missing_vendor_capability_preserves_cdc_evidence(monkeypatch, clock, er
     row = worker.preflight("composite", "12345", "build", 2)
     assert row["result"] == "UNVERIFIED" and row["cdc_port"] == "/dev/ttyACM9"
     assert "reason" in row and "vendor_claim_released" not in row
+    assert row["linux_usb"] == usb_node
     assert clock.now <= 2
+
+
+def test_missing_sysfs_descriptors_preserves_basic_usb_observation(monkeypatch):
+    candidate = port("/dev/ttyACM9")
+    monkeypatch.setattr(worker.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(worker, "wait_for_board", lambda *a: board(candidate))
+
+    def linux_node(port, *, binding=False):
+        assert port == candidate
+        if binding:
+            raise FileNotFoundError("descriptors")
+        return {"read_write": False, "negotiated_mbps": 480}
+
+    def unavailable(*args):
+        raise worker.UsbBindingUnavailable("missing binding")
+
+    monkeypatch.setattr(worker, "linux_usb_node", linux_node)
+    monkeypatch.setattr(worker, "wait_for_vendor", unavailable)
+    row = worker.preflight("composite", "12345", "build", 1)
+    assert row["result"] == "UNVERIFIED"
+    assert row["linux_usb"] == {
+        "read_write": False,
+        "negotiated_mbps": 480,
+        "binding_error": "descriptors",
+    }
 
 
 @pytest.mark.parametrize(
@@ -118,7 +150,7 @@ def test_linux_speed_and_raw_access(monkeypatch, speed, packet, linux_usb, outco
     monkeypatch.setattr(
         worker, "wait_for_board", lambda *a: board(port("/dev/ttyACM9"))
     )
-    monkeypatch.setattr(worker, "linux_usb_node", lambda *a: linux_usb)
+    monkeypatch.setattr(worker, "linux_usb_node", lambda *a, **kw: linux_usb)
     monkeypatch.setattr(
         worker,
         "wait_for_vendor",
