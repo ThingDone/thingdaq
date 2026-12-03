@@ -182,12 +182,17 @@ def request(args):
             if browser
             else policy["stimulus"]["fixture"]
         )
+    pair_id = window["pair_id"]
+    if workload:
+        pair_id += f"@{workload}@{cell['required_mbps']}"
+    if "sweep" in cell:
+        pair_id += f"@rate/{cell['gpio_sample_rate_hz']}"
     return {
         "kind": "composite-usb-benchmark-request",
         "schema_version": 1,
         **window,
         "cell": args.cell,
-        "pair_id": window["pair_id"] + args.cell[len(base_cell) :],
+        "pair_id": pair_id,
         "case": cell,
         "condition": condition,
         "controls": controls,

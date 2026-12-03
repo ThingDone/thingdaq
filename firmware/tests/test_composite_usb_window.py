@@ -413,3 +413,25 @@ def test_normalized_single_missing_item_disqualifies_fastest_capacity_arm(screen
         > rows[0]["metrics"]["useful_payload_MB_s"]
     )
     assert select_buffers(rows)["comparisons"][0]["selected"]["control"]
+
+
+def test_rate_pair_ids_distinguish_rates_and_match_display_arms(
+    capture, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(collector, "window_build", lambda *args, **kwargs: {})
+    pairs = {}
+    for rate in (2_000_000, 4_000_000):
+        for display in ("off", "on"):
+            condition = f"browser-vendor-{display}"
+            cell = f"rate/{condition}-combined-gpio16-high-transition/{rate}"
+            output = tmp_path / f"{rate}-{display}"
+            code, _ = capture(
+                condition,
+                ["--transport", "webusb", "--cell", cell, "--output", str(output)],
+            )
+            # The fixture's manifest has no high-rate pages. Admission still seals the request.
+            assert code == 2
+            req, _, _ = collector.load_run(output)
+            pairs[rate, display] = req["pair_id"]
+        assert pairs[rate, "off"] == pairs[rate, "on"]
+    assert pairs[2_000_000, "off"] != pairs[4_000_000, "off"]
