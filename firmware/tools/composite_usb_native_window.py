@@ -8,10 +8,12 @@ from dataclasses import asdict
 from operator import ne
 
 from thingdone_daq import ADCBlock, GPIOBlock, ThingDAQ, discovery, soak
+from thingdone_daq._generated import protocol_v2_constants as v2
 from thingdone_daq.client import BlockTimeoutError
 from thingdone_daq.identity import ExpectedDeviceIdentity
 from thingdone_daq.models import HostQueueLoss
 from thingdone_daq.models_v3 import V3Rate, V3Settings
+from thingdone_daq.reader import RequestTimeoutError
 from thingdone_daq.simulator_v3 import SimulatedV3Device
 from thingdone_daq.synthetic import validate_synthetic_block
 from thingdone_daq.usb_bulk import UsbBulkTransport
@@ -39,6 +41,32 @@ from firmware.tools.composite_usb_workloads import (
 
 def host_load():
     return list(os.getloadavg()) if hasattr(os, "getloadavg") else None
+
+
+def legacy_observation(daq, kind, raw):
+    # The standard v3 facade shares its reader with the v2 diagnostic commands.
+    try:
+        response = daq._reader.request(kind, protocol_version=2, timeout=1)
+    except RequestTimeoutError as exc:
+        raw.setdefault("diagnostics_unavailable", []).append(str(exc))
+        return None
+    if not response.ok:
+        raw.setdefault("diagnostics_unavailable", []).append(
+            f"{kind.name}: {response.error_code}"
+        )
+        return None
+    return response.value
+
+
+def read_stop_tail(daq, raw):
+    status = legacy_observation(daq, v2.FrameKind.GET_STATUS_REQUEST, raw)
+    if status is not None:
+        raw["stop_tail_items"] = {
+            "gpio": status.gpio_stop_samples_discarded,
+            "adc": status.adc_stop_pairs_discarded,
+        }
+        if status.packet_owned_depth:
+            raw["errors"].append("post-STOP packet pool still owns frames")
 
 
 def capture_native(req, raw):
@@ -316,6 +344,18 @@ def capture_native(req, raw):
                         gap[key] += getattr(item, key, 0)
                     sequence_errors += not isinstance(item, HostQueueLoss)
 
+        endurance = req.get("qualification_role") == "endurance"
+
+        def record_health():
+            health = legacy_observation(
+                daq, v2.FrameKind.GET_RUNTIME_HEALTH_REQUEST, raw
+            )
+            raw.setdefault("health_samples", []).append(
+                asdict(health) if health else None
+            )
+
+        if endurance:
+            record_health()
         raw["run_id"] = daq.start()
         if (
             workload in RECOVERY[1:]
@@ -328,6 +368,8 @@ def capture_native(req, raw):
         latency = soak.BoundedLatency()
         consume(req["duration"])
         raw["end"] = snapshot()
+        if endurance:
+            record_health()
         raw["status_latency"] = latency.summary()
         start = time.perf_counter()
         state = daq.stop()
@@ -348,6 +390,10 @@ def capture_native(req, raw):
             sequence_errors=sequence_errors,
             peak_process_rss_bytes=soak._peak_rss_bytes(),
         )
+        if req.get("qualification_role") or req.get("owned_recovery"):
+            read_stop_tail(daq, raw)
+        if endurance:
+            record_health()
         errors = []
         for s in ("adc", "gpio"):
             for unit in ("items", "frames"):

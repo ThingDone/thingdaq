@@ -116,9 +116,17 @@ def request(args):
         if role == "endurance":
             if args.transport == "serial" or not args.repetition:
                 raise ValueError("endurance requires a measured vendor window")
-            maximum = pinned_input(candidate["qualification_plan"])["endurance"][
-                "measured_seconds_per_run"
-            ]
+            endurance = pinned_input(candidate["qualification_plan"])["endurance"]
+            maximum = endurance["measured_seconds_per_run"]
+            planned_warmup = endurance["excluded_warmup_seconds"]
+            window = {
+                **window,
+                "window_seconds": maximum,
+                "excluded_warmup_seconds": planned_warmup,
+            }
+            warmup = planned_warmup if args.warmup is None else args.warmup
+            if warmup != planned_warmup:
+                raise ValueError("endurance warmup differs from the qualification plan")
             duration = maximum if args.duration is None else duration
             if duration != maximum:
                 raise ValueError(
@@ -401,6 +409,13 @@ def retain(args):
                     or evidence.load_json_object(destination) != req[name]
                 ):
                     raise ValueError(f"{name} changed during qualification admission")
+    raw = observe(req, args)
+    raw["request_sha256"] = digest(req)
+    write_json(directory / "raw.json", {"sha256": digest(raw), "observation": raw})
+
+
+def observe(req, args):
+    """Measure on this worker. The submitter may have frozen the request elsewhere."""
     cpu_model = platform.processor()
     if platform.system() == "Linux":
         try:
@@ -454,8 +469,7 @@ def retain(args):
     except Exception as exc:  # noqa: BLE001 - retain a failed measurement and its partial evidence
         raw["errors"].append(f"{type(exc).__name__}: {exc}")
     raw["load_after"] = host_load()
-    raw["request_sha256"] = digest(req)
-    write_json(directory / "raw.json", {"sha256": digest(raw), "observation": raw})
+    return raw
 
 
 def write_json(path, value):
@@ -479,7 +493,7 @@ def load_run(directory):
     )
 
 
-def main(argv=None):
+def argument_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="command", required=True)
     collect = subs.add_parser("collect")
@@ -543,7 +557,11 @@ def main(argv=None):
         type=Path,
         help="dated playbook Working directory containing the pinned normalized distributions",
     )
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv=None):
+    args = argument_parser().parse_args(argv)
     if args.command == "tuning-plan":
         write_json(args.output, make_tuning_plan(args.phase06_working))
         return 0
