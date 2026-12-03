@@ -25,7 +25,13 @@ from thingdone_daq.usb_transport import (
 
 from firmware.tools import experiment_evidence as evidence
 from firmware.tools.build_firmware import source_fingerprint
-from firmware.tools.composite_usb_benchmark import ROOT, make_plan, read_frozen_build
+from firmware.tools.composite_usb_benchmark import (
+    ROOT,
+    make_plan,
+    pinned_input,
+    read_frozen_build,
+)
+from firmware.tools.composite_usb_candidate import CANDIDATE
 from firmware.tools.composite_usb_native_window import capture_native, host_load
 from firmware.tools.composite_usb_rate_sweep import rate_sweeps, reference_patterns
 from firmware.tools.composite_usb_tuning import (
@@ -48,6 +54,21 @@ from webusb import serve
 
 def digest(value):
     return hashlib.sha256(evidence.canonical_json_text(value).encode()).hexdigest()
+
+
+def collector_fingerprint():
+    return source_fingerprint(
+        [
+            Path(__file__),
+            Path(__file__).with_name("composite_usb_native_window.py"),
+            Path(__file__).with_name("composite_usb_workloads.py"),
+            Path(__file__).with_name("composite_usb_recovery.py"),
+            Path(__file__).with_name("composite_usb_rate_sweep.py"),
+            Path(__file__).with_name("composite_usb_tuning.py"),
+            Path(__file__).with_name("composite_usb_window_report.py"),
+            ROOT / "webusb/benchmark-runner.js",
+        ]
+    )
 
 
 def request(args):
@@ -76,11 +97,45 @@ def request(args):
     warmup = (
         args.warmup if args.warmup is not None else window["excluded_warmup_seconds"]
     )
+    role = getattr(args, "qualification_role", None)
+    qualification = {}
+    maximum = 300
+    if role:
+        candidate = evidence.load_json_object(CANDIDATE)
+        if (
+            args.simulate
+            or args.hardware_serial != candidate["hardware_serial"]
+            or cell.get("workload") not in ("static", "high-transition")
+            or args.buffer_profile is not None
+        ):
+            raise ValueError(
+                "qualification needs frozen settings and a physical candidate acquisition"
+            )
+        if role == "comparison" and (args.transport == "webusb" or not args.repetition):
+            raise ValueError("qualification comparisons require a measured native arm")
+        if role == "endurance":
+            if args.transport == "serial" or not args.repetition:
+                raise ValueError("endurance requires a measured vendor window")
+            maximum = pinned_input(candidate["qualification_plan"])["endurance"][
+                "measured_seconds_per_run"
+            ]
+            duration = maximum if args.duration is None else duration
+            if duration != maximum:
+                raise ValueError(
+                    "endurance duration differs from the qualification plan"
+                )
+        qualification = {
+            "qualification_role": role,
+            "platform": platform.system(),
+            "candidate_sha256": evidence.sha256_file(CANDIDATE),
+        }
     if not (
-        0 < duration <= 300 and 0 <= warmup <= 60 and math.isfinite(duration + warmup)
+        0 < duration <= maximum
+        and 0 <= warmup <= 60
+        and math.isfinite(duration + warmup)
     ):
         raise ValueError(
-            "require a positive window up to 300 s and a warmup from 0–60 s"
+            f"require a positive window up to {maximum} s and a warmup from 0–60 s"
         )
     build = plan["matched_builds"][condition["build"]]
     if args.build_manifest.name != "build-manifest.json":
@@ -114,6 +169,15 @@ def request(args):
         )
     elif args.transfer_bytes is not None or args.in_transfers is not None:
         raise ValueError("transfer overrides require --buffer-profile")
+    elif role:
+        profile = "serial" if args.transport == "serial" else "rates"
+        frozen = candidate["firmware"][profile]
+        build = {
+            k: frozen[k] for k in ("manifest_sha256", "source_revision", "build_id")
+        }
+        build["firmware_sha256"] = next(
+            a["sha256"] for a in frozen["artifacts"] if a["path"] == "firmware.ino.hex"
+        )
     elif "sweep" in cell:
         build = window_build(
             args.build_manifest,
@@ -191,6 +255,7 @@ def request(args):
         "kind": "composite-usb-benchmark-request",
         "schema_version": 1,
         **window,
+        **qualification,
         "cell": args.cell,
         "pair_id": pair_id,
         "case": cell,
@@ -218,7 +283,7 @@ def request(args):
                 "manifest_lacks_rate": manifest_lacks_rate,
                 "reference_patterns": reference_patterns(reference, cell, args.run_id),
             }
-            if "sweep" in cell
+            if "sweep" in cell or role
             else {}
         ),
         "reference": reference,
@@ -241,18 +306,7 @@ def request(args):
         "context_sha256": evidence.sha256_file(args.context) if args.context else None,
         "sdk_sha256": source_fingerprint(list(sdk.rglob("*.py")), root=sdk),
         "page_sha256": serve.provenance()["source_sha256"],
-        "collector_sha256": source_fingerprint(
-            [
-                Path(__file__),
-                Path(__file__).with_name("composite_usb_native_window.py"),
-                Path(__file__).with_name("composite_usb_workloads.py"),
-                Path(__file__).with_name("composite_usb_recovery.py"),
-                Path(__file__).with_name("composite_usb_rate_sweep.py"),
-                Path(__file__).with_name("composite_usb_tuning.py"),
-                Path(__file__).with_name("composite_usb_window_report.py"),
-                ROOT / "webusb/benchmark-runner.js",
-            ]
-        ),
+        "collector_sha256": collector_fingerprint(),
         "collector_commit": subprocess.check_output(
             ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
         ).strip(),
@@ -336,6 +390,17 @@ def retain(args):
     # Exclusive admission prevents concurrent/retried callers from opening the board twice.
     directory.mkdir(parents=True, exist_ok=False)
     write_json(directory / "request.json", req)
+    if "qualification_role" in req:
+        for name in ("context", "reference"):
+            source = getattr(args, name)
+            if source:
+                destination = directory / (name + ".json")
+                destination.write_bytes(source.read_bytes())
+                if (
+                    evidence.sha256_file(destination) != req[name + "_sha256"]
+                    or evidence.load_json_object(destination) != req[name]
+                ):
+                    raise ValueError(f"{name} changed during qualification admission")
     cpu_model = platform.processor()
     if platform.system() == "Linux":
         try:
@@ -419,6 +484,11 @@ def main(argv=None):
     subs = parser.add_subparsers(dest="command", required=True)
     collect = subs.add_parser("collect")
     collect.add_argument("--cell", required=True)
+    collect.add_argument(
+        "--qualification-role",
+        choices=("acquisition", "comparison", "endurance"),
+        help="bind this physical collection to the frozen Phase 08 candidate",
+    )
     collect.add_argument(
         "--transport", choices=("serial", "usb", "webusb"), required=True
     )
