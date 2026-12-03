@@ -129,3 +129,15 @@ The gated START installs the selected master and divider before enabling GPIO. I
 | 4 MS/s GPIO16 | 2,016 | 302,400 | 1.008 | 100.8 / 67.2 |
 
 Packet-pool durations use average frame arrivals, an empty 200-page pool, and incompressible input. Coincident completions fill pages in bursts. Combined acquisition adds a 1,008-pair ADC frame every 604,800 CPU cycles. At 4 MS/s GPIO16 with ADC, packing, checksums, USB, and interrupts together have an average of 201,600 cycles per arriving frame. Simultaneous bank completions share the same descriptor deadline. The build manifest records each layout’s linked ring geometry, bus demand, and CPU budgets. The linked image provides 32,864 bytes for RAM1 locals and stack, with 4,128 bytes free in RAM2. Both rates use the same interrupt handlers. GCC reports a 32-byte GPIO8 ISR entry frame, 8-byte GPIO16 ISR entry frames with an 88-byte shared completion helper, and an 8-byte ADC ISR entry frame. The independent diagnostic USB IRQ estimate uses 236 of its 256-byte budget. These static frames exclude deeper callees and runtime interrupt nesting. Physical worst-case execution time, ADC/GPIO phase, and sustainable rate require rig measurements. [[runtime-clock-dependency-audit]]
+
+## Frozen qualification candidate
+
+The [candidate manifest](../../experiments/composite-usb-candidate.json) identifies the opt-in composite image and the matched Serial-only rollback. The [qualification plan](../../experiments/composite-usb-qualification-plan.json) defines the required coverage. Phase 07 retained the 1 MS/s control with four 16 KiB transfers. It collected zero physical measurement windows. The 2 and 4 MS/s GPIO settings remain experimental.
+
+From the experimental checkout, point the verifier at the playbook's retained `Working` directory, which contains `phase07-local-8e11fdd/`.
+
+```sh
+python3 -m firmware.tools.composite_usb_candidate --working "$WORKING"
+```
+
+The verifier checks both artifact sets, their linked descriptor bytes, staged cores and tool identities, and the SDK, browser, configuration and plan fingerprints. Its default operation is read-only.
