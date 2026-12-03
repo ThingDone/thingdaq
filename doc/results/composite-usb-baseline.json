@@ -1,0 +1,402 @@
+{
+  "schema_version": 1,
+  "type": "report",
+  "title": "Controlled composite USB baseline at 1 MS/s",
+  "created": "2026-12-02",
+  "tags": [
+    "usb",
+    "benchmark",
+    "qualification"
+  ],
+  "related": [
+    "[[composite-usb-firmware]]",
+    "[[composite-usb-local-validation]]",
+    "[[composite-usb-platforms]]"
+  ],
+  "conclusion": "INSUFFICIENT_COVERAGE",
+  "promotion": "BLOCKED",
+  "hardware_serial": "20428100",
+  "physical_windows": 0,
+  "physical_pairs": 0,
+  "physical_vendor_minus_serial": {
+    "useful_payload_MB_s": null,
+    "wire_MB_s": null,
+    "host_cpu_seconds": null,
+    "gpio_samples_s": null,
+    "host_rss_bytes": null,
+    "bulk_io_cycles": null,
+    "packing_cycles": null,
+    "sample_loss": null
+  },
+  "physical_delta_reason": "No physical acquisition or transport-capacity windows on either arm.",
+  "coverage": [
+    {
+      "gate": "Linux composite CDC identity at 480 Mb/s",
+      "grade": "PASS",
+      "evidence": "CDC INFO matched frozen composite build and board 20428100 on hub port 15."
+    },
+    {
+      "gate": "Linux vendor binding and concurrent CDC",
+      "grade": "UNVERIFIED",
+      "evidence": "Worker lacked the raw USB node and Python libusb binding."
+    },
+    {
+      "gate": "Matched Serial rollback",
+      "grade": "FAIL",
+      "evidence": "Loader 2.2 timed out waiting for HalfKay after 75 s, before programming."
+    },
+    {
+      "gate": "Windows COM and MI_02 WinUSB binding",
+      "grade": "UNVERIFIED",
+      "evidence": "No configured Windows Teensy worker for first or repeat enumeration."
+    },
+    {
+      "gate": "WebUSB display off / on",
+      "grade": "UNVERIFIED",
+      "evidence": "No compatible browser with a prior grant for this board."
+    },
+    {
+      "gate": "Physical 1 MS/s acquisition",
+      "grade": "UNVERIFIED",
+      "evidence": "All 32 baseline cells lack a measured window. No declared per-pin reference."
+    },
+    {
+      "gate": "Physical synthetic transport capacity",
+      "grade": "UNVERIFIED",
+      "evidence": "Neither native path completed a capacity window at either requested speed."
+    }
+  ],
+  "physical_cells": {
+    "baseline": 32,
+    "by_workload": {
+      "capacity": 4,
+      "disconnected": 64,
+      "high-transition": 64,
+      "lease-expiry": 2,
+      "read-pause": 4,
+      "reset-reconnect": 2,
+      "static": 64
+    },
+    "grade": "UNVERIFIED",
+    "index_sha256": "1f4ae24178e17645f0c7749813e42406eaba7eb0627f1a87d609068d7cf253ff",
+    "reasons": {
+      "B": "No configured compatible browser with a prior grant and this physical board.",
+      "F": "No 12 Mb/s path identified. The composite CDC observation on port 15 was at 480 Mb/s.",
+      "H": "No independent high-transition stimulus and cadence reference for this board.",
+      "P": "No current fixture declaration and safe per-pin mapping for this board and condition.",
+      "S": "Matched Serial rollback timed out before programming or starting a worker.",
+      "V": "Linux container lacks the raw USB device node and Python libusb binding."
+    },
+    "retained_index": "Working/phase06-live/physical-cells.json"
+  },
+  "timing": {
+    "excluded_warmup_seconds_per_run": 5,
+    "measured_repetitions": 3,
+    "measured_seconds": 60,
+    "screen_seconds": 30
+  },
+  "builds": {
+    "composite": {
+      "build_id": "thingdaq-b0837465283b04ef",
+      "firmware_sha256": "6a7695000c76100876a02ae3a8dc6066bbcf83d56a7f0bd7c3bab187eca4344b",
+      "manifest_sha256": "f3f03f34711d7445b4a1e29dd3eb3b47549a782e26b7b9dd6e033baa4de31c3b",
+      "packet_bytes": 819200,
+      "source_revision": "2131e42f6277e8e0ae6daf2eb5d17891d5f3fe1a"
+    },
+    "release_reference": {
+      "build_id": "thingdaq-e0c750868be7c5c2",
+      "firmware_sha256": "827f8304497fcabcbc7b749eca03158b552d5dced674f93562e7642e5504341d",
+      "manifest_sha256": "67623f384bda202af48c3268de7d44d94fcc48ffdada593012a00352a4bd421d",
+      "source_revision": "94144fd32b35968c3f650d2c5927cfefd4e88343",
+      "version": "1.2.0"
+    },
+    "serial": {
+      "build_id": "thingdaq-f7e3cdecb96756b8",
+      "firmware_sha256": "8bd20cfdac235bc387332c1431394c07a85d5d5d0c1ea13658c91e6f9aa478f4",
+      "manifest_sha256": "0db6d118aa2de591a0b4d5e518ccacaaf31fb320adb571226a3c61d130290050",
+      "packet_bytes": 819200,
+      "source_revision": "2131e42f6277e8e0ae6daf2eb5d17891d5f3fe1a"
+    }
+  },
+  "linked_composite_minus_serial": {
+    "flash_code_bytes": 6256,
+    "flash_data_bytes": 260,
+    "ram1_free_bytes": -160,
+    "ram2_free_bytes": 64,
+    "packet_frames": 0,
+    "packet_bytes": 0
+  },
+  "simulation": {
+    "baseline_windows": {
+      "OBSERVED": 128
+    },
+    "workload_windows": {
+      "OBSERVED": 32,
+      "UNVERIFIED": 196
+    },
+    "initial_browser_launch_windows": {
+      "FAILED": 64
+    },
+    "repetitions_per_mean": 3,
+    "units": "Decimal MB/s. Wire counts inbound transport bytes including control replies. Useful bytes are decoded samples. One ADC item is a pair, one GPIO item a word. Device cadence uses index and tick spans. Queue peaks are cumulative through the ending snapshot. IN length bin i counts completions whose byte count has bit length i.",
+    "acquisition_configurations": [
+      {
+        "settings": "020001030104000800000c0040420f0040420f00",
+        "streams": "digital-only",
+        "gpio_bits": 8,
+        "adc_policy": "RAW",
+        "gpio_policy": "RAW",
+        "fixture_seed": 805,
+        "simulation_means": {
+          "native-serial": {
+            "useful_payload_MB_s": 1.0357273959090807,
+            "wire_MB_s": 1.0515110342632223,
+            "host_cpu_seconds": 35.051194204666665
+          },
+          "native-vendor": {
+            "useful_payload_MB_s": 0.8508829786701392,
+            "wire_MB_s": 0.8639268207169887,
+            "host_cpu_seconds": 27.712027106666667
+          }
+        },
+        "simulation_vendor_minus_serial": {
+          "useful_payload_MB_s": -0.18484441723894152,
+          "wire_MB_s": -0.18758421354623367,
+          "host_cpu_seconds": -7.339167097999997
+        }
+      },
+      {
+        "settings": "020001030104000801010c0040420f0040420f00",
+        "streams": "digital-only",
+        "gpio_bits": 8,
+        "adc_policy": "PACK12",
+        "gpio_policy": "RLE_AUTO",
+        "fixture_seed": 805,
+        "simulation_means": {
+          "native-serial": {
+            "useful_payload_MB_s": 1.2234240630076127,
+            "wire_MB_s": 0.6307311095905871,
+            "host_cpu_seconds": 38.30431775466667
+          },
+          "native-vendor": {
+            "useful_payload_MB_s": 0.7612653775355701,
+            "wire_MB_s": 0.3926415055004835,
+            "host_cpu_seconds": 26.43475177933333
+          }
+        },
+        "simulation_vendor_minus_serial": {
+          "useful_payload_MB_s": -0.46215868547204264,
+          "wire_MB_s": -0.2380896040901036,
+          "host_cpu_seconds": -11.869565975333341
+        }
+      },
+      {
+        "settings": "020001030104011000000c0040420f0040420f00",
+        "streams": "digital-only",
+        "gpio_bits": 16,
+        "adc_policy": "RAW",
+        "gpio_policy": "RAW",
+        "fixture_seed": 1610,
+        "simulation_means": {
+          "native-serial": {
+            "useful_payload_MB_s": 1.3506641441839007,
+            "wire_MB_s": 1.371115839613351,
+            "host_cpu_seconds": 30.201747576666666
+          },
+          "native-vendor": {
+            "useful_payload_MB_s": 1.0191852566296786,
+            "wire_MB_s": 1.03472370355783,
+            "host_cpu_seconds": 21.948118109666666
+          }
+        },
+        "simulation_vendor_minus_serial": {
+          "useful_payload_MB_s": -0.33147888755422206,
+          "wire_MB_s": -0.3363921360555209,
+          "host_cpu_seconds": -8.253629467
+        }
+      },
+      {
+        "settings": "020001030104011001010c0040420f0040420f00",
+        "streams": "digital-only",
+        "gpio_bits": 16,
+        "adc_policy": "PACK12",
+        "gpio_policy": "RLE_AUTO",
+        "fixture_seed": 1610,
+        "simulation_means": {
+          "native-serial": {
+            "useful_payload_MB_s": 1.564976608515815,
+            "wire_MB_s": 0.8068785489781823,
+            "host_cpu_seconds": 32.976149066
+          },
+          "native-vendor": {
+            "useful_payload_MB_s": 0.9167766956003028,
+            "wire_MB_s": 0.4728505988979584,
+            "host_cpu_seconds": 21.37096019166667
+          }
+        },
+        "simulation_vendor_minus_serial": {
+          "useful_payload_MB_s": -0.6481999129155122,
+          "wire_MB_s": -0.33402795008022396,
+          "host_cpu_seconds": -11.60518887433333
+        }
+      },
+      {
+        "settings": "030001030104000800000c0040420f0040420f00",
+        "streams": "combined",
+        "gpio_bits": 8,
+        "adc_policy": "RAW",
+        "gpio_policy": "RAW",
+        "fixture_seed": 805,
+        "simulation_means": {
+          "native-serial": {
+            "useful_payload_MB_s": 1.217093730791056,
+            "wire_MB_s": 1.235565631906611,
+            "host_cpu_seconds": 31.934329477666665
+          },
+          "native-vendor": {
+            "useful_payload_MB_s": 0.9512055097666633,
+            "wire_MB_s": 0.9657363503539639,
+            "host_cpu_seconds": 24.505636179000003
+          }
+        },
+        "simulation_vendor_minus_serial": {
+          "useful_payload_MB_s": -0.2658882210243928,
+          "wire_MB_s": -0.2698292815526472,
+          "host_cpu_seconds": -7.428693298666662
+        }
+      },
+      {
+        "settings": "030001030104000801010c0040420f0040420f00",
+        "streams": "combined",
+        "gpio_bits": 8,
+        "adc_policy": "PACK12",
+        "gpio_policy": "RLE_AUTO",
+        "fixture_seed": 805,
+        "simulation_means": {
+          "native-serial": {
+            "useful_payload_MB_s": 1.3773208709723976,
+            "wire_MB_s": 0.8819247395010562,
+            "host_cpu_seconds": 35.757274722333335
+          },
+          "native-vendor": {
+            "useful_payload_MB_s": 0.8384082641354094,
+            "wire_MB_s": 0.5370306789696294,
+            "host_cpu_seconds": 24.462989739666668
+          }
+        },
+        "simulation_vendor_minus_serial": {
+          "useful_payload_MB_s": -0.5389126068369883,
+          "wire_MB_s": -0.3448940605314268,
+          "host_cpu_seconds": -11.294284982666667
+        }
+      },
+      {
+        "settings": "030001030104011000000c0040420f0040420f00",
+        "streams": "combined",
+        "gpio_bits": 16,
+        "adc_policy": "RAW",
+        "gpio_policy": "RAW",
+        "fixture_seed": 1610,
+        "simulation_means": {
+          "native-serial": {
+            "useful_payload_MB_s": 1.4083426850182885,
+            "wire_MB_s": 1.4296492914782,
+            "host_cpu_seconds": 29.153121972333334
+          },
+          "native-vendor": {
+            "useful_payload_MB_s": 0.9024470924923103,
+            "wire_MB_s": 0.9162552351689927,
+            "host_cpu_seconds": 18.55115436233333
+          }
+        },
+        "simulation_vendor_minus_serial": {
+          "useful_payload_MB_s": -0.5058955925259783,
+          "wire_MB_s": -0.5133940563092073,
+          "host_cpu_seconds": -10.601967610000003
+        }
+      },
+      {
+        "settings": "030001030104011001010c0040420f0040420f00",
+        "streams": "combined",
+        "gpio_bits": 16,
+        "adc_policy": "PACK12",
+        "gpio_policy": "RLE_AUTO",
+        "fixture_seed": 1610,
+        "simulation_means": {
+          "native-serial": {
+            "useful_payload_MB_s": 1.581498963838049,
+            "wire_MB_s": 1.0127007005789264,
+            "host_cpu_seconds": 32.70513914833333
+          },
+          "native-vendor": {
+            "useful_payload_MB_s": 0.9638876657794496,
+            "wire_MB_s": 0.6173867039740217,
+            "host_cpu_seconds": 22.441486445333336
+          }
+        },
+        "simulation_vendor_minus_serial": {
+          "useful_payload_MB_s": -0.6176112980585994,
+          "wire_MB_s": -0.3953139966049046,
+          "host_cpu_seconds": -10.263652702999995
+        }
+      }
+    ],
+    "transport_capacity_means": [
+      {
+        "condition": "native-serial",
+        "requested_mbps_label": 12,
+        "useful_payload_MB_s": 1.2655043068077325,
+        "wire_MB_s": 1.2846937615416212,
+        "host_cpu_seconds": 28.866134648666662
+      },
+      {
+        "condition": "native-serial",
+        "requested_mbps_label": 480,
+        "useful_payload_MB_s": 1.2677590208076361,
+        "wire_MB_s": 1.2869818792229994,
+        "host_cpu_seconds": 28.76460253966667
+      },
+      {
+        "condition": "native-vendor",
+        "requested_mbps_label": 12,
+        "useful_payload_MB_s": 0.9010344748271818,
+        "wire_MB_s": 0.9148216619484502,
+        "host_cpu_seconds": 21.02449182533333
+      },
+      {
+        "condition": "native-vendor",
+        "requested_mbps_label": 480,
+        "useful_payload_MB_s": 0.9025997999866204,
+        "wire_MB_s": 0.9164101953279915,
+        "host_cpu_seconds": 20.972223614333334
+      }
+    ]
+  },
+  "jobs": {
+    "composite-smoke": {
+      "test_id": "c15b1c26-821a-43eb-8f0c-d48b61606655",
+      "retained": "Working/phase06-live/composite-smoke",
+      "grade": "UNVERIFIED",
+      "completed": true,
+      "results_sha256": "38ea54227ea2ae11565b182c3bb09b1c20870a09b86f0800ea006b78d154f894"
+    },
+    "serial-smoke": {
+      "test_id": "988c7b7f-d685-4b45-9d8a-b674b861ea5e",
+      "retained": "Working/phase06-live/serial-smoke",
+      "grade": "INFRASTRUCTURE_FAIL",
+      "completed": true,
+      "results_sha256": "df6dbac1c0dd9341b7f8d62a00989ce11dcb9441e2ad1fd0ae259fdf953223b4"
+    }
+  },
+  "sources_sha256": {
+    "doc/results/composite-usb-firmware.json": "4481d4a8715bf1d45baa816b0e27638405ee182982194ba2e39bdaff2e45df26",
+    "doc/results/composite-usb-local-validation.json": "724a22d994de6518203a797a6a13c03ee78b2c81300f709973824bdf860de8d7",
+    "doc/results/composite-usb-rig-smoke.json": "688e695cc03f92e3fce454152561a5647957304be1fa53f8a05d6ba0098f2e73",
+    "experiments/composite-usb-benchmark.json": "1dd73b80541ba715d03b1fe99c4dd0c38685caa0a074d01996f36ec630328179",
+    "Working/phase06-local-gate-1IVPNO/plan.json": "47c04dc7002dafa88add0346cab38b808b00eed9c29489ef546f374096efd5a1",
+    "Working/phase06-live/physical-cells.json": "1f4ae24178e17645f0c7749813e42406eaba7eb0627f1a87d609068d7cf253ff",
+    "Working/phase06-local-gate-1IVPNO/baseline-summary/results.json": "932a1dda12ce9a765c9a5f2d3eb7bf8633b845f43f8c03b9d6a0fcf1b3234a89",
+    "Working/phase06-local-gate-1IVPNO/workload-summary/results.json": "82e5c2bea88cc9f1d0b5afba4eb3cd8c0b4f8ecbea1bb8ab99880920ce318701",
+    "Working/phase06-local-gate-1IVPNO/browser-launch-failures/results.json": "5c9b3d120ba617c456b6cef316b94d1aa052ae7c043650debe8045fa5ff80557"
+  }
+}
