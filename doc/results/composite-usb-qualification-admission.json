@@ -1,0 +1,135 @@
+{
+  "candidate": {
+    "hardware_serial": "20428100",
+    "hex_sha256": {
+      "rates": "f95df7e13325ff7572ed533237fd2e2f9e10ac68980b17eb99fddedc0a34bae4",
+      "serial": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408"
+    },
+    "path": "experiments/composite-usb-candidate.json",
+    "sha256": "5052a72582fe6541d11fe0323a8cc5a8f56fd25642cee5ff950d0db57d36a64c"
+  },
+  "date": "2026-12-02",
+  "kind": "composite-usb-qualification-admission",
+  "linux": {
+    "acquisition_admissions": 16,
+    "binding": "UNVERIFIED",
+    "matching_endpoints": {
+      "composite-cdc": 0,
+      "serial": 0,
+      "usb": 0
+    },
+    "reason": "Unavailable: selected board has no visible composite CDC port",
+    "reasons": {
+      "Physical WebUSB needs an existing dedicated browser profile with a grant": 8,
+      "matching rig-declared input condition, board and safe pin mapping unavailable": 8
+    }
+  },
+  "physical_measured_seconds": 0,
+  "physical_measurement_windows": 0,
+  "promotion_eligible": false,
+  "replay": {
+    "environment": "W is the dated playbook Working directory. Set PYTHONPATH=.:daq_api/src and FW_RIG_SERVICE to the original service from the retained provenance.json.",
+    "local_gate_directories": "phase08-local-569395e-cbEjjd/observations/*",
+    "physical_admission_directories": "phase08-live/local-windows/*",
+    "rig_resume_from_experimental_checkout": "\"$W/venv/bin/python\" firmware/tools/run_composite_endurance.py --resume --evidence-dir \"$W/phase08-live/repeat-lifecycle\" --service \"$FW_RIG_SERVICE\""
+  },
+  "required_gate_counts": {
+    "passed": 9,
+    "unverified": 49
+  },
+  "retained_directory_relative_to_working": "phase08-live",
+  "retained_evidence": [
+    {
+      "path": "health.json",
+      "sha256": "a351719ed8810a993e0e9e70ee903fd12805b007a6a010ea92af322cbbaeac50"
+    },
+    {
+      "path": "version.json",
+      "sha256": "744c2e3efd7f99a86329e870622ee8dc10e5b3e22e3e48a3191ffb6a38d3113b"
+    },
+    {
+      "path": "platforms.json",
+      "sha256": "76ddca90bfca512bd7a017817afc187298a3700a17bb1b46b6ecfb34eb6596f7"
+    },
+    {
+      "path": "host-discovery.json",
+      "sha256": "f9f68ea6ff4c77d14b3ba3345cd7f67fd5bf6457d41b7ee114b43fc613d49c9f"
+    },
+    {
+      "path": "local-linux.json",
+      "sha256": "dc43340b540dfb9d5aca7862214061b7d047ecc663e6af3d44c6dafa41d628c3"
+    },
+    {
+      "path": "schedule.json",
+      "sha256": "1b9523cc51ab8f1535155ed45fa024859c78fc66e246c210ab5c1581b0166332"
+    },
+    {
+      "path": "admission-grade.json",
+      "sha256": "dab4f9d902d9c20b256257e6ff2c60c2fb6ed36ac7eae2cd6828a2a6a1facb35"
+    },
+    {
+      "path": "retained-index.json",
+      "sha256": "49770053be355b90f0d199e27e6cf428040be22609cb83b2990862ffc4c753a7"
+    }
+  ],
+  "rig": {
+    "attempted": "repeat-lifecycle",
+    "completed": true,
+    "diagnostic": "Teensy loader timed out after 75 seconds.",
+    "health": "healthy",
+    "hub_port": 15,
+    "job_id": "277ed690-f065-4278-a9cf-336820b4ca81",
+    "pending_jobs": 0,
+    "programmed": false,
+    "result": {
+      "path": "repeat-lifecycle/results.json",
+      "sha256": "5b66265a60fb45c1b7fdf91e9eb39fa123f70f41faa56290a9f734c935c74f15"
+    },
+    "resume_verified": true,
+    "runner_outcome": "INFRASTRUCTURE_FAIL",
+    "service_exit_code": -130,
+    "service_version": "1.2.0",
+    "summary": {
+      "path": "repeat-lifecycle/summary.json",
+      "sha256": "9484f0ed2c72ba46c5235a3c6d12ce854ba7d033c5ce3b583f47e661c189883a"
+    },
+    "worker_started": false
+  },
+  "runner_revision": "312efec3e063757ff3eadcb44216d64e2661bea3",
+  "schedule": {
+    "attempted": 1,
+    "held": [
+      "browser-suspension",
+      "cdc-coexistence",
+      "endpoint-recovery",
+      "gpio16-combined-1000000-r1",
+      "gpio16-combined-1000000-r2",
+      "gpio16-combined-1000000-r3",
+      "gpio16-digital-only-1000000-r1",
+      "gpio16-digital-only-1000000-r2",
+      "gpio16-digital-only-1000000-r3",
+      "gpio8-combined-1000000-r1",
+      "gpio8-combined-1000000-r2",
+      "gpio8-combined-1000000-r3",
+      "gpio8-digital-only-1000000-r1",
+      "gpio8-digital-only-1000000-r2",
+      "gpio8-digital-only-1000000-r3",
+      "host-stall",
+      "lease-expiry",
+      "ownership",
+      "usb-reset"
+    ],
+    "hold_reason": "The shared Teensy loader timed out before the candidate or worker ran. All remaining jobs require that loader.",
+    "inputs_for_later_runs": "Lifecycle bundles are frozen for this service. Endurance bundles were prepared without a board-specific stimulus or reference. Prepare new measured runs with --context and --reference once available.",
+    "prepared": 20
+  },
+  "schema_version": 1,
+  "unverified": {
+    "browser": "No configured dedicated browser grant for this board. Foreground and suspension remain unverified.",
+    "driver_binding_reuse": "Prior composite and Serial rig images both have different firmware hashes; their observations are historical only.",
+    "full_speed": "No 12 Mb/s path to the identified candidate.",
+    "serial_rollback": "The candidate worker never started. The service only exposes a pre-worker flash. Same-job cleanup, identity reacquisition and a Serial acquisition remain unverified.",
+    "timing_and_values": "No fixture mapping and independent physical reference for the candidate inputs.",
+    "windows": "No configured Windows worker with the identified board."
+  }
+}
