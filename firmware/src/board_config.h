@@ -484,7 +484,11 @@ inline constexpr std::size_t kUsbRxBudgetBytesPerLoop = 1024U;
 // per call so the paired ADC completion IRQs cannot be hidden behind a 2 KiB
 // core copy. The aggregate byte and call work remains fixed and bounded.
 inline constexpr std::size_t kUsbTxBudgetBytesPerVisit =
+#if defined(USB_THINGDAQ_COMPOSITE) && defined(THINGDAQ_EP5_TX_BUDGET)
+    THINGDAQ_EP5_TX_BUDGET;
+#else
     kPinnedUsbCdcTxStorageBytes;
+#endif
 inline constexpr std::size_t kUsbTxVisitsPerLoop = 2U;
 inline constexpr std::size_t kUsbTxBudgetBytesPerLoop =
     kUsbTxVisitsPerLoop * kUsbTxBudgetBytesPerVisit;

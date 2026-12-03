@@ -15,9 +15,18 @@ namespace thingdaq::usb::vendor {
 namespace {
 constexpr unsigned kEndpoint = THINGDAQ_BULK_ENDPOINT;
 constexpr unsigned kDirections = (1U << kEndpoint) | (1U << (16U + kEndpoint));
+#if defined(THINGDAQ_EP5_SLOTS)
+constexpr unsigned kSlots = THINGDAQ_EP5_SLOTS;
+constexpr unsigned kTxSize = THINGDAQ_EP5_COPY_BYTES;
+constexpr bool kShortTail = THINGDAQ_EP5_SHORT_TAIL;
+static_assert(kSlots == 1 || kSlots == 2);
+static_assert(kTxSize == 512 || kTxSize == 1024);
+#else
 constexpr unsigned kSlots = 2;
-constexpr unsigned kRxSize = 512;
 constexpr unsigned kTxSize = 1024;
+constexpr bool kShortTail = false;
+#endif
+constexpr unsigned kRxSize = 512;
 constexpr unsigned kDtdErrors = 0x68;
 constexpr unsigned kDtdActive = 0x80;
 // The pinned core places dTDs in uncached, USB-addressable DTCM.
@@ -65,8 +74,7 @@ FLASHMEM void received(transfer_t *td) {
   arm_dcache_delete(rx_data[slot], packet_size);
   rx_length[slot] = packet_size - left;
   rx_ready[slot] = true;
-  static_assert(kSlots == 2);
-  const std::uint8_t ready = rx_ready[1U - slot] ? 2 : 1;
+  const std::uint8_t ready = kSlots == 2 && rx_ready[1U - slot] ? 2 : 1;
   progress.peak_ready_rx = std::max(progress.peak_ready_rx, ready);
 }
 
@@ -117,7 +125,7 @@ FLASHMEM bool finishCancel() {
   }
   // Detach both stale software lists before a delayed interrupt can visit them.
   usb_config_rx(kEndpoint, packet_size, 0, nullptr);
-  usb_config_tx(kEndpoint, packet_size, 1, nullptr);
+  usb_config_tx(kEndpoint, packet_size, !kShortTail, nullptr);
   flushing = false;
   return true;
 }
@@ -130,9 +138,8 @@ FLASHMEM bool startBulk() {
   rx_head = rx_offset = tx_head = unconfirmed = 0;
   reason = EndReason::kNone;
   usb_config_rx(kEndpoint, packet_size, 0, received);
-  // Every write is submitted immediately. Allow the controller to terminate
-  // exact packet multiples with a ZLP for hosts reading larger transfers.
-  usb_config_tx(kEndpoint, packet_size, 1, transmitted);
+  // The control uses automatic ZLPs. The alternative ends every dTD short.
+  usb_config_tx(kEndpoint, packet_size, !kShortTail, transmitted);
   active = true;
   for (unsigned i = 0; i < kSlots; ++i) postRx(i);
   return true;
@@ -166,8 +173,11 @@ FLASHMEM std::size_t capacity() {
 
 FLASHMEM std::size_t write(const std::uint8_t *source, std::size_t size) {
   if (!source || !size) return 0;
-  const auto count = static_cast<unsigned>(std::min(size, capacity()));
+  auto count = static_cast<unsigned>(std::min(size, capacity()));
   if (!count) return 0;
+  // The transport retains the unaccepted byte and retries it in order.
+  // Even an isolated exact-packet response wakes a large host read.
+  if (kShortTail && count % packet_size == 0) --count;
   const unsigned slot = tx_head;
   std::memcpy(tx_data[slot], source, count);
   arm_dcache_flush_delete(tx_data[slot], count);

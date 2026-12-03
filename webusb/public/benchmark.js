@@ -51,7 +51,7 @@ export async function collect(req) {
       streams: b.streams, status: s, checksum_errors: b.checksumErrors, parser_errors: b.errors,
       sequence_errors: b.sequences, missing_items: b.loss, host_queue_high_water_blocks: b.queue.peakBlocks,
       host_queue_high_water_bytes: b.queue.peakBytes, in_requests_high_water: b.readHighWater,
-      transfers: {in_length_bins: b.inLengthBins}};
+      transfers: {in_length_bins: b.inLengthBins, in_transfers: client.depth, transfer_bytes: client.transferBytes}};
   }
   async function consume(seconds) {
     const start = performance.now(), end = start + seconds * 1000;

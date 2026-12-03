@@ -97,3 +97,226 @@ def test_modified_retained_report_rejected(tmp_path):
             },
             tmp_path,
         )
+
+
+@pytest.fixture
+def configuration():
+    controls = tuning.make_plan()["policy"]["host_controls"]
+    policy = tuning.evidence.load_json_object(tuning.POLICY)["buffer_tuning"]
+
+    def build(size=16384, depth=4, profile="control", transport="usb"):
+        return tuning.transfer_configuration(
+            policy, controls, transport, profile, size, depth
+        )
+
+    return build
+
+
+def test_single_factor_and_memory_bounds(configuration):
+    for size in (8192, 16384, 32768, 65536):
+        for backend in ("usb", "webusb"):
+            cfg = configuration(size=size, transport=backend)
+            assert (
+                cfg["host_transfer_budget_bytes"]
+                == 14 * size
+                <= cfg["host_transfer_limit_bytes"]
+            )
+    for size in (8192, 16384, 32768, 65536):
+        for depth in (1, 2, 4, 8):
+            if (size, depth) != (65536, 8):
+                assert configuration(size, depth)["host"] == {
+                    "in_transfers": depth,
+                    "transfer_bytes": size,
+                }
+    for args, message in [
+        ({"size": 65536, "depth": 8}, "memory budget"),
+        ({"size": 8192, "profile": "one-slot"}, "frozen host control"),
+        ({"transport": "serial"}, "vendor bulk"),
+        ({"size": 512}, "unsupported"),
+        ({"depth": True}, "unsupported"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            configuration(**args)
+
+
+def test_collector_applies_and_exports_native_pool(tmp_path, configuration):
+    import hashlib
+
+    manifest = tmp_path / "build-manifest.json"
+    image = b"fixture HEX"
+    manifest.with_name("firmware.ino.hex").write_bytes(image)
+    manifest.write_text(
+        json.dumps(
+            {
+                "source": {"git_commit": "fixture", "build_id": "fixture"},
+                "usb_profile": {
+                    "name": "composite",
+                    "platform": {},
+                    "buffer_profile": "control",
+                    "buffer_settings": configuration()["firmware"],
+                },
+                "artifacts": [
+                    {
+                        "path": "firmware.ino.hex",
+                        "sha256": hashlib.sha256(image).hexdigest(),
+                    }
+                ],
+            }
+        )
+    )
+    cell = next(k for k in tuning.make_plan()["cells"] if k.endswith("-native-vendor"))
+    run = tmp_path / "run"
+    args = [
+        "collect",
+        "--simulate",
+        "--build-manifest",
+        str(manifest),
+        "--hardware-serial",
+        "SIM-TEENSY40-V3",
+        "--cell",
+        cell,
+        "--transport",
+        "usb",
+        "--buffer-profile",
+        "control",
+        "--transfer-bytes",
+        "32768",
+        "--run-id",
+        "test",
+        "--duration",
+        "0.15",
+        "--warmup",
+        "0.1",
+        "--repetition",
+        "0",
+        "--output",
+        str(run),
+    ]
+    assert collector.main(args) == 0
+    req, raw, _ = collector.load_run(run)
+    for stage in ("begin", "end"):
+        assert raw[stage]["transfers"]["transfer_bytes"] == 32768
+        assert raw[stage]["transfers"]["in_transfers"] == 4
+    assert req["buffer_tuning"] == configuration(size=32768)
+    result = json.loads((run / "results.json").read_text())
+    assert result["groups"][0]["buffer_tuning"] == req["buffer_tuning"]
+    assert result["buffer_selection"] == {"default": "control", "comparisons": []}
+    with pytest.raises(ValueError, match="profile differs"):
+        collector.main(
+            args + ["--buffer-profile", "copy-512", "--transfer-bytes", "16384"]
+        )
+
+
+def arm(cfg, throughputs=(10, 10, 10), queue=512, host_cpu=1, device_cycles=50):
+    rows = []
+    for rep, throughput in enumerate(throughputs, 1):
+        req = {
+            "cell": "capacity",
+            "context_sha256": "rig",
+            "sdk_sha256": "sdk",
+            "page_sha256": "page",
+            "collector_sha256": "collector",
+            "tuning_policy_sha256": "policy",
+            "buffer_tuning": cfg,
+            "build": {
+                "source_revision": "revision",
+                "firmware_sha256": cfg["firmware_profile"],
+            },
+            "controls": {"vendor": cfg["host"]},
+        }
+        rows.append(
+            {
+                "cell": "capacity",
+                "request_id": f"{cfg['firmware_profile']}-{cfg['host']}-{rep}",
+                "request": req,
+                "observations": {"host_id": "host"},
+                "repetition": rep,
+                "phase": "measured",
+                "evidence_kind": "physical",
+                "workload": "capacity",
+                "result": "OBSERVED",
+                "scheduled_duration": True,
+                "missing_comparison_fields": [],
+                "metrics": {
+                    "useful_payload_MB_s": throughput,
+                    "host_window_seconds": 60,
+                    "peak_pending_bytes": queue,
+                    "host_cpu_seconds": host_cpu,
+                    "usb_irq_cycles": device_cycles,
+                    "bulk_io_cycles": 50,
+                    "stop_latency_seconds": 0.1,
+                    "verified_capacity_frames": 100,
+                },
+            }
+        )
+    return rows
+
+
+def test_ranking_uses_variation_pressure_cpu_and_stable_control(configuration):
+    control = arm(configuration(), (10, 11, 12))
+    for kwargs in ({"queue": 256}, {"host_cpu": 0.5}, {"device_cycles": 25}):
+        candidate = arm(configuration(depth=2), (9, 10, 11), **kwargs)
+        (choice,) = tuning.select_buffers(list(reversed(candidate + control)))[
+            "comparisons"
+        ]
+        assert choice["selected"] == configuration(depth=2)
+    tied = arm(configuration(depth=2), (10, 11, 12))
+    faster = arm(configuration(profile="one-slot"), (13, 14, 15))
+    assert (
+        tuning.select_buffers(control + tied)["comparisons"][0]["selected"]
+        == configuration()
+    )
+    assert tuning.select_buffers(control + faster)["comparisons"][0][
+        "selected"
+    ] == configuration(profile="one-slot")
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "loss",
+        "slow-stop",
+        "oversize",
+        "missing",
+        "different-host",
+        "simulation",
+        "swapped-image",
+        "failed-screen",
+        "bad-cadence",
+    ],
+)
+def test_faster_faulty_arm_cannot_win(configuration, fault):
+    import copy
+
+    control = arm(configuration())
+    candidate = arm(configuration(size=32768), (20, 20, 20))
+    row = candidate[-1]
+    if fault == "loss":
+        row["result"] = "FAILED"
+    elif fault == "slow-stop":
+        row["metrics"]["stop_latency_seconds"] = 1.1
+    elif fault == "oversize":
+        row["metrics"]["peak_pending_bytes"] = 2049
+    elif fault == "missing":
+        candidate.pop()
+    elif fault == "different-host":
+        for r in candidate:
+            r["observations"]["host_id"] = "other"
+    elif fault == "simulation":
+        for r in candidate:
+            r["evidence_kind"] = "simulation"
+    elif fault == "swapped-image":
+        for r in candidate:
+            r["request"]["build"]["firmware_sha256"] = "other"
+    elif fault == "bad-cadence":
+        row["workload"] = "static"
+        row["request"]["case"] = next(iter(tuning.make_plan()["cells"].values()))
+        row["metrics"].update(gpio_reference_hz=900000, gpio_device_items_s=1000000)
+    else:
+        screen = copy.deepcopy(row)
+        screen.update(
+            request_id="screen", phase="screen", repetition=0, result="FAILED"
+        )
+        candidate.append(screen)
+    choices = tuning.select_buffers(control + candidate)["comparisons"]
+    assert all(c["selected"] in (None, configuration()) for c in choices)

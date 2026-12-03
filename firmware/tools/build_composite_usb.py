@@ -217,13 +217,21 @@ def main() -> int:
         action="store_true",
         help="build the unpaced synthetic GPIO diagnostic",
     )
+    parser.add_argument(
+        "--buffer-profile",
+        choices=base.BUFFER_PROFILES,
+        help="build a single-factor Phase 07 composite variant",
+    )
     args = parser.parse_args()
+    if args.buffer_profile and args.profile != "composite":
+        parser.error("--buffer-profile requires --profile composite")
     try:
         workspace = stage_workspace(
             args.working, args.arduino_data, profile=args.profile
         )
         print(f"Staged platform: {workspace / 'data' / PLATFORM}", flush=True)
         profile = build_profile(workspace, args.arduino_data, args.profile)
+        profile = replace(profile, buffer_profile=args.buffer_profile)
         if args.capacity:
             profile = replace(
                 profile,

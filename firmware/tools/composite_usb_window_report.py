@@ -8,6 +8,7 @@ from thingdone_daq._generated.protocol_v3_constants import DeviceState
 from thingdone_daq.soak import BoundedLatency
 
 from firmware.tools import experiment_evidence as evidence
+from firmware.tools.composite_usb_tuning import select_buffers
 
 
 class CounterReset(ValueError):
@@ -160,6 +161,19 @@ def normalize(req, raw, provenance):
             "SDK queue counter unavailable",
         )
     transfers = [x.get("transfers") or {} for x in (a, b)]
+    tuning = req.get("buffer_tuning")
+    if tuning and a and b:
+        host = tuning["host"]
+        if any(any(t.get(k) != v for k, v in host.items()) for t in transfers):
+            errors.append(
+                "observed USB transfer configuration differs from tuning request"
+            )
+        if req["transport"] == "webusb" and (
+            b.get("host_queue_high_water_bytes", 0)
+            > host["transfer_bytes"] * host["in_transfers"]
+            or b.get("in_requests_high_water", 0) > host["in_transfers"]
+        ):
+            errors.append("WebUSB transfer pool exceeded its configured bound")
     bins = None
     if all("in_length_bins" in x for x in transfers):
         bins = [
@@ -492,6 +506,7 @@ def summarize(runs):
                 "collector_sha256",
             )
         ]
+        key.append(req.get("buffer_tuning"))
         key.append(row["observations"])
         if not req["simulate"] and row["missing_comparison_fields"]:
             key.append(req["request_id"])
@@ -540,13 +555,24 @@ def summarize(runs):
                 "result": result,
                 "request_ids": [r["request_id"] for r in rows],
                 "metrics": summary,
+                **(
+                    {"buffer_tuning": first["request"]["buffer_tuning"]}
+                    if "buffer_tuning" in first["request"]
+                    else {}
+                ),
             }
         )
+    all_rows = [r for rows in groups.values() for r in rows]
     return {
         "schema_version": 1,
         "kind": "composite-usb-benchmark-results",
         "units": "Decimal MB/s. Wire counts inbound transport bytes including control replies. Useful bytes are decoded samples. One ADC item is a pair, one GPIO item a word. Device cadence uses index and tick spans. Queue peaks are cumulative through the ending snapshot. IN length bin i counts completions whose byte count has bit length i.",
-        "runs": [r for rows in groups.values() for r in rows],
+        "runs": all_rows,
+        **(
+            {"buffer_selection": select_buffers(all_rows)}
+            if any("buffer_tuning" in r["request"] for r in all_rows)
+            else {}
+        ),
         "groups": summaries,
     }
 
@@ -598,6 +624,30 @@ def publish(runs, directory):
             lines.append(
                 f"{g['cell']} ({', '.join(g['request_ids'])}) | {name} | {v['n']} | {v['mean']:.6g} | "
                 f"{v['stddev_population']:.6g} | {v['min']:.6g} | {v['max']:.6g}"
+            )
+    if "buffer_selection" in report:
+        lines += ["", "## Transfer and buffer tuning", ""]
+        for r in report["runs"]:
+            cfg = r["request"].get("buffer_tuning")
+            if cfg:
+                host = cfg["host"]
+                lines.append(
+                    f"- {r['request_id']} · {cfg['firmware_profile']} · "
+                    f"{host['in_transfers']} × {host['transfer_bytes']} bytes"
+                )
+        comparisons = report["buffer_selection"]["comparisons"]
+        if not comparisons:
+            lines.append("- Retained control. No measured physical comparison.")
+        for choice in comparisons:
+            cfg = choice["selected"]
+            label = (
+                f"{cfg['firmware_profile']} · {cfg['host']['in_transfers']} × "
+                f"{cfg['host']['transfer_bytes']} bytes"
+                if cfg
+                else "retain control"
+            )
+            lines.append(
+                f"- {choice['cell']} · {label} ({', '.join(choice['request_ids'])})"
             )
     lines += ["", "## Retained evidence", ""]
     for r in report["runs"]:

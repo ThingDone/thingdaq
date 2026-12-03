@@ -66,12 +66,15 @@ void testAcquisitionProfile() {
 }
 
 void testVendorBulk();
+void testVendorTuning();
 void testVendorLease();
 void testVendorReconnectWithPendingIrq();
 
 int main() {
   testAcquisitionProfile();
-#if defined(USB_THINGDAQ_COMPOSITE)
+#if defined(THINGDAQ_EP5_SLOTS)
+  testVendorTuning();
+#elif defined(USB_THINGDAQ_COMPOSITE)
   testVendorBulk();
   testVendorLease();
   testVendorReconnectWithPendingIrq();

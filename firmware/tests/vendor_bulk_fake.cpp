@@ -33,7 +33,12 @@ void usb_config_rx(unsigned ep, unsigned size, int zlp, UsbCallback cb) {
   mps = size;
 }
 void usb_config_tx(unsigned ep, unsigned size, int zlp, UsbCallback cb) {
-  assert(ep == 5 && zlp && size == mps);
+#if defined(THINGDAQ_EP5_SHORT_TAIL)
+  assert(zlp == !THINGDAQ_EP5_SHORT_TAIL);
+#else
+  assert(zlp);
+#endif
+  assert(ep == 5 && size == mps);
   tx_callback = cb;
 }
 void usb_prepare_transfer(transfer_t *td, void *data, unsigned size, unsigned slot) {
@@ -63,6 +68,47 @@ void usb_transmit(unsigned ep, transfer_t *td) {
   ARM_DWT_CYCCNT += 11U;
   tx[td->callback_param] = td;
 }
+
+#if defined(THINGDAQ_EP5_SLOTS)
+void testVendorTuning() {
+  using namespace vendor;
+  constexpr unsigned slots = THINGDAQ_EP5_SLOTS;
+  static_assert(thingdaq::board::kUsbTxBudgetBytesPerVisit == THINGDAQ_EP5_TX_BUDGET);
+  std::array<std::uint8_t, 4096> source{};
+  for (unsigned i = 0; i < source.size(); ++i) source[i] = static_cast<std::uint8_t>(i);
+  usb_configuration = 1;
+  for (unsigned speed : {0U, 1U}) {
+    usb_high_speed = static_cast<std::uint8_t>(speed);
+    assert(startBulk());
+    unsigned sent = 0, retired = 0, head = 0, tail = 0;
+    const auto before = bulkProgress();
+    while (retired < source.size()) {
+      while (sent < source.size() && capacity()) {
+        assert(capacity() == THINGDAQ_EP5_COPY_BYTES);
+        const auto count = write(source.data() + sent, source.size() - sent);
+        assert(count > 0 && count <= THINGDAQ_EP5_COPY_BYTES);
+        if (THINGDAQ_EP5_SHORT_TAIL) assert(count % mps);
+        assert(tx[head]->status >> 16 == count);
+        sent += static_cast<unsigned>(count);
+        head = (head + 1) % slots;
+      }
+      assert(bulkProgress().pending_transfers <= slots);
+      const unsigned length = tx[tail]->status >> 16;
+      assert(length && length <= sent - retired);
+      assert(std::memcmp(source.data() + retired, tx[tail]->payload, length) == 0);
+      tx[tail]->status = 0;
+      tx_callback(tx[tail]);
+      retired += length;
+      tail = (tail + 1) % slots;
+    }
+    assert(bulkProgress().completed_bytes == before.completed_bytes + source.size());
+    assert(!bulkProgress().pending_bytes);
+    cancelBulk(EndReason::kClose);
+    USB1_ENDPTFLUSH = 0;
+    assert(finishCancel());
+  }
+}
+#endif
 
 void testVendorBulk() {
   using namespace vendor;

@@ -1,11 +1,194 @@
 """Build a bounded diagnostic plan against the frozen Phase 06 controls."""
 
+import json
+from collections import defaultdict
+from math import isfinite
 from pathlib import Path
+from statistics import fmean
+
+from thingdone_daq.models_v3 import V3Settings
 
 from firmware.tools import experiment_evidence as evidence
+from firmware.tools.build_firmware import BUFFER_PROFILES
 from firmware.tools.composite_usb_benchmark import ROOT, make_plan, pinned_input
 
 POLICY = ROOT / "experiments/composite-usb-tuning.json"
+
+
+def transfer_configuration(
+    policy, controls, transport, profile, transfer_bytes, in_transfers
+):
+    if transport not in ("usb", "webusb"):
+        raise ValueError("buffer tuning requires a vendor bulk backend")
+    control = controls["vendor"]
+    host = {"transfer_bytes": transfer_bytes, "in_transfers": in_transfers}
+    if any(type(v) is not int or v not in policy[k] for k, v in host.items()):
+        raise ValueError("unsupported tuning transfer size or count")
+    # Budget application-owned transfer payloads including IN slots, a backend
+    # copy and consumer scratch, and two OUT buffers. SDK block/parser queues
+    # retain their independent frozen bounds.
+    reserved = (3 * in_transfers + 2) * transfer_bytes
+    if reserved > policy["host_transfer_memory_limit_bytes"]:
+        raise ValueError("host transfer memory budget exceeded")
+    if profile not in BUFFER_PROFILES:
+        raise ValueError("unknown firmware buffer profile")
+    if profile != "control" and host != control:
+        raise ValueError("firmware variants require the frozen host control")
+    return {
+        "firmware_profile": profile,
+        "firmware": BUFFER_PROFILES[profile],
+        "host": host,
+        "host_transfer_budget_bytes": reserved,
+        "host_transfer_limit_bytes": policy["host_transfer_memory_limit_bytes"],
+        "max_stop_seconds": policy["max_stop_seconds"],
+        "cadence_tolerance_ppm": policy["cadence_tolerance_ppm"],
+        "control": profile == "control" and host == control,
+    }
+
+
+def ranking_metrics(row):
+    """Return comparable per-window costs only for eligible physical captures."""
+    tuning = row["request"]["buffer_tuning"]
+    m = row["metrics"]
+    if (
+        row["evidence_kind"] != "physical"
+        or row["result"] != "OBSERVED"
+        or not row["scheduled_duration"]
+        or row["missing_comparison_fields"]
+    ):
+        return None
+    seconds = m["host_window_seconds"]
+    keys = (
+        "useful_payload_MB_s",
+        "peak_pending_bytes",
+        "host_cpu_seconds",
+        "usb_irq_cycles",
+        "bulk_io_cycles",
+        "stop_latency_seconds",
+        "host_window_seconds",
+    )
+    if any(m[k] is None or not isfinite(m[k]) or m[k] < 0 for k in keys):
+        return None
+    if (
+        not seconds
+        or not m["useful_payload_MB_s"]
+        or m["stop_latency_seconds"] > tuning["max_stop_seconds"]
+    ):
+        return None
+    if (
+        m["peak_pending_bytes"]
+        > tuning["firmware"]["slots"] * tuning["firmware"]["copy_bytes"]
+    ):
+        return None
+    if row["workload"] == "capacity":
+        if not m["verified_capacity_frames"]:
+            return None
+    else:
+        settings = V3Settings.from_bytes(
+            bytes.fromhex(row["request"]["case"]["v3_settings_hex"])
+        )
+        rates = {"gpio": settings.gpio_sample_rate_hz}
+        if row["request"]["case"]["streams"] == "combined":
+            rates["adc"] = settings.adc_pair_rate_hz
+        for stream, nominal in rates.items():
+            for field in ("_reference_hz", "_device_items_s"):
+                actual = m[stream + field]
+                if (
+                    actual is None
+                    or not isfinite(actual)
+                    or abs(actual - nominal)
+                    > nominal * tuning["cadence_tolerance_ppm"] / 1e6
+                ):
+                    return None
+    return (
+        m["useful_payload_MB_s"],
+        m["peak_pending_bytes"],
+        m["host_cpu_seconds"] / seconds,
+        (m["usb_irq_cycles"] + m["bulk_io_cycles"]) / seconds,
+    )
+
+
+def select_buffers(rows):
+    """Compare arms only within the same physical workload and build revision."""
+    strata = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        req = row["request"]
+        tuning = req.get("buffer_tuning")
+        if not tuning or row["evidence_kind"] != "physical":
+            continue
+        observed = dict(row["observations"])
+        observed.pop("host_controls_sha256", None)
+        context = {k: v for k, v in req["controls"].items() if k != "vendor"}
+        key = [
+            req["cell"],
+            observed,
+            context,
+            req["context_sha256"],
+            req["build"]["source_revision"],
+            req["sdk_sha256"],
+            req["page_sha256"],
+            req["collector_sha256"],
+            req["tuning_policy_sha256"],
+        ]
+        strata[json.dumps(key, sort_keys=True)][
+            json.dumps(tuning, sort_keys=True)
+        ].append(row)
+
+    selections = []
+    for _, arms in sorted(strata.items()):
+        eligible = {}
+        controls = []
+        for name, runs in arms.items():
+            measured = [r for r in runs if r["phase"] == "measured"]
+            metrics = [ranking_metrics(r) for r in measured]
+            screens = [r for r in runs if r["phase"] == "screen"]
+            if (
+                sorted(r["repetition"] for r in measured) != [1, 2, 3]
+                or None in metrics
+                or any(ranking_metrics(r) is None for r in screens)
+                or len({r["request"]["build"]["firmware_sha256"] for r in runs}) != 1
+            ):
+                continue
+            eligible[name] = metrics
+            if runs[0]["request"]["buffer_tuning"]["control"]:
+                controls.append(name)
+        selected = None
+        if len(controls) == 1:
+            control = controls[0]
+            frozen_hex = arms[control][0]["request"]["build"]["firmware_sha256"]
+            pool = [
+                name
+                for name in eligible
+                if arms[name][0]["request"]["buffer_tuning"]["firmware_profile"]
+                != "control"
+                or arms[name][0]["request"]["build"]["firmware_sha256"] == frozen_hex
+            ]
+            # Compare against one fixed best arm at each step. Overlapping repeat
+            # ranges tie. A chain of pairwise overlaps must not move that boundary.
+            for index in range(4):
+                values = {name: [m[index] for m in eligible[name]] for name in pool}
+                best = min(
+                    pool,
+                    key=lambda n: ((-1 if index == 0 else 1) * fmean(values[n]), n),
+                )
+                pool = [
+                    n
+                    for n in pool
+                    if min(values[n]) <= max(values[best])
+                    and max(values[n]) >= min(values[best])
+                ]
+            selected = control if control in pool else min(pool)
+        selections.append(
+            {
+                "cell": next(iter(arms.values()))[0]["cell"],
+                "selected": json.loads(selected) if selected else None,
+                "decision": "measured" if selected else "retain control",
+                "request_ids": sorted(
+                    r["request_id"] for runs in arms.values() for r in runs
+                ),
+            }
+        )
+    return {"default": "control", "comparisons": selections}
 
 
 def normalized_groups(baseline, working):
@@ -112,6 +295,12 @@ def make_tuning_plan(working=None):
         "physical_verdict": baseline["conclusion"],
         "physical_cells": baseline["physical_cells"],
         "timing": plan["policy"]["timing"],
+        "buffer_tuning": {
+            **policy["buffer_tuning"],
+            "firmware_profiles": BUFFER_PROFILES,
+            "selected": "control",
+            "selection_basis": "frozen baseline",
+        },
         "transfer_control": plan["policy"]["host_controls"]["vendor"],
         "builds": baseline["builds"],
         "buffer_budget_source": inputs["matched_builds"],

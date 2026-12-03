@@ -58,21 +58,31 @@ def vendor_speed(serial):
     return {"full": 12, "high": 480}.get(devices[0].speed) if devices else None
 
 
-def capacity_build(path, profile, *, simulate=False):
+def window_build(path, profile, *, capacity, simulate=False, buffer_profile=None):
     manifest = evidence.load_json_object(path)
     usb = manifest["usb_profile"]
-    if usb["name"] != profile or usb.get("capacity_source") != CAPACITY:
-        raise ValueError("capacity requires the separately identified diagnostic build")
+    if usb["name"] != profile or usb.get("capacity_source") != (
+        CAPACITY if capacity else None
+    ):
+        raise ValueError(
+            "workload requires the matching acquisition or capacity diagnostic build"
+        )
+    if usb.get("buffer_profile") != buffer_profile:
+        raise ValueError("buffer profile differs from the identified build")
     if not simulate and not manifest["source"]["firmware_inputs_clean"]:
-        raise ValueError("physical capacity runs require committed firmware inputs")
+        raise ValueError("physical runs require committed firmware inputs")
     image = next(a for a in manifest["artifacts"] if a["path"] == "firmware.ino.hex")
     return {
         "manifest_sha256": evidence.sha256_file(path),
         "firmware_sha256": image["sha256"],
         "source_revision": manifest["source"]["git_commit"],
         "build_id": manifest["source"]["build_id"],
-        "capacity_source": CAPACITY,
+        **({"capacity_source": CAPACITY} if capacity else {}),
     }
+
+
+def capacity_build(path, profile, *, simulate=False):
+    return window_build(path, profile, capacity=True, simulate=simulate)
 
 
 def pin_precondition(req):

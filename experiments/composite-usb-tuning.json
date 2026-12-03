@@ -3,6 +3,18 @@
   "baseline": {"path": "doc/results/composite-usb-baseline.json", "sha256": "f196dff53ff0565e688d218a0b597d16cef3c04b39f3e4b73434bc61a8e20f14"},
   "encoder_reference": {"path": "doc/results/experiments/rle-encoder-optimization-20261018.json", "sha256": "b9ffa6cf996db7a6de85f6fa695f092e0c0824e13ca400593da23789ac9165b0"},
   "requested_gpio_rates_hz": [1000000, 2000000, 4000000],
+  "buffer_tuning": {
+    "transfer_bytes": [8192, 16384, 32768, 65536],
+    "in_transfers": [1, 2, 4, 8],
+    "host_transfer_memory_limit_bytes": 1048576,
+    "max_stop_seconds": 1.0,
+    "cadence_tolerance_ppm": 10000,
+    "initial_host_screens": [
+      {"transfer_bytes": 16384, "in_transfers": 4},
+      {"transfer_bytes": 32768, "in_transfers": 4},
+      {"transfer_bytes": 16384, "in_transfers": 2}
+    ]
+  },
   "initial_control": {"streams": "digital-only", "gpio_width_bits": 16, "gpio_policy": "RAW", "condition": "native-vendor", "workload": "high-transition", "required_mbps": 480},
   "probes": {
     "capture_irq": {

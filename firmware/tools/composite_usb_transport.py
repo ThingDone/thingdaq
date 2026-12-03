@@ -13,7 +13,11 @@ from thingdone_daq.transport import (
     InMemoryTransport,
     TransportBufferError,
 )
-from thingdone_daq.usb_bulk import UsbBulkTransport
+from thingdone_daq.usb_bulk import (
+    DEFAULT_IN_TRANSFERS,
+    DEFAULT_TRANSFER_BYTES,
+    UsbBulkTransport,
+)
 from thingdone_daq.usb_simulator import SimulatedUsbBackend
 
 
@@ -130,12 +134,20 @@ class SimulatedBulkTransport:
             self._queue.clear()
 
 
-def host_transport(link: SimulatedBulkTransport, *, fake_libusb: bool) -> ByteTransport:
+def host_transport(
+    link: SimulatedBulkTransport,
+    *,
+    fake_libusb: bool,
+    in_transfers: int = DEFAULT_IN_TRANSFERS,
+    transfer_bytes: int = DEFAULT_TRANSFER_BYTES,
+) -> ByteTransport:
     """Use the same seeded wire and credit schedule on either host path."""
     if fake_libusb:
         return UsbBulkTransport(
             backend=SimulatedUsbBackend(lambda: link),
             locator="1-1",
+            in_transfers=in_transfers,
+            transfer_bytes=transfer_bytes,
             port_enumerator=tuple,
         )
     return link

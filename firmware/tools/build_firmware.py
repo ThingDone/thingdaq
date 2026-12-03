@@ -194,6 +194,18 @@ class BuildIdentity:
     timestamp_utc: str
 
 
+# Only one dimension changes per diagnostic image. The control fits the
+# frozen EP5 allocation and neither RAM floor is relaxed for these builds.
+BUFFER_CONTROL = {"slots": 2, "copy_bytes": 1024, "short_tail": 0, "tx_budget": 8192}
+BUFFER_PROFILES = {
+    "control": BUFFER_CONTROL,
+    "one-slot": BUFFER_CONTROL | {"slots": 1},
+    "copy-512": BUFFER_CONTROL | {"copy_bytes": 512},
+    "short-tail": BUFFER_CONTROL | {"short_tail": 1},
+    "budget-2048": BUFFER_CONTROL | {"tx_budget": 2048},
+}
+
+
 @dataclass(frozen=True, slots=True)
 class StagedUsbProfile:
     name: str
@@ -207,6 +219,7 @@ class StagedUsbProfile:
     session_lease_ms: int | None = None
     cdc_tx_bytes: int = PINNED_USB_TX_BUFFER_BYTES
     capacity: bool = False
+    buffer_profile: str | None = None
 
 
 def run_command(
@@ -1553,7 +1566,11 @@ def sha256(path: Path) -> str:
 
 
 def composite_diagnostic_budget(
-    symbols: dict[str, tuple[int, int, str]], build: Path
+    symbols: dict[str, tuple[int, int, str]],
+    build: Path,
+    *,
+    slots: int = 2,
+    copy_bytes: int = 1024,
 ) -> dict[str, Any]:
     """Gate telemetry storage and compiled USB IRQ frames on the pinned target."""
     vendor = "thingdaq::usb::vendor::(anonymous namespace)::"
@@ -1563,10 +1580,10 @@ def composite_diagnostic_budget(
         (vendor + "run_progress", 80, "OCRAM", 8),
         ("thingdaq_usb_irq_cycles", 8, "DTCM", 8),
         ("thingdaq::usb::(anonymous namespace)::vendor_io_cycles", 8, "DTCM", 8),
-        (vendor + "rx_td", 64, "DTCM", 32),
-        (vendor + "tx_td", 64, "DTCM", 32),
-        (vendor + "rx_data", 1024, "OCRAM", 32),
-        (vendor + "tx_data", 2048, "OCRAM", 32),
+        (vendor + "rx_td", slots * 32, "DTCM", 32),
+        (vendor + "tx_td", slots * 32, "DTCM", 32),
+        (vendor + "rx_data", slots * 512, "OCRAM", 32),
+        (vendor + "tx_data", slots * copy_bytes, "OCRAM", 32),
     ):
         address, actual, kind = symbols.get(name, (0, 0, ""))
         start, end = (
@@ -1749,11 +1766,21 @@ def build(
         )
 
     public_policy = public_build_policy()
+    buffer_settings = None
+    if profile and profile.buffer_profile is not None:
+        if profile.name != "composite" or profile.buffer_profile not in BUFFER_PROFILES:
+            raise BuildError("buffer tuning requires a known composite build profile")
+        buffer_settings = BUFFER_PROFILES[profile.buffer_profile]
     if profile and profile.extra_inputs:
         fingerprint = profile.platform["staged_sha256"]
         if profile.capacity:
             fingerprint = hashlib.sha256(
                 bytes.fromhex(fingerprint) + b"unpaced-xorshift32-v1"
+            ).hexdigest()
+        if buffer_settings:
+            fingerprint = hashlib.sha256(
+                bytes.fromhex(fingerprint)
+                + json.dumps(buffer_settings, sort_keys=True).encode()
             ).hexdigest()
         identity = build_identity(inputs=inputs, platform_hash=fingerprint)
     else:
@@ -1762,6 +1789,9 @@ def build(
     output_directory.mkdir(parents=True, exist_ok=True)
     (output_directory / LINKER_MAP_NAME).unlink(missing_ok=True)
     compiler_flags = properties["build.flags.defs"]
+    if buffer_settings:
+        for key, value in buffer_settings.items():
+            compiler_flags += f" -DTHINGDAQ_EP5_{key.upper()}={value}"
     if profile and profile.capacity:
         compiler_flags += " -DTHINGDAQ_CAPACITY_DIAGNOSTIC"
     if profile and profile.session_lease_ms is not None:
@@ -1948,8 +1978,15 @@ def build(
         if profile.capacity:
             manifest["usb_profile"]["capacity_source"] = "unpaced-xorshift32-v1"
         if profile.name == "composite":
+            settings = buffer_settings or BUFFER_CONTROL
+            if buffer_settings:
+                manifest["usb_profile"]["buffer_profile"] = profile.buffer_profile
+                manifest["usb_profile"]["buffer_settings"] = buffer_settings
             manifest["usb_profile"]["diagnostic_budget"] = composite_diagnostic_budget(
-                symbols, workspace / "build"
+                symbols,
+                workspace / "build",
+                slots=settings["slots"],
+                copy_bytes=settings["copy_bytes"],
             )
     manifest_path = output_directory / MANIFEST_NAME
     manifest_path.write_text(

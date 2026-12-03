@@ -97,3 +97,12 @@ python -m firmware.tools.collect_composite_benchmark tuning-plan \
 The first two screen IDs identify matched Serial and composite GPIO16 controls at 1 MS/s. Nine distinct 30-second screens cover the proposed comparisons. Warmup, STOP and any surviving candidate's repeats add time. The planner verifies the Phase 06 aggregate hashes and attaches the available measured-phase distributions with their source cell, evidence kind and request IDs. Omitting `--phase06-working` produces a portable plan with the archive hashes and no imported distributions.
 
 The 2 and 4 MS/s targets allow 300 and 150 total core cycles per GPIO sample at 600 MHz. The historical encoder timings cover only the isolated encoder. Physical capture, USB headroom and feasible higher rates remain unverified. [[composite-usb-baseline]]
+
+
+### Transfer and firmware controls
+
+Build the control with `build_composite_usb.py --profile composite --buffer-profile control --working "$WORKING"`. The control has two EP5 slots per direction, 1,024-byte TX copies, immediate submission with automatic ZLPs, and an 8,192-byte TX budget per visit. Build from the same committed revision with one of `one-slot`, `copy-512`, `short-tail`, or `budget-2048` to change one factor. The short-tail profile ends packet multiples one byte early and resumes that byte in stream order. Each image records its settings, link allocations, IRQ stack estimate, and distinct build ID.
+
+Pass the matching `--buffer-profile` to the benchmark collector's `collect` command. Both native USB and WebUSB accept `--in-transfers` and `--transfer-bytes`. Begin with 4 × 16 KiB, 4 × 32 KiB, and 2 × 16 KiB on the same control image. The experiment reserves up to 1 MiB for transfer payloads, charging three IN pools for application, backend and consumer buffers, plus two OUT buffers. The application block queues retain the Phase 06 limits.
+
+The collector's `report` command compares matched physical windows at the same source revision and requires three lossless, scheduled 60-second repeats. The STOP limit is 1 second. Acquisition cadence must agree with nominal within 1% on both the device and the independent reference. Capacity windows use the generator's verified frames. Among arms whose throughput ranges overlap the fastest mean, selection uses peak pending TX bytes, host CPU seconds per second, then USB IRQ and bulk I/O cycles per second. Overlapping repeat ranges tie at each step. A final tie favors the control. JSON and Markdown exports identify each configuration and its source runs.

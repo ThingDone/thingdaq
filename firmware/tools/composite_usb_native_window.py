@@ -112,7 +112,9 @@ def capture_native(req, raw):
                 raw["unavailable"] = str(exc)
                 return
     if simulated:
-        kwargs["device"] = host_transport(link, fake_libusb=usb)
+        kwargs["device"] = host_transport(
+            link, fake_libusb=usb, **req["controls"]["vendor"]
+        )
     with ThingDAQ.open(**kwargs) as daq:
         info = daq.device_info
         if info.simulated != simulated or info.hardware_serial != serial:

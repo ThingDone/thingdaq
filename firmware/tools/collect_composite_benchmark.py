@@ -1,4 +1,4 @@
-"""Collect one Phase 06 window, or regenerate reports from sealed run directories."""
+"""Collect one benchmark window, or regenerate reports from sealed run directories."""
 
 import argparse
 import hashlib
@@ -27,7 +27,12 @@ from firmware.tools import experiment_evidence as evidence
 from firmware.tools.build_firmware import source_fingerprint
 from firmware.tools.composite_usb_benchmark import ROOT, make_plan, read_frozen_build
 from firmware.tools.composite_usb_native_window import capture_native, host_load
-from firmware.tools.composite_usb_tuning import make_tuning_plan
+from firmware.tools.composite_usb_tuning import (
+    BUFFER_PROFILES,
+    POLICY,
+    make_tuning_plan,
+    transfer_configuration,
+)
 from firmware.tools.composite_usb_window_report import publish
 from firmware.tools.composite_usb_workloads import (
     CAPACITY,
@@ -35,6 +40,7 @@ from firmware.tools.composite_usb_workloads import (
     capacity_build,
     pin_precondition,
     vendor_speed,
+    window_build,
 )
 from webusb import serve
 
@@ -74,12 +80,46 @@ def request(args):
     build = plan["matched_builds"][condition["build"]]
     if args.build_manifest.name != "build-manifest.json":
         raise ValueError("expected build-manifest.json with adjacent firmware.ino.hex")
-    if cell.get("workload") == "capacity":
+    tuning = None
+    controls = policy["host_controls"]
+    if args.buffer_profile is not None:
+        if cell.get("workload") in RECOVERY:
+            raise ValueError(
+                "buffer tuning requires a steady acquisition or capacity cell"
+            )
+        tuning = transfer_configuration(
+            evidence.load_json_object(POLICY)["buffer_tuning"],
+            controls,
+            args.transport,
+            args.buffer_profile,
+            controls["vendor"]["transfer_bytes"]
+            if args.transfer_bytes is None
+            else args.transfer_bytes,
+            controls["vendor"]["in_transfers"]
+            if args.in_transfers is None
+            else args.in_transfers,
+        )
+        controls = {**controls, "vendor": tuning["host"]}
+        build = window_build(
+            args.build_manifest,
+            condition["build"],
+            capacity=cell.get("workload") == "capacity",
+            simulate=args.simulate,
+            buffer_profile=args.buffer_profile,
+        )
+    elif args.transfer_bytes is not None or args.in_transfers is not None:
+        raise ValueError("transfer overrides require --buffer-profile")
+    elif cell.get("workload") == "capacity":
         build = capacity_build(
             args.build_manifest, condition["build"], simulate=args.simulate
         )
     manifest, _ = read_frozen_build(args.build_manifest.parent, build)
-    patches = json.loads(manifest)["usb_profile"]["platform"].get("patches", {})
+    usb = json.loads(manifest)["usb_profile"]
+    patches = usb["platform"].get("patches", {})
+    if tuning and usb.get("buffer_settings") != tuning["firmware"]:
+        raise ValueError(
+            "manifest firmware tuning differs from requested configuration"
+        )
     context = evidence.load_json_object(args.context) if args.context else {}
     workload = cell.get("workload")
     reference = None
@@ -129,8 +169,16 @@ def request(args):
         "pair_id": window["pair_id"] + args.cell[len(base_cell) :],
         "case": cell,
         "condition": condition,
-        "controls": policy["host_controls"],
-        "controls_sha256": digest(policy["host_controls"]),
+        "controls": controls,
+        "controls_sha256": digest(controls),
+        **(
+            {
+                "buffer_tuning": tuning,
+                "tuning_policy_sha256": evidence.sha256_file(POLICY),
+            }
+            if tuning
+            else {}
+        ),
         "required_equal_observations": policy["required_equal_observations"],
         "reference": reference,
         "reference_sha256": evidence.sha256_file(args.reference)
@@ -158,6 +206,7 @@ def request(args):
                 Path(__file__).with_name("composite_usb_native_window.py"),
                 Path(__file__).with_name("composite_usb_workloads.py"),
                 Path(__file__).with_name("composite_usb_recovery.py"),
+                Path(__file__).with_name("composite_usb_tuning.py"),
                 Path(__file__).with_name("composite_usb_window_report.py"),
                 ROOT / "webusb/benchmark-runner.js",
             ]
@@ -351,6 +400,13 @@ def main(argv=None):
     collect.add_argument(
         "--reference", type=Path, help="independent instrument measurement JSON"
     )
+    collect.add_argument(
+        "--buffer-profile",
+        choices=BUFFER_PROFILES,
+        help="measure a Phase 07 build carrying this buffer profile",
+    )
+    collect.add_argument("--transfer-bytes", type=int)
+    collect.add_argument("--in-transfers", type=int)
     collect.add_argument("--simulate", action="store_true")
     collect.add_argument("--browser-port", default=8000, type=int)
     collect.add_argument(
