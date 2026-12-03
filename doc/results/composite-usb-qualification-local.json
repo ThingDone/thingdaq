@@ -1,0 +1,425 @@
+{
+  "browser_suite_summary": "11 passed (1.3m)",
+  "candidate": {
+    "path": "experiments/composite-usb-candidate.json",
+    "sha256": "5052a72582fe6541d11fe0323a8cc5a8f56fd25642cee5ff950d0db57d36a64c"
+  },
+  "collector_sha256": "e8ef9c2bb6c73857ee7f96ae6b34638a76bc3302c7c26dfd6e5fc669475f2e3c",
+  "commands": {
+    "archives": {
+      "exit_code": 0,
+      "log": {
+        "path": "archives.log",
+        "sha256": "b308f48e8560c677bf014529948852800741791cf79612c7eaa55f6bc823e76b"
+      },
+      "script": {
+        "path": "archives.sh",
+        "sha256": "5d51980034fe0f532340f1d7d27a020fc0fa7f7c228515631e75a01d320145d9"
+      }
+    },
+    "browser": {
+      "exit_code": 0,
+      "log": {
+        "path": "browser.log",
+        "sha256": "c7a0f0d5129e58f1c8b2943656a2379187898e0a182209b8f74e4cf90e42169d"
+      },
+      "script": {
+        "path": "browser.sh",
+        "sha256": "973426f06499c4e5ab962a19bef80b8286a2bcc2aaacb1c8104ea60dffca83c1"
+      }
+    },
+    "comparefinal": {
+      "exit_code": 0,
+      "log": {
+        "path": "comparefinal.log",
+        "sha256": "cf14847349a08a88e61a5fae8e275906b7d628b4209219b8678aabadfb69798d"
+      },
+      "script": {
+        "path": "comparefinal.sh",
+        "sha256": "fe0bd7664f62ebbe3316384447a9f1a81f1c3c3733dca5c3c738b34966b2cc9a"
+      }
+    },
+    "composite": {
+      "exit_code": 0,
+      "log": {
+        "path": "composite.log",
+        "sha256": "d93ad0cce4ed5899a5f605a101349b0a5c2affd22d0defeb802312f997a1e210"
+      },
+      "script": {
+        "path": "composite.sh",
+        "sha256": "ccd54615ff5de15532aa2a92131233f175e174a15c34cf1668d54c813927df0a"
+      }
+    },
+    "dist": {
+      "exit_code": 0,
+      "log": {
+        "path": "dist.log",
+        "sha256": "e4d889aba645de85ac85a1582e4070a53788714a0cbce9d186316f90a5030c41"
+      },
+      "script": {
+        "path": "dist.sh",
+        "sha256": "4487cd15f113d37c8c95836aaeea29018de33de08d5695212ab3ed4fcffd3184"
+      }
+    },
+    "finalstyle": {
+      "exit_code": 0,
+      "log": {
+        "path": "finalstyle.log",
+        "sha256": "667d3ed74762f44e423522f07be1125a43650a175edd773ec03462ef86705edc"
+      },
+      "script": {
+        "path": "finalstyle.sh",
+        "sha256": "eb1c1f73c712588ce4971243937d11e4d9785d7d19f159bbafe615def78500f2"
+      }
+    },
+    "focused": {
+      "exit_code": 0,
+      "log": {
+        "path": "focused.log",
+        "sha256": "115ceaefb0e7200552ad38e8070b05109dfaf242ed37737b5c1b052976ef6e1a"
+      },
+      "script": {
+        "path": "focused.sh",
+        "sha256": "66e56e52f6a7d5047ade7625f849bf32cba5d52afa850d3bb7ea19255306c165"
+      }
+    },
+    "generator": {
+      "exit_code": 0,
+      "log": {
+        "path": "generator.log",
+        "sha256": "8832dc8b3f999322fe52b8809467acc3060260f41f70ac847a815a74799ea5f7"
+      },
+      "script": {
+        "path": "generator.sh",
+        "sha256": "84005245433b9cf21bfc17b1c22b132509dcea68e32765aee3a90f39695b8a68"
+      }
+    },
+    "installedids": {
+      "exit_code": 0,
+      "log": {
+        "path": "installedids.log",
+        "sha256": "36b23a1e40f05531753fd101d51c7d1ec44d2bd0cc78387dc23864450b6a14c6"
+      },
+      "script": {
+        "path": "installedids.sh",
+        "sha256": "9b7c7d6fec9705e7f980d1c8f844a5074b4eec76bc8cd82e0c3fce745f8f70eb"
+      }
+    },
+    "mypy": {
+      "exit_code": 0,
+      "log": {
+        "path": "mypy.log",
+        "sha256": "8b09188cd4334b7a36b9f6dc1f7ef942a9f88d6aa8cc3cdbb7ae7841468e6997"
+      },
+      "script": {
+        "path": "mypy.sh",
+        "sha256": "86745a3ca8259cca0a49faa1995753fd6717b5e84c5311ce4679dfbc67824edb"
+      }
+    },
+    "node": {
+      "exit_code": 0,
+      "log": {
+        "path": "node.log",
+        "sha256": "05b115ad5a0aebd006370a5b7ca01b19b735e3cbc5874fe7a0405bf6b5d97d01"
+      },
+      "script": {
+        "path": "node.sh",
+        "sha256": "0a818dff0de908ee15c84e313f9ac7c6f2837e994c98dc6d784d5de42bb8f446"
+      }
+    },
+    "numpy": {
+      "exit_code": 0,
+      "log": {
+        "path": "numpy.log",
+        "sha256": "c7ec4e4348b38953295aa70aa7b14eb1c6331c071b510ae114eac1b499f470c7"
+      },
+      "script": {
+        "path": "numpy.sh",
+        "sha256": "4764e253105fb2b0e635b066299155e83c7a342833e40ad114a757a4d14d4f52"
+      }
+    },
+    "package-final": {
+      "exit_code": 0,
+      "log": {
+        "path": "package-final.log",
+        "sha256": "53feadfecf49b28e59f35c9ea76d658e83faff88ffe9670bbaec110d14277301"
+      },
+      "script": {
+        "path": "package-final.sh",
+        "sha256": "79e6e427196eb301b6f3d5d9b11859a092c529af3e41e4d183df16f4ef87bb03"
+      }
+    },
+    "pyfinal": {
+      "exit_code": 0,
+      "log": {
+        "path": "pyfinal.log",
+        "sha256": "590450d0ac19e93c603abee386227ce8b95fef3df7003211a9dfd94cfbdfa897"
+      },
+      "script": {
+        "path": "pyfinal.sh",
+        "sha256": "d79abe8b7fd99df8135646d316605c2828845ef36227adffd803e29336973005"
+      }
+    },
+    "serial": {
+      "exit_code": 0,
+      "log": {
+        "path": "serial.log",
+        "sha256": "0336f097c4182f6459679950a4daa57811d8f98605fd52caf941a080afe5fefd"
+      },
+      "script": {
+        "path": "serial.sh",
+        "sha256": "93fc96c044f31196b303bce1635c05a6c3a3a510876d2a23880399306f51196d"
+      }
+    },
+    "soak": {
+      "exit_code": 0,
+      "log": {
+        "path": "soak.log",
+        "sha256": "de51428c838ddb6c78e8e658d309b452b0f438f182c13bbef4d3a904d78c1db0"
+      },
+      "script": {
+        "path": "soak.sh",
+        "sha256": "d67e1f9725a088afa653ec8a3b320f125373968d409fe9a25c461f74b53eb005"
+      }
+    },
+    "testsfinal": {
+      "exit_code": 0,
+      "log": {
+        "path": "testsfinal.log",
+        "sha256": "a82584c81146ab5b923625b95dacd2ab38677bf33fcafcd81fe8bef3dfe3a386"
+      },
+      "script": {
+        "path": "testsfinal.sh",
+        "sha256": "ed1cfa917c39964828d2ea2018e1254240a82e7f9caa3ffb216f6b6af4bf548d"
+      }
+    }
+  },
+  "distributions": [
+    {
+      "path": "dist/thingdone_daq-1.2.0-py3-none-any.whl",
+      "sha256": "3287f1966be815558fba16b897eeb1ed9ad9103096f7eaf3d6b7d4cfd046aa20"
+    },
+    {
+      "path": "dist/thingdone_daq-1.2.0.tar.gz",
+      "sha256": "848f3aa736acb5883a944274be786d5364b86f54999acc69d031b7958e8d6212"
+    }
+  ],
+  "firmware_source_revision": "8e11fdd36912b399cefea2ef1e48166f6e14502b",
+  "gate_evidence": {
+    "browser": {
+      "raw": {
+        "path": "observations/browser/raw.json",
+        "sha256": "110c142d2adb44e23c7dc1f3e13f6f6b4b6697def586bd258317ac2c5c588bdd"
+      },
+      "request": {
+        "path": "observations/browser/request.json",
+        "sha256": "ef2d1791807bb12ee5f6cc8b45bf334a21654636e9b2882ca157d79275712c93"
+      },
+      "status": "passed"
+    },
+    "capabilities": {
+      "raw": {
+        "path": "observations/capabilities/raw.json",
+        "sha256": "05606157529a400367bb25a2337872b76ce4b086209a1f89b90c46f1cc82f8aa"
+      },
+      "request": {
+        "path": "observations/capabilities/request.json",
+        "sha256": "d5b26ec2567af8bf8d02e1c91cbad8d154e5e9e29e42d20065de00c56ceac2f1"
+      },
+      "status": "passed"
+    },
+    "descriptors": {
+      "raw": {
+        "path": "observations/descriptors/raw.json",
+        "sha256": "7a45612a5acd7a3d0fb6a0f169c576444ad94674e0e2d3128b9779dc69b163d9"
+      },
+      "request": {
+        "path": "observations/descriptors/request.json",
+        "sha256": "3dbba4c4518b4d85645fcc80e209c86972f778881e1444181dc24b6bf0488f54"
+      },
+      "status": "passed"
+    },
+    "deterministic-build": {
+      "raw": {
+        "path": "observations/deterministic-build/raw.json",
+        "sha256": "de941d579f0d6ecc2c82dab503f5978067e7febbe2612a81deeb634038c68f5f"
+      },
+      "request": {
+        "path": "observations/deterministic-build/request.json",
+        "sha256": "7a6040955ea7ab9b55dcf605acfd43eeff9802ff48111b048fe3406b60aaa922"
+      },
+      "status": "passed"
+    },
+    "generated-protocol": {
+      "raw": {
+        "path": "observations/generated-protocol/raw.json",
+        "sha256": "6444c6ee9af92ac8fb318462c1348ab14eca51c32f3a4f30538c1cb483d20ba8"
+      },
+      "request": {
+        "path": "observations/generated-protocol/request.json",
+        "sha256": "0ceeae812545e4dcdcf9272b3b1e8bd170ef384708766b0350d700e67901a6b3"
+      },
+      "status": "passed"
+    },
+    "portable-firmware": {
+      "raw": {
+        "path": "observations/portable-firmware/raw.json",
+        "sha256": "1444ea58f70d99d71b81a528bbcfd77ff6c3f7e8f1c7374c94d68d1705b69c77"
+      },
+      "request": {
+        "path": "observations/portable-firmware/request.json",
+        "sha256": "4882070a081df63b05e79aae502fa1e1621bf4817fbd828c830e20b18b4966cc"
+      },
+      "status": "passed"
+    },
+    "python": {
+      "raw": {
+        "path": "observations/python/raw.json",
+        "sha256": "9a86956931b26269f77ddd64f6668f779a23834ba1f696e399d94a49252bfc6e"
+      },
+      "request": {
+        "path": "observations/python/request.json",
+        "sha256": "147c3e6c66b7fe1a01f7bf08748b93f5639a477ff8da6ac70e242170e679c548"
+      },
+      "status": "passed"
+    },
+    "resources": {
+      "raw": {
+        "path": "observations/resources/raw.json",
+        "sha256": "af59f309dbe23f687ec1367e9be32d0da4a31395e64177da8c5e1b82481c7fd3"
+      },
+      "request": {
+        "path": "observations/resources/request.json",
+        "sha256": "568eed938745f33ddd9d86fcf242825869656caa73db1907e87a22c52119c6b9"
+      },
+      "status": "passed"
+    },
+    "sdk-package": {
+      "raw": {
+        "path": "observations/sdk-package/raw.json",
+        "sha256": "a4ce0f8ae17f118999a277e07676358ff88942c9185704a997925bb79d41b1b4"
+      },
+      "request": {
+        "path": "observations/sdk-package/request.json",
+        "sha256": "47400af75e57cb18be6eeec7e35f1facb0c50045934b38a873e69bc3dbc86973"
+      },
+      "status": "passed"
+    }
+  },
+  "images": {
+    "rates": {
+      "artifacts": [
+        {
+          "path": "firmware.ino.eep",
+          "sha256": "c4a8b44f3ab62332bf41f3a70722fa89e6b79ebcc2335152b8b0ff4e52650f77",
+          "size_bytes": 34
+        },
+        {
+          "path": "firmware.ino.elf",
+          "sha256": "a51ab8070d1ef7bb71779ede395dfc55bd78b4376042e6db6a8748aabc5760ae",
+          "size_bytes": 3198120
+        },
+        {
+          "path": "firmware.ino.hex",
+          "sha256": "f95df7e13325ff7572ed533237fd2e2f9e10ac68980b17eb99fddedc0a34bae4",
+          "size_bytes": 550204
+        },
+        {
+          "path": "firmware.ino.map",
+          "sha256": "2f320e67ef6574a342c5006fc08d160a3b744c1692cdf8f9914499e69d7818e1",
+          "size_bytes": 1709946
+        }
+      ],
+      "build_id": "thingdaq-d95b3ca4a3885a0b",
+      "checkout_at_build": "569395eff7749a2609352b416f0f6dd2dd094000",
+      "descriptor_bytes_sha256": {
+        "device_descriptor": "0a9fda53604ccfafdce78a8b1affa0836985f43830e508778fd816e460e570a0",
+        "qualifier_descriptor": "8a43ff7d40d7cb63a5e3b9f46a4f0c0a58d168ae81c3fc5cbb282f80bf7cff07",
+        "thingdaq_bos": "19399cfbfea4bb86af358aa28e9dbb644f0679ed0b20027cfbb00892dbffc4e6",
+        "thingdaq_ms_os_20": "139929c6dcbbaa64c08fd7826b4950bc0a03c49dfc43abf1a707b76c9114a8d4",
+        "thingdaq_url": "814f77142dd39dc8f629fa17fc849333c482413cf7c646e0efeb6d0f52639b4f",
+        "usb_config_descriptor_12": "8c097d34ca14dbdc2edd335ad52f35a7a3c6d1b6f77fc057931d09a768bc8b5c",
+        "usb_config_descriptor_480": "9d0a601ceba098ad6840dc2b7c4ebdca7ba58f9ed29741a6bb11967429f77d6e"
+      },
+      "diagnostic_irq_budget_bytes": 256,
+      "diagnostic_irq_estimate_bytes": 236,
+      "manifest": {
+        "path": "rates/teensy-core-zk1pc3qp/artifacts/build-manifest.json",
+        "sha256": "40155054bba086e0fac9ac406598f418d6b286594720fe232e0e390b46d9e187"
+      },
+      "normalized_linker_map_sha256": "05a0d8cc79a3fcbaa2b5792dcdf36cc7eea6925d8220d2021792eba73b24e27e",
+      "ram1_free_for_locals_bytes": 32864,
+      "ram2_free_for_heap_bytes": 4128,
+      "source_date_epoch": 1796259782,
+      "source_id": "d95b3ca4a3885a0b9c12575397e94de378da7d5e2244b54cbc8aef73c3bedd83"
+    },
+    "serial": {
+      "artifacts": [
+        {
+          "path": "firmware.ino.eep",
+          "sha256": "c4a8b44f3ab62332bf41f3a70722fa89e6b79ebcc2335152b8b0ff4e52650f77",
+          "size_bytes": 34
+        },
+        {
+          "path": "firmware.ino.elf",
+          "sha256": "0d5bd3512075f6de67edba6b9f7089e9819d7f1322721ec69099c40c22d1d4aa",
+          "size_bytes": 2888400
+        },
+        {
+          "path": "firmware.ino.hex",
+          "sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+          "size_bytes": 524284
+        },
+        {
+          "path": "firmware.ino.map",
+          "sha256": "88f0fe4a33f8c29b413fcf45490473bd2dc5d4829afde43c0d138cf4b33d0c74",
+          "size_bytes": 1635647
+        }
+      ],
+      "build_id": "thingdaq-acb3141726af7859",
+      "checkout_at_build": "569395eff7749a2609352b416f0f6dd2dd094000",
+      "descriptor_bytes_sha256": {
+        "device_descriptor": "5ad81dd5b41fadfa8f7615ccffdb97cb37c01530142df78a4c7cc6cf21776eeb",
+        "qualifier_descriptor": "f5aaffc6b16cc1c7a37e76ca4a227f3fec59f1933c8b29385c2b7a6a89568ff4",
+        "usb_config_descriptor_12": "8a3c09a835a538ffefb4640a98a3771969a4f018bc8a0cb5dc8c599dd7954676",
+        "usb_config_descriptor_480": "663958a61da6d23a7b3747d1172bdfd8146c26b5ecb18ec99620586a5a72de29"
+      },
+      "diagnostic_irq_budget_bytes": null,
+      "diagnostic_irq_estimate_bytes": null,
+      "manifest": {
+        "path": "serial/teensy-core-40gjh8om/artifacts/build-manifest.json",
+        "sha256": "d22ffd59621ce4323158b7f914ce6c358d0e8d7c57c56d6d62f076e5a519c85c"
+      },
+      "normalized_linker_map_sha256": "8c75438c95e729539d1d20947e147979fcd3d84a676f74949ebb87cc655d5746",
+      "ram1_free_for_locals_bytes": 33024,
+      "ram2_free_for_heap_bytes": 4096,
+      "source_date_epoch": 1796259782,
+      "source_id": "acb3141726af78593ab8d1de6c5de039f1d9238e94d348c82d41aedb0e36c893"
+    }
+  },
+  "kind": "composite-usb-qualification-local-validation",
+  "lint": {
+    "newer_whole_tree_observation": {
+      "baseline_diagnostics": {
+        "path": "baseline-ruff017.json",
+        "sha256": "20bd6dcf95b5f3746b738f95c4a97c35697c6de924f24817f7de1dae664bc63c"
+      },
+      "baseline_revision": "251a3c58a0a23435631cabaff6c1063995d10d12",
+      "candidate_diagnostics": {
+        "path": "candidate-ruff017.json",
+        "sha256": "c4dfdc9f4711f237817e92f0d5fb2578b3972935b22f8b7adc779eec71a2aef6"
+      },
+      "matching_baseline_findings": 38,
+      "new_findings": 0,
+      "version": "0.17.6"
+    },
+    "repository_gate": "Ruff 0.16.5, README commands plus webusb",
+    "tooling_gate": "Ruff 0.17.6, Python changes since frozen firmware source"
+  },
+  "node_suite_summary": "ℹ pass 30",
+  "physical_observations": 0,
+  "python_suite_summary": "3032 passed, 29 skipped, 17286 subtests passed in 376.92s (0:06:16)",
+  "retained_directory_relative_to_working": "phase08-local-569395e-cbEjjd",
+  "schema_version": 1,
+  "validation_tooling_revision": "bf965eb1107c6f291ee536c65e990a36e41aa735"
+}
