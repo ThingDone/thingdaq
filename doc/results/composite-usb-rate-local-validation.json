@@ -1,0 +1,219 @@
+{
+  "builds": {
+    "budget-2048": {
+      "buffer_profile": "budget-2048",
+      "build_id": "thingdaq-6366dd737c05fef9",
+      "diagnostic_irq_estimate_bytes": 236,
+      "hex_sha256": "c8ae8eb953bf0e38e5fe05fb955aa046c280bdbe76c97847dcb77a5d2c75adc7",
+      "manifest": "builds/budget-2048/teensy-core-azlngjju/artifacts/build-manifest.json",
+      "manifest_sha256": "63cbc849375f82005dfecb76ebac2a93f0081c4cd3118bdde1e7ecec3bc4a597",
+      "opt_in_gpio_hz": [
+        2000000,
+        4000000
+      ],
+      "ram1_free_for_locals_bytes": 32864,
+      "ram2_free_for_heap_bytes": 4128
+    },
+    "capacity": {
+      "buffer_profile": null,
+      "build_id": "thingdaq-5c019c544b232dda",
+      "diagnostic_irq_estimate_bytes": 236,
+      "hex_sha256": "d28413dae155848086ca5737d6eb4c368087513929064988e16bfbefd8e3afd0",
+      "manifest": "builds/capacity/teensy-core-ikd6vzin/artifacts/build-manifest.json",
+      "manifest_sha256": "fcfd701d1e401b9c45e59dadb670113412c2fe7cdb378a8da8c074cbda1cd32f",
+      "opt_in_gpio_hz": [],
+      "ram1_free_for_locals_bytes": 32864,
+      "ram2_free_for_heap_bytes": 4160
+    },
+    "composite-control": {
+      "buffer_profile": null,
+      "build_id": "thingdaq-75c2baebf84adb5e",
+      "diagnostic_irq_estimate_bytes": 236,
+      "hex_sha256": "6e9497f9260bd9a8f093b7b31fdf98cfce17cb427046960f81c3a3b68ac7a6e8",
+      "manifest": "builds/composite-control/teensy-core-7iaog6le/artifacts/build-manifest.json",
+      "manifest_sha256": "749fbddf41f4d930c1fad90f14c9d90cfc56bf7e67fcb5e23ed3e24f87b7b289",
+      "opt_in_gpio_hz": [],
+      "ram1_free_for_locals_bytes": 32864,
+      "ram2_free_for_heap_bytes": 4160
+    },
+    "copy-512": {
+      "buffer_profile": "copy-512",
+      "build_id": "thingdaq-7c5ac924496be085",
+      "diagnostic_irq_estimate_bytes": 236,
+      "hex_sha256": "a055d19529fb0e59b5ce93111108048da4f848e36296f715d9208f2d4d1d1bea",
+      "manifest": "builds/copy-512/teensy-core-19nkegmz/artifacts/build-manifest.json",
+      "manifest_sha256": "54a00aa6e03882867c45da4b7f6d103832183829ef3edb230fc1d88b1da462b2",
+      "opt_in_gpio_hz": [
+        2000000,
+        4000000
+      ],
+      "ram1_free_for_locals_bytes": 32864,
+      "ram2_free_for_heap_bytes": 5152
+    },
+    "one-slot": {
+      "buffer_profile": "one-slot",
+      "build_id": "thingdaq-b1e5587bc4ce1965",
+      "diagnostic_irq_estimate_bytes": 236,
+      "hex_sha256": "ec1dca05d26715b29bfaeb0ec724ce0638a892ab95ebbb07184cda5bd79b3960",
+      "manifest": "builds/one-slot/teensy-core-7oehmx11/artifacts/build-manifest.json",
+      "manifest_sha256": "a2bfa11b19c18893a85b713d456756d7851168eda9a632e57c5c90581604d00a",
+      "opt_in_gpio_hz": [
+        2000000,
+        4000000
+      ],
+      "ram1_free_for_locals_bytes": 32928,
+      "ram2_free_for_heap_bytes": 5664
+    },
+    "rates": {
+      "buffer_profile": null,
+      "build_id": "thingdaq-d95b3ca4a3885a0b",
+      "diagnostic_irq_estimate_bytes": 236,
+      "hex_sha256": "f95df7e13325ff7572ed533237fd2e2f9e10ac68980b17eb99fddedc0a34bae4",
+      "manifest": "builds/rates/teensy-core-fry6y0ku/artifacts/build-manifest.json",
+      "manifest_sha256": "75cb907b1b20d8fd17691e82744b8f7c5558b201e90fb55a8f80161403134240",
+      "opt_in_gpio_hz": [
+        2000000,
+        4000000
+      ],
+      "ram1_free_for_locals_bytes": 32864,
+      "ram2_free_for_heap_bytes": 4128
+    },
+    "serial": {
+      "buffer_profile": null,
+      "build_id": "thingdaq-acb3141726af7859",
+      "diagnostic_irq_estimate_bytes": null,
+      "hex_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+      "manifest": "builds/serial/teensy-core-7ovzckhx/artifacts/build-manifest.json",
+      "manifest_sha256": "f2b6f7ee1a23060f6d652d6501b6bcb1c5c1d9e0c34c1ded82e191ba300e0a06",
+      "opt_in_gpio_hz": [],
+      "ram1_free_for_locals_bytes": 33024,
+      "ram2_free_for_heap_bytes": 4096
+    },
+    "serial-capacity": {
+      "buffer_profile": null,
+      "build_id": "thingdaq-55cdfcb47a5e53ce",
+      "diagnostic_irq_estimate_bytes": null,
+      "hex_sha256": "e783df389ab6bb3afebd3f1e8675a0567ea26fa7cdfadd10ebb3ac848a15f37b",
+      "manifest": "builds/serial-capacity/teensy-core-ghtagft0/artifacts/build-manifest.json",
+      "manifest_sha256": "0ecb0ea3d0c6af2b13d849668eb206e6273d79545fc2f6bbf207a3d534720d24",
+      "opt_in_gpio_hz": [],
+      "ram1_free_for_locals_bytes": 33024,
+      "ram2_free_for_heap_bytes": 4096
+    },
+    "short-tail": {
+      "buffer_profile": "short-tail",
+      "build_id": "thingdaq-6d28e42ecc37f815",
+      "diagnostic_irq_estimate_bytes": 236,
+      "hex_sha256": "1f7d29718f38bb9f3fbee60d61c54ee376329f8550a832004bd0864dbfcad5f5",
+      "manifest": "builds/short-tail/teensy-core-pmg7j3rj/artifacts/build-manifest.json",
+      "manifest_sha256": "5f247ab50812d02833a553cd20f5e1caea0cb69b3852a6159b9619bcf71de73a",
+      "opt_in_gpio_hz": [
+        2000000,
+        4000000
+      ],
+      "ram1_free_for_locals_bytes": 32864,
+      "ram2_free_for_heap_bytes": 4128
+    },
+    "tuning-control": {
+      "buffer_profile": "control",
+      "build_id": "thingdaq-ea60ca627ee18740",
+      "diagnostic_irq_estimate_bytes": 236,
+      "hex_sha256": "f7babe4d74604d26c60f86c69047f115707283ed72741235bc1ae57e2ea5b931",
+      "manifest": "builds/tuning-control/teensy-core-2ohibnwc/artifacts/build-manifest.json",
+      "manifest_sha256": "f990ae669423b1a0ce639521cba83bb5eb2390294dcd853814bd00d07e610e5b",
+      "opt_in_gpio_hz": [
+        2000000,
+        4000000
+      ],
+      "ram1_free_for_locals_bytes": 32864,
+      "ram2_free_for_heap_bytes": 4128
+    }
+  },
+  "evidence_kind": "simulation",
+  "gates": {
+    "browser_passed": 11,
+    "current_generated_files": 143,
+    "log_sha256": {
+      "browser.log": "a6dcc9b2d0aae868599f9183f6c8cb978764e2a1cbce222873f95e3dd4df0f27",
+      "generator.log": "8832dc8b3f999322fe52b8809467acc3060260f41f70ac847a815a74799ea5f7",
+      "lint.log": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+      "node.log": "30967f50f73dab71cdf32ea2b88d3534fe1f16d2793ebb980f5a511a921292b7",
+      "pytest.log": "7ac49314c36d7c02cfa67befe5b549414237c15713c4f0adadc3158439deea51"
+    },
+    "node_passed": 30,
+    "python_native_passed": 2993,
+    "python_native_skipped": 29,
+    "python_native_subtests_passed": 17267,
+    "suite_revision": "e0a7ed597d53b4c2d78a76a09e1326243e48c22c"
+  },
+  "physical_windows": 0,
+  "plan_sha256": "00264694069ad14b499d711a8905158f99e5d3446ef2775d8de7d393fa5696e5",
+  "recovery": {
+    "bad-reference": {
+      "results": [
+        "PASS",
+        "FAILED",
+        "PASS"
+      ],
+      "sweep_sha256": "7135a0ac16955ab83953a93f9b92f48901aa62fa8cd94a04e81aabbf5d8b40cb"
+    },
+    "control-only": {
+      "results": [
+        "PASS",
+        "UNVERIFIED",
+        "PASS"
+      ],
+      "sweep_sha256": "2ed1ae2da0cf662fcbb757edf80951198dbe755c3d588d8f5dfd566e2d3f254a"
+    }
+  },
+  "reports": {
+    "admission": {
+      "group_results": {
+        "FAILED": 1,
+        "UNVERIFIED": 1
+      },
+      "sha256": {
+        "results.json": "671289a7023aa5b4af7ad00e282972927c868978a18c9332517c200b7758c51d",
+        "results.md": "625d0f819487f58e0816ade66ecbed8d6391151351c667d9a75a600935f73732"
+      },
+      "window_results": {
+        "FAILED": 1,
+        "UNVERIFIED": 1
+      }
+    },
+    "scheduled": {
+      "group_results": {
+        "OBSERVED": 73
+      },
+      "sha256": {
+        "results.json": "cc9b77861ca737c46f04dbe13e5509221d7b0f53623af1fef4294a52cb5dac20",
+        "results.md": "7fd3ecb3f2fd7d0627e311098074c5fcdc355a1374bf0030daf957e4bb6ec0ae"
+      },
+      "window_results": {
+        "OBSERVED": 73
+      }
+    },
+    "sweep": {
+      "group_results": {
+        "OBSERVED": 1,
+        "UNVERIFIED": 72
+      },
+      "sha256": {
+        "results.json": "b33dcfbea83a09c417158bebfd3530812af9f7a2435df145ed5862147f9e474d",
+        "results.md": "6c92af5b6a6f0ee1297ed2781f624cba8a07177456e6a432697810b1c707d36c"
+      },
+      "window_results": {
+        "OBSERVED": 73
+      }
+    }
+  },
+  "retained_directory": "phase07-local-8e11fdd",
+  "scheduled_excluded_warmup_seconds": 5,
+  "scheduled_screen_seconds": 30,
+  "schema_version": 1,
+  "short_acquisition_warmup_seconds": 0.35,
+  "short_acquisition_window_seconds": 1,
+  "source_revision": "8e11fdd36912b399cefea2ef1e48166f6e14502b",
+  "sweep_cells": 73,
+  "sweep_series": 25
+}
