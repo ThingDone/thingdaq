@@ -1,0 +1,91 @@
+{
+  "board_serial": "20428100",
+  "buffer_control": {
+    "in_transfers": 4,
+    "transfer_bytes": 16384
+  },
+  "build_identities": "composite-usb-rate-local-validation.json",
+  "collector_revision": "26d8df7eef44642b55709bc8c9af5f450ac9988d",
+  "collector_source_sha256": "e5820b186a924a1466f1c6e35ae13559b8cc437e272ff60d6c1e9fe5719e0923",
+  "date": "2026-12-02",
+  "default_gpio_hz": 1000000,
+  "evidence_root": "Working/phase07-live/",
+  "firmware_source_revision": "8e11fdd36912b399cefea2ef1e48166f6e14502b",
+  "hub_port": 15,
+  "kind": "phase07-physical-measurement-admission",
+  "local_collector": {
+    "admission_reasons": {
+      "No matching composite USB device. Rescan and verify its identity.": 1,
+      "Physical WebUSB needs an existing dedicated browser profile with a grant": 32,
+      "matching rig-declared input condition, board and safe pin mapping unavailable": 17,
+      "no discovered ThingDAQ has hardware serial '20428100'; perform a fresh discover() scan and verify USB/serial permissions": 1
+    },
+    "higher_rate_cells_held": 48,
+    "initial_tuning_cells": [
+      "020001030104011000000c0040420f0040420f00-native-serial@high-transition@480",
+      "020001030104011000000c0040420f0040420f00-native-vendor@high-transition@480",
+      "020001030104000800000c0040420f0040420f00-native-vendor@high-transition@480",
+      "020001030104011000000c0040420f0040420f00-native-vendor@static@480",
+      "020001030104011001010c0040420f0040420f00-native-vendor@static@480",
+      "020001030104011000000c0040420f0040420f00-native-serial@capacity@480",
+      "020001030104011000000c0040420f0040420f00-native-vendor@capacity@480",
+      "020001030104011000000c0040420f0040420f00-browser-vendor-off@high-transition@480",
+      "020001030104011000000c0040420f0040420f00-browser-vendor-on@high-transition@480"
+    ],
+    "rate_cells": 73,
+    "recovery_admissions": 24,
+    "screen_admissions": 25,
+    "series": 25,
+    "tuning_admissions": 2,
+    "unavailable_hardware": "Local Linux has no matching Teensy. No granted physical browser profile or board-specific stimulus and independent reference were supplied."
+  },
+  "local_validation_sha256": "662abbe50b4a2605a8abd58a1ecb57dfb56de69c3238f6698eceba25d88bbcb1",
+  "matched_physical_controls": 0,
+  "measurement_status": "Cadence, values, CPU, queue occupancy, retention, corruption, drops and STOP latency have no physical window.",
+  "new_rig_jobs": 0,
+  "physical_capture_correctness": "UNVERIFIED",
+  "physical_repetitions": 0,
+  "physical_transport_capacity": "UNVERIFIED",
+  "physical_windows": 0,
+  "requested_timing": {
+    "excluded_warmup_seconds_per_run": 5,
+    "measured_repetitions": 3,
+    "measured_seconds": 60,
+    "screen_seconds": 30
+  },
+  "retained_jobs_confirmed_by_resume": {
+    "composite-smoke": {
+      "grade": "UNVERIFIED",
+      "raw_sha256": "38ea54227ea2ae11565b182c3bb09b1c20870a09b86f0800ea006b78d154f894",
+      "test_id": "c15b1c26-821a-43eb-8f0c-d48b61606655"
+    },
+    "serial-smoke": {
+      "grade": "INFRASTRUCTURE_FAIL",
+      "raw_sha256": "df6dbac1c0dd9341b7f8d62a00989ce11dcb9441e2ad1fd0ae259fdf953223b4",
+      "test_id": "988c7b7f-d685-4b45-9d8a-b674b861ea5e"
+    }
+  },
+  "rig_evidence": {
+    "platform_connected_at_inventory": false,
+    "retest": "No loader recovery or vendor-worker provisioning observed. Further submissions would repeat the pre-worker failure.",
+    "rollback": "Matched Serial image timed out entering HalfKay before programming. A later Teensy job also failed in the loader and powered off.",
+    "sha256": "688e695cc03f92e3fce454152561a5647957304be1fa53f8a05d6ba0098f2e73",
+    "source": "composite-usb-rig-smoke.json",
+    "vendor": "Last successful flash exposed CDC at 480 Mb/s. Worker lacked raw USB node and Python libusb binding."
+  },
+  "rig_service_version": "1.2.0",
+  "schema_version": 1,
+  "service_health": "healthy",
+  "sha256": {
+    "aggregate/results.json": "8f7a58c0f3b8ed82024c4f33156ab66fa48764d53bf0f20d515930be3b3a2d78",
+    "board-admissions.json": "8ce187fafc9b694a95351646d86b759b85dd94e30f8e2030fcdebba94ff6f9db",
+    "following-jobs.json": "370638948a5dc36faec2bdcf495f68c8e9c8c58b2f7a029741e0b1bc08e79af5",
+    "health.json": "a351719ed8810a993e0e9e70ee903fd12805b007a6a010ea92af322cbbaeac50",
+    "local-linux.json": "8e849b75a776f3309244fd842204bfbd7c279353dde44bd2f82d12ee12537085",
+    "physical-cells.json": "8cc6fd57427bdecb03ad30cf7db662cb98339539af7e40797c352ca1d2684eff",
+    "platforms.json": "76ddca90bfca512bd7a017817afc187298a3700a17bb1b46b6ecfb34eb6596f7",
+    "verify.py": "bbc0be5ce7d3aafc79cdb010dd3ab033c01c80c686715e6b8120c7a45ede35af",
+    "version.json": "744c2e3efd7f99a86329e870622ee8dc10e5b3e22e3e48a3191ffb6a38d3113b"
+  },
+  "surviving_candidates": 0
+}
