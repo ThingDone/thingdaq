@@ -21,8 +21,10 @@ worker = import_module("rig_composite_preflight")
 @pytest.fixture
 def clock(monkeypatch):
     fake = Clock()
-    monkeypatch.setattr(worker.time, "monotonic", lambda: fake.now)
-    monkeypatch.setattr(worker.time, "sleep", fake.sleep)
+    # Subprocess wait/poll sleeps must not advance the simulated rig retry budget.
+    rig_time = NS(monotonic=lambda: fake.now, sleep=fake.sleep, time=worker.time.time)
+    monkeypatch.setattr(worker, "time", rig_time)
+    monkeypatch.setattr(runner.rig, "time", rig_time)
     return fake
 
 
