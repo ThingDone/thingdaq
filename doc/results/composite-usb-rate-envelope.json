@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "type": "report",
+  "title": "Composite USB digital-rate operating envelope",
+  "created": "2026-12-02",
+  "tags": [
+    "usb",
+    "digital-capture",
+    "qualification"
+  ],
+  "related": [
+    "[[composite-usb-baseline]]",
+    "[[composite-usb-experiment]]"
+  ],
+  "conclusion": "INSUFFICIENT_PHYSICAL_COVERAGE",
+  "control": {
+    "cpu_hz": 600000000,
+    "gpio_default_hz": 1000000,
+    "adc_pair_hz": 1000000,
+    "host_in_pool": {
+      "in_transfers": 4,
+      "transfer_bytes": 16384
+    },
+    "firmware": {
+      "copy_bytes": 1024,
+      "short_tail": 0,
+      "slots": 2,
+      "tx_budget": 8192
+    },
+    "acquisition_image": "rates",
+    "serial_control_image": "serial",
+    "ranked_candidate": null
+  },
+  "acquisition": [
+    {
+      "streams": "digital-only",
+      "gpio_width_bits": 16,
+      "simulation_screens": 18,
+      "simulated_gpio_hz": [
+        1000000,
+        2000000,
+        4000000
+      ],
+      "max_simulated_lossless_setting_hz": 4000000,
+      "max_physical_lossless_gpio_hz": null,
+      "physical_timing": "UNVERIFIED",
+      "physical_pin_values": "UNVERIFIED"
+    },
+    {
+      "streams": "digital-only",
+      "gpio_width_bits": 8,
+      "simulation_screens": 18,
+      "simulated_gpio_hz": [
+        1000000,
+        2000000,
+        4000000
+      ],
+      "max_simulated_lossless_setting_hz": 4000000,
+      "max_physical_lossless_gpio_hz": null,
+      "physical_timing": "UNVERIFIED",
+      "physical_pin_values": "UNVERIFIED"
+    },
+    {
+      "streams": "combined",
+      "gpio_width_bits": 16,
+      "simulation_screens": 18,
+      "simulated_gpio_hz": [
+        1000000,
+        2000000,
+        4000000
+      ],
+      "max_simulated_lossless_setting_hz": 4000000,
+      "max_physical_lossless_gpio_hz": null,
+      "physical_timing": "UNVERIFIED",
+      "physical_pin_values": "UNVERIFIED"
+    },
+    {
+      "streams": "combined",
+      "gpio_width_bits": 8,
+      "simulation_screens": 18,
+      "simulated_gpio_hz": [
+        1000000,
+        2000000,
+        4000000
+      ],
+      "max_simulated_lossless_setting_hz": 4000000,
+      "max_physical_lossless_gpio_hz": null,
+      "physical_timing": "UNVERIFIED",
+      "physical_pin_values": "UNVERIFIED"
+    }
+  ],
+  "simulation_conditions": [
+    "browser-vendor-off",
+    "browser-vendor-on",
+    "native-vendor"
+  ],
+  "simulation_workloads": {
+    "high-transition": "RAW",
+    "static": "RLE_AUTO with PACK12 for combined ADC"
+  },
+  "simulation_screen_seconds": 30,
+  "physical": {
+    "windows": 0,
+    "matched_controls": 0,
+    "repetitions": 0,
+    "admission_checks": 51,
+    "unverified_rate_cells": 73,
+    "higher_rate_cells_held": 48,
+    "unverified_tuning_cells": 9,
+    "bottleneck": "UNRESOLVED",
+    "failure_boundary": [
+      "Raw USB node and libusb unavailable on rig worker",
+      "Matched Serial rollback timed out entering HalfKay before programming",
+      "Local Linux has no matching Teensy. No granted physical browser profile or board-specific stimulus and independent reference were supplied."
+    ],
+    "deltas": {
+      "useful_payload_MB_s": null,
+      "cadence_error_ppm": null,
+      "host_cpu_seconds": null,
+      "device_cycles": null,
+      "queue_high_water_bytes": null,
+      "retention_seconds": null,
+      "stop_latency_seconds": null
+    }
+  },
+  "transport": {
+    "physical_useful_ceiling_MB_s": null,
+    "physical_wire_ceiling_MB_s": null,
+    "prior_composite_cdc_link_mbps": 480,
+    "simulation_native_vendor_capacity": {
+      "useful_payload_MB_s": 1.0002973711452678,
+      "wire_MB_s": 1.0155558124774866,
+      "verified_capacity_frames": 7415
+    }
+  },
+  "build_limits": {
+    "rates_minus_serial_free_bytes": {
+      "ram1": -160,
+      "ram2": 32
+    },
+    "rates_free_ram1_locals_stack_bytes": 32864,
+    "rates_free_ram2_heap_bytes": 4128,
+    "diagnostic_usb_irq_estimate_bytes": 236,
+    "diagnostic_usb_irq_budget_bytes": 256,
+    "combined_gpio16_4MHz_derived": {
+      "gpio_descriptor_deadline_cycles": 302400,
+      "raw_service_slack_us_after_lookahead": 1008,
+      "empty_packet_pool_capacity_us": 67200
+    }
+  },
+  "evidence": {
+    "checkpoint_commit": "d9e8d9a866b07b5cc743fa9d69189d62241390c7",
+    "firmware_source": "8e11fdd36912b399cefea2ef1e48166f6e14502b",
+    "physical_collector_commit": "26d8df7eef44642b55709bc8c9af5f450ac9988d",
+    "committed_sha256": {
+      "composite-usb-baseline.json": "f196dff53ff0565e688d218a0b597d16cef3c04b39f3e4b73434bc61a8e20f14",
+      "composite-usb-rate-local-validation.json": "662abbe50b4a2605a8abd58a1ecb57dfb56de69c3238f6698eceba25d88bbcb1",
+      "composite-usb-rig-smoke.json": "688e695cc03f92e3fce454152561a5647957304be1fa53f8a05d6ba0098f2e73",
+      "composite-usb-rate-admission.json": "7a2d1e46906335358e8e577f17108637d59b2cb6bc9dc565fcf88e85f844cd6d"
+    },
+    "retained_sha256": {
+      "phase07-local-8e11fdd/reports/scheduled/results.json": "cc9b77861ca737c46f04dbe13e5509221d7b0f53623af1fef4294a52cb5dac20",
+      "phase07-live/physical-cells.json": "8cc6fd57427bdecb03ad30cf7db662cb98339539af7e40797c352ca1d2684eff",
+      "phase07-live/aggregate/results.json": "8f7a58c0f3b8ed82024c4f33156ab66fa48764d53bf0f20d515930be3b3a2d78"
+    }
+  }
+}
