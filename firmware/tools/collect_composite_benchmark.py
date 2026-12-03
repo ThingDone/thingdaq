@@ -27,6 +27,7 @@ from firmware.tools import experiment_evidence as evidence
 from firmware.tools.build_firmware import source_fingerprint
 from firmware.tools.composite_usb_benchmark import ROOT, make_plan, read_frozen_build
 from firmware.tools.composite_usb_native_window import capture_native, host_load
+from firmware.tools.composite_usb_tuning import make_tuning_plan
 from firmware.tools.composite_usb_window_report import publish
 from firmware.tools.composite_usb_workloads import (
     CAPACITY,
@@ -365,7 +366,19 @@ def main(argv=None):
     report = subs.add_parser("report")
     report.add_argument("runs", nargs="+", type=Path)
     report.add_argument("--output", required=True, type=Path)
+    tuning = subs.add_parser(
+        "tuning-plan", help="generate the Phase 07 diagnostic plan offline"
+    )
+    tuning.add_argument("--output", type=Path, required=True, help="plan JSON file")
+    tuning.add_argument(
+        "--phase06-working",
+        type=Path,
+        help="dated playbook Working directory containing the pinned normalized distributions",
+    )
     args = parser.parse_args(argv)
+    if args.command == "tuning-plan":
+        write_json(args.output, make_tuning_plan(args.phase06_working))
+        return 0
     if args.command == "collect":
         retain(args)
     runs = [

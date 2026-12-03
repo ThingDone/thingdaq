@@ -84,3 +84,16 @@ python firmware/tools/run_composite_preflight.py --profile serial \
   --hardware-serial "$BOARD_SERIAL" --firmware-directory "$WORKING/composite-preflight" \
   --evidence-dir "$WORKING/serial-rollback"
 ```
+
+## Phase 07 tuning plan
+
+Generate the plan from the experiment worktree. Set `WORKING` to the dated playbook's retained `Working` directory.
+
+```sh
+python -m firmware.tools.collect_composite_benchmark tuning-plan \
+  --phase06-working "$WORKING" --output "$WORKING/phase07-tuning-plan.json"
+```
+
+The first two screen IDs identify matched Serial and composite GPIO16 controls at 1 MS/s. Nine distinct 30-second screens cover the proposed comparisons. Warmup, STOP and any surviving candidate's repeats add time. The planner verifies the Phase 06 aggregate hashes and attaches the available measured-phase distributions with their source cell, evidence kind and request IDs. Omitting `--phase06-working` produces a portable plan with the archive hashes and no imported distributions.
+
+The 2 and 4 MS/s targets allow 300 and 150 total core cycles per GPIO sample at 600 MHz. The historical encoder timings cover only the isolated encoder. Physical capture, USB headroom and feasible higher rates remain unverified. [[composite-usb-baseline]]
