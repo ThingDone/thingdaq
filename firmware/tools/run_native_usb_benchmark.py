@@ -58,6 +58,9 @@ def prepare(args):
     profile = "serial" if args.transport == "serial" else "composite"
     if manifest["usb_profile"]["name"] != profile:
         raise ValueError("transport differs from the firmware personality")
+    capacity_source = manifest["usb_profile"].get("capacity_source")
+    if capacity_source != ("unpaced-xorshift32-v1" if args.capacity else None):
+        raise ValueError("capacity measurement requires its matching diagnostic image")
     widths = [8, 16] if args.width == "both" else [int(args.width)]
     streams = ["gpio", "combined"] if args.streams == "both" else [args.streams]
     sources = ["synthetic", "hardware"] if args.source == "both" else [args.source]
@@ -69,14 +72,15 @@ def prepare(args):
         for m in streams
         for c in codecs
     ]
-    if args.pressure:
+    if args.pressure or args.capacity:
         cases = [
             {
                 "source": "synthetic",
                 "width": 16,
                 "streams": "gpio",
                 "codecs": "raw",
-                "pressure": True,
+                "pressure": args.pressure,
+                "capacity": args.capacity,
             }
         ]
     budget = len(cases) * (args.duration + args.warmup + 8) + 45
@@ -190,12 +194,20 @@ def main():
     parser.add_argument(
         "--service", default=os.environ.get("FW_RIG_SERVICE"), required=False
     )
-    parser.add_argument("--resume", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--resume", action="store_true")
+    mode.add_argument("--submit-prepared", action="store_true")
     parser.add_argument("--prepare-only", action="store_true")
-    parser.add_argument(
+    workload = parser.add_mutually_exclusive_group()
+    workload.add_argument(
         "--pressure",
         action="store_true",
         help="exercise a 650 ms reader stall and recovery with synthetic GPIO16",
+    )
+    workload.add_argument(
+        "--capacity",
+        action="store_true",
+        help="measure unpaced PRBS capacity with the identified diagnostic firmware",
     )
     parser.add_argument("--transport", choices=("usb", "serial"))
     parser.add_argument("--hardware-serial", default="20428100")
@@ -217,11 +229,21 @@ def main():
     args = parser.parse_args()
     if not args.service:
         parser.error("--service is required")
-    if args.resume:
-        if not any(
+    if args.resume or args.submit_prepared:
+        retained = any(
             (args.output / n).exists() for n in ("start.json", "submission.json")
+        )
+        if retained != args.resume:
+            parser.error(
+                "use --resume for saved submissions, --submit-prepared before admission"
+            )
+        if (
+            args.prepare_only
+            or args.experiment
+            or args.build_manifest
+            or args.transport
         ):
-            parser.error("--resume requires a retained submission")
+            parser.error("follow retained inputs without source/build overrides")
     else:
         if not all((args.experiment, args.build_manifest, args.transport)):
             parser.error(
