@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 
 import run_input_isolation as rig
+from rig_usb_dependencies import usb_binding_files
 from run_composite_preflight import job_lock
 
 from firmware.tools import collect_composite_benchmark as collector
@@ -98,9 +99,11 @@ def frozen_files():
             )
         ),
     ]
-    return {
+    files = {
         p.relative_to(ROOT).as_posix(): p.read_bytes() for p in paths if p.is_file()
     }
+    files.update(usb_binding_files())
+    return files
 
 
 def freeze(directory, name, working, service, context=None, reference=None):
