@@ -1,0 +1,120 @@
+"""Native matched-source benchmark worker; runs only within an owned rig job."""
+
+import hashlib
+import json
+import platform
+import time
+import traceback
+from dataclasses import replace
+from pathlib import Path
+
+from firmware.tools.composite_usb_native_window import capture_native
+from thingdone_daq._generated import protocol_v3_constants as v3
+from thingdone_daq.models_v3 import V3Settings
+
+
+def measure(request, case):
+    settings = replace(
+        V3Settings.defaults(),
+        stream_mask=(v3.StreamMask.ADC | v3.StreamMask.GPIO)
+        if case["streams"] == "combined"
+        else v3.StreamMask.GPIO,
+        source=v3.Source.SYNTHETIC
+        if case["source"] == "synthetic"
+        else v3.Source.HARDWARE,
+        gpio_width_bits=case["width"],
+        aux_bank_mode=v3.AuxBankMode.INPUT
+        if case["width"] == 16
+        else v3.AuxBankMode.DISABLED,
+        gpio_policy=v3.GpioPolicy.RAW
+        if case["codecs"] == "raw"
+        else v3.GpioPolicy.RLE_AUTO,
+        adc_policy=v3.AdcPolicy.RAW if case["codecs"] == "raw" else v3.AdcPolicy.PACK12,
+    )
+    req = {
+        "simulate": False,
+        "hardware_serial": request["hardware_serial"],
+        "transport": request["transport"],
+        "build": {"build_id": request["build_id"]},
+        "case": {"v3_settings_hex": settings.to_bytes().hex()},
+        "controls": {
+            "native": {
+                "read_size": 65536,
+                "max_buffered_blocks": 64,
+                "max_buffered_events": 32,
+                "max_pending_requests": 8,
+                "strict": False,
+            },
+            "vendor": {
+                "in_transfers": request["in_transfers"],
+                "transfer_bytes": request["transfer_bytes"],
+            },
+            "common": {"status_interval_ms": 1000},
+        },
+        "context": {},
+        "warmup_seconds": request["warmup"],
+        "duration": request["duration"],
+        "owned_recovery": True,
+    }
+    raw = {"errors": [], "request": req}
+    try:
+        capture_native(req, raw)
+    except Exception as exc:  # noqa: BLE001 - retain each failed hardware cell
+        raw["errors"].append(f"{type(exc).__name__}: {exc}")
+        raw["traceback"] = traceback.format_exc()
+    if "begin" in raw and "end" in raw:
+        begin, end = raw["begin"], raw["end"]
+        seconds = (end["time_ns"] - begin["time_ns"]) / 1e9
+        raw["metrics"] = {
+            "measured_seconds": seconds,
+            "wire_MB_s": (end["wire_bytes"] - begin["wire_bytes"]) / seconds / 1e6,
+            "decoded_MB_s": (end["decoded_bytes"] - begin["decoded_bytes"])
+            / seconds
+            / 1e6,
+            "host_cpu_percent_one_core": (end["cpu_ns"] - begin["cpu_ns"])
+            / (seconds * 1e9)
+            * 100,
+            "rss_growth_bytes": end["rss_bytes"] - begin["rss_bytes"]
+            if None not in (end["rss_bytes"], begin["rss_bytes"])
+            else None,
+        }
+    return raw
+
+
+def main():
+    wire = Path("request.json").read_bytes()
+    request = json.loads(wire)
+    for name, expected in request["bundle_sha256"].items():
+        if hashlib.sha256(Path(name).read_bytes()).hexdigest() != expected:
+            raise ValueError(f"bundle hash mismatch: {name}")
+    failed = False
+    for case in request["cases"]:
+        raw = measure(request, case)
+        okay = not raw["errors"] and "metrics" in raw and not raw.get("unavailable")
+        failed |= not okay
+        print(
+            "EVIDENCE "
+            + json.dumps(
+                {
+                    "result": "PASS" if okay else "FAIL",
+                    "kind": "native-usb-benchmark",
+                    "request_sha256": hashlib.sha256(wire).hexdigest(),
+                    "case": case,
+                    "host": {
+                        "system": platform.system(),
+                        "kernel": platform.release(),
+                        "python": platform.python_version(),
+                        "machine": platform.machine(),
+                    },
+                    "evidence_kind": "physical",
+                    "started_utc_ns": time.time_ns(),
+                    "raw": raw,
+                }
+            ),
+            flush=True,
+        )
+    return int(failed)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
