@@ -1,0 +1,74 @@
+thingdaq_opusz review - composite USB (source 8e11fdd, HEX f95df7e1) - 2026-12-04
+Read-only on firmware/host code. No rig access.
+
+== A. Reprogramming / reboot (root cause of usb-screen-01, serial-screen-01, repeat-lifecycle-02) ==
+A1. teensy_loader_cli -s only soft-reboots 16c0:0483 (soft_reboot() -> open_usb_device(0x16C0,0x0483),
+    then SET_LINE_CODING 134 baud on wIndex 0). Composite enumerates 16c0:04f2 -> "Error opening USB
+    device: No error" -> waits for HalfKay -> 75 s timeout. The firmware's 134-baud path is intact
+    (CDC_STATUS_INTERFACE=0, 0x2021 guard accepts wIndex 0/wValue 0, endpoint0_complete untouched),
+    so the loader simply never reaches it.
+A2. Rig board detection after power cycle evidently also keys on 0483 (or HalfKay 0478). The composite
+    image cold-boots as 04f2 -> "no serial port" -> exit -100. Same filter exists in our own host
+    discovery (daq_api discovery.py TEENSY_USB_SERIAL_PID = 0x0483), so this is expected behaviour.
+A3. Board is now stuck in the composite image. Recovery (tester-owned): press PROGRAM button, or on the
+    rig host open the 04f2 CDC tty at 134 baud (stty -F /dev/ttyACMn 134, or pyserial baud=134
+    open/close) -> HalfKay 16c0:0478 appears -> normal flash proceeds.
+Fixes (pick one):
+  F1 (no rig change, preferred): build composite with PRODUCT_ID 0x0483 and a distinct BCD_DEVICE
+     (avoids Windows usbflags/OS-descriptor cache collision with stock Serial). Identify the native
+     personality by interface 2 class 0xFF + BOS/WebUSB/vendor QUERY, not by PID. Touch points:
+     usb_desc.h, _usb_contract.py PID, udev rule, webusb/public/usb.js filter (vid + classCode 0xFF),
+     composite_usb_pnp.ps1, descriptor/platform tests, docs.
+  F2 (rig change, tester-owned): rig accepts 16c0:04f2 as "board present" and soft-reboots via the
+     tty at 134 baud before invoking the loader.
+  F3 (defence in depth, either way): add vendor OUT request on interface 2 (e.g. 0x36 0x41
+     REBOOT_BOOTLOADER) that ACKs then does usb_start_sof_interrupts(NUM_INTERFACE); usb_reboot_timer=80
+     (same as 134 baud). Lets libusb/WebUSB-only hosts recover without CDC.
+  Gate: do not run another composite job until a "flash composite -> flash stock Serial" round trip
+  passes unattended.
+
+A4. Robustness bug (0003 patch, usb.c ISR): early `return` on SETUP-attempt exhaustion and
+    ep0_wait_clear() timeout inside the UI block exits usb_isr after USBSTS was already W1C'd. Any
+    URI/PCI/SRI(SOF) bits in the same status word are lost permanently: missed bus reset (no
+    thingdaq_vendor_bus_event(3), endpoints not reset), stale usb_high_speed, and SOF ticks for the
+    reboot timer. Replace those returns with a jump past the SETUP loop (stall EP0 and continue to the
+    remaining status handling).
+
+== B. Throughput / buffer pressure (why native will not beat Serial as built) ==
+B1. ZLP per dTD - biggest issue. Default build kShortTail=false -> usb_config_tx(..., do_zlp=1) ->
+    ZLT bit clear -> controller sends a ZLP after every 1024-byte dTD. Transport writes are mostly
+    exactly 1024 (kUsbTxMaxWriteBytes), so every host 16 KiB URB completes after 1 KiB. The
+    kShortTail=true alternative is the same (short packet per dTD).
+    Host effect: UsbBulkTransport holds a slot until the reader consumes it, so 4 x 16 KiB pool
+    collapses to 4 x 1 KiB = 4 KiB host buffering, plus one Python callback per KiB. cdc_acm keeps
+    16 kernel URBs + 64 KiB tty flip buffer, so Serial absorbs reader jitter that native cannot.
+    Verify on existing diagnostics: _in_lengths histogram bucket 11 (1024 B) should dominate.
+    Fix: usb_config_tx(..., do_zlp=0) for EP5 (ZLT=1); when the TX ring drains and the last queued
+    dTD length % packet_size == 0, queue one 0-length dTD (only case a host read needs terminating).
+    Protocol frames are self-delimiting, so stream reads need no short-packet boundaries.
+B2. Device in-flight depth: 2 x 1 KiB slots (2 KiB) vs composite CDC 3 x 2 KiB and stock CDC 4 x 2 KiB.
+    capacity() only reports the head slot, so a TX visit stalls after 2 writes; 2 visits/loop ->
+    <= 4 KiB per main-loop iteration. With a heavy acquisition visit (comment cites a large fraction
+    of the 1,012 us frame interval) that is ~4 MB/s ceiling vs ~12 MB/s for CDC on the same loop.
+    Fix (memory-neutral): zero-copy - point EP5 dTDs at the immutable front frame from the packet
+    pipeline (interface already supports prepareFrontFrame/releaseFrontFrame), one dTD per frame up
+    to 16 KiB (5 page pointers), release on completion callback. Removes memcpy, the 1 KiB cap and
+    the 2 KiB depth limit. RAM2 has 4 KiB free, so bigger copy slots are not an option.
+B3. Hot path in flash: vendor_bulk.cpp is all FLASHMEM including ISR callbacks received()/transmitted()
+    and write()/capacity(); 0005 also moves usb_serial_write/read/rx_event to FLASHMEM in the composite
+    build (CDC_QUERY_CODE). XIP cache misses in USB1 ISR and per-write path. Move received/
+    transmitted/write/capacity to ITCM (~1 KiB) if RAM1 allows; leave session/EP0 code in flash.
+    Note: Serial measured on the composite image is also handicapped (RX_NUM 8->2, TX_NUM 4->3,
+    flash-resident CDC) - compare native against the stock Serial image, not composite CDC.
+B4. Host pump: resubmission only happens in _pump after handleEventsTimeout returns and only when the
+    reader has freed a slot. Copy completed data into a byte ring inside _completed and resubmit
+    immediately; raise in_transfers cap (8) to 8-16 x 16-64 KiB once B1 is fixed.
+B5. Expectation check: at the shipped rate envelope (GPIO 2 MHz x 8 bit ~2 MB/s, ADC 1 MHz pairs)
+    both transports carry the payload; a native benefit only appears as CPU/IRQ headroom
+    (thingdaq_usb_irq_cycles, vendor_io_cycles) or in unpaced capacity runs. Define the benefit
+    metric accordingly before declaring "no benefit".
+
+== Priority ==
+1. F1 (or F2) + recovery of the stuck board; F3; A4.
+2. B1 (small patch, likely largest win), then re-measure with _in_lengths + BulkProgress.
+3. B2 zero-copy, B3, B4.

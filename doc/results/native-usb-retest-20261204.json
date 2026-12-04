@@ -1,0 +1,126 @@
+{
+  "comparison": "UNMEASURED",
+  "date": "2026-12-04",
+  "hardware_serial": "20428100",
+  "local_evidence": {
+    "browser-e2e-chrome.log": "bb01f796e37a8f05811e21489baa5af58eff21ff691b341960efb1b7def5158a",
+    "fake-libusb.log": "b7adef1e0bdd604beda3230ad2d88f566ce9583983fadf62344fa185fe0aa124",
+    "kernel-usb.txt": "0b4878d6ddcf9869eda96df56b3cd6edc99a55da621ac331b0e0c56c1da5d9f2",
+    "main-pytest.log": "e3d24ce2589406de1c4df81b633bddc0ab19dd5e00c8e25c72b1bd1bf9835174",
+    "opusz-review.txt": "c96389915cdda953a5306b07b74f8d5318677269335b3a754adc386408ef7e98",
+    "pytest.log": "8fdc949c2257aacb972c81e382f2b6767601cbee5f25b2d5665361731e046621"
+  },
+  "pending_accepted_jobs": 0,
+  "physical_measurement_seconds": 0,
+  "prepared_jobs": 24,
+  "prepared_schedule": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-retest-20261204/prepared/schedule.json",
+  "prepared_schedule_sha256": "e150d3132fc562abc700cde0cc85c14a210c92087678ec9b847ea300eaddea39",
+  "prepared_windows": 108,
+  "rig_jobs": [
+    {
+      "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-retest-20261204/repeat-lifecycle-01",
+      "exit_code": 2,
+      "files": {
+        "job.json": "e58f3756128462b9efc244d0a83f5cad270f6ee37e6b38640cfa998c3f5436a0",
+        "preflight.json": "a351719ed8810a993e0e9e70ee903fd12805b007a6a010ea92af322cbbaeac50",
+        "provenance.json": "2500d1b39f8db3eb5b38d0223f188eeec7415855ee548e7def60a3f25927761f",
+        "results.json": "518ea2817c4aa62e2430aed3a2115a9a3d894841e5f6e710b83408c87693caa9",
+        "start.json": "7b23a02b139bc6df37f7cf2d1b0d4b8e87af2d6a43ac401321780518f5622936",
+        "status.json": "79bdb6acd1891079fa56d6a69f6830c9873abc020214454a889921e2871f8bcb",
+        "submission.json": "9e2c6aef3f0301990d1d7ff2e6a292726bcdf32b28bdb423b1ef957d927141ef",
+        "summary.json": "d6fa5fb9f87b91d6ec84b8eeb64fbd9948c0d76a6b7f8beccfe302fce14b8995"
+      },
+      "message": "Container ran successfully for test_id 0e09b2aa-bab8-4540-9b68-d0e77d5f86bf",
+      "outcome": "UNVERIFIED",
+      "run": "repeat-lifecycle-01",
+      "test_id": "0e09b2aa-bab8-4540-9b68-d0e77d5f86bf"
+    },
+    {
+      "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-retest-20261204/usb-screen-01",
+      "exit_code": -130,
+      "files": {
+        "build-manifest.json": "75cb907b1b20d8fd17691e82744b8f7c5558b201e90fb55a8f80161403134240",
+        "preflight.json": "a351719ed8810a993e0e9e70ee903fd12805b007a6a010ea92af322cbbaeac50",
+        "provenance.json": "8640731da3e73536fed3db2051d383cd8abab6f968ca1984d4c1f17947cdcc9e",
+        "request.json": "f1b3fdbd4444e8fbb8515d56d0ed346ceb89bfc47e5c7d571315fd6e709cbc1b",
+        "results.json": "92a814fd27e64c1b22d1f87d529400af93d184a04dfea331f9453ece8930bfbd",
+        "start.json": "37d12f709fcc22739f2b4c8dde202d7ebdb4a32df4ae9537f9ba66c9c229fe57",
+        "status.json": "79bdb6acd1891079fa56d6a69f6830c9873abc020214454a889921e2871f8bcb",
+        "submission.json": "cbfa9afd132c55f3dab3487b19cebff6dd0f1d4ec81135e00d910915c727d88b",
+        "summary.json": "f012949b0bd6be48e2782729b46cd5ad6ecdf03a3d9e85dd2aae7b5e22144b37"
+      },
+      "message": "Error loading program for test_id a25ee36b-4e6f-47b4-adb3-8f7c33b491e6: -110",
+      "outcome": "INFRASTRUCTURE_FAIL",
+      "run": "usb-screen-01",
+      "test_id": "a25ee36b-4e6f-47b4-adb3-8f7c33b491e6"
+    },
+    {
+      "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-retest-20261204/serial-screen-01",
+      "exit_code": -100,
+      "files": {
+        "build-manifest.json": "f2b6f7ee1a23060f6d652d6501b6bcb1c5c1d9e0c34c1ded82e191ba300e0a06",
+        "preflight.json": "a351719ed8810a993e0e9e70ee903fd12805b007a6a010ea92af322cbbaeac50",
+        "provenance.json": "d64845c792d7675e09584d8e15fb4d946abf7a3926a64129c4c6d587b487f093",
+        "request.json": "19892bd8026f93b4074a95145e3e6a8450e525b66250d88f091eb1f8fb6cd40c",
+        "results.json": "f0d33b7c57c5074e528362cb89694758e83ee7e2122c435420973d7dd5fce710",
+        "start.json": "ff8536124ac83648214f3d5f3824fed84d6bc80111d0164ea47fdd6efe2299ed",
+        "status.json": "79bdb6acd1891079fa56d6a69f6830c9873abc020214454a889921e2871f8bcb",
+        "submission.json": "5fe18d9dd8d6c6ad2afb7e1392a0f6cf82a5a76687f00e6b534ee9483f5c907f",
+        "summary.json": "d554df17542cd66b8694ee0d7926d7b652f05bccc5b866e722d1141c50a55409"
+      },
+      "message": "Board teensy:avr:teensy40 did not appear on any serial port within 20s of powering hub 0x00000000 port 15; no Teensy HalfKay bootloader (16c0:0478) is enumerated either",
+      "outcome": "INFRASTRUCTURE_FAIL",
+      "run": "serial-screen-01",
+      "test_id": "6ca658ac-9dcd-4886-bd15-ed9c43235bb9"
+    },
+    {
+      "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-retest-20261204/repeat-lifecycle-02",
+      "exit_code": -100,
+      "files": {
+        "job.json": "7e9c7ea45202f45b9782cd41cb5b5c1e501a3cae2c99a8f2e38169cf6c7cb08a",
+        "preflight.json": "a351719ed8810a993e0e9e70ee903fd12805b007a6a010ea92af322cbbaeac50",
+        "provenance.json": "964ffac5a866316eb305334e331d7067d00fc70d0aa4fa306e268c45adefd53b",
+        "results.json": "8c7304b4e7148dc722781bef9dd0ebf566e949f454f410834d8a1c871484bafa",
+        "start.json": "ccc36438ec9161ad83bac14166f884e1299de98be7c87e8a4bd8a85303cf3f25",
+        "status.json": "79bdb6acd1891079fa56d6a69f6830c9873abc020214454a889921e2871f8bcb",
+        "submission.json": "4ec9dc8f3dbec889756344250bc615d09abe1b3f972d812ca2fa4e3fdf1a898a",
+        "summary.json": "0c594d7a052bc2e7ff7aa62c31484f74d3fbcba1f7f1981aca16db3fbcc6659b"
+      },
+      "message": "Board teensy:avr:teensy40 did not appear on any serial port within 20s of powering hub 0x00000000 port 15; no Teensy HalfKay bootloader (16c0:0478) is enumerated either",
+      "outcome": "INFRASTRUCTURE_FAIL",
+      "run": "repeat-lifecycle-02",
+      "test_id": "fac5d0be-715b-423d-b9b2-160788f78dc4"
+    }
+  ],
+  "schema_version": 1,
+  "service": "http://192.168.150.14:5000",
+  "validation": {
+    "chrome_e2e": {
+      "passed": 11
+    },
+    "experiment_pytest": {
+      "passed": 3034,
+      "skipped": 29,
+      "subtests": 17309
+    },
+    "fake_libusb_matrix": {
+      "passed": 18
+    },
+    "generated_experiment_files": 143,
+    "generated_main_files": 142,
+    "main_format_baseline_failure": "firmware/tests/test_adc_dma_interrupt_order.py unchanged from 251a3c5",
+    "main_pytest": {
+      "passed": 2720,
+      "skipped": 11,
+      "subtests": 17195
+    },
+    "mypy_experiment_modules": 39,
+    "mypy_main_modules": 34,
+    "node": {
+      "passed": 30
+    },
+    "runner_and_http_retry": {
+      "passed": 733
+    }
+  }
+}
