@@ -144,6 +144,30 @@ def test_pressure_uses_physical_synthetic_gpio_and_keeps_recovery_checks(worker)
     assert req["case"]["required_mbps"] == 480
 
 
+def test_capacity_uses_existing_prbs_and_generator_cycle_validator(worker):
+    request = {
+        "hardware_serial": "20428100",
+        "build_id": "capacity",
+        "transport": "usb",
+        "in_transfers": 4,
+        "transfer_bytes": 16384,
+        "warmup": 5,
+        "duration": 60,
+    }
+    raw = worker.measure(
+        request,
+        {
+            "source": "synthetic",
+            "width": 16,
+            "streams": "gpio",
+            "codecs": "raw",
+            "capacity": True,
+        },
+    )
+    assert raw["captured"]["case"]["workload"] == "capacity"
+    assert not raw["captured"]["simulate"]
+
+
 def test_frozen_bundle_is_repeatable_and_contains_binding_and_worker(
     tmp_path, monkeypatch
 ):

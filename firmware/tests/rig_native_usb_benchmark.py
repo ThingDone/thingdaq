@@ -69,6 +69,8 @@ def measure(request, case):
     }
     if case.get("pressure"):
         req["case"].update(workload="read-pause", required_mbps=480)
+    elif case.get("capacity"):
+        req["case"].update(workload="capacity", required_mbps=480)
     raw = {"errors": [], "request": req, "container_before": container_limits()}
     try:
         capture_native(req, raw)
