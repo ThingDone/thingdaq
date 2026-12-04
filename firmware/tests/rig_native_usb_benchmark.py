@@ -13,6 +13,17 @@ from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq.models_v3 import V3Settings
 
 
+def container_limits():
+    """Retain quotas and throttling so host limits are visible in comparisons."""
+    result = {}
+    for name in ("cpu.max", "cpu.stat", "memory.max", "memory.current"):
+        try:
+            result[name] = (Path("/sys/fs/cgroup") / name).read_text().strip()
+        except OSError:
+            result[name] = None
+    return result
+
+
 def measure(request, case):
     settings = replace(
         V3Settings.defaults(),
@@ -56,15 +67,21 @@ def measure(request, case):
         "duration": request["duration"],
         "owned_recovery": True,
     }
-    raw = {"errors": [], "request": req}
+    if case.get("pressure"):
+        req["case"].update(workload="read-pause", required_mbps=480)
+    raw = {"errors": [], "request": req, "container_before": container_limits()}
     try:
         capture_native(req, raw)
     except Exception as exc:  # noqa: BLE001 - retain each failed hardware cell
         raw["errors"].append(f"{type(exc).__name__}: {exc}")
         raw["traceback"] = traceback.format_exc()
+    raw["container_after"] = container_limits()
     if "begin" in raw and "end" in raw:
         begin, end = raw["begin"], raw["end"]
         seconds = (end["time_ns"] - begin["time_ns"]) / 1e9
+        if seconds <= 0:
+            raw["errors"].append("nonpositive measurement interval")
+            return raw
         raw["metrics"] = {
             "measured_seconds": seconds,
             "wire_MB_s": (end["wire_bytes"] - begin["wire_bytes"]) / seconds / 1e6,
@@ -78,6 +95,10 @@ def measure(request, case):
             if None not in (end["rss_bytes"], begin["rss_bytes"])
             else None,
         }
+        if raw["metrics"]["wire_MB_s"] <= 0 or raw["metrics"]["decoded_MB_s"] <= 0:
+            raw["errors"].append("empty or regressing measurement counters")
+        if seconds < request["duration"]:
+            raw["errors"].append("incomplete measurement window")
     return raw
 
 
@@ -89,6 +110,7 @@ def main():
             raise ValueError(f"bundle hash mismatch: {name}")
     failed = False
     for case in request["cases"]:
+        started = time.time_ns()
         raw = measure(request, case)
         okay = not raw["errors"] and "metrics" in raw and not raw.get("unavailable")
         failed |= not okay
@@ -107,7 +129,7 @@ def main():
                         "machine": platform.machine(),
                     },
                     "evidence_kind": "physical",
-                    "started_utc_ns": time.time_ns(),
+                    "started_utc_ns": started,
                     "raw": raw,
                 }
             ),

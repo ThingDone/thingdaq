@@ -118,6 +118,49 @@ def test_resume_rejects_modified_request_before_network(tmp_path, monkeypatch):
         runner.follow(tmp_path, "offline")
 
 
+def test_pressure_uses_physical_synthetic_gpio_and_keeps_recovery_checks(worker):
+    request = {
+        "hardware_serial": "20428100",
+        "build_id": "test",
+        "transport": "usb",
+        "in_transfers": 4,
+        "transfer_bytes": 16384,
+        "warmup": 1,
+        "duration": 10,
+    }
+    raw = worker.measure(
+        request,
+        {
+            "source": "synthetic",
+            "width": 16,
+            "streams": "gpio",
+            "codecs": "raw",
+            "pressure": True,
+        },
+    )
+    req = raw["captured"]
+    assert not req["simulate"] and req["owned_recovery"]
+    assert req["case"]["workload"] == "read-pause"
+    assert req["case"]["required_mbps"] == 480
+
+
+def test_frozen_bundle_is_repeatable_and_contains_binding_and_worker(
+    tmp_path, monkeypatch
+):
+    source = tmp_path / "experiment"
+    sdk = source / "daq_api/src/thingdone_daq"
+    sdk.mkdir(parents=True)
+    (sdk / "__init__.py").write_text("# SDK fixture\n")
+    monkeypatch.setattr(
+        runner, "usb_binding_files", lambda: {"usb1/__init__.py": b"# binding"}
+    )
+    first = runner.bundle_files(source)
+    assert first == runner.bundle_files(source)
+    assert first["usb1/__init__.py"] == b"# binding"
+    assert b"capture_native" in first["firmware/tests/rig_native_usb_benchmark.py"]
+    assert first["daq_api/src/thingdone_daq/__init__.py"] == b"# SDK fixture\n"
+
+
 def test_usb_bundle_excludes_bytecode_and_native_host_libraries(monkeypatch):
     import rig_usb_dependencies as deps
 
