@@ -69,6 +69,16 @@ def prepare(args):
         for m in streams
         for c in codecs
     ]
+    if args.pressure:
+        cases = [
+            {
+                "source": "synthetic",
+                "width": 16,
+                "streams": "gpio",
+                "codecs": "raw",
+                "pressure": True,
+            }
+        ]
     budget = len(cases) * (args.duration + args.warmup + 8) + 45
     if not 0 < args.duration <= 600 or not 0 <= args.warmup <= 30 or budget > 850:
         raise ValueError("split the matrix into jobs below the rig's 900 s limit")
@@ -159,6 +169,11 @@ def follow(directory, service):
         for row in summary["evidence"]:
             if row.get("request_sha256") != saved["request_sha256"]:
                 raise ValueError("worker evidence belongs to a different request")
+        if (
+            summary["evidence"]
+            and [r.get("case") for r in summary["evidence"]] != request["cases"]
+        ):
+            raise ValueError("worker returned missing, duplicate or reordered cells")
         save(directory / "summary.json", summary)
         print(
             json.dumps({k: v for k, v in summary.items() if k != "evidence"}),
@@ -177,6 +192,11 @@ def main():
     )
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument(
+        "--pressure",
+        action="store_true",
+        help="exercise a 650 ms reader stall and recovery with synthetic GPIO16",
+    )
     parser.add_argument("--transport", choices=("usb", "serial"))
     parser.add_argument("--hardware-serial", default="20428100")
     parser.add_argument("--duration", type=float, default=60)
