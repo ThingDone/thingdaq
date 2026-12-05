@@ -3,6 +3,7 @@ type: report
 title: Composite CDC 134-baud bootloader review
 created: 2026-12-05
 tags: [usb, firmware, bootloader, code-review]
+related: ['[[native-usb-rig-interface-20261205]]', '[[native-usb-retest-20261204]]']
 ---
 
 # Composite CDC 134-baud bootloader review

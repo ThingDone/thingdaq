@@ -1,0 +1,893 @@
+{
+  "board_serial": "20428100",
+  "date": "2026-12-05",
+  "experiment_commit": "e9929bd",
+  "handoff": "/home/bill/agents/research_remote_firmware_testing/docs/guides/teensy-daq-rig-handoff-2026-12-05.md",
+  "hardware_smoke": [
+    {
+      "cases": [
+        {
+          "codecs": "raw",
+          "source": "synthetic",
+          "streams": "gpio",
+          "width": 8
+        }
+      ],
+      "container_after": {
+        "cpu.max": "300000 100000",
+        "cpu.stat": "usage_usec 1610544\nuser_usec 1387888\nsystem_usec 222655\nnice_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 37\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.current": "41594880",
+        "memory.max": "268435456"
+      },
+      "container_before": {
+        "cpu.max": "300000 100000",
+        "cpu.stat": "usage_usec 492417\nuser_usec 454307\nsystem_usec 38109\nnice_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 5\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.current": "40480768",
+        "memory.max": "268435456"
+      },
+      "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/usb-smoke",
+      "exit_code": 0,
+      "files": {
+        "folder.zip": "86ffec73d48c69774ba960445ac7380142caea193a108b91d995f28689b7f19e",
+        "provenance.json": "e8c88827ec26178b446bc4453dde57d991f9d61822cbcc01821b2fb669984405",
+        "request.json": "74148254d5518dd17386c349a134f3021c324715555e0a61b7d02748fc7f4d60",
+        "results.json": "5af9eb0a70b71ec0d43f067fcb01e20e8f19ef60b5ddcdb311870250788f8d43",
+        "start.json": "121edefc241ce10f9ad83fb3bffaf1ad11f45b4315e66bcbc220db943ae848fb",
+        "submission.json": "6562c7eb86774bd1c9f9cc866537bb8cc40c74ede55250ba0f66826e5cc8a4a9",
+        "summary.json": "715912543d8090d0da3fcae72db0445ac6efbf745f82480e8f4095d959893d26"
+      },
+      "in_job_flashes": [
+        {
+          "bytes": 524284,
+          "code": "ok",
+          "exit_code": 0,
+          "flash_number": 1,
+          "image": "serial/firmware.ino.hex",
+          "ok": true,
+          "seconds": 9.237,
+          "sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+          "upload_succeeded": true,
+          "usb_id_after": "16c0:0483",
+          "usb_id_before": "16c0:04f2"
+        }
+      ],
+      "measured_seconds": [
+        2.007564671
+      ],
+      "message": "Container ran successfully for test_id 45be871c-5c5f-44e4-bc48-d03898f34baa",
+      "name": "usb-smoke",
+      "outcome": "PASS",
+      "performance_comparable": true,
+      "resources": {
+        "container_seconds": 13.451,
+        "cpu_periods": 93,
+        "cpu_throttled_periods": 0,
+        "cpu_throttled_usec": 0,
+        "cpu_usage_usec": 1711508,
+        "cpus": 3.0,
+        "cpus_requested": 3.0,
+        "last_sample_age_seconds": 0.255,
+        "memory_limit_bytes": 268435456,
+        "memory_peak_bytes": 43667456,
+        "oom_kills": 0,
+        "samples": 14,
+        "source": "cgroup"
+      },
+      "resources_match": true,
+      "rollback": [
+        {
+          "board": {
+            "flashing": false,
+            "hidraw": [],
+            "location": "1-4.4.4.1.3",
+            "present": true,
+            "schema": 1,
+            "seq": 7,
+            "serial_port": "/dev/board/ttyACM0",
+            "updated_unix": 1796492758.501,
+            "usb_device": "/dev/bus/usb/001/064",
+            "usb_id": "16c0:0483",
+            "usb_serial": "20428100"
+          },
+          "build_id": "thingdaq-acb3141726af7859",
+          "cdc_port": "/dev/board/ttyACM0",
+          "hex_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+          "result": "PASS"
+        }
+      ],
+      "test_id": "45be871c-5c5f-44e4-bc48-d03898f34baa",
+      "unthrottled": true,
+      "usb": {
+        "location": "1-4.4.4.1.3",
+        "requested": true,
+        "states": [
+          {
+            "present": true,
+            "seq": 1,
+            "serial_port": "/dev/ttyACM0",
+            "t": 0.0,
+            "usb_device": "/dev/bus/usb/001/062",
+            "usb_id": "16c0:04f2"
+          },
+          {
+            "present": true,
+            "seq": 2,
+            "serial_port": null,
+            "t": 4.092,
+            "usb_device": null,
+            "usb_id": "16c0:04f2"
+          },
+          {
+            "present": false,
+            "seq": 3,
+            "serial_port": null,
+            "t": 4.594,
+            "usb_device": null,
+            "usb_id": null
+          },
+          {
+            "present": true,
+            "seq": 4,
+            "serial_port": null,
+            "t": 5.099,
+            "usb_device": null,
+            "usb_id": "16c0:0478"
+          },
+          {
+            "present": false,
+            "seq": 5,
+            "serial_port": null,
+            "t": 11.621,
+            "usb_device": null,
+            "usb_id": null
+          },
+          {
+            "present": true,
+            "seq": 6,
+            "serial_port": null,
+            "t": 12.127,
+            "usb_device": null,
+            "usb_id": "16c0:0483"
+          },
+          {
+            "present": true,
+            "seq": 7,
+            "serial_port": "/dev/board/ttyACM0",
+            "t": 13.256,
+            "usb_device": "/dev/bus/usb/001/064",
+            "usb_id": "16c0:0483"
+          }
+        ]
+      },
+      "window_count": 1
+    },
+    {
+      "cases": [
+        {
+          "codecs": "raw",
+          "source": "synthetic",
+          "streams": "gpio",
+          "width": 8
+        }
+      ],
+      "container_after": {
+        "cpu.max": "300000 100000",
+        "cpu.stat": "usage_usec 1044989\nuser_usec 955873\nsystem_usec 89115\nnice_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 45\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.current": "41041920",
+        "memory.max": "268435456"
+      },
+      "container_before": {
+        "cpu.max": "300000 100000",
+        "cpu.stat": "usage_usec 495972\nuser_usec 454891\nsystem_usec 41080\nnice_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 5\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.current": "40325120",
+        "memory.max": "268435456"
+      },
+      "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/serial-smoke",
+      "exit_code": 0,
+      "files": {
+        "folder.zip": "51a68d29c731eb517c3abcb77f66639447c801a1e53c46543e075af8ecde8e8f",
+        "provenance.json": "d2ce59dd4a11848af0ecd043f372e293ea3ba93b6febc39bc8ca58261ee1a67a",
+        "request.json": "cdd04747bac7b5ac1fec4520deee83637ecc711af15f7cb745b74368a4e95d77",
+        "results.json": "9763a69727ff77e905e7e05310cde7265e76e00fc52850c349d2ab9631891c7d",
+        "start.json": "bee253cd154c57d4a03727999fd9bb2394bf6e3dacca8b8c00361de2ef6c2c0d",
+        "submission.json": "066a18dc9d3f91778da156b4a776599193d4c529cd82386f7c17f2cab3d61f5e",
+        "summary.json": "0867734cb8a293e89e77f578ca2d5a9601599ec48d83d41cc8bff0d632999516"
+      },
+      "in_job_flashes": [
+        {
+          "bytes": 524284,
+          "code": "ok",
+          "exit_code": 0,
+          "flash_number": 1,
+          "image": "serial/firmware.ino.hex",
+          "ok": true,
+          "seconds": 9.243,
+          "sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+          "upload_succeeded": true,
+          "usb_id_after": "16c0:0483",
+          "usb_id_before": "16c0:0483"
+        }
+      ],
+      "measured_seconds": [
+        2.043853296
+      ],
+      "message": "Container ran successfully for test_id e9a53144-a921-4f5a-9ebc-6f94a21e79ac",
+      "name": "serial-smoke",
+      "outcome": "PASS",
+      "performance_comparable": true,
+      "resources": {
+        "container_seconds": 13.959,
+        "cpu_periods": 101,
+        "cpu_throttled_periods": 0,
+        "cpu_throttled_usec": 0,
+        "cpu_usage_usec": 1144123,
+        "cpus": 3.0,
+        "cpus_requested": 3.0,
+        "last_sample_age_seconds": 0.822,
+        "memory_limit_bytes": 268435456,
+        "memory_peak_bytes": 43483136,
+        "oom_kills": 0,
+        "samples": 14,
+        "source": "cgroup"
+      },
+      "resources_match": true,
+      "rollback": [
+        {
+          "board": {
+            "flashing": false,
+            "hidraw": [],
+            "location": "1-4.4.4.1.3",
+            "present": true,
+            "schema": 1,
+            "seq": 7,
+            "serial_port": "/dev/board/ttyACM0",
+            "updated_unix": 1796492830.976,
+            "usb_device": "/dev/bus/usb/001/069",
+            "usb_id": "16c0:0483",
+            "usb_serial": "20428100"
+          },
+          "build_id": "thingdaq-acb3141726af7859",
+          "cdc_port": "/dev/board/ttyACM0",
+          "hex_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+          "result": "PASS"
+        }
+      ],
+      "test_id": "e9a53144-a921-4f5a-9ebc-6f94a21e79ac",
+      "unthrottled": true,
+      "usb": {
+        "location": "1-4.4.4.1.3",
+        "requested": true,
+        "states": [
+          {
+            "present": true,
+            "seq": 1,
+            "serial_port": "/dev/ttyACM0",
+            "t": 0.0,
+            "usb_device": "/dev/bus/usb/001/067",
+            "usb_id": "16c0:0483"
+          },
+          {
+            "present": true,
+            "seq": 2,
+            "serial_port": null,
+            "t": 4.599,
+            "usb_device": null,
+            "usb_id": "16c0:0483"
+          },
+          {
+            "present": false,
+            "seq": 3,
+            "serial_port": null,
+            "t": 5.103,
+            "usb_device": null,
+            "usb_id": null
+          },
+          {
+            "present": true,
+            "seq": 4,
+            "serial_port": null,
+            "t": 5.606,
+            "usb_device": null,
+            "usb_id": "16c0:0478"
+          },
+          {
+            "present": false,
+            "seq": 5,
+            "serial_port": null,
+            "t": 12.129,
+            "usb_device": null,
+            "usb_id": null
+          },
+          {
+            "present": true,
+            "seq": 6,
+            "serial_port": null,
+            "t": 12.634,
+            "usb_device": null,
+            "usb_id": "16c0:0483"
+          },
+          {
+            "present": true,
+            "seq": 7,
+            "serial_port": "/dev/board/ttyACM0",
+            "t": 13.77,
+            "usb_device": "/dev/bus/usb/001/069",
+            "usb_id": "16c0:0483"
+          }
+        ]
+      },
+      "window_count": 1
+    }
+  ],
+  "limitations": [
+    "Short synthetic GPIO8 RAW smoke windows; not a throughput comparison or full qualification.",
+    "The adapter adds a null-node transition guard after these smoke runs; host regressions cover it.",
+    "Synthetic sample-value comparison remains outside this harness; counters/framing/STOP are graded.",
+    "Firmware EP0/SET_LINE_CODING race findings remain open."
+  ],
+  "prepared_jobs": 24,
+  "prepared_schedule": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/schedule.json",
+  "prepared_schedule_sha256": "8a1b448c5d0b1a30cdd65dcdbf393dffd8b7dfb9b8ee3b92a7973b14c2d53edb",
+  "prepared_windows": 108,
+  "runner_commit": "3a6494d",
+  "schedule": {
+    "cpus": 3.0,
+    "kind": "native-usb-campaign",
+    "measured_repetitions": 3,
+    "schedule": [
+      {
+        "cells": 8,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/serial-synthetic-r1",
+        "firmware_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+        "folder_sha256": "018df66ce8917afbac2c4120e14912193940ca2c91eb43b0d50fb5a9f1ab4959",
+        "id": "serial-synthetic-r1",
+        "planned_program_seconds": 809.0,
+        "program_sha256": "04ebbc3ca388f616e9aae5685e773d643c9ad1b996cd3fecb2640a867a952209",
+        "request_sha256": "7df022acb96c9ab54529842d3718a934bc0d0349e5d9100b585296c9b9002219",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "1790bc3ba290332c6a8a266ad99821c0e2d9d70411ad689890df6a49349b17d0",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 8,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/usb-synthetic-r1",
+        "firmware_sha256": "f95df7e13325ff7572ed533237fd2e2f9e10ac68980b17eb99fddedc0a34bae4",
+        "folder_sha256": "643888c994ec8beea841f14aeba74d11089b83e3084befb69386454f2bd3a750",
+        "id": "usb-synthetic-r1",
+        "planned_program_seconds": 809.0,
+        "program_sha256": "04ebbc3ca388f616e9aae5685e773d643c9ad1b996cd3fecb2640a867a952209",
+        "request_sha256": "13a821d15492015a536be537671b17f06055a0d8b986ada9eff39f0433213581",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "c61e2fa7cb1f7c7fcfc6e637ecbd3a9e2ee8051a7d7ec7ad4a49bb0e3ac1a8cf",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 8,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/serial-hardware-r1",
+        "firmware_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+        "folder_sha256": "2d8ed49a7d9b58ea318a2cd976f3efc4a3d27edf20ed5d8ab5952e1b34536950",
+        "id": "serial-hardware-r1",
+        "planned_program_seconds": 809.0,
+        "program_sha256": "04ebbc3ca388f616e9aae5685e773d643c9ad1b996cd3fecb2640a867a952209",
+        "request_sha256": "797f1660838f2c1cb167bdcd56975c1e31b63e4f627f26ba0f0eb5829d41fcf9",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "357d8ece2f8e33b52d035488e1769ba1d1988346a081b9ec83a3e2cf85b26434",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 8,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/usb-hardware-r1",
+        "firmware_sha256": "f95df7e13325ff7572ed533237fd2e2f9e10ac68980b17eb99fddedc0a34bae4",
+        "folder_sha256": "3ff8a73b57ba563d9e46ac09415a6c2071f84c39afaec07db50ca9d9643caaf9",
+        "id": "usb-hardware-r1",
+        "planned_program_seconds": 809.0,
+        "program_sha256": "04ebbc3ca388f616e9aae5685e773d643c9ad1b996cd3fecb2640a867a952209",
+        "request_sha256": "7debb93ea2704113542a0f52f936500ce6216cf551b0f1f368cef136f1dc15e9",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "1665068454ae0e725a26c168286476cd19e157b3f3142971d137c4ac87599698",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 1,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/serial-pressure-r1",
+        "firmware_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+        "folder_sha256": "5f97f7fdb18d4ec72c80d893279c72b44b9c54896d77aff5153fd19fb5243891",
+        "id": "serial-pressure-r1",
+        "planned_program_seconds": 298.0,
+        "program_sha256": "713756c531676cf11d9caaa1d0ed19afb270f138f52bbde9f738ed9c59b5c3e3",
+        "request_sha256": "b855c9903359fb2eed2037752782bfa75e1a5d2e6a741c75f1398ad9317891e3",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "0de81dc340c18756524eaf024f94a62442b55d528053df6e3c4dc123031066ad",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 1,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/usb-pressure-r1",
+        "firmware_sha256": "f95df7e13325ff7572ed533237fd2e2f9e10ac68980b17eb99fddedc0a34bae4",
+        "folder_sha256": "47902afda4cf29b06178b32cf8e41f8fa86c2cc106adeb20b780cb88ef1d30d9",
+        "id": "usb-pressure-r1",
+        "planned_program_seconds": 298.0,
+        "program_sha256": "713756c531676cf11d9caaa1d0ed19afb270f138f52bbde9f738ed9c59b5c3e3",
+        "request_sha256": "bc6402f7da08f79abc39355abc06f5750876125fc035ca2470c430916e78bc0c",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "d1ab1ba6767203859ef0ab8a77b2be2bbb8198f27ace15eb2f9a57ee5100316c",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 1,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/serial-capacity-r1",
+        "firmware_sha256": "e783df389ab6bb3afebd3f1e8675a0567ea26fa7cdfadd10ebb3ac848a15f37b",
+        "folder_sha256": "d8d81fa65d4b8b3eddad113c1b03ea13c914674ce4983929d4a7543170c23ee5",
+        "id": "serial-capacity-r1",
+        "planned_program_seconds": 298.0,
+        "program_sha256": "713756c531676cf11d9caaa1d0ed19afb270f138f52bbde9f738ed9c59b5c3e3",
+        "request_sha256": "d55aae75f2995a06e8f62edb4463ba5c76bf9b26cc065627e9b6f46122378133",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "063de169ee9e3120219df0977f00f484720fde2c6765fe37f4039d8f78b83c8d",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 1,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/usb-capacity-r1",
+        "firmware_sha256": "d28413dae155848086ca5737d6eb4c368087513929064988e16bfbefd8e3afd0",
+        "folder_sha256": "f872abc3959ed2b5f1287124b7a6992660b92fb883072bdfa7edf33bedf2da34",
+        "id": "usb-capacity-r1",
+        "planned_program_seconds": 298.0,
+        "program_sha256": "713756c531676cf11d9caaa1d0ed19afb270f138f52bbde9f738ed9c59b5c3e3",
+        "request_sha256": "d563f329866aff2e11818b614e4f38c5653da54e89faa40c6b818ab3d6ba1b8d",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "9f745908f8233a7ec2d8a89a900f1ed22f68030bfc76108ac19e58fe22e725df",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 8,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/usb-synthetic-r2",
+        "firmware_sha256": "f95df7e13325ff7572ed533237fd2e2f9e10ac68980b17eb99fddedc0a34bae4",
+        "folder_sha256": "94c5fc60662023ae17b3ad7400a40fe7bd25b97d6497f4e40ab9103b49ac2278",
+        "id": "usb-synthetic-r2",
+        "planned_program_seconds": 809.0,
+        "program_sha256": "04ebbc3ca388f616e9aae5685e773d643c9ad1b996cd3fecb2640a867a952209",
+        "request_sha256": "b9ae8e0d17d89bf6d05ae49d8d75955b361116b04c6a7b48ec6615db646b6dd8",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "75c8a5587b8961a3a04c19d4ac48d958613cbbc05313ca39034ae46c6552a8dd",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 8,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/serial-synthetic-r2",
+        "firmware_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+        "folder_sha256": "79edc311db7baca3978d3f2c4f032cb1f2e4b63a6ac32b3d0d3147cc1dcaea59",
+        "id": "serial-synthetic-r2",
+        "planned_program_seconds": 809.0,
+        "program_sha256": "04ebbc3ca388f616e9aae5685e773d643c9ad1b996cd3fecb2640a867a952209",
+        "request_sha256": "aa8a96bc58a9b755812ee8afe820770b50ad966e2b802ec5ed2a5303cdbcc71c",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "7961ea92f68f9f20590d6096248e2206b5a98d0f7264b825afe68608570cbb7e",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 8,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/usb-hardware-r2",
+        "firmware_sha256": "f95df7e13325ff7572ed533237fd2e2f9e10ac68980b17eb99fddedc0a34bae4",
+        "folder_sha256": "bf0d457d4ec7d6dca76787ac16f6793548adf9c9f6e141edc85f4ba9ebdbfdf8",
+        "id": "usb-hardware-r2",
+        "planned_program_seconds": 809.0,
+        "program_sha256": "04ebbc3ca388f616e9aae5685e773d643c9ad1b996cd3fecb2640a867a952209",
+        "request_sha256": "3c5aee838cbc2dfa2baad4740298336c93a80af1329a0dc8f7908725dd95e04b",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "a094db41062141e2fe1d70b6bd5596a549e1db4359243302a53c1c367dec7ffa",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 8,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/serial-hardware-r2",
+        "firmware_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+        "folder_sha256": "4923d8792cb6101c5e6fb73844fe2cc841ed36f038d05c9e3e67ffe6e240b803",
+        "id": "serial-hardware-r2",
+        "planned_program_seconds": 809.0,
+        "program_sha256": "04ebbc3ca388f616e9aae5685e773d643c9ad1b996cd3fecb2640a867a952209",
+        "request_sha256": "41d9ad2edeb9d47189783b2f74a07f7d1ba36cb59c5103f603a08587528ff1fd",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "7370f85895dd06f63b5f5ee5618e0783d2ca3fd0584d8632123231276a897ead",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 1,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/usb-pressure-r2",
+        "firmware_sha256": "f95df7e13325ff7572ed533237fd2e2f9e10ac68980b17eb99fddedc0a34bae4",
+        "folder_sha256": "3e4bbfbcac4f12c14489b1cd98cc9dd80d32d0d7fd729e3a3a39a26293fc5b29",
+        "id": "usb-pressure-r2",
+        "planned_program_seconds": 298.0,
+        "program_sha256": "713756c531676cf11d9caaa1d0ed19afb270f138f52bbde9f738ed9c59b5c3e3",
+        "request_sha256": "8824bf035bae79dd9c4e5c79713ef7be167fa0bb80fb458e4cad090b99d7c9a9",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "c532ae9a3ee7846f0ce139431543a036cbd6644c981e6ea062478b9f9f749a76",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 1,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/serial-pressure-r2",
+        "firmware_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+        "folder_sha256": "57634121d110d9214b51de380e08660825f7b623a2c32a9f7cb26fae8746f58b",
+        "id": "serial-pressure-r2",
+        "planned_program_seconds": 298.0,
+        "program_sha256": "713756c531676cf11d9caaa1d0ed19afb270f138f52bbde9f738ed9c59b5c3e3",
+        "request_sha256": "6f1f5e1e81655de0b47d7efa68d8b4d437f793ae1477dca3913b4d3bf37ecf91",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "b304892a517dc7069ef209d3f826aa980f760a33cfc019167f9933bb842a294d",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 1,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/usb-capacity-r2",
+        "firmware_sha256": "d28413dae155848086ca5737d6eb4c368087513929064988e16bfbefd8e3afd0",
+        "folder_sha256": "20af8f14b7ab7f8baa66a51ea25879386cd5cff973fcf9efd62124bdc6e47b5d",
+        "id": "usb-capacity-r2",
+        "planned_program_seconds": 298.0,
+        "program_sha256": "713756c531676cf11d9caaa1d0ed19afb270f138f52bbde9f738ed9c59b5c3e3",
+        "request_sha256": "6c7c9f823666ffe46a761c184a044067c96fb2798674abf8de34eb294c38c2d5",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "422c751d081b1d25f02cfa2a0cf433e5d11443616adcfb53ab9e805e559cb8c1",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 1,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/serial-capacity-r2",
+        "firmware_sha256": "e783df389ab6bb3afebd3f1e8675a0567ea26fa7cdfadd10ebb3ac848a15f37b",
+        "folder_sha256": "88050d2a7c6fd62bc029b44597f0687cb09077f63fb4e0b96e679ed4716f532b",
+        "id": "serial-capacity-r2",
+        "planned_program_seconds": 298.0,
+        "program_sha256": "713756c531676cf11d9caaa1d0ed19afb270f138f52bbde9f738ed9c59b5c3e3",
+        "request_sha256": "b17663568a657891e9f01c233795cc5ee7f9cc90aa4f954dd3f28b9d5500fa47",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "d639754b23876f537fa2f67fbe4fbaa6cc1f6cf2b588312069904b16def21423",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 8,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/serial-synthetic-r3",
+        "firmware_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+        "folder_sha256": "0c8134348a186bd1bf4282ff21a7d4908f00b9491948756d7bdc60f0a2a7a189",
+        "id": "serial-synthetic-r3",
+        "planned_program_seconds": 809.0,
+        "program_sha256": "04ebbc3ca388f616e9aae5685e773d643c9ad1b996cd3fecb2640a867a952209",
+        "request_sha256": "ebd826f3210174d34c105df2cbbb4cf51e66add38d193d6746071f67ff99f9d7",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "627c32bfb6be520879564545a1e640aa6344a141e39b20d77bb633e709c06c5f",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 8,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/usb-synthetic-r3",
+        "firmware_sha256": "f95df7e13325ff7572ed533237fd2e2f9e10ac68980b17eb99fddedc0a34bae4",
+        "folder_sha256": "a2a6de04ac384292ffa60fb58c9623888b0cbcf52d78a5ad736c144f521d0ff5",
+        "id": "usb-synthetic-r3",
+        "planned_program_seconds": 809.0,
+        "program_sha256": "04ebbc3ca388f616e9aae5685e773d643c9ad1b996cd3fecb2640a867a952209",
+        "request_sha256": "2a21d8efbb49f3bea8f46159a4c61b7182dd4e85485192085a292a27b0815ccb",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "86681c73d76274d1a67f3b2b849e90dbc0905c15856c5f7422d9da5feb8dbfb7",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 8,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/serial-hardware-r3",
+        "firmware_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+        "folder_sha256": "74e6dabf627bad94da205778b63861b0db4937c70c68b17c5b4343fdc3dc9834",
+        "id": "serial-hardware-r3",
+        "planned_program_seconds": 809.0,
+        "program_sha256": "04ebbc3ca388f616e9aae5685e773d643c9ad1b996cd3fecb2640a867a952209",
+        "request_sha256": "73de375d04ef233a57406ba0daa962b99eed9828ca9eb8f46f0ad9604f5b0d63",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "8dbe1a2fb75debbec2d9eb15612de9bfd826284e27e23e8b79984d3178256690",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 8,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/usb-hardware-r3",
+        "firmware_sha256": "f95df7e13325ff7572ed533237fd2e2f9e10ac68980b17eb99fddedc0a34bae4",
+        "folder_sha256": "5607f07757a9a2fb04772ff7c21e229507a07df7cf292c55f5c6711ebf515b1a",
+        "id": "usb-hardware-r3",
+        "planned_program_seconds": 809.0,
+        "program_sha256": "04ebbc3ca388f616e9aae5685e773d643c9ad1b996cd3fecb2640a867a952209",
+        "request_sha256": "53aa1140587c015ac3f3fd060b2b08d1ea4a02d4caeb8475c2c83dc7a3859bef",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "3dd660c6488a2f3d21fba03043bf24db12ec286a4505f4e84aaccc0b5273029b",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 1,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/serial-pressure-r3",
+        "firmware_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+        "folder_sha256": "10fadb10589e0a7cd9665690513dba5db6df2673c9c9a5dafdf3ea740ddfc28f",
+        "id": "serial-pressure-r3",
+        "planned_program_seconds": 298.0,
+        "program_sha256": "713756c531676cf11d9caaa1d0ed19afb270f138f52bbde9f738ed9c59b5c3e3",
+        "request_sha256": "4fe7d33ac82b7beb17ea11ccb1ebfbbb413edb73ed07417885a457c5bc8a9e8c",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "906a3fca02254aa8596795a89dd0dd5526e33926c782591bf9fa46760ff6d7d5",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 1,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/usb-pressure-r3",
+        "firmware_sha256": "f95df7e13325ff7572ed533237fd2e2f9e10ac68980b17eb99fddedc0a34bae4",
+        "folder_sha256": "1ab3cbc598b702abe512bd2489b5931771d8ed4e856050234632d690a748beaf",
+        "id": "usb-pressure-r3",
+        "planned_program_seconds": 298.0,
+        "program_sha256": "713756c531676cf11d9caaa1d0ed19afb270f138f52bbde9f738ed9c59b5c3e3",
+        "request_sha256": "10bc478fba11602833e5d08cd34b961a50ddc019e3ed86822fc91f6575b2fecb",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "0047316a8e7176e177c8773190d160b1fda48b205940e13de2c39bf14311d580",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 1,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/serial-capacity-r3",
+        "firmware_sha256": "e783df389ab6bb3afebd3f1e8675a0567ea26fa7cdfadd10ebb3ac848a15f37b",
+        "folder_sha256": "d9a089e53ce09a4fe0d49195c1bab3af88de6e3a8afa9531bfdc459f95ce8dca",
+        "id": "serial-capacity-r3",
+        "planned_program_seconds": 298.0,
+        "program_sha256": "713756c531676cf11d9caaa1d0ed19afb270f138f52bbde9f738ed9c59b5c3e3",
+        "request_sha256": "3718fd831c6e117abb793a5e2029ef23f68ee37a072bd1605e57a5e0272b1d0d",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "99659b120e04786a5d8f38463f4c6a0c2bc9e1cd0624f8399af4e81f2f55f877",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      },
+      {
+        "cells": 1,
+        "directory": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/native-rig-interface-20261205/prepared/usb-capacity-r3",
+        "firmware_sha256": "d28413dae155848086ca5737d6eb4c368087513929064988e16bfbefd8e3afd0",
+        "folder_sha256": "d7e296f09a41fdbc6b0b73babb600c9e2520558bdbd586a8ae29a25bcbb5a00f",
+        "id": "usb-capacity-r3",
+        "planned_program_seconds": 298.0,
+        "program_sha256": "713756c531676cf11d9caaa1d0ed19afb270f138f52bbde9f738ed9c59b5c3e3",
+        "request_sha256": "9c03a1bdcdf884de6da34e59034f8e1d98ea9abed7111b2bc9261defc32fe602",
+        "service": "http://192.168.150.14:5000",
+        "supersedes_request_sha256": "a492869e1f0e1ac976f6fbef007f27a71e1764e14bd832dddaad91b7c15e4309",
+        "version": {
+          "api": "v1",
+          "job_limits": {
+            "cpus_default": 1.0,
+            "cpus_max": 3.0,
+            "memory_bytes": 268435456
+          },
+          "service": "remote-firmware-testing",
+          "version": "1.2.0"
+        }
+      }
+    ],
+    "submission_status": "NOT_SUBMITTED",
+    "supersedes_schedule_sha256": "e150d3132fc562abc700cde0cc85c14a210c92087678ec9b847ea300eaddea39",
+    "usb": true
+  },
+  "schema_version": 1,
+  "status": "HARNESS_VERIFIED_CAMPAIGN_NOT_SUBMITTED",
+  "validation": {
+    "focused_pytest_passed": 778,
+    "full_pytest": {
+      "initial_failures": "Three missing related front-matter fields (new report, previous native retest and bootloader review). Corrected and the failing documentation gate rerun.",
+      "layout_gate_after_fix": {
+        "passed": 4,
+        "passing_subtests": 156
+      },
+      "logs": {
+        "layout-pytest.log": "04a45279699299fab17b6c8ffa751f058fcffe6ca5c6e757de051bd759c73ffb",
+        "pytest.log": "c8f1de169648851a5f121c101bcb26bbe95bdf997b470a9c5292ddecdda6db08"
+      },
+      "passed": 2748,
+      "passing_subtests_before_metadata_fix": 17204,
+      "seconds": 288.05,
+      "skipped": 11
+    },
+    "ruff_check": "PASS",
+    "ruff_format_changed_files": "PASS"
+  }
+}

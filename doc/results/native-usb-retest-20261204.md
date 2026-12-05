@@ -3,9 +3,14 @@ type: report
 title: Native USB and Serial hardware retest
 created: 2026-12-04
 tags: [usb, firmware, performance, qualification]
+related: ['[[native-usb-rig-interface-20261205]]']
 ---
 
 # Native USB and Serial hardware retest
+
+**2026-12-05 update:** [The native rig interface migration](native-usb-rig-interface-20261205.md)
+verified both arms with in-job rollback and re-sealed all 24 jobs. The full
+campaign is still pending; the following records the original 2026-12-04 attempts.
 
 **Hardware performance remains unmeasured.** The tester successfully flashed the
 frozen composite candidate and read its identity once. Subsequent jobs failed
