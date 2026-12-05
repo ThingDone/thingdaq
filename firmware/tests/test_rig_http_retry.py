@@ -343,3 +343,31 @@ def test_successful_http_latency_counts_toward_execution_budget(
         rig.wait_for_result("http://rig", "key", "job", tmp_path, 3)
     assert len(calls) == 2
     assert clock.now == 11
+
+
+@pytest.mark.parametrize("changed", ["folder", "cpus", "usb", "omitted"])
+def test_submission_seals_usb_resources_and_folder(tmp_path, monkeypatch, changed):
+    captured = []
+    monkeypatch.setattr(rig, "service_preflight", lambda _: {})
+    monkeypatch.setattr(rig, "wait_for_result", lambda *a, **k: {})
+    monkeypatch.setattr(
+        rig,
+        "request_json",
+        lambda *a, **k: captured.append(k["fields"]) or {"test_id": "one"},
+    )
+    opts = {"folder": b"zip", "cpus": 3.0, "usb": True}
+    rig.submit_program("http://rig", "secret", b"hex", "pass", tmp_path, 5, **opts)
+    assert {key: captured[0][key] for key in ("folder", "cpus", "usb")} == {
+        "folder": "emlw",
+        "cpus": 3,
+        "usb": True,
+    }
+    assert "secret" not in (tmp_path / "submission.json").read_text()
+    rig.submit_program("http://rig", "secret", b"hex", "pass", tmp_path, 5, **opts)
+    if changed == "omitted":
+        opts = {}
+    else:
+        opts[changed] = {"folder": b"other", "cpus": 1, "usb": False}[changed]
+    with pytest.raises(ValueError, match="does not match"):
+        rig.submit_program("http://rig", "secret", b"hex", "pass", tmp_path, 5, **opts)
+    assert len(captured) == 1

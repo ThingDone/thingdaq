@@ -9,17 +9,33 @@ is hashed, and every HTTP request uses the retained-job runner.
 from __future__ import annotations
 
 import argparse
-import base64
 import io
 import json
+import math
 import os
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import run_input_isolation as rig
 from rig_usb_dependencies import usb_binding_files
 
 ROOT = Path(__file__).resolve().parents[2]
+RESERVED = {
+    "child.py",
+    "program.hex",
+    "program.bin",
+    "rig_job.py",
+    "rig_board.json",
+    "rig_request.json",
+    "rig_response.json",
+    "firmware.ino.hex",
+}
+
+
+def check_payload_name(name):
+    path = PurePosixPath(name)
+    if path.is_absolute() or ".." in path.parts or path.parts[0] in RESERVED:
+        raise ValueError(f"unsafe or rig-reserved payload path: {name}")
 
 
 def save(path, value):
@@ -43,12 +59,28 @@ def bundle_files(source):
             if path.is_file():
                 files[path.relative_to(source).as_posix()] = path.read_bytes()
     files.update(usb_binding_files())
-    worker = "firmware/tests/rig_native_usb_benchmark.py"
-    files[worker] = (ROOT / worker).read_bytes()
+    for name in (
+        "firmware/tests/rig_native_usb_benchmark.py",
+        "firmware/tools/rig_board_adapter.py",
+    ):
+        files[name] = (ROOT / name).read_bytes()
     return files
 
 
-def prepare(args):
+def cpu_limit(service):
+    version = rig.request_json(service, "version")
+    cpus = version["job_limits"]["cpus_max"]
+    if (
+        isinstance(cpus, bool)
+        or not isinstance(cpus, (int, float))
+        or not math.isfinite(cpus)
+        or cpus < 0.1
+    ):
+        raise ValueError("invalid rig CPU limit")
+    return cpus, version
+
+
+def prepare(args, *, limits=None):
     manifest_bytes = args.build_manifest.read_bytes()
     manifest = json.loads(manifest_bytes)
     firmware = args.build_manifest.with_name("firmware.ino.hex").read_bytes()
@@ -83,12 +115,28 @@ def prepare(args):
                 "capacity": args.capacity,
             }
         ]
-    budget = len(cases) * (args.duration + args.warmup + 8) + 45
+    # Leave 150 s at the rig deadline for rollback; bound flash + CDC verification.
+    budget = len(cases) * (args.duration + args.warmup + 8) + 45 + 180
     if not 0 < args.duration <= 600 or not 0 <= args.warmup <= 30 or budget > 850:
         raise ValueError("split the matrix into jobs below the rig's 900 s limit")
+    cpus, version = limits if limits is not None else cpu_limit(args.service)
+    serial_manifest_bytes = args.serial_manifest.read_bytes()
+    serial_manifest = json.loads(serial_manifest_bytes)
+    serial_image = args.serial_manifest.with_name("firmware.ino.hex").read_bytes()
+    rig.verify_hex(serial_image, serial_manifest)
+    if (
+        serial_manifest["usb_profile"]["name"] != "serial"
+        or not serial_manifest["source"]["firmware_inputs_clean"]
+        or serial_manifest["usb_profile"].get("capacity_source")
+    ):
+        raise ValueError("rollback requires the frozen normal Serial image")
     request = {
         "kind": "native-usb-benchmark",
-        "schema_version": 1,
+        "schema_version": 2,
+        "cpus": cpus,
+        "usb": True,
+        "serial_build_id": serial_manifest["source"]["build_id"],
+        "serial_hex_sha256": rig.digest(serial_image),
         "hardware_serial": args.hardware_serial,
         "build_id": manifest["source"]["build_id"],
         "firmware_sha256": rig.digest(firmware),
@@ -103,6 +151,8 @@ def prepare(args):
         "physical_input": "unstimulated rig inputs; no pin-value or independent cadence claim",
     }
     files = bundle_files(args.experiment)
+    files["serial/firmware.ino.hex"] = serial_image
+    files["serial/build-manifest.json"] = serial_manifest_bytes
     request["bundle_sha256"] = {
         name: rig.digest(data) for name, data in sorted(files.items())
     }
@@ -110,20 +160,18 @@ def prepare(args):
     bundle = io.BytesIO()
     with zipfile.ZipFile(bundle, "w") as archive:
         for name, data in sorted(files.items()):
+            check_payload_name(name)
             archive.writestr(
                 zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED
             )
     program = (
-        "import base64, io, os, pathlib, subprocess, sys, tempfile, zipfile\n"
-        f"bundle = base64.b64decode({base64.b64encode(bundle.getvalue()).decode()!r})\n"
-        "with tempfile.TemporaryDirectory() as directory:\n"
-        "    root = pathlib.Path(directory)\n"
-        "    with zipfile.ZipFile(io.BytesIO(bundle)) as archive: archive.extractall(root)\n"
-        "    env = dict(os.environ, PYTHONPATH=os.pathsep.join(map(str, (root, root/'daq_api/src'))))\n"
-        "    sys.exit(subprocess.run([sys.executable, '-m', 'firmware.tests.rig_native_usb_benchmark'],\n"
-        f"                            cwd=root, env=env, timeout={budget}).returncode)\n"
+        "import os, subprocess, sys\n"
+        "env = dict(os.environ, PYTHONPATH='/storage:/storage/daq_api/src')\n"
+        "sys.exit(subprocess.run([sys.executable, '-m', 'firmware.tests.rig_native_usb_benchmark'],\n"
+        f"                        cwd='/storage', env=env, timeout={budget}).returncode)\n"
     )
     args.output.mkdir(parents=True, exist_ok=False)
+    (args.output / "folder.zip").write_bytes(bundle.getvalue())
     (args.output / "firmware.ino.hex").write_bytes(firmware)
     (args.output / "build-manifest.json").write_bytes(manifest_bytes)
     (args.output / "rig-program.py").write_text(program)
@@ -132,10 +180,89 @@ def prepare(args):
         args.output / "provenance.json",
         {
             "service": args.service,
+            "version": version,
+            "folder_sha256": rig.digest(bundle.getvalue()),
             "program_sha256": rig.digest(program.encode()),
             "firmware_sha256": rig.digest(firmware),
             "request_sha256": rig.digest(files["request.json"]),
             "planned_program_seconds": budget,
+        },
+    )
+
+
+def reseal_schedule(args):
+    """Create a new immutable schedule; never modify or admit historical jobs."""
+    old = json.loads(args.reseal_schedule.read_bytes())
+    limits = cpu_limit(args.service)
+    args.output.mkdir(parents=True, exist_ok=False)
+    rows = []
+    for row in old["schedule"]:
+        original = Path(row["directory"])
+        request = json.loads((original / "request.json").read_bytes())
+        encoded = (json.dumps(request, sort_keys=True) + "\n").encode()
+        if (
+            rig.digest(encoded) != row["request_sha256"]
+            or rig.digest((original / "firmware.ino.hex").read_bytes())
+            != row["firmware_sha256"]
+        ):
+            raise ValueError("original schedule inputs changed")
+        if row["id"] != Path(row["id"]).name:
+            raise ValueError("invalid schedule job id")
+        cases = request["cases"]
+
+        def selection(key, cases=cases):
+            values = {str(case[key]) for case in cases}
+            return values.pop() if len(values) == 1 else "both"
+
+        job_args = argparse.Namespace(
+            **{
+                key: request[key]
+                for key in (
+                    "transport",
+                    "hardware_serial",
+                    "duration",
+                    "warmup",
+                    "repetition",
+                    "in_transfers",
+                    "transfer_bytes",
+                )
+            },
+            width=selection("width"),
+            streams=selection("streams"),
+            source=selection("source"),
+            codecs=selection("codecs"),
+            pressure=bool(cases[0].get("pressure")),
+            capacity=bool(cases[0].get("capacity")),
+            build_manifest=original / "build-manifest.json",
+            serial_manifest=args.serial_manifest,
+            experiment=args.experiment,
+            output=args.output / row["id"],
+            service=args.service,
+        )
+        prepare(job_args, limits=limits)
+        prepared = json.loads((job_args.output / "request.json").read_bytes())
+        if prepared["cases"] != cases:
+            raise ValueError("resealing changed case order or contents")
+        provenance = json.loads((job_args.output / "provenance.json").read_bytes())
+        rows.append(
+            {
+                "id": row["id"],
+                "directory": str(job_args.output.resolve()),
+                "cells": len(cases),
+                "supersedes_request_sha256": row["request_sha256"],
+                **provenance,
+            }
+        )
+    save(
+        args.output / "schedule.json",
+        {
+            "kind": old["kind"],
+            "measured_repetitions": old["measured_repetitions"],
+            "supersedes_schedule_sha256": rig.digest(args.reseal_schedule.read_bytes()),
+            "cpus": limits[0],
+            "usb": True,
+            "schedule": rows,
+            "submission_status": "NOT_SUBMITTED",
         },
     )
 
@@ -157,6 +284,20 @@ def follow(directory, service):
             or rig.digest(request_bytes) != saved["request_sha256"]
         ):
             raise ValueError("retained job inputs changed")
+        folder = None
+        options = {}
+        if request.get("schema_version", 1) >= 2:
+            folder = (directory / "folder.zip").read_bytes()
+            if rig.digest(folder) != saved["folder_sha256"]:
+                raise ValueError("retained job inputs changed: folder")
+            with zipfile.ZipFile(io.BytesIO(folder)) as archive:
+                if archive.read("request.json") != request_bytes:
+                    raise ValueError("folder request differs from sealed request")
+            options = {"folder": folder, "cpus": request["cpus"], "usb": request["usb"]}
+        elif not any(
+            (directory / n).exists() for n in ("submission.json", "start.json")
+        ):
+            raise ValueError("legacy prepared job must be re-sealed before admission")
         auth = (
             os.environ.get("FW_RIG_AUTH")
             or (Path.home() / ".fw_api_key").read_text().strip()
@@ -168,6 +309,7 @@ def follow(directory, service):
             program.decode(),
             directory,
             saved["planned_program_seconds"] + 90,
+            **options,
         )
         summary = rig.classify_result(result, expected_cells=len(request["cases"]))
         for row in summary["evidence"]:
@@ -178,6 +320,41 @@ def follow(directory, service):
             and [r.get("case") for r in summary["evidence"]] != request["cases"]
         ):
             raise ValueError("worker returned missing, duplicate or reordered cells")
+        details = result.get("results", {})
+        summary["resources"] = details.get("resources", result.get("resources"))
+        summary["usb"] = details.get("usb", result.get("usb"))
+        summary["in_job_flashes"] = details.get(
+            "in_job_flashes", result.get("in_job_flashes")
+        )
+        if request.get("schema_version", 1) >= 2:
+            summary["rollback"] = [
+                json.loads(line[9:])
+                for line in details.get("stdout", "").splitlines()
+                if line.startswith("ROLLBACK ")
+            ]
+            resources = summary["resources"] or {}
+            summary["resources_match"] = (
+                resources.get("cpus") == request["cpus"]
+                and resources.get("cpus_requested") == request["cpus"]
+                and (summary["usb"] or {}).get("requested") is True
+            )
+            summary["unthrottled"] = resources.get("cpu_throttled_periods") == 0
+            rollback = summary["rollback"]
+            cleanup_ok = (
+                len(rollback) == 1
+                and rollback[0].get("result") == "PASS"
+                and rollback[0].get("hex_sha256") == request["serial_hex_sha256"]
+                and rollback[0].get("build_id") == request["serial_build_id"]
+            )
+            if summary["outcome"] == "PASS" and not (
+                summary["resources_match"] and cleanup_ok
+            ):
+                summary["outcome"] = "INFRASTRUCTURE_FAIL"
+            summary["performance_comparable"] = (
+                summary["outcome"] == "PASS"
+                and summary["resources_match"]
+                and summary["unthrottled"]
+            )
         save(directory / "summary.json", summary)
         print(
             json.dumps({k: v for k, v in summary.items() if k != "evidence"}),
@@ -190,11 +367,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--experiment", type=Path)
     parser.add_argument("--build-manifest", type=Path)
+    parser.add_argument(
+        "--serial-manifest", type=Path, help="frozen normal Serial rollback build"
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--service", default=os.environ.get("FW_RIG_SERVICE"), required=False
     )
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--reseal-schedule", type=Path)
     mode.add_argument("--resume", action="store_true")
     mode.add_argument("--submit-prepared", action="store_true")
     parser.add_argument("--prepare-only", action="store_true")
@@ -229,6 +410,18 @@ def main():
     args = parser.parse_args()
     if not args.service:
         parser.error("--service is required")
+    if args.reseal_schedule:
+        if (
+            not args.experiment
+            or not args.serial_manifest
+            or args.transport
+            or args.build_manifest
+        ):
+            parser.error(
+                "resealing requires --experiment and --serial-manifest, without build/transport overrides"
+            )
+        reseal_schedule(args)
+        return 0
     if args.resume or args.submit_prepared:
         retained = any(
             (args.output / n).exists() for n in ("start.json", "submission.json")
@@ -241,13 +434,16 @@ def main():
             args.prepare_only
             or args.experiment
             or args.build_manifest
+            or args.serial_manifest
             or args.transport
         ):
             parser.error("follow retained inputs without source/build overrides")
     else:
-        if not all((args.experiment, args.build_manifest, args.transport)):
+        if not all(
+            (args.experiment, args.build_manifest, args.transport, args.serial_manifest)
+        ):
             parser.error(
-                "new jobs require --experiment, --build-manifest and --transport"
+                "new jobs require --experiment, --build-manifest, --serial-manifest and --transport"
             )
         prepare(args)
         if args.prepare_only:

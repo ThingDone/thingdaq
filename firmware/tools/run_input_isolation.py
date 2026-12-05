@@ -232,6 +232,9 @@ def submit_program(
     timeout_seconds: float,
     *,
     on_active=None,
+    folder: bytes | None = None,
+    cpus: float | None = None,
+    usb: bool | None = None,
 ) -> dict:
     """Submit or recover one job; persist its identity before network activity."""
 
@@ -245,11 +248,21 @@ def submit_program(
         "firmware_sha256": digest(firmware),
         "program_sha256": digest(program.encode()),
     }
+    options = {
+        key: value for key, value in (("cpus", cpus), ("usb", usb)) if value is not None
+    }
+    identity.update(options)
+    if folder is not None:
+        identity["folder_sha256"] = digest(folder)
+        options["folder"] = base64.b64encode(folder).decode()
     submission_path = evidence_dir / "submission.json"
     resumed = submission_path.exists()
     if resumed:
         submission = json.loads(submission_path.read_text())
-        if any(submission.get(key) != value for key, value in identity.items()):
+        if any(submission.get(key) != value for key, value in identity.items()) or any(
+            key in submission and key not in identity
+            for key in ("folder_sha256", "cpus", "usb")
+        ):
             raise ValueError("saved submission does not match this request")
     else:
         submission = {
@@ -286,6 +299,7 @@ def submit_program(
                     "board": BOARD,
                     "binary": base64.b64encode(archive_bytes.getvalue()).decode(),
                     "agent_name": submission["agent_name"],
+                    **options,
                 },
             )
             save("start.json", started)

@@ -15,6 +15,7 @@ import run_native_usb_benchmark as runner
 
 @pytest.fixture
 def worker(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT))
     native = ModuleType("firmware.tools.composite_usb_native_window")
     native.capture_native = lambda req, raw: raw.update(captured=req)
     monkeypatch.setitem(sys.modules, native.__name__, native)
@@ -203,3 +204,229 @@ def test_usb_bundle_excludes_bytecode_and_native_host_libraries(monkeypatch):
         ),
     )
     assert set(deps.usb_binding_files()) == {files[0], files[3]}
+
+
+@pytest.fixture
+def prepared(tmp_path, monkeypatch):
+    import json
+
+    build = tmp_path / "build"
+    build.mkdir()
+    image = b":00000001FF\n"
+    (build / "firmware.ino.hex").write_bytes(image)
+    manifest = {
+        "artifacts": [
+            {
+                "path": "firmware.ino.hex",
+                "size_bytes": len(image),
+                "sha256": runner.rig.digest(image),
+            }
+        ],
+        "source": {"firmware_inputs_clean": True, "build_id": "serial-test"},
+        "usb_profile": {"name": "serial"},
+    }
+    path = build / "build-manifest.json"
+    path.write_text(json.dumps(manifest))
+    monkeypatch.setattr(runner, "bundle_files", lambda _: {"code.py": b"pass"})
+    monkeypatch.setattr(
+        runner.rig, "request_json", lambda *a: {"job_limits": {"cpus_max": 2.5}}
+    )
+    args = SimpleNamespace(
+        build_manifest=path,
+        serial_manifest=path,
+        transport="serial",
+        capacity=False,
+        pressure=False,
+        width="both",
+        streams="both",
+        source="synthetic",
+        codecs="both",
+        duration=60,
+        warmup=5,
+        hardware_serial="20428100",
+        repetition=1,
+        in_transfers=4,
+        transfer_bytes=16384,
+        experiment=tmp_path,
+        output=tmp_path / "prepared",
+        service="offline",
+    )
+    runner.prepare(args)
+    return args
+
+
+def test_prepared_folder_freezes_rollback_resources_and_request(prepared):
+    import json
+    import zipfile
+
+    directory = prepared.output
+    request = json.loads((directory / "request.json").read_text())
+    provenance = json.loads((directory / "provenance.json").read_text())
+    assert request["cpus"] == 2.5 and request["usb"] is True
+    assert provenance["planned_program_seconds"] == 809
+    assert provenance["folder_sha256"] == runner.rig.digest(
+        (directory / "folder.zip").read_bytes()
+    )
+    with zipfile.ZipFile(directory / "folder.zip") as archive:
+        assert json.loads(archive.read("request.json")) == request
+        assert (
+            runner.rig.digest(archive.read("request.json"))
+            == provenance["request_sha256"]
+        )
+        for name, expected in request["bundle_sha256"].items():
+            assert runner.rig.digest(archive.read(name)) == expected
+        assert "serial/firmware.ino.hex" in archive.namelist()
+        assert not (runner.RESERVED & set(archive.namelist()))
+    program = (directory / "rig-program.py").read_text()
+    assert "cwd='/storage'" in program and "TemporaryDirectory" not in program
+
+
+def test_modified_folder_cannot_reach_network(prepared, monkeypatch):
+    (prepared.output / "folder.zip").write_bytes(b"tampered")
+    monkeypatch.setattr(
+        runner.rig,
+        "submit_program",
+        lambda *a, **k: pytest.fail("submitted altered folder"),
+    )
+    with pytest.raises(ValueError, match="inputs changed: folder"):
+        runner.follow(prepared.output, "offline")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "rig_job.py",
+        "rig_board.json",
+        "child.py",
+        "../escape",
+        "/absolute",
+        "program.hex/subfile",
+    ],
+)
+def test_payload_rejects_reserved_or_escaping_names(name):
+    with pytest.raises(ValueError):
+        runner.check_payload_name(name)
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_worker_rolls_back_after_failed_or_successful_windows(
+    worker, tmp_path, monkeypatch, failed
+):
+    import json
+    from contextlib import nullcontext
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "request.json").write_text(
+        json.dumps({"bundle_sha256": {}, "hardware_serial": "123"})
+    )
+    events = []
+    monkeypatch.setattr(worker, "discovery_scope", lambda serial: nullcontext())
+
+    def measure(*a):
+        events.append("measure-closed")
+        return failed
+
+    monkeypatch.setattr(worker, "measure_cases", measure)
+    monkeypatch.setattr(
+        worker,
+        "restore_serial",
+        lambda req: events.append("flash") or {"result": "PASS"},
+    )
+    assert worker.main() == int(failed)
+    assert events == ["measure-closed", "flash"]
+    monkeypatch.setattr(
+        worker,
+        "restore_serial",
+        lambda req: (_ for _ in ()).throw(RuntimeError("flash failed")),
+    )
+    assert worker.main() == 1
+
+
+def test_reseal_preserves_cases_images_and_originals(prepared, monkeypatch):
+    import json
+
+    old = prepared.output
+    before = {p.name: p.read_bytes() for p in old.iterdir()}
+    provenance = json.loads(before["provenance.json"])
+    schedule = old.parent / "schedule.json"
+    runner.save(
+        schedule,
+        {
+            "kind": "native-usb-campaign",
+            "measured_repetitions": 3,
+            "schedule": [
+                {"id": "serial-synthetic-r1", "directory": str(old), **provenance}
+            ],
+        },
+    )
+    limits = []
+    monkeypatch.setattr(
+        runner,
+        "cpu_limit",
+        lambda service: limits.append(service) or (3, {"job_limits": {"cpus_max": 3}}),
+    )
+    prepared.reseal_schedule = schedule
+    prepared.output = old.parent / "resealed"
+    runner.reseal_schedule(prepared)
+    new = json.loads((prepared.output / "schedule.json").read_text())
+    assert limits == ["offline"]
+    assert new["submission_status"] == "NOT_SUBMITTED"
+    assert new["cpus"] == 3 and new["usb"] is True
+    assert {p.name: p.read_bytes() for p in old.iterdir()} == before
+    row = new["schedule"][0]
+    assert row["firmware_sha256"] == provenance["firmware_sha256"]
+    assert row["request_sha256"] != provenance["request_sha256"]
+    request = json.loads((Path(row["directory"]) / "request.json").read_text())
+    assert request["cases"] == json.loads(before["request.json"])["cases"]
+
+
+@pytest.mark.parametrize("fault", [None, "quota", "missing_rollback", "throttled"])
+def test_result_retains_rig_resources_and_grades_cleanup(prepared, monkeypatch, fault):
+    import json
+
+    directory = prepared.output
+    request = json.loads((directory / "request.json").read_text())
+    provenance = json.loads((directory / "provenance.json").read_text())
+    rows = [
+        {"result": "PASS", "case": case, "request_sha256": provenance["request_sha256"]}
+        for case in request["cases"]
+    ]
+    stdout = "\n".join("EVIDENCE " + json.dumps(row) for row in rows)
+    if fault != "missing_rollback":
+        stdout += "\nROLLBACK " + json.dumps(
+            {
+                "result": "PASS",
+                "hex_sha256": request["serial_hex_sha256"],
+                "build_id": request["serial_build_id"],
+            }
+        )
+    resources = {
+        "cpus": 1 if fault == "quota" else 2.5,
+        "cpus_requested": 2.5,
+        "cpu_throttled_periods": int(fault == "throttled"),
+        "memory_peak_bytes": 56000000,
+    }
+
+    def submit(*args, **kwargs):
+        assert kwargs["folder"] == (directory / "folder.zip").read_bytes()
+        assert kwargs["usb"] is True and kwargs["cpus"] == 2.5
+        return {
+            "results": {
+                "completed": True,
+                "program_success": True,
+                "exit_code": 0,
+                "stdout": stdout,
+                "resources": resources,
+                "usb": {"requested": True},
+                "in_job_flashes": [{"ok": True}],
+            }
+        }
+
+    monkeypatch.setenv("FW_RIG_AUTH", "test")
+    monkeypatch.setattr(runner.rig, "submit_program", submit)
+    assert runner.follow(directory, "offline") == int(
+        fault in ("quota", "missing_rollback")
+    )
+    summary = json.loads((directory / "summary.json").read_text())
+    assert summary["resources"] == resources
+    assert summary["performance_comparable"] == (fault is None)

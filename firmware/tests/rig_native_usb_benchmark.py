@@ -12,6 +12,8 @@ from firmware.tools.composite_usb_native_window import capture_native
 from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq.models_v3 import V3Settings
 
+from firmware.tools.rig_board_adapter import discovery_scope, flash_serial
+
 
 def container_limits():
     """Retain quotas and throttling so host limits are visible in comparisons."""
@@ -104,12 +106,7 @@ def measure(request, case):
     return raw
 
 
-def main():
-    wire = Path("request.json").read_bytes()
-    request = json.loads(wire)
-    for name, expected in request["bundle_sha256"].items():
-        if hashlib.sha256(Path(name).read_bytes()).hexdigest() != expected:
-            raise ValueError(f"bundle hash mismatch: {name}")
+def measure_cases(request, wire):
     failed = False
     for case in request["cases"]:
         started = time.time_ns()
@@ -137,6 +134,53 @@ def main():
             ),
             flush=True,
         )
+    return int(failed)
+
+
+def restore_serial(request):
+    from firmware.tests.rig_composite_preflight import wait_for_board
+
+    image = Path("serial/firmware.ino.hex")
+    if hashlib.sha256(image.read_bytes()).hexdigest() != request["serial_hex_sha256"]:
+        raise ValueError("rollback HEX hash mismatch")
+    state = flash_serial(request["hardware_serial"], image)
+    found = wait_for_board(
+        request["hardware_serial"],
+        request["serial_build_id"],
+        False,
+        time.monotonic() + 20,
+    )
+    return {
+        "result": "PASS",
+        "board": state,
+        "cdc_port": found.port,
+        "build_id": found.info.build_id,
+        "hex_sha256": request["serial_hex_sha256"],
+    }
+
+
+def main():
+    wire = Path("request.json").read_bytes()
+    request = json.loads(wire)
+    for name, expected in request["bundle_sha256"].items():
+        if hashlib.sha256(Path(name).read_bytes()).hexdigest() != expected:
+            raise ValueError(f"bundle hash mismatch: {name}")
+    with discovery_scope(request["hardware_serial"]):
+        failed = True
+        try:
+            failed = bool(measure_cases(request, wire))
+        finally:
+            # capture_native's context managers have released CDC/libusb ownership.
+            try:
+                rollback = restore_serial(request)
+            except Exception as exc:  # noqa: BLE001 - retain cleanup failures
+                rollback = {
+                    "result": "FAIL",
+                    "error": str(exc),
+                    "traceback": traceback.format_exc(),
+                }
+                failed = True
+            print("ROLLBACK " + json.dumps(rollback), flush=True)
     return int(failed)
 
 
