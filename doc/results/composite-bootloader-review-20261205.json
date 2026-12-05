@@ -1,0 +1,90 @@
+{
+  "hardware_accessed": false,
+  "method": "Unicorn execution of retained ARM ELF; idealized USB MMIO; stop at bootloader entry; vendor bus-event callback recorded and stubbed",
+  "profiles": {
+    "composite": {
+      "elf_sha256": "a51ab8070d1ef7bb71779ede395dfc55bd78b4376042e6db6a8748aabc5760ae",
+      "results": [
+        {
+          "scenario": "completion_only",
+          "baud_after_irq": 134,
+          "timer_after_irq": 80,
+          "configuration_after_irq": 1,
+          "high_speed_after_irq": 0,
+          "bus_events": [],
+          "usb_status_after_irq": 0,
+          "ep0_stalled": false,
+          "bootloader_entry_after_80_more_sofs": true
+        },
+        {
+          "scenario": "completion_and_setup",
+          "baud_after_irq": 115200,
+          "timer_after_irq": 0,
+          "configuration_after_irq": 1,
+          "high_speed_after_irq": 0,
+          "bus_events": [],
+          "usb_status_after_irq": 0,
+          "ep0_stalled": false,
+          "bootloader_entry_after_80_more_sofs": false
+        },
+        {
+          "scenario": "flush_control",
+          "baud_after_irq": 115200,
+          "timer_after_irq": 79,
+          "configuration_after_irq": 0,
+          "high_speed_after_irq": 1,
+          "bus_events": [
+            3
+          ],
+          "usb_status_after_irq": 0,
+          "ep0_stalled": false,
+          "bootloader_entry_after_80_more_sofs": true
+        },
+        {
+          "scenario": "flush_timeout",
+          "baud_after_irq": 115200,
+          "timer_after_irq": 80,
+          "configuration_after_irq": 1,
+          "high_speed_after_irq": 0,
+          "bus_events": [],
+          "usb_status_after_irq": 0,
+          "ep0_stalled": true,
+          "bootloader_entry_after_80_more_sofs": true
+        }
+      ],
+      "source_commit": "8e11fdd36912b399cefea2ef1e48166f6e14502b",
+      "build_id": "thingdaq-d95b3ca4a3885a0b",
+      "elf_path": ".maestro/playbooks/2026-12-02-Teensydaq/Working/phase07-local-8e11fdd/builds/rates/teensy-core-fry6y0ku/artifacts/firmware.ino.elf"
+    },
+    "serial": {
+      "elf_sha256": "0d5bd3512075f6de67edba6b9f7089e9819d7f1322721ec69099c40c22d1d4aa",
+      "results": [
+        {
+          "scenario": "completion_only",
+          "baud_after_irq": 134,
+          "timer_after_irq": 80,
+          "configuration_after_irq": 1,
+          "high_speed_after_irq": 0,
+          "bus_events": [],
+          "usb_status_after_irq": 0,
+          "ep0_stalled": false,
+          "bootloader_entry_after_80_more_sofs": true
+        },
+        {
+          "scenario": "completion_and_setup",
+          "baud_after_irq": 115200,
+          "timer_after_irq": 0,
+          "configuration_after_irq": 1,
+          "high_speed_after_irq": 0,
+          "bus_events": [],
+          "usb_status_after_irq": 0,
+          "ep0_stalled": false,
+          "bootloader_entry_after_80_more_sofs": false
+        }
+      ],
+      "source_commit": "8e11fdd36912b399cefea2ef1e48166f6e14502b",
+      "build_id": "thingdaq-acb3141726af7859",
+      "elf_path": ".maestro/playbooks/2026-12-02-Teensydaq/Working/phase07-local-8e11fdd/builds/serial/teensy-core-7ovzckhx/artifacts/firmware.ino.elf"
+    }
+  }
+}

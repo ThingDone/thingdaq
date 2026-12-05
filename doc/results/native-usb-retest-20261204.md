@@ -56,8 +56,11 @@ The kernel logs show repeated successful high-speed enumeration of
 `16c0:04f2`, product ThingDAQ, serial `20428100`, and creation of `ttyACM0`.
 Thus the tester's “board did not appear” message is not evidence of an electrically
 absent board. Its configured HWID matching and the loader's Serial-only soft
-reboot path do not support the new PID. The review confirms that the firmware's
-134-baud CDC reboot path remains intact.
+reboot path do not support the new PID. The 134-baud handler remains present,
+but this did not establish reliable end-to-end reboot. The subsequent
+[bootloader review](composite-bootloader-review-20261205.md) reproduces a lost
+line-coding completion and a composite-specific USB interrupt error-path defect
+using retained firmware ELFs; their occurrence on the rig remains unverified.
 
 ## Required tester corrections
 
