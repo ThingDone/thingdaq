@@ -19,4 +19,42 @@ Both arms negotiated 480 Mb/s, warmed up for five seconds and ran with three hos
 
 The vendor arm requested four 16 KiB reads. All 1,772,423 completions during the measured windows were short, averaging 1,023 bytes each, with zero read timeouts. Firmware reported at most two pending transfers totaling 2,048 bytes in every run. This supports the earlier small-transfer hypothesis. The counters alone cannot attribute the throughput gap to zero-length packets.
 
+## Paced acquisition
+
+The first repetition passed all 32 paced windows. Both arms delivered 1, 2, 5 and 6 MB/s of decoded data at the requested 1 MHz settings with zero reported losses. The heaviest physical-input RAW workload, combined ADC and 16-bit GPIO, used 51.6% of one host core on Serial and 86.1% on vendor USB. The physical inputs had no external stimulus or independent timing reference.
+
+Rates below are decimal MB/s. CDC denotes USB Serial and USB denotes the vendor bulk interface. Each table includes a repeat only if both jobs passed and neither was throttled.
+
+### Synthetic inputs
+
+| GPIO bits | Streams | Codec | Paired repeats | Payload MB/s (CDC / USB) | Framed MB/s (CDC / USB) | Host CPU % (CDC / USB) |
+|---:|---|---|---:|---:|---:|---:|
+| 8 | GPIO | RAW | 1 | 1.000 / 1.000 | 1.015 / 1.015 | 14.8 / 33.2 |
+| 8 | GPIO | COMPRESSED | 1 | 1.000 / 1.000 | 0.516 / 0.516 | 15.1 / 33.0 |
+| 8 | ADC + GPIO | RAW | 1 | 5.000 / 5.000 | 5.075 / 5.075 | 47.0 / 84.1 |
+| 8 | ADC + GPIO | COMPRESSED | 1 | 5.000 / 5.000 | 3.575 / 3.575 | 47.9 / 80.6 |
+| 16 | GPIO | RAW | 1 | 2.000 / 2.000 | 2.030 / 2.030 | 23.8 / 57.1 |
+| 16 | GPIO | COMPRESSED | 1 | 2.000 / 2.000 | 1.031 / 1.031 | 23.3 / 49.4 |
+| 16 | ADC + GPIO | RAW | 1 | 6.000 / 6.000 | 6.090 / 6.090 | 51.5 / 86.4 |
+| 16 | ADC + GPIO | COMPRESSED | 1 | 6.000 / 6.000 | 4.091 / 4.091 | 50.5 / 82.3 |
+
+### Hardware inputs
+
+| GPIO bits | Streams | Codec | Paired repeats | Payload MB/s (CDC / USB) | Framed MB/s (CDC / USB) | Host CPU % (CDC / USB) |
+|---:|---|---|---:|---:|---:|---:|
+| 8 | GPIO | RAW | 1 | 1.000 / 1.000 | 1.015 / 1.015 | 14.8 / 33.4 |
+| 8 | GPIO | COMPRESSED | 1 | 1.000 / 1.000 | 0.016 / 0.016 | 14.8 / 30.0 |
+| 8 | ADC + GPIO | RAW | 1 | 5.000 / 5.000 | 5.075 / 5.075 | 47.0 / 81.1 |
+| 8 | ADC + GPIO | COMPRESSED | 1 | 5.000 / 5.000 | 3.076 / 3.076 | 48.1 / 77.3 |
+| 16 | GPIO | RAW | 1 | 2.000 / 2.000 | 2.030 / 2.030 | 24.3 / 58.1 |
+| 16 | GPIO | COMPRESSED | 1 | 2.000 / 2.000 | 0.032 / 0.032 | 23.3 / 51.0 |
+| 16 | ADC + GPIO | RAW | 1 | 6.000 / 6.000 | 6.090 / 6.090 | 51.6 / 86.1 |
+| 16 | ADC + GPIO | COMPRESSED | 1 | 6.000 / 6.000 | 3.092 / 3.092 | 49.3 / 80.8 |
+
+## Reader-stall recovery
+
+With the reader stalled for 650 ms, both first-repeat jobs accounted for lost GPIO samples and drained the interrupted run. Vendor USB restarted and passed its following 60-second capture. Serial failed the first-block check after START, before its post-restart measurement. The sealed worker does not report the type or run ID of the item that failed that check.
+
+## Execution
+
 The six capacity jobs were brought forward so the first result would answer the peak-throughput question. Each repeat retains its sealed Serial/vendor ordering. The full schedule also covers 1 MHz paced GPIO and ADC acquisition and a 650 ms reader stall. The updated rig retained each job's identity and verified the normal Serial build over CDC after its cleanup flash. [Per-job results and raw evidence hashes](native-usb-campaign-20261208.json) · [Sealed schedule and rig configuration](native-usb-rig-interface-20261205.md)
