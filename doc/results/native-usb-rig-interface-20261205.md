@@ -14,6 +14,8 @@ INFO verification after re-enumeration. **The 24-job, 108-window campaign is
 re-sealed but not submitted.** These two-second windows establish interface
 compatibility, not a throughput comparison or qualification.
 
+The [December 8 hardware results](native-usb-campaign-20261208.md) follow the execution of this schedule.
+
 [Machine-readable evidence](native-usb-rig-interface-20261205.json) retains the
 replacement schedule, input hashes, rig resource counters, board transitions,
 flash results and local evidence paths. It supersedes the native runner's
