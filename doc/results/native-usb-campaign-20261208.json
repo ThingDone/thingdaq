@@ -5136,6 +5136,2336 @@
       }
     },
     {
+      "test_id": "96b33d07-2f9c-475b-864a-ae338fd2678d",
+      "outcome": "PASS",
+      "exit_code": 0,
+      "resources": {
+        "container_seconds": 539.445,
+        "cpu_periods": 5348,
+        "cpu_throttled_periods": 0,
+        "cpu_throttled_usec": 0,
+        "cpu_usage_usec": 183119768,
+        "cpus": 3.0,
+        "cpus_requested": 3.0,
+        "last_sample_age_seconds": 0.256,
+        "memory_limit_bytes": 268435456,
+        "memory_peak_bytes": 44920832,
+        "oom_kills": 0,
+        "samples": 538,
+        "source": "cgroup"
+      },
+      "resources_match": true,
+      "unthrottled": true,
+      "performance_comparable": true,
+      "name": "serial-synthetic-r3",
+      "transport": "serial",
+      "repetition": 3,
+      "firmware_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+      "request_sha256": "ebd826f3210174d34c105df2cbbb4cf51e66add38d193d6746071f67ff99f9d7",
+      "build_id": "thingdaq-acb3141726af7859",
+      "results_sha256": "db34dee14191a9d3efe4249e2f659f4003e35163bb02e5c2913d910189e37311",
+      "summary_sha256": "d7218ef498c4a6c526acfb629e7fbb0ef71a801a04db800a375d425aaf1c864a",
+      "serial_restore": [
+        "PASS"
+      ],
+      "cells": [
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "synthetic",
+            "streams": "gpio",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 0.9999967050546288,
+            "host_cpu_percent_one_core": 14.575679125677226,
+            "measured_seconds": 60.056837884,
+            "rss_growth_bytes": 139264,
+            "wire_MB_s": 1.0153091995581898
+          },
+          "stop_latency_seconds": 0.05138052813708782,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 27
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 60056640,
+          "wire_bytes": 60976260
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "synthetic",
+            "streams": "gpio",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 1.0000110255287247,
+            "host_cpu_percent_one_core": 15.092548349065929,
+            "measured_seconds": 60.04791394,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 0.515723860631419
+          },
+          "stop_latency_seconds": 0.05108450911939144,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 27
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 60048576,
+          "wire_bytes": 30968142
+        },
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "synthetic",
+            "streams": "combined",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 4.999947164208973,
+            "host_cpu_percent_one_core": 46.984412936275724,
+            "measured_seconds": 60.011309349,
+            "rss_growth_bytes": 417792,
+            "wire_MB_s": 5.0748066540073715
+          },
+          "stop_latency_seconds": 0.0538526251912117,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 31
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 300053376,
+          "wire_bytes": 304545792
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "synthetic",
+            "streams": "combined",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 5.00000194777332,
+            "host_cpu_percent_one_core": 47.97379666928363,
+            "measured_seconds": 60.014683821,
+            "rss_growth_bytes": 262144,
+            "wire_MB_s": 3.575206105225213
+          },
+          "stop_latency_seconds": 0.1081094965338707,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 45
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 300073536,
+          "wire_bytes": 214564864
+        },
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "synthetic",
+            "streams": "gpio",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 2.0000088236283298,
+            "host_cpu_percent_one_core": 24.049409227027684,
+            "measured_seconds": 60.010007247,
+            "rss_growth_bytes": 49152,
+            "wire_MB_s": 2.0301851239334847
+          },
+          "stop_latency_seconds": 0.052365437150001526,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 31
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 120020544,
+          "wire_bytes": 121831424
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "synthetic",
+            "streams": "gpio",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 2.0002288898376075,
+            "host_cpu_percent_one_core": 23.724610385449875,
+            "measured_seconds": 60.041704532,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 1.0313036327441085
+          },
+          "stop_latency_seconds": 0.050373468548059464,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 61
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 120097152,
+          "wire_bytes": 61921228
+        },
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "synthetic",
+            "streams": "combined",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 5.999933092003387,
+            "host_cpu_percent_one_core": 51.87173871864027,
+            "measured_seconds": 60.008253172,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 6.08964128571751
+          },
+          "stop_latency_seconds": 0.054400356486439705,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 31
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 360045504,
+          "wire_bytes": 365428736
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "synthetic",
+            "streams": "combined",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 5.9997772698799166,
+            "host_cpu_percent_one_core": 50.064033288684264,
+            "measured_seconds": 60.015187865,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 4.090595476468896
+          },
+          "stop_latency_seconds": 0.10825097747147083,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 47
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 360077760,
+          "wire_bytes": 245497856
+        }
+      ],
+      "host": {
+        "kernel": "7.0.0-29-generic",
+        "machine": "x86_64",
+        "python": "3.13.15",
+        "system": "Linux"
+      }
+    },
+    {
+      "test_id": "eb1cdeec-18c7-4c3c-9980-e401eb7e1fce",
+      "outcome": "PASS",
+      "exit_code": 0,
+      "resources": {
+        "container_seconds": 532.615,
+        "cpu_periods": 5284,
+        "cpu_throttled_periods": 0,
+        "cpu_throttled_usec": 0,
+        "cpu_usage_usec": 335155650,
+        "cpus": 3.0,
+        "cpus_requested": 3.0,
+        "last_sample_age_seconds": 0.825,
+        "memory_limit_bytes": 268435456,
+        "memory_peak_bytes": 45756416,
+        "oom_kills": 0,
+        "samples": 531,
+        "source": "cgroup"
+      },
+      "resources_match": true,
+      "unthrottled": true,
+      "performance_comparable": true,
+      "name": "usb-synthetic-r3",
+      "transport": "usb",
+      "repetition": 3,
+      "firmware_sha256": "f95df7e13325ff7572ed533237fd2e2f9e10ac68980b17eb99fddedc0a34bae4",
+      "request_sha256": "2a21d8efbb49f3bea8f46159a4c61b7182dd4e85485192085a292a27b0815ccb",
+      "build_id": "thingdaq-d95b3ca4a3885a0b",
+      "results_sha256": "a05d9f95f8f8059fadc08497d403002c73f0dd05a666c6c4fcc642aa2e8e1b6d",
+      "summary_sha256": "bd41d243de227d1ed2f4c537c56f03707f58d15b9a433617c4a4d760bab7c80b",
+      "serial_restore": [
+        "PASS"
+      ],
+      "cells": [
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "synthetic",
+            "streams": "gpio",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 1.0000018049882253,
+            "host_cpu_percent_one_core": 33.315152556632114,
+            "measured_seconds": 60.008147686,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 1.0153147255737474
+          },
+          "stop_latency_seconds": 0.000972110778093338,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 2
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 60008256,
+          "wire_bytes": 60927156,
+          "transfer_delta": {
+            "in_bytes": 60927156,
+            "in_completions": 59592,
+            "in_short_completions": 59592,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              60,
+              14883,
+              44649,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "synthetic",
+            "streams": "gpio",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 1.000060649707857,
+            "host_cpu_percent_one_core": 32.994847186584515,
+            "measured_seconds": 60.008648493,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 0.515664971251763
+          },
+          "stop_latency_seconds": 0.0011977143585681915,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 2
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 60012288,
+          "wire_bytes": 30944358,
+          "transfer_delta": {
+            "in_bytes": 30943338,
+            "in_completions": 37266,
+            "in_short_completions": 37266,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              7442,
+              0,
+              0,
+              60,
+              7441,
+              22323,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        },
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "synthetic",
+            "streams": "combined",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 4.99994004685563,
+            "host_cpu_percent_one_core": 83.33153311295953,
+            "measured_seconds": 60.002524268,
+            "rss_growth_bytes": 28672,
+            "wire_MB_s": 5.074758832477857
+          },
+          "stop_latency_seconds": 0.0077085960656404495,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 5
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 300009024,
+          "wire_bytes": 304498340,
+          "transfer_delta": {
+            "in_bytes": 304500384,
+            "in_completions": 297689,
+            "in_short_completions": 297689,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              60,
+              74408,
+              223221,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "synthetic",
+            "streams": "combined",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 5.000035025250328,
+            "host_cpu_percent_one_core": 80.92109654065742,
+            "measured_seconds": 60.002997276,
+            "rss_growth_bytes": 8192,
+            "wire_MB_s": 3.5752304507929225
+          },
+          "stop_latency_seconds": 0.0078203734010458,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 6
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 300017088,
+          "wire_bytes": 214524543,
+          "transfer_delta": {
+            "in_bytes": 214523507,
+            "in_completions": 275371,
+            "in_short_completions": 275371,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              59526,
+              0,
+              7441,
+              0,
+              0,
+              60,
+              7441,
+              200903,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        },
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "synthetic",
+            "streams": "gpio",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 1.9999891790536788,
+            "host_cpu_percent_one_core": 58.116527026416534,
+            "measured_seconds": 60.004548653,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 2.0301828900417775
+          },
+          "stop_latency_seconds": 0.0010920949280261993,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 2
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 120008448,
+          "wire_bytes": 121820208,
+          "transfer_delta": {
+            "in_bytes": 121819188,
+            "in_completions": 119115,
+            "in_short_completions": 119115,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              60,
+              29763,
+              89292,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "synthetic",
+            "streams": "gpio",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 2.000034667360363,
+            "host_cpu_percent_one_core": 51.31931452338042,
+            "measured_seconds": 60.003183924,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 1.0311526148073675
+          },
+          "stop_latency_seconds": 0.0016093626618385315,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 2
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 120008448,
+          "wire_bytes": 61872440,
+          "transfer_delta": {
+            "in_bytes": 61871420,
+            "in_completions": 74466,
+            "in_short_completions": 74466,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              14882,
+              0,
+              60,
+              14881,
+              44643,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        },
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "synthetic",
+            "streams": "combined",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 6.000056253957286,
+            "host_cpu_percent_one_core": 85.97925527440509,
+            "measured_seconds": 60.001645445,
+            "rss_growth_bytes": 61440,
+            "wire_MB_s": 6.089774793508582
+          },
+          "stop_latency_seconds": 0.0009427573531866074,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 14
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 360013248,
+          "wire_bytes": 365396508,
+          "transfer_delta": {
+            "in_bytes": 365396508,
+            "in_completions": 357216,
+            "in_short_completions": 357216,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              60,
+              89289,
+              267867,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "synthetic",
+            "streams": "combined",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 6.00008221765939,
+            "host_cpu_percent_one_core": 82.5657351118702,
+            "measured_seconds": 60.002729786,
+            "rss_growth_bytes": 163840,
+            "wire_MB_s": 4.090777284224006
+          },
+          "stop_latency_seconds": 0.007658498361706734,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 35
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 360021312,
+          "wire_bytes": 245457804,
+          "transfer_delta": {
+            "in_bytes": 245459864,
+            "in_completions": 312582,
+            "in_short_completions": 312582,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              59528,
+              0,
+              0,
+              14882,
+              0,
+              60,
+              14882,
+              223230,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        }
+      ],
+      "host": {
+        "kernel": "7.0.0-29-generic",
+        "machine": "x86_64",
+        "python": "3.13.15",
+        "system": "Linux"
+      }
+    },
+    {
+      "test_id": "3d10cf52-8c64-488c-98ec-6e9f20f389a1",
+      "outcome": "PASS",
+      "exit_code": 0,
+      "resources": {
+        "container_seconds": 538.005,
+        "cpu_periods": 5345,
+        "cpu_throttled_periods": 0,
+        "cpu_throttled_usec": 0,
+        "cpu_usage_usec": 181900928,
+        "cpus": 3.0,
+        "cpus_requested": 3.0,
+        "last_sample_age_seconds": 0.882,
+        "memory_limit_bytes": 268435456,
+        "memory_peak_bytes": 45637632,
+        "oom_kills": 0,
+        "samples": 536,
+        "source": "cgroup"
+      },
+      "resources_match": true,
+      "unthrottled": true,
+      "performance_comparable": true,
+      "name": "serial-hardware-r3",
+      "transport": "serial",
+      "repetition": 3,
+      "firmware_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+      "request_sha256": "73de375d04ef233a57406ba0daa962b99eed9828ca9eb8f46f0ad9604f5b0d63",
+      "build_id": "thingdaq-acb3141726af7859",
+      "results_sha256": "caec6b7e01ac7a67c60bf7532687d5138c7136232fe292ac74a2d1a4daaaf51b",
+      "summary_sha256": "9396b8a1f22b137cafa225aa9147ea643da227d790b4cfe764d0cdce43b5cb1c",
+      "serial_restore": [
+        "PASS"
+      ],
+      "cells": [
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "hardware",
+            "streams": "gpio",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 0.999940233145855,
+            "host_cpu_percent_one_core": 14.88670487336069,
+            "measured_seconds": 60.048132888,
+            "rss_growth_bytes": 139264,
+            "wire_MB_s": 1.0152519498600934
+          },
+          "stop_latency_seconds": 0.10045406594872475,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 28
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 60044544,
+          "wire_bytes": 60963984
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "hardware",
+            "streams": "gpio",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 1.0000000446198747,
+            "host_cpu_percent_one_core": 14.883407342906207,
+            "measured_seconds": 60.040509321,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 0.01605670922686209
+          },
+          "stop_latency_seconds": 0.1015875805169344,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 28
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 60040512,
+          "wire_bytes": 964053
+        },
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "hardware",
+            "streams": "combined",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 5.000456482211496,
+            "host_cpu_percent_one_core": 47.34637825600554,
+            "measured_seconds": 60.005196939,
+            "rss_growth_bytes": 299008,
+            "wire_MB_s": 5.075323597547638
+          },
+          "stop_latency_seconds": 0.10100080259144306,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 801,
+            "gpio": 3809
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 31
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 300053376,
+          "wire_bytes": 304545792
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "hardware",
+            "streams": "combined",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 5.00004744419807,
+            "host_cpu_percent_one_core": 47.84398353546312,
+            "measured_seconds": 60.024620836,
+            "rss_growth_bytes": 217088,
+            "wire_MB_s": 3.0756531141513936
+          },
+          "stop_latency_seconds": 0.10922377184033394,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 537,
+            "gpio": 2345
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 62
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 300125952,
+          "wire_bytes": 184614912
+        },
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "hardware",
+            "streams": "gpio",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 1.9999630799357233,
+            "host_cpu_percent_one_core": 23.76433259104681,
+            "measured_seconds": 60.011379812,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 2.0301386900562206
+          },
+          "stop_latency_seconds": 0.052172234281897545,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 688
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 31
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 120020544,
+          "wire_bytes": 121831424
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "hardware",
+            "streams": "gpio",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 2.0000250262069676,
+            "host_cpu_percent_one_core": 22.98230806561529,
+            "measured_seconds": 60.059920464,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 0.032177997990496976
+          },
+          "stop_latency_seconds": 0.05291547812521458,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 1722
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 60
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 120121344,
+          "wire_bytes": 1932608
+        },
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "hardware",
+            "streams": "combined",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 5.99999367700589,
+            "host_cpu_percent_one_core": 51.05276440433404,
+            "measured_seconds": 60.007647238,
+            "rss_growth_bytes": 282624,
+            "wire_MB_s": 6.0897027765586405
+          },
+          "stop_latency_seconds": 0.054042765870690346,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 729,
+            "gpio": 729
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 31
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 360045504,
+          "wire_bytes": 365428736
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "hardware",
+            "streams": "combined",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 5.99992072491951,
+            "host_cpu_percent_one_core": 49.0450659182876,
+            "measured_seconds": 60.011064897,
+            "rss_growth_bytes": 69632,
+            "wire_MB_s": 3.0916367892894185
+          },
+          "stop_latency_seconds": 0.1091713234782219,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 506,
+            "gpio": 506
+          },
+          "negotiated_Mbps": 480.0,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 62
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 360061632,
+          "wire_bytes": 185532416
+        }
+      ],
+      "host": {
+        "kernel": "7.0.0-29-generic",
+        "machine": "x86_64",
+        "python": "3.13.15",
+        "system": "Linux"
+      }
+    },
+    {
+      "test_id": "15bc4fe0-b5b4-44b8-a2fa-f73b7a172ab6",
+      "outcome": "PASS",
+      "exit_code": 0,
+      "resources": {
+        "container_seconds": 531.678,
+        "cpu_periods": 5281,
+        "cpu_throttled_periods": 0,
+        "cpu_throttled_usec": 0,
+        "cpu_usage_usec": 328535381,
+        "cpus": 3.0,
+        "cpus_requested": 3.0,
+        "last_sample_age_seconds": 0.9,
+        "memory_limit_bytes": 268435456,
+        "memory_peak_bytes": 44752896,
+        "oom_kills": 0,
+        "samples": 530,
+        "source": "cgroup"
+      },
+      "resources_match": true,
+      "unthrottled": true,
+      "performance_comparable": true,
+      "name": "usb-hardware-r3",
+      "transport": "usb",
+      "repetition": 3,
+      "firmware_sha256": "f95df7e13325ff7572ed533237fd2e2f9e10ac68980b17eb99fddedc0a34bae4",
+      "request_sha256": "53aa1140587c015ac3f3fd060b2b08d1ea4a02d4caeb8475c2c83dc7a3859bef",
+      "build_id": "thingdaq-d95b3ca4a3885a0b",
+      "results_sha256": "6d6109d9ced7a22aeb1b8f4e3b9f5a44cfea58ca84e191ef7c28be2444e9c26f",
+      "summary_sha256": "98200dead77e9ed864109edf394f53db4dd9571c430379287dd8c097dcae4949",
+      "serial_restore": [
+        "PASS"
+      ],
+      "cells": [
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "hardware",
+            "streams": "gpio",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 1.0000328233443259,
+            "host_cpu_percent_one_core": 33.63747822653899,
+            "measured_seconds": 60.006286393,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 1.015295024274441
+          },
+          "stop_latency_seconds": 0.01196528971195221,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 2
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 60008256,
+          "wire_bytes": 60924084,
+          "transfer_delta": {
+            "in_bytes": 60923064,
+            "in_completions": 59588,
+            "in_short_completions": 59588,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              60,
+              14882,
+              44646,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "hardware",
+            "streams": "gpio",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 0.999958734424801,
+            "host_cpu_percent_one_core": 30.3584303885128,
+            "measured_seconds": 60.006700211,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 0.016056306989254854
+          },
+          "stop_latency_seconds": 0.0152529776096344,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 3
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 60004224,
+          "wire_bytes": 963486,
+          "transfer_delta": {
+            "in_bytes": 963549,
+            "in_completions": 14943,
+            "in_short_completions": 14943,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              14883,
+              0,
+              0,
+              60,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        },
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "hardware",
+            "streams": "combined",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 5.000068785278314,
+            "host_cpu_percent_one_core": 82.1252578192012,
+            "measured_seconds": 60.002592141,
+            "rss_growth_bytes": 12288,
+            "wire_MB_s": 5.074906552110918
+          },
+          "stop_latency_seconds": 0.003619205206632614,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 336,
+            "gpio": 432
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 4
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 300017088,
+          "wire_bytes": 304507548,
+          "transfer_delta": {
+            "in_bytes": 304507548,
+            "in_completions": 297696,
+            "in_short_completions": 297696,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              60,
+              74409,
+              223227,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "hardware",
+            "streams": "combined",
+            "width": 8
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 4.999996697395911,
+            "host_cpu_percent_one_core": 77.30377276513549,
+            "measured_seconds": 60.002650833,
+            "rss_growth_bytes": 8192,
+            "wire_MB_s": 3.0755927519539763
+          },
+          "stop_latency_seconds": 0.00418490543961525,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 29,
+            "gpio": 125
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 4
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 300013056,
+          "wire_bytes": 184543718,
+          "transfer_delta": {
+            "in_bytes": 184543718,
+            "in_completions": 253048,
+            "in_short_completions": 253048,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              59526,
+              0,
+              14882,
+              0,
+              0,
+              60,
+              0,
+              178580,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        },
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "hardware",
+            "streams": "gpio",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 1.9999939005813352,
+            "host_cpu_percent_one_core": 57.35287016550987,
+            "measured_seconds": 60.004406996,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 2.0301876828500407
+          },
+          "stop_latency_seconds": 0.0019609834998846054,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 1971
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 3
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 120008448,
+          "wire_bytes": 121820208,
+          "transfer_delta": {
+            "in_bytes": 121820208,
+            "in_completions": 119116,
+            "in_short_completions": 119116,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              60,
+              29764,
+              89292,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "hardware",
+            "streams": "gpio",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 1.9999857668482173,
+            "host_cpu_percent_one_core": 50.19932263179404,
+            "measured_seconds": 60.006667042,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 0.03217775782561851
+          },
+          "stop_latency_seconds": 0.0026643220335245132,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 1386
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 5
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 120012480,
+          "wire_bytes": 1930880,
+          "transfer_delta": {
+            "in_bytes": 1930944,
+            "in_completions": 29826,
+            "in_short_completions": 29826,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              29766,
+              0,
+              60,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        },
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "hardware",
+            "streams": "combined",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 5.999904803247503,
+            "host_cpu_percent_one_core": 86.42605119966055,
+            "measured_seconds": 60.002488007,
+            "rss_growth_bytes": 8192,
+            "wire_MB_s": 6.0896722808789585
+          },
+          "stop_latency_seconds": 0.00818922370672226,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 108,
+            "gpio": 1116
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 6
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 360009216,
+          "wire_bytes": 365395488,
+          "transfer_delta": {
+            "in_bytes": 365395488,
+            "in_completions": 357215,
+            "in_short_completions": 357215,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              60,
+              89288,
+              267867,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        },
+        {
+          "case": {
+            "codecs": "compressed",
+            "source": "hardware",
+            "streams": "combined",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 5.999996668161779,
+            "host_cpu_percent_one_core": 80.92304242970047,
+            "measured_seconds": 60.00291332,
+            "rss_growth_bytes": 16384,
+            "wire_MB_s": 3.0917339464943168
+          },
+          "stop_latency_seconds": 0.008233552798628807,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 130,
+            "gpio": 1138
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 9
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 360017280,
+          "wire_bytes": 185513044,
+          "transfer_delta": {
+            "in_bytes": 185513044,
+            "in_completions": 267932,
+            "in_short_completions": 267932,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              59527,
+              0,
+              0,
+              29763,
+              0,
+              60,
+              0,
+              178582,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        }
+      ],
+      "host": {
+        "kernel": "7.0.0-29-generic",
+        "machine": "x86_64",
+        "python": "3.13.15",
+        "system": "Linux"
+      }
+    },
+    {
+      "test_id": "fd967890-aa95-463c-9e57-a3692785512f",
+      "outcome": "TEST_FAIL",
+      "exit_code": 1,
+      "resources": {
+        "container_seconds": 13.517,
+        "cpu_periods": 85,
+        "cpu_throttled_periods": 0,
+        "cpu_throttled_usec": 0,
+        "cpu_usage_usec": 736130,
+        "cpus": 3.0,
+        "cpus_requested": 3.0,
+        "last_sample_age_seconds": 0.327,
+        "memory_limit_bytes": 268435456,
+        "memory_peak_bytes": 43331584,
+        "oom_kills": 0,
+        "samples": 14,
+        "source": "cgroup"
+      },
+      "resources_match": true,
+      "unthrottled": true,
+      "performance_comparable": false,
+      "name": "serial-pressure-r3",
+      "transport": "serial",
+      "repetition": 3,
+      "firmware_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+      "request_sha256": "4fe7d33ac82b7beb17ea11ccb1ebfbbb413edb73ed07417885a457c5bc8a9e8c",
+      "build_id": "thingdaq-acb3141726af7859",
+      "results_sha256": "b1953c8b2bedeeac9ce87cf37d690bc5e22ff5e9ea42a0592817bba222ad7ffb",
+      "summary_sha256": "c0297c651b15a5e49e92683a0bb6357fb44d9b7eddb5820694c2066a426762f0",
+      "serial_restore": [
+        "PASS"
+      ],
+      "cells": [
+        {
+          "case": {
+            "capacity": false,
+            "codecs": "raw",
+            "pressure": true,
+            "source": "synthetic",
+            "streams": "gpio",
+            "width": 16
+          },
+          "result": "FAIL",
+          "errors": [
+            "ValueError: fresh START did not recover GPIO on the next run"
+          ],
+          "worker_throttled_periods_delta": 0,
+          "negotiated_Mbps": 480.0,
+          "recovery": {
+            "read_pause_seconds": 0.6502012610435486,
+            "delivered_items": 2016,
+            "consumed_loss_report_items": 62496,
+            "host_gpio_items_dropped": 74592,
+            "device_gpio_items_dropped": 243936
+          }
+        }
+      ],
+      "host": {
+        "kernel": "7.0.0-29-generic",
+        "machine": "x86_64",
+        "python": "3.13.15",
+        "system": "Linux"
+      }
+    },
+    {
+      "test_id": "22f0571c-ec74-48a5-af41-c80bb118bb8e",
+      "outcome": "PASS",
+      "exit_code": 0,
+      "resources": {
+        "container_seconds": 76.229,
+        "cpu_periods": 722,
+        "cpu_throttled_periods": 0,
+        "cpu_throttled_usec": 0,
+        "cpu_usage_usec": 38885471,
+        "cpus": 3.0,
+        "cpus_requested": 3.0,
+        "last_sample_age_seconds": 0.805,
+        "memory_limit_bytes": 268435456,
+        "memory_peak_bytes": 43986944,
+        "oom_kills": 0,
+        "samples": 76,
+        "source": "cgroup"
+      },
+      "resources_match": true,
+      "unthrottled": true,
+      "performance_comparable": true,
+      "name": "usb-pressure-r3",
+      "transport": "usb",
+      "repetition": 3,
+      "firmware_sha256": "f95df7e13325ff7572ed533237fd2e2f9e10ac68980b17eb99fddedc0a34bae4",
+      "request_sha256": "10bc478fba11602833e5d08cd34b961a50ddc019e3ed86822fc91f6575b2fecb",
+      "build_id": "thingdaq-d95b3ca4a3885a0b",
+      "results_sha256": "2165e60b583ebce75d24b6388c94cf82b85acbad17f6d2303e414a3d946277d9",
+      "summary_sha256": "0c02afccaa26fd3e4f2869676c210643f8f0fa99129e30b9ed0d47c23d736477",
+      "serial_restore": [
+        "PASS"
+      ],
+      "cells": [
+        {
+          "case": {
+            "capacity": false,
+            "codecs": "raw",
+            "pressure": true,
+            "source": "synthetic",
+            "streams": "gpio",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "worker_throttled_periods_delta": 0,
+          "metrics": {
+            "decoded_MB_s": 2.000017046939098,
+            "host_cpu_percent_one_core": 58.353155600649266,
+            "measured_seconds": 60.005728543,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 2.0301599690220096
+          },
+          "stop_latency_seconds": 0.0014420058578252792,
+          "gaps": {},
+          "sequence_errors": 0,
+          "stop_tail_items": {
+            "adc": 0,
+            "gpio": 0
+          },
+          "negotiated_Mbps": 480,
+          "final_status": {
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0
+          },
+          "final_reader": {
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "block_queue_high_water": 3
+          },
+          "final_parser": {
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "recovery": {
+            "read_pause_seconds": 0.6502768620848656,
+            "delivered_items": 2016,
+            "consumed_loss_report_items": 2016,
+            "host_gpio_items_dropped": 4032,
+            "device_gpio_items_dropped": 247968,
+            "restart_pending_frames": 0
+          },
+          "decoded_bytes": 120012480,
+          "wire_bytes": 121821228,
+          "transfer_delta": {
+            "in_bytes": 121822256,
+            "in_completions": 119118,
+            "in_short_completions": 119118,
+            "in_timeouts": 0,
+            "in_length_bins": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              60,
+              29764,
+              89294,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "device_usb": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2,
+            "pool_exhaustions": 0,
+            "pressure_evictions": 0,
+            "short_writes": 0
+          }
+        }
+      ],
+      "host": {
+        "kernel": "7.0.0-29-generic",
+        "machine": "x86_64",
+        "python": "3.13.15",
+        "system": "Linux"
+      }
+    },
+    {
       "test_id": "e44ba667-9464-4d9a-99b2-f699cf9ee0c7",
       "outcome": "PASS",
       "exit_code": 0,
@@ -5350,5 +7680,43 @@
         "system": "Linux"
       }
     }
-  ]
+  ],
+  "supplemental_serial_restart_observation": {
+    "test_id": "1817859a-e73a-4f07-9a0c-6b6eb106871a",
+    "evidence_dir": ".maestro/playbooks/2026-12-02-Teensydaq/Working/native-campaign-20261208/serial-restart-observer",
+    "outcome": "TEST_FAIL",
+    "original_gate_errors": [
+      "ValueError: fresh START did not recover GPIO on the next run"
+    ],
+    "results_sha256": "81c4dc9f07ea1381bf9a0e3e979ec6ccad2330ede8172596951cec608e76985b",
+    "summary_sha256": "08084f20220c99f9748333682fed1542ce803a9a3aef66ba2d0c3f27c7af5fdb",
+    "folder_sha256": "9acb70d7a12711a3d2648e5c1061ca76ea1823918a492ce5516a904de745c696",
+    "firmware_sha256": "c00615d9c5f462673833ae7066fe627d95253831081819d8df967148a12b2408",
+    "request_sha256": "cd04643a5607dec05e336017411445f599980a40913644c8767db3e3ed604be2",
+    "changed_members_vs_serial_pressure_r1": {
+      "firmware/tools/composite_usb_recovery.py": {
+        "original": "a27e9a82c996aeebef7e3df47e93ec34d3c53e1bdee489dba437b15633a33e8d",
+        "observer": "4bee798268b78de0863fc6f383b70d8231ef0f3e50b56beade4902476cc1734e"
+      }
+    },
+    "rollback": "PASS",
+    "throttled_periods": 0,
+    "observations": {
+      "read_pause_seconds": 0.6502751912921667,
+      "restart_first": {
+        "item_dropped_items": 28224,
+        "item_run_id": 2,
+        "item_type": "HostQueueLoss",
+        "start_run_id": 2
+      },
+      "restart_followup": [
+        {
+          "run_id": 2,
+          "type": "GPIOBlock",
+          "verified_gpio_items": 2016
+        }
+      ],
+      "run_id": 1
+    }
+  }
 }
