@@ -27,8 +27,15 @@ def container_limits():
 
 
 def measure(request, case):
+    rate = {}
+    if "rate_profile" in case:
+        rate = {
+            "rate_profile": v3.RateProfile(case["rate_profile"]),
+            "gpio_sample_rate_hz": case["gpio_rate_hz"],
+        }
     settings = replace(
         V3Settings.defaults(),
+        **rate,
         stream_mask=(v3.StreamMask.ADC | v3.StreamMask.GPIO)
         if case["streams"] == "combined"
         else v3.StreamMask.GPIO,
@@ -69,6 +76,10 @@ def measure(request, case):
         "duration": request["duration"],
         "owned_recovery": True,
     }
+    if rate:
+        req["case"]["sweep"] = (
+            True  # Fetch and verify the exact rate page before CONFIGURE.
+        )
     if case.get("pressure"):
         req["case"].update(workload="read-pause", required_mbps=480)
     elif case.get("capacity"):
@@ -105,6 +116,21 @@ def measure(request, case):
         }
         if raw["metrics"]["wire_MB_s"] <= 0 or raw["metrics"]["decoded_MB_s"] <= 0:
             raw["errors"].append("empty or regressing measurement counters")
+        if rate:
+            samples = (
+                end["streams"]["gpio"]["items"] - begin["streams"]["gpio"]["items"]
+            )
+            measured_hz = samples / seconds
+            raw["metrics"]["gpio_samples_per_second"] = measured_hz
+            if abs(measured_hz / case["gpio_rate_hz"] - 1) > 0.01:
+                raw["errors"].append("received GPIO sample rate outside 1% of request")
+            for counter in (
+                "gpio_hardware_errors",
+                "gpio_raw_invariant_errors",
+                "transport_errors",
+            ):
+                if raw.get("final_status", {}).get(counter):
+                    raw["errors"].append(f"{counter} reported during capture")
         if seconds < request["duration"]:
             raw["errors"].append("incomplete measurement window")
     return raw

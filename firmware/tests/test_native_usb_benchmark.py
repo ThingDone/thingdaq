@@ -57,7 +57,8 @@ def test_matrix_uses_real_device_for_both_firmware_sources(worker):
     assert len(settings) == 16
 
 
-def test_metric_window_excludes_warmup(worker, monkeypatch):
+@pytest.mark.parametrize("explicit_rate", [False, True])
+def test_metric_window_excludes_warmup(worker, monkeypatch, explicit_rate):
     def capture(req, raw):
         raw.update(
             begin={
@@ -65,6 +66,7 @@ def test_metric_window_excludes_warmup(worker, monkeypatch):
                 "cpu_ns": 1_000_000_000,
                 "wire_bytes": 1000,
                 "decoded_bytes": 500,
+                "streams": {"gpio": {"items": 500}},
                 "rss_bytes": 100,
             },
             end={
@@ -72,6 +74,7 @@ def test_metric_window_excludes_warmup(worker, monkeypatch):
                 "cpu_ns": 3_000_000_000,
                 "wire_bytes": 20_001_000,
                 "decoded_bytes": 10_000_500,
+                "streams": {"gpio": {"items": 9_000_500}},
                 "rss_bytes": 120,
             },
         )
@@ -86,10 +89,16 @@ def test_metric_window_excludes_warmup(worker, monkeypatch):
         "warmup": 5,
         "duration": 10,
     }
-    raw = worker.measure(
-        request, {"source": "hardware", "width": 8, "streams": "gpio", "codecs": "raw"}
-    )
+    case = {"source": "hardware", "width": 8, "streams": "gpio", "codecs": "raw"}
+    expected = {}
+    if explicit_rate:
+        case.update(rate_profile=4, gpio_rate_hz=1_000_000)
+        expected["gpio_samples_per_second"] = 900_000
+    raw = worker.measure(request, case)
+    assert ("sweep" in raw["request"]["case"]) == explicit_rate
+    assert bool(raw["errors"]) == explicit_rate
     assert raw["metrics"] == {
+        **expected,
         "measured_seconds": 10,
         "wire_MB_s": 2,
         "decoded_MB_s": 1,
@@ -267,6 +276,7 @@ def prepared(tmp_path, monkeypatch):
         build_manifest=path,
         serial_manifest=path,
         transport="serial",
+        gpio_rate_hz=1_000_000,
         capacity=False,
         pressure=False,
         width="both",
@@ -462,3 +472,9 @@ def test_result_retains_rig_resources_and_grades_cleanup(prepared, monkeypatch, 
     summary = json.loads((directory / "summary.json").read_text())
     assert summary["resources"] == resources
     assert summary["performance_comparable"] == (fault is None)
+
+
+def test_rejects_rate_missing_from_build(prepared):
+    prepared.gpio_rate_hz = 8_000_000
+    with pytest.raises(ValueError, match="rate absent"):
+        runner.prepare(prepared)

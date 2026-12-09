@@ -104,6 +104,36 @@ def prepare(args, *, limits=None):
         for m in streams
         for c in codecs
     ]
+    if args.gpio_rate_hz != 1_000_000:
+        if args.pressure or args.capacity:
+            raise ValueError("experimental rates require a paced acquisition")
+        pages = manifest["usb_profile"].get("experimental_rate_pages", {})
+        rate = next(
+            (
+                r
+                for r in pages.get("rate_profiles", [])
+                if r["gpio_sample_rate_hz"] == args.gpio_rate_hz
+            ),
+            None,
+        )
+        if rate is None:
+            raise ValueError("requested GPIO rate absent from build manifest")
+        required = pages.get("configuration_filters", {}).get(
+            str(rate["rate_profile"]), {}
+        )
+        for case in cases:
+            fields = {
+                "stream_mask": 3 if case["streams"] == "combined" else 2,
+                "gpio_width_bits": case["width"],
+                "gpio_policy": int(case["codecs"] == "compressed"),
+                "adc_policy": int(case["codecs"] == "compressed"),
+                "source": int(case["source"] == "synthetic"),
+            }
+            if any(fields.get(key) != value for key, value in required.items()):
+                raise ValueError(f"case outside advertised rate page: {case}")
+            case.update(
+                gpio_rate_hz=args.gpio_rate_hz, rate_profile=rate["rate_profile"]
+            )
     if args.pressure or args.capacity:
         cases = [
             {
@@ -227,6 +257,7 @@ def reseal_schedule(args):
                     "transfer_bytes",
                 )
             },
+            gpio_rate_hz=cases[0].get("gpio_rate_hz", 1_000_000),
             width=selection("width"),
             streams=selection("streams"),
             source=selection("source"),
@@ -404,6 +435,12 @@ def main():
     )
     parser.add_argument(
         "--codecs", choices=("raw", "compressed", "both"), default="raw"
+    )
+    parser.add_argument(
+        "--gpio-rate-hz",
+        type=int,
+        default=1_000_000,
+        help="paced GPIO sample rate, must be advertised by the build",
     )
     parser.add_argument("--in-transfers", type=int, default=4)
     parser.add_argument("--transfer-bytes", type=int, default=16384)
