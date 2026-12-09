@@ -446,6 +446,24 @@ def test_rate_page_and_settings_readback(rate_device, profile, hz, ticks):
         assert start.value.settings == s
 
 
+def test_eight_mhz_page_exposes_two_raw_gpio8_sources(rate_device):
+    query = command(28, bytes([c.RateProfile.ADC_1MHZ_GPIO_8MHZ]))
+    caps = exchange(rate_device, query)[0].value
+    assert caps.rate_profiles[0].gpio_sample_rate_hz == 8_000_000
+    assert caps.rate_profiles[0].gpio_sample_period_ticks == 1
+    assert len(caps.configurations) == 2
+    assert {s.source for s in caps.configurations} == set(c.Source)
+    for settings in caps.configurations:
+        assert settings.stream_mask == c.StreamMask.GPIO
+        assert (
+            settings.gpio_width_bits == 8 and settings.gpio_policy == c.GpioPolicy.RAW
+        )
+        applied, readback = exchange(
+            rate_device, command(17, settings.to_bytes()) + command(29, request_id=2)
+        )
+        assert applied.value.settings == readback.value.settings == settings
+
+
 def test_rate_page_is_opt_in(executable, rate_device):
     assert (
         exchange(executable, command(28, bytes([5])))[0].error_code
@@ -496,7 +514,7 @@ def test_gpio_frame_at_last_aligned_index(mhz, period):
 
 
 def test_unknown_rate_selectors_leave_control_page_intact(rate_device):
-    selectors = set(range(256)) - {0, 4, 5}
+    selectors = set(range(256)) - set(c.RateProfile)
     queries = [command(28, bytes([i]), i + 1) for i in sorted(selectors)]
     first, *responses, last = exchange(
         rate_device,
