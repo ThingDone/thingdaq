@@ -1039,6 +1039,7 @@ def validate_v3_contract(
         "rate_profile": {
             "ADC_1MHZ_GPIO_1MHZ": 4,
             "ADC_1MHZ_GPIO_2MHZ": 5,
+            "ADC_1MHZ_GPIO_8MHZ": 6,
             "ADC_1MHZ_GPIO_4MHZ": 0,
         },
         "gpio_policy": {"RAW": 0, "RLE_AUTO": 1},
@@ -1174,8 +1175,22 @@ def validate_v3_contract(
     cpu = expected_cpus[0]
     historical = {row["value"]: row for row in v2_contract["rate_profiles"]}
     candidates = pages["rate_profiles"]
+    named_rates = {5: 2_000_000, 0: 4_000_000, 6: 8_000_000}
     require(
-        [r["rate_profile"] for r in candidates] == [5, 0], "invalid experimental IDs"
+        pages["configuration_filters"]
+        == {
+            "6": {
+                "stream_mask": 2,
+                "gpio_width_bits": 8,
+                "gpio_policy": 0,
+                "adc_policy": 0,
+            }
+        },
+        "8 MHz requires GPIO8 RAW only",
+    )
+    require(
+        [r["rate_profile"] for r in candidates] == list(named_rates),
+        "invalid experimental IDs",
     )
     for row in candidates:
         adc, gpio = row["adc_pair_rate_hz"], row["gpio_sample_rate_hz"]
@@ -1196,7 +1211,7 @@ def validate_v3_contract(
             "experimental wire timing contradicts clocks",
         )
         require(
-            gpio == (2_000_000 if row["rate_profile"] == 5 else 4_000_000),
+            gpio == named_rates[row["rate_profile"]],
             "experimental ID contradicts named rate",
         )
         if row["rate_profile"] in historical:
@@ -1547,6 +1562,12 @@ def v3_record_tables(contract: Mapping[str, Any]) -> dict[str, list[bytes]]:
         for base in contract["selectable_configurations"]
         if base["cpu_profile"] == pages["cpu_profile"]
         and base["stream_mask"] in pages["stream_masks"]
+        and all(
+            base[key] == value
+            for key, value in pages["configuration_filters"]
+            .get(str(rate["rate_profile"]), {})
+            .items()
+        )
     ]
     return {
         name: [encode_schema_payload(contract, schema, record) for record in records]

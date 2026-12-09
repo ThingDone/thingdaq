@@ -466,3 +466,28 @@ def test_explicit_rate_page_acquisition_and_return_to_control(profile):
         with pytest.raises(DeviceCommandError):
             release.get_capabilities(profile)
         assert release.get_settings().settings == boot.defaults
+
+
+def test_eight_mhz_page_streams_only_raw_gpio8():
+    profile = c.RateProfile.ADC_1MHZ_GPIO_8MHZ
+    with ThingDAQ.simulated(protocol_version=3, experimental_rates=True) as daq:
+        page = daq.get_capabilities(profile)
+        assert len(page.configurations) == 2
+        for settings in page.configurations:
+            assert settings.stream_mask == c.StreamMask.GPIO
+            assert (
+                settings.gpio_width_bits == 8
+                and settings.gpio_policy == c.GpioPolicy.RAW
+            )
+        daq.configure(page.defaults)
+        daq.start()
+        first, second = daq.blocks(2)
+        assert isinstance(first, GPIOBlock)
+        assert first.item_count == second.first_sample_ticks - first.first_sample_ticks
+        assert second.first_sample_ticks == first.end_tick_exclusive
+        assert daq.stop() == c.DeviceState.STOPPED
+    with (
+        ThingDAQ.simulated(protocol_version=3) as release,
+        pytest.raises(DeviceCommandError),
+    ):
+        release.get_capabilities(profile)

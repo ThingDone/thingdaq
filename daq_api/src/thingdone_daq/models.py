@@ -168,6 +168,12 @@ AuxBankMode: TypeAlias = v2_constants.AuxBankMode
 RateProfile: TypeAlias = v2_constants.RateProfile
 
 
+# Rate IDs shared with v2 retain the original enum on the compatibility facade.
+_V3_ONLY_RATES = tuple(
+    rate for rate in v3_constants.RateProfile if rate not in tuple(RateProfile)
+)
+
+
 @dataclass(frozen=True, slots=True)
 class RateProfileTiming:
     """One generated exact-rate schedule shared by host and simulator."""
@@ -198,7 +204,7 @@ class RateProfileTiming:
     def from_profile(cls, profile: RateProfile | int) -> RateProfileTiming:
         if isinstance(profile, bool):
             raise TypeError("rate profile must be a generated RateProfile")
-        if profile is v3_constants.RateProfile.ADC_1MHZ_GPIO_2MHZ:
+        if isinstance(profile, v3_constants.RateProfile) and profile in _V3_ONLY_RATES:
             from .models_v3 import V3Rate
 
             rate = V3Rate.for_profile(profile)
@@ -236,11 +242,7 @@ class RateProfileTiming:
             for value in (adc_pair_rate_hz, gpio_sample_rate_hz)
         ):
             raise ValueError("ADC and GPIO rates must be positive integers")
-        profiles = (
-            (*RateProfile, v3_constants.RateProfile.ADC_1MHZ_GPIO_2MHZ)
-            if include_v3
-            else tuple(RateProfile)
-        )
+        profiles = (*RateProfile, *_V3_ONLY_RATES) if include_v3 else tuple(RateProfile)
         for profile in profiles:
             timing = cls.from_profile(profile)
             if (
@@ -1496,7 +1498,8 @@ class DAQConfiguration:
             aux_bank_mode = AuxBankMode(self.aux_bank_mode)
             rate_profile = (
                 self.rate_profile
-                if self.rate_profile is v3_constants.RateProfile.ADC_1MHZ_GPIO_2MHZ
+                if isinstance(self.rate_profile, v3_constants.RateProfile)
+                and self.rate_profile in _V3_ONLY_RATES
                 else RateProfile(self.rate_profile)
             )
         except (TypeError, ValueError) as exc:
@@ -1630,7 +1633,10 @@ class DAQConfiguration:
     def to_payload(self, *, protocol_version: int | None = None) -> bytes:
         """Encode the v1 or explicitly selected extended configuration body."""
 
-        if self.rate_profile is v3_constants.RateProfile.ADC_1MHZ_GPIO_2MHZ:
+        if (
+            isinstance(self.rate_profile, v3_constants.RateProfile)
+            and self.rate_profile in _V3_ONLY_RATES
+        ):
             raise ValueError("experimental rate requires v3 CONFIGURE")
         selected_version = (
             self.protocol_version if protocol_version is None else protocol_version
@@ -6063,7 +6069,7 @@ def _block_rate_profile(
 ) -> RateProfile | v3_constants.RateProfile:
     if version == v3_constants.PROTOCOL_VERSION:
         rate = v3_constants.RateProfile(profile)
-        if rate is v3_constants.RateProfile.ADC_1MHZ_GPIO_2MHZ:
+        if rate in _V3_ONLY_RATES:
             return rate
     return RateProfile(profile)
 

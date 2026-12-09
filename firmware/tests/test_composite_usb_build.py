@@ -351,7 +351,12 @@ def test_experimental_raw_budgets_and_capacity_gates():
     }
     budgets = base.experimental_capture_budgets(packet, raw, resources)
     rows = budgets["layouts"]
-    assert len(rows) == 8 and budgets["physical_worst_case_execution_cycles"] is None
+    assert len(rows) == 9 and budgets["physical_worst_case_execution_cycles"] is None
+    eight = [r for r in rows if r["gpio_hz"] == 8_000_000]
+    assert [
+        (r["gpio_width_bits"], r["stream_mask"], r["gpio_descriptor_deadline_cycles"])
+        for r in eight
+    ] == [(8, 2, 302400)]
     fast = next(
         r
         for r in rows

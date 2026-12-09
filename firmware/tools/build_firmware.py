@@ -1178,9 +1178,13 @@ def experimental_capture_budgets(packet, gpio_raw, resources):
     layouts = V3_CONTRACT["data_layouts"]
     depth = resources["raw_ring_depth_per_bank"]
     rows = []
-    for rate in V3_CONTRACT["experimental_rate_pages"]["rate_profiles"]:
+    rate_pages = V3_CONTRACT["experimental_rate_pages"]
+    for rate in rate_pages["rate_profiles"]:
+        limits = rate_pages["configuration_filters"].get(str(rate["rate_profile"]), {})
         gpio_hz, adc_hz = rate["gpio_sample_rate_hz"], rate["adc_pair_rate_hz"]
         for mode, width in (("DISABLED", 8), ("INPUT", 16)):
+            if limits.get("gpio_width_bits", width) != width:
+                continue
             banks = gpio_raw["mode_views"][mode]
             gpio_samples = payload // layouts[f"gpio{width}"]["item_bytes"]
             adc_pairs = payload // layouts["adc"]["item_bytes"]
@@ -1195,7 +1199,9 @@ def experimental_capture_budgets(packet, gpio_raw, resources):
                 raise BuildError(
                     "experimental GPIO TCD or two-block lookahead exceeds capacity"
                 )
-            for mask in V3_CONTRACT["experimental_rate_pages"]["stream_masks"]:
+            for mask in rate_pages["stream_masks"]:
+                if limits.get("stream_mask", mask) != mask:
+                    continue
                 combined = bool(mask & 1)
                 # Each channel needs at least one peripheral read and memory write.
                 dma_beats = 2 * len(banks) * gpio_hz + (4 * adc_hz if combined else 0)

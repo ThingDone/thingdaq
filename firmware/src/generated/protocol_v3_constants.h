@@ -1,6 +1,6 @@
 // Generated public protocol-v3 constants. Do not edit by hand.
 // Source: protocol/protocol-v3.json
-// Source SHA-256: 1cf07792f04a720153e21ccb759fe1c8c171be1cbd46e2f3d37ddd4bc3966a50
+// Source SHA-256: 89de5a9d6c04fc509005ab15dcbecbaab8bb053b685638fea8a42518624a7b45
 #pragma once
 
 #include <cstdint>
@@ -16,7 +16,7 @@
 
 namespace thingdaq::protocol_v3 {
 
-inline constexpr char kSourceSha256[] = "1cf07792f04a720153e21ccb759fe1c8c171be1cbd46e2f3d37ddd4bc3966a50";
+inline constexpr char kSourceSha256[] = "89de5a9d6c04fc509005ab15dcbecbaab8bb053b685638fea8a42518624a7b45";
 inline constexpr bool kWireIsLittleEndian = true;
 inline constexpr std::uint32_t kMagic = 3735928559U;
 inline constexpr std::uint32_t kProtocolVersion = 3U;
@@ -342,6 +342,7 @@ enum class RateProfile : std::uint8_t {
   kAdc1mhzGpio1mhz = 4U,
   kAdc1mhzGpio2mhz = 5U,
   kAdc1mhzGpio4mhz = 0U,
+  kAdc1mhzGpio8mhz = 6U,
 };
 
 enum class GpioPolicy : std::uint8_t {
@@ -376,6 +377,7 @@ inline constexpr std::uint8_t kRateProfiles[][20] THINGDAQ_V3_TABLE_DATA("RATE_P
 inline constexpr std::uint8_t kExperimentalRateProfiles[][20] THINGDAQ_V3_TABLE_DATA("EXPERIMENTAL_RATE_PROFILES") = {
   {5U, 0U, 0U, 0U, 64U, 66U, 15U, 0U, 128U, 132U, 30U, 0U, 8U, 0U, 4U, 0U, 4U, 0U, 0U, 0U},
   {0U, 0U, 0U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U, 8U, 0U, 2U, 0U, 4U, 0U, 0U, 0U},
+  {6U, 0U, 0U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U, 8U, 0U, 1U, 0U, 4U, 0U, 0U, 0U},
 };
 
 inline constexpr std::uint8_t kExperimentalConfigurations[][20] THINGDAQ_V3_TABLE_DATA("EXPERIMENTAL_CONFIGURATIONS") = {
@@ -443,6 +445,8 @@ inline constexpr std::uint8_t kExperimentalConfigurations[][20] THINGDAQ_V3_TABL
   {2U, 1U, 1U, 3U, 1U, 0U, 1U, 16U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
   {3U, 0U, 1U, 3U, 1U, 0U, 1U, 16U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
   {3U, 1U, 1U, 3U, 1U, 0U, 1U, 16U, 1U, 1U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 9U, 61U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 6U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 6U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
 };
 
 inline constexpr std::uint8_t kSelectableConfigurations[][20] THINGDAQ_V3_TABLE_DATA("SELECTABLE_CONFIGURATIONS") = {

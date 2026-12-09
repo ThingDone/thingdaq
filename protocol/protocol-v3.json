@@ -340,6 +340,10 @@
       {
         "name": "ADC_1MHZ_GPIO_4MHZ",
         "value": 0
+      },
+      {
+        "name": "ADC_1MHZ_GPIO_8MHZ",
+        "value": 6
       }
     ],
     "gpio_policy": [
@@ -507,7 +511,8 @@
           "allowed": [
             1000000,
             2000000,
-            4000000
+            4000000,
+            8000000
           ],
           "offset": 16
         }
@@ -4317,7 +4322,23 @@
         "adc_pair_period_ticks": 8,
         "gpio_sample_period_ticks": 2,
         "adc1_phase_ticks": 4
+      },
+      {
+        "rate_profile": 6,
+        "adc_pair_rate_hz": 1000000,
+        "gpio_sample_rate_hz": 8000000,
+        "adc_pair_period_ticks": 8,
+        "gpio_sample_period_ticks": 1,
+        "adc1_phase_ticks": 4
       }
-    ]
+    ],
+    "configuration_filters": {
+      "6": {
+        "stream_mask": 2,
+        "gpio_width_bits": 8,
+        "gpio_policy": 0,
+        "adc_policy": 0
+      }
+    }
   }
 }
