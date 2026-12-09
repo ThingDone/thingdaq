@@ -98,6 +98,38 @@ def test_metric_window_excludes_warmup(worker, monkeypatch):
     }
 
 
+def test_failed_window_retains_reader_cause(worker, monkeypatch):
+    from thingdone_daq.reader import DeviceDisconnectedError
+
+    def disconnect(req, raw):
+        raise DeviceDisconnectedError(
+            "device transport disconnected", OSError("link lost")
+        )
+
+    monkeypatch.setattr(worker, "capture_native", disconnect)
+    raw = worker.measure(
+        {
+            "hardware_serial": "20428100",
+            "build_id": "test",
+            "transport": "usb",
+            "in_transfers": 4,
+            "transfer_bytes": 16384,
+            "warmup": 5,
+            "duration": 60,
+        },
+        {
+            "source": "synthetic",
+            "width": 16,
+            "streams": "gpio",
+            "codecs": "raw",
+            "capacity": True,
+        },
+    )
+    assert raw["errors"] == ["DeviceDisconnectedError: device transport disconnected"]
+    assert raw["reader_cause"] == "OSError: link lost"
+    assert "metrics" not in raw
+
+
 def test_resume_rejects_modified_request_before_network(tmp_path, monkeypatch):
     request = {"cases": [{}]}
     runner.save(tmp_path / "request.json", request)

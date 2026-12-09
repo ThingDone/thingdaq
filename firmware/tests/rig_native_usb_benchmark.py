@@ -78,6 +78,10 @@ def measure(request, case):
         capture_native(req, raw)
     except Exception as exc:  # noqa: BLE001 - retain each failed hardware cell
         raw["errors"].append(f"{type(exc).__name__}: {exc}")
+        # The SDK reader retains the backend exception separately from __cause__.
+        cause = getattr(exc, "cause", None)
+        if isinstance(cause, BaseException):
+            raw["reader_cause"] = f"{type(cause).__name__}: {cause}"
         raw["traceback"] = traceback.format_exc()
     raw["container_after"] = container_limits()
     if "begin" in raw and "end" in raw:
