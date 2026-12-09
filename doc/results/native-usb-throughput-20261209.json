@@ -1089,6 +1089,243 @@
           }
         }
       ]
+    },
+    {
+      "name": "frame-tail-physical",
+      "job_id": "efbb13ef-8ea9-49ba-916d-61e1514620ad",
+      "transport": "usb",
+      "outcome": "PASS",
+      "started_utc_ns": 1796844798615025856,
+      "firmware_profile": "frame-tail",
+      "firmware_commit": "f70d282ed4d75d24427137f206232c4c3f6dda48",
+      "firmware_sha256": "0d18ce6fadecc1e5092e4f2efcada79ba320f35aa6ace28e6b74cd53bdfb51f9",
+      "build_id": "thingdaq-cfe463a0f44fa15c",
+      "ram2_free_bytes": 4160,
+      "repetition": 1,
+      "in_transfers": 8,
+      "transfer_bytes": 16384,
+      "cpus_requested": 3.0,
+      "throttled_periods": 0,
+      "summary_sha256": "77be44f1034cfc5bbcb34d8374654f3fe27dad9db1b5c4ef24963e767e249c4c",
+      "results_sha256": "506e3cb24e55b96e46c5e7a0f52b035f9deb0400486f1a9004b1edbc8fc0dac7",
+      "folder_sha256": "3e214b3fa78d0ffff5008252ec306a6832faa0b4fd5138ca117ac9e107007bd3",
+      "request_sha256": "fbfad930814fa83e93d88d311f402369035f73e9ea96501241f9826cbc10e6f8",
+      "rig_version": "1.2.0",
+      "comparable": true,
+      "restored": [
+        "PASS"
+      ],
+      "cells": [
+        {
+          "case": {
+            "codecs": "raw",
+            "source": "hardware",
+            "streams": "combined",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "metrics": {
+            "decoded_MB_s": 6.000087681662567,
+            "host_cpu_percent_one_core": 71.7808319243567,
+            "measured_seconds": 60.005363105,
+            "rss_growth_bytes": 4096,
+            "wire_MB_s": 6.089806662124022
+          },
+          "negotiated_mbps": 480,
+          "stop_latency_s": 0.0013778731226921082,
+          "status_p95_s": 0.002446407452225685,
+          "gaps": {},
+          "sequence_errors": 0,
+          "integrity": {
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0,
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 360037440,
+          "host_read_delta": {
+            "in_completions": 89350,
+            "in_short_completions": 89350,
+            "in_bytes": 365400600,
+            "in_timeouts": 0
+          },
+          "device_peak": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "frame-tail-restart",
+      "job_id": "0e2431e9-4846-42d1-b113-073b0ed6f6f1",
+      "transport": "usb",
+      "outcome": "PASS",
+      "started_utc_ns": 1796844905402195988,
+      "firmware_profile": "frame-tail",
+      "firmware_commit": "f70d282ed4d75d24427137f206232c4c3f6dda48",
+      "firmware_sha256": "0d18ce6fadecc1e5092e4f2efcada79ba320f35aa6ace28e6b74cd53bdfb51f9",
+      "build_id": "thingdaq-cfe463a0f44fa15c",
+      "ram2_free_bytes": 4160,
+      "repetition": 1,
+      "in_transfers": 8,
+      "transfer_bytes": 16384,
+      "cpus_requested": 3.0,
+      "throttled_periods": 0,
+      "summary_sha256": "88e774c7905d1b0514bbb8a6b7cad129fc91c2c801999b492e4a94cec1f851c7",
+      "results_sha256": "081cb729fd73fe5b7a4d7f96e9451623dbf47ddc60b94b8b48fe8766d8580173",
+      "folder_sha256": "a10b0ba0bcbca0456f588b5e0a7b1091f18046ba96366dcdfd42308c90070f9a",
+      "request_sha256": "daa8613adeb1b1eca5fb0f118388b0987037f102f038b6f77b0c883b6c48fe71",
+      "rig_version": "1.2.0",
+      "comparable": true,
+      "restored": [
+        "PASS"
+      ],
+      "cells": [
+        {
+          "case": {
+            "capacity": false,
+            "codecs": "raw",
+            "pressure": true,
+            "source": "synthetic",
+            "streams": "gpio",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "metrics": {
+            "decoded_MB_s": 1.999985594201978,
+            "host_cpu_percent_one_core": 51.95205004147947,
+            "measured_seconds": 60.006672222,
+            "rss_growth_bytes": 0,
+            "wire_MB_s": 2.0301792365572315
+          },
+          "negotiated_mbps": 480,
+          "stop_latency_s": 0.0014986544847488403,
+          "status_p95_s": 0.0035721305757761,
+          "gaps": {},
+          "sequence_errors": 0,
+          "integrity": {
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0,
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 120012480,
+          "host_read_delta": {
+            "in_completions": 29825,
+            "in_short_completions": 29825,
+            "in_bytes": 121824300,
+            "in_timeouts": 0
+          },
+          "device_peak": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2
+          },
+          "recovery": {
+            "run_id": 1,
+            "read_pause_seconds": 0.6502872463315725,
+            "delivered_items": 2016,
+            "consumed_loss_report_items": 8064,
+            "host_gpio_items_dropped": 12096,
+            "device_gpio_items_dropped": 241920,
+            "restarted_run_id": 2,
+            "restart_pending_frames": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "frame-tail-r4",
+      "job_id": "a02b0a39-d57d-4d2d-a2b8-6c76393b62e9",
+      "transport": "usb",
+      "outcome": "PASS",
+      "started_utc_ns": 1796845013063666545,
+      "firmware_profile": "frame-tail",
+      "firmware_commit": "f70d282ed4d75d24427137f206232c4c3f6dda48",
+      "firmware_sha256": "b71ba7b374f6f4cc6b52acc5b8dac88de44aec57c566921f16045d7e5a290491",
+      "build_id": "thingdaq-1d90a15abd7b54f6",
+      "ram2_free_bytes": 4160,
+      "repetition": 4,
+      "in_transfers": 4,
+      "transfer_bytes": 16384,
+      "cpus_requested": 3.0,
+      "throttled_periods": 0,
+      "summary_sha256": "d79e30a39b273e57589b0adab4974365de8c61da11790eca4a474175a72efa20",
+      "results_sha256": "76c39c66d6c1df2511b3ef5ed76d3a5f8e33f7ef8f1cd667f3c46ebc7cb047f5",
+      "folder_sha256": "49922b7a8fdc6543980f77b1dda9bb3c0270bbc53f02c19b9b1f9766ec270d65",
+      "request_sha256": "739644f2addae663f9f43e1dca8bbe6264756c111c39f755822d7e009946dec5",
+      "rig_version": "1.2.0",
+      "comparable": true,
+      "restored": [
+        "PASS"
+      ],
+      "cells": [
+        {
+          "case": {
+            "capacity": true,
+            "codecs": "raw",
+            "pressure": false,
+            "source": "synthetic",
+            "streams": "gpio",
+            "width": 16
+          },
+          "result": "PASS",
+          "errors": [],
+          "metrics": {
+            "decoded_MB_s": 17.642303308586506,
+            "host_cpu_percent_one_core": 106.31326951246653,
+            "measured_seconds": 60.004279344,
+            "rss_growth_bytes": 20480,
+            "wire_MB_s": 17.905269553202817
+          },
+          "negotiated_mbps": 480,
+          "stop_latency_s": 0.05238034762442112,
+          "status_p95_s": 0.0017355196177959442,
+          "gaps": {},
+          "sequence_errors": 0,
+          "integrity": {
+            "adc_frames_dropped": 0,
+            "gpio_frames_dropped": 0,
+            "adc_items_dropped": 0,
+            "gpio_items_dropped": 0,
+            "pending_frames": 0,
+            "transport_errors": 0,
+            "host_block_queue_drops": 0,
+            "host_event_queue_drops": 0,
+            "loss_report_queue_drops": 0,
+            "corruption_events": 0,
+            "checksum_errors": 0
+          },
+          "decoded_bytes": 1058613696,
+          "verified_prbs_frames": 262553,
+          "host_read_delta": {
+            "in_completions": 262607,
+            "in_short_completions": 262607,
+            "in_bytes": 1074368244,
+            "in_timeouts": 0
+          },
+          "device_peak": {
+            "peak_pending_bytes": 2048,
+            "peak_pending_transfers": 2
+          }
+        }
+      ]
     }
   ]
 }

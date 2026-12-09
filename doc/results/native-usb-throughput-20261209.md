@@ -22,16 +22,22 @@ Each run used the same Teensy 4.0 (serial `20428100`), 480 Mb/s link, unpaced xo
 | Original native USB | 8 × 1 KiB | 1/1 | 8.34 | 109.7 | 585 |
 | One 2 KiB slot | 4 × 16 KiB | 1/1 | 13.95 | 109.5 | 2,046 |
 | One 2 KiB slot, frame-tail | 4 × 16 KiB | 1/1 | 17.99 | 106.1 | 4,091 |
-| Two 1 KiB slots, frame-tail | 4 × 16 KiB | 2/3 | 17.76 (17.70–17.83) | 106.4 | 4,091 |
+| Two 1 KiB slots, frame-tail | 4 × 16 KiB | 3/4 | 17.70 (17.64–17.83) | 106.4 | 4,091 |
 | Two 1 KiB slots, frame-tail | 8 × 16 KiB | 3/3 | 18.18 (18.16–18.34) | 105.6 | 4,091 |
 
-One four-read frame-tail run reported an SDK disconnect after warmup and ended before its 60-second measurement. The worker retained the disconnect message and verified restoration of the Serial image. The underlying backend error was unavailable for that job. Subsequent jobs record the SDK's nested reader error if present. The failure remains in the attempt count.
+Across capacity, acquisition and recovery, 17 of 18 jobs passed. All 18 restored the normal Serial firmware and verified its identity. One four-read frame-tail run reported an SDK disconnect after warmup and ended before its 60-second measurement. The worker retained the disconnect message and verified restoration of the Serial image. The underlying backend error was unavailable for that job. Subsequent jobs record the SDK's nested reader error if present. The failure remains in the attempt count.
 
 ## Firmware and host changes
 
 The original vendor endpoint enabled automatic zero-length packets after packet-aligned writes. The frame-tail profile disables them and tells the endpoint which write ends a protocol frame. Intermediate 1 KiB writes can then share a host read. If the final write is an exact multiple of the negotiated packet size, the firmware retains its last byte for a separate short write so an idle reader receives the tail. With four host reads and the same two device buffers, mean completion size grew from 1,023 to 4,091 bytes.
 
 The single-slot profile uses one 2 KiB TX buffer and doubles the vendor write limit to 2 KiB. It also uses one RX slot. The two-slot frame-tail capacity image leaves 4,160 bytes free in RAM2 and the single-slot image leaves 4,672. Increasing host queue depth from four to eight with the original firmware gained 0.23 MB/s in the screening runs. Reducing the eight host reads to 1 KiB decreased throughput to 8.34 MB/s.
+
+## Acquisition and restart
+
+At the requested 1 MHz setting, the normal frame-tail image with eight host reads and stock CDC each delivered 6.00 MB/s from the physical ADC and 16-bit GPIO for 60 seconds with no reported loss. Host CPU was 71.8% of one core for native USB and 51.2% for CDC. The physical inputs had no external stimulus or independent timing reference.
+
+With a one-block host queue and a deliberate 650 ms reader pause, the winning configuration reported losses in the interrupted run, drained it, and restarted with zero pending frames. The subsequent 60-second synthetic GPIO16 RAW capture passed at 2.00 MB/s.
 
 ## Reproduction
 
