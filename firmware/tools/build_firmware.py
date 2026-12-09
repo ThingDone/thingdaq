@@ -197,13 +197,15 @@ class BuildIdentity:
 # Only one dimension changes per diagnostic image. The control fits the
 # frozen EP5 allocation and neither RAM floor is relaxed for these builds.
 BUFFER_CONTROL = {"slots": 2, "copy_bytes": 1024, "short_tail": 0, "tx_budget": 8192}
+BUFFER_SINGLE_2K = BUFFER_CONTROL | {"slots": 1, "copy_bytes": 2048, "max_write": 2048}
 BUFFER_PROFILES = {
     "control": BUFFER_CONTROL,
     "one-slot": BUFFER_CONTROL | {"slots": 1},
     "copy-512": BUFFER_CONTROL | {"copy_bytes": 512},
     "short-tail": BUFFER_CONTROL | {"short_tail": 1},
     "frame-tail": BUFFER_CONTROL | {"frame_tail": 1},
-    "single-2k": BUFFER_CONTROL | {"slots": 1, "copy_bytes": 2048, "max_write": 2048},
+    "single-2k": BUFFER_SINGLE_2K,
+    "single-2k-frame-tail": BUFFER_SINGLE_2K | {"frame_tail": 1},
     "budget-2048": BUFFER_CONTROL | {"tx_budget": 2048},
 }
 
