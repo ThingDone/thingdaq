@@ -340,7 +340,12 @@ ServiceReport FrameTransport::serviceTransmit() {
     saturatingIncrement(counters_.tx_write_calls);
     ++report.io_calls;
     const IoCount written =
+#if defined(THINGDAQ_EP5_FRAME_TAIL)
+        stream_.writeFrameChunk(selection.bytes.data + tx_offset_, requested,
+                                requested == frame_remaining);
+#else
         stream_.write(selection.bytes.data + tx_offset_, requested);
+#endif
     if (written == kWriteWouldBlock) {
       saturatingIncrement(counters_.short_capacity_deferrals);
       stalled = true;

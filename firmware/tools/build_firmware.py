@@ -202,6 +202,8 @@ BUFFER_PROFILES = {
     "one-slot": BUFFER_CONTROL | {"slots": 1},
     "copy-512": BUFFER_CONTROL | {"copy_bytes": 512},
     "short-tail": BUFFER_CONTROL | {"short_tail": 1},
+    "frame-tail": BUFFER_CONTROL | {"frame_tail": 1},
+    "single-2k": BUFFER_CONTROL | {"slots": 1, "copy_bytes": 2048, "max_write": 2048},
     "budget-2048": BUFFER_CONTROL | {"tx_budget": 2048},
 }
 

@@ -36,6 +36,13 @@ class ByteStream {
   // A positive return counts bytes accepted. The adapter must finish reading
   // those source bytes before returning so the caller can reuse its storage.
   virtual IoCount write(const std::uint8_t *source, std::size_t size) = 0;
+#if defined(THINGDAQ_EP5_FRAME_TAIL)
+  // The vendor endpoint uses the final chunk to terminate a pending host read.
+  virtual IoCount writeFrameChunk(const std::uint8_t *source, std::size_t size,
+                                  bool /*end_of_frame*/) {
+    return write(source, size);
+  }
+#endif
 };
 
 // Future data-frame queues can implement this interface without moving their

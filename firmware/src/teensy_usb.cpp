@@ -179,7 +179,7 @@ THINGDAQ_CDC_CODE IoCount TeensyCdcByteStream::write(const std::uint8_t *source,
     return 0;
   }
   if (source == nullptr || size == 0U ||
-      size > board::kUsbTxMaxWriteBytes) {
+      size > board::kUsbCdcMaxWriteBytes) {
     return -1;
   }
   UsbIrqGuard guard;
@@ -238,6 +238,13 @@ FLASHMEM IoCount TeensyVendorByteStream::write(const std::uint8_t *source, std::
   TimedVendorIo visit;
   return static_cast<IoCount>(vendor::write(source, size));
 }
+#if defined(THINGDAQ_EP5_FRAME_TAIL)
+FLASHMEM IoCount TeensyVendorByteStream::writeFrameChunk(
+    const std::uint8_t *source, std::size_t size, bool end_of_frame) {
+  TimedVendorIo visit;
+  return static_cast<IoCount>(vendor::write(source, size, end_of_frame));
+}
+#endif
 #endif
 
 std::uint32_t hardwareSerialNumber() {

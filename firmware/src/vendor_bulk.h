@@ -32,5 +32,5 @@ std::uint32_t unconfirmedTxBytes();
 std::size_t available();
 std::size_t read(std::uint8_t *destination, std::size_t capacity);
 std::size_t capacity();
-std::size_t write(const std::uint8_t *source, std::size_t size);
+std::size_t write(const std::uint8_t *source, std::size_t size, bool end_of_frame = true);
 }  // namespace thingdaq::usb::vendor

@@ -496,7 +496,12 @@ inline constexpr std::size_t kUsbTxBudgetBytesPerLoop =
 // possible. A visit waits for at least one high-speed USB packet of capacity
 // instead of deliberately degrading into byte-at-a-time calls. Unexpected
 // backend prefixes are still retained and resumed exactly.
-inline constexpr std::size_t kUsbTxMaxWriteBytes = 1024U;
+inline constexpr std::size_t kUsbCdcMaxWriteBytes = 1024U;
+#if defined(USB_THINGDAQ_COMPOSITE) && defined(THINGDAQ_EP5_MAX_WRITE)
+inline constexpr std::size_t kUsbTxMaxWriteBytes = THINGDAQ_EP5_MAX_WRITE;
+#else
+inline constexpr std::size_t kUsbTxMaxWriteBytes = kUsbCdcMaxWriteBytes;
+#endif
 inline constexpr std::size_t kUsbTxMinimumWriteBytes = 512U;
 inline constexpr std::size_t kUsbRxCallsPerLoop = 8U;
 inline constexpr std::size_t kUsbTxCallsPerVisit = 8U;

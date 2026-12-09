@@ -20,12 +20,18 @@ constexpr unsigned kSlots = THINGDAQ_EP5_SLOTS;
 constexpr unsigned kTxSize = THINGDAQ_EP5_COPY_BYTES;
 constexpr bool kShortTail = THINGDAQ_EP5_SHORT_TAIL;
 static_assert(kSlots == 1 || kSlots == 2);
-static_assert(kTxSize == 512 || kTxSize == 1024);
+static_assert(kTxSize == 512 || kTxSize == 1024 || (kTxSize == 2048 && kSlots == 1));
 #else
 constexpr unsigned kSlots = 2;
 constexpr unsigned kTxSize = 1024;
 constexpr bool kShortTail = false;
 #endif
+#if defined(THINGDAQ_EP5_FRAME_TAIL)
+constexpr bool kFrameTail = true;
+#else
+constexpr bool kFrameTail = false;
+#endif
+constexpr bool kAutomaticZlp = !kShortTail && !kFrameTail;
 constexpr unsigned kRxSize = 512;
 constexpr unsigned kDtdErrors = 0x68;
 constexpr unsigned kDtdActive = 0x80;
@@ -125,7 +131,7 @@ FLASHMEM bool finishCancel() {
   }
   // Detach both stale software lists before a delayed interrupt can visit them.
   usb_config_rx(kEndpoint, packet_size, 0, nullptr);
-  usb_config_tx(kEndpoint, packet_size, !kShortTail, nullptr);
+  usb_config_tx(kEndpoint, packet_size, kAutomaticZlp, nullptr);
   flushing = false;
   return true;
 }
@@ -138,8 +144,7 @@ FLASHMEM bool startBulk() {
   rx_head = rx_offset = tx_head = unconfirmed = 0;
   reason = EndReason::kNone;
   usb_config_rx(kEndpoint, packet_size, 0, received);
-  // The control uses automatic ZLPs. The alternative ends every dTD short.
-  usb_config_tx(kEndpoint, packet_size, !kShortTail, transmitted);
+  usb_config_tx(kEndpoint, packet_size, kAutomaticZlp, transmitted);
   active = true;
   for (unsigned i = 0; i < kSlots; ++i) postRx(i);
   return true;
@@ -171,13 +176,16 @@ FLASHMEM std::size_t capacity() {
   return 0;
 }
 
-FLASHMEM std::size_t write(const std::uint8_t *source, std::size_t size) {
+FLASHMEM std::size_t write(const std::uint8_t *source, std::size_t size, bool end_of_frame) {
   if (!source || !size) return 0;
   auto count = static_cast<unsigned>(std::min(size, capacity()));
   if (!count) return 0;
   // The transport retains the unaccepted byte and retries it in order.
   // Even an isolated exact-packet response wakes a large host read.
-  if (kShortTail && count % packet_size == 0) --count;
+  // Full intermediate chunks can share a host read. An exact-multiple frame
+  // tail is split so its final byte also reaches a waiting reader at idle.
+  if ((kShortTail || (kFrameTail && end_of_frame && count == size)) &&
+      count % packet_size == 0) --count;
   const unsigned slot = tx_head;
   std::memcpy(tx_data[slot], source, count);
   arm_dcache_flush_delete(tx_data[slot], count);

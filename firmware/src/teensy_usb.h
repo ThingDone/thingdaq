@@ -54,6 +54,10 @@ class TeensyVendorByteStream final : public ByteStream {
   IoCount read(std::uint8_t *destination, std::size_t capacity) override;
   IoCount availableForWrite() override;
   IoCount write(const std::uint8_t *source, std::size_t size) override;
+#if defined(THINGDAQ_EP5_FRAME_TAIL)
+  IoCount writeFrameChunk(const std::uint8_t *source, std::size_t size,
+                          bool end_of_frame) override;
+#endif
 };
 
 using TeensyAcquisitionByteStream = TeensyVendorByteStream;

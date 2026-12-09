@@ -1,4 +1,5 @@
 #if defined(USB_THINGDAQ_COMPOSITE)
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstring>
@@ -33,7 +34,9 @@ void usb_config_rx(unsigned ep, unsigned size, int zlp, UsbCallback cb) {
   mps = size;
 }
 void usb_config_tx(unsigned ep, unsigned size, int zlp, UsbCallback cb) {
-#if defined(THINGDAQ_EP5_SHORT_TAIL)
+#if defined(THINGDAQ_EP5_FRAME_TAIL)
+  assert(!zlp);
+#elif defined(THINGDAQ_EP5_SHORT_TAIL)
   assert(zlp == !THINGDAQ_EP5_SHORT_TAIL);
 #else
   assert(zlp);
@@ -85,7 +88,17 @@ void testVendorTuning() {
     while (retired < source.size()) {
       while (sent < source.size() && capacity()) {
         assert(capacity() == THINGDAQ_EP5_COPY_BYTES);
-        const auto count = write(source.data() + sent, source.size() - sent);
+        const auto remaining = source.size() - sent;
+        const auto requested = std::min<std::size_t>(remaining, THINGDAQ_EP5_COPY_BYTES);
+#if defined(THINGDAQ_EP5_FRAME_TAIL)
+        TeensyVendorByteStream stream;
+        const auto count = static_cast<std::size_t>(
+            stream.writeFrameChunk(source.data() + sent, requested, requested == remaining));
+        const bool split = requested == remaining && requested % mps == 0;
+        assert(count == requested - static_cast<unsigned>(split));
+#else
+        const auto count = write(source.data() + sent, requested);
+#endif
         assert(count > 0 && count <= THINGDAQ_EP5_COPY_BYTES);
         if (THINGDAQ_EP5_SHORT_TAIL) assert(count % mps);
         assert(tx[head]->status >> 16 == count);
