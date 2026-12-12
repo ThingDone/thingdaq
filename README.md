@@ -6,7 +6,7 @@ pages enabled, it can capture **8 MS/s on D6–D13** as a single RAW byte per
 sample with the ADCs off. For combined RAW capture, both ADCs run at 1 MS/s
 each. See the [firmware and native SDK instructions](doc/guides/composite-usb-native-guide.md),
 [browser monitor](doc/guides/composite-usb-browser-guide.md) and
-[8 MS/s bench results](doc/results/gpio8-8msps-20261209.md).
+[RAW GPIO8 and ADC bench results](doc/results/raw-usb-20261212.md).
 
 The [supported 1.2.0 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.2.0)
 uses [public protocol v3](doc/protocol/protocol-v3.md) with

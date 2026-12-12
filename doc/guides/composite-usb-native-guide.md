@@ -30,7 +30,7 @@ thingdone-daq capture --transport usb --hardware-serial 123456 --usb-in-transfer
   --streams both --adc-policy raw --gpio-policy raw --strict-loss --duration 10
 ```
 
-The 8 MS/s page requires RAW GPIO8, auxiliary DISABLED and ADC off. Firmware must advertise the requested page and exact configuration. See the [native USB measurements](../results/native-usb-throughput-20261209.md) and [GPIO8 measurements](../results/gpio8-8msps-20261209.md) for the tested builds and host settings.
+The 8 MS/s page requires RAW GPIO8, auxiliary DISABLED and ADC off. Firmware must advertise the requested page and exact configuration. The [1.3.0 development measurements](../results/raw-usb-20261212.md) cover both configurations above with 60-second windows. Earlier tests cover [native USB throughput](../results/native-usb-throughput-20261209.md) and [longer GPIO8 captures](../results/gpio8-8msps-20261209.md).
 
 ## Offline
 
