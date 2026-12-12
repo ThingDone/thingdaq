@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,35 +22,56 @@ PORTABLE_SOURCES = (
 
 class FirmwareUsbTransportTests(unittest.TestCase):
     def test_target_adapter_defers_usb_autoflush_without_masking_dma(self) -> None:
-        with tempfile.TemporaryDirectory(dir=FIRMWARE_DIRECTORY / "build") as directory:
+        from firmware.tools.build_firmware import BUFFER_PROFILES
+
+        config = json.loads(
+            (REPOSITORY_ROOT / "experiments/composite-usb.json").read_text()
+        )
+        lease_ms = config["vendor_session"]["lease_ms"]
+        with tempfile.TemporaryDirectory(prefix="thingdaq-target-usb-") as directory:
             executable = Path(directory) / "teensy-usb-test"
-            subprocess.run(
-                [
-                    "g++",
-                    "-std=c++17",
-                    "-Wall",
-                    "-Wextra",
-                    "-Werror",
-                    "-Wconversion",
-                    "-Wsign-conversion",
-                    "-pedantic",
-                    "-O2",
-                    "-DARDUINO_TEENSY40",
-                    "-D__IMXRT1062__",
-                    "-DTHINGDAQ_HOST_REGISTER_TEST",
-                    f"-I{FIRMWARE_DIRECTORY / 'tests/fakes/usb'}",
-                    f"-I{FIRMWARE_DIRECTORY / 'tests/fakes/teensy40'}",
-                    f"-I{FIRMWARE_SOURCE}",
-                    str(FIRMWARE_DIRECTORY / "tests/teensy_usb_test.cpp"),
-                    str(FIRMWARE_SOURCE / "teensy_usb.cpp"),
-                    "-o",
-                    str(executable),
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
+            profiles = [("USB_SERIAL", {}), ("USB_THINGDAQ_COMPOSITE", {})]
+            profiles.extend(
+                ("USB_THINGDAQ_COMPOSITE", cfg) for cfg in BUFFER_PROFILES.values()
             )
-            subprocess.run([str(executable)], check=True, timeout=5)
+            for profile, tuning in profiles:
+                with self.subTest(profile=profile, tuning=tuning):
+                    subprocess.run(
+                        [
+                            "g++",
+                            "-std=c++17",
+                            "-Wall",
+                            "-Wextra",
+                            "-Werror",
+                            "-Wconversion",
+                            "-Wsign-conversion",
+                            "-pedantic",
+                            "-O2",
+                            "-DARDUINO_TEENSY40",
+                            "-D__IMXRT1062__",
+                            "-DTHINGDAQ_HOST_REGISTER_TEST",
+                            "-D" + profile,
+                            *(
+                                f"-DTHINGDAQ_EP5_{k.upper()}={v}"
+                                for k, v in tuning.items()
+                            ),
+                            f"-DTHINGDAQ_VENDOR_LEASE_MS={lease_ms}",
+                            f"-I{FIRMWARE_DIRECTORY / 'tests/fakes/usb'}",
+                            f"-I{FIRMWARE_DIRECTORY / 'tests/fakes/teensy40'}",
+                            f"-I{FIRMWARE_SOURCE}",
+                            str(FIRMWARE_DIRECTORY / "tests/teensy_usb_test.cpp"),
+                            str(FIRMWARE_SOURCE / "teensy_usb.cpp"),
+                            str(FIRMWARE_SOURCE / "vendor_bulk.cpp"),
+                            str(FIRMWARE_SOURCE / "vendor_session.cpp"),
+                            str(FIRMWARE_DIRECTORY / "tests/vendor_bulk_fake.cpp"),
+                            "-o",
+                            str(executable),
+                        ],
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                    )
+                    subprocess.run([str(executable)], check=True, timeout=5)
 
     def test_transport_is_bounded_and_preserves_frame_ownership(self) -> None:
         compiler = shutil.which("g++")
@@ -146,4 +169,5 @@ class FirmwareUsbTransportTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(REPOSITORY_ROOT))
     unittest.main()

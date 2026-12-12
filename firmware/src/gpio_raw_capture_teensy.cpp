@@ -20,6 +20,7 @@
 #include "gpio_dual_bank_capture.h"
 #include "gpio_raw_storage_teensy.h"
 #include "variable_rate_scheduler.h"
+#include "stream_layout.h"
 
 #define THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(section_name) \
   __attribute__((section(section_name), noinline, noipa, used))
@@ -153,12 +154,10 @@ void configureDescriptor(IMXRT_DMA_TCD_t &descriptor,
       destination == kOverflowDestination
           ? 0
           : static_cast<std::int16_t>(sizeof(std::uint32_t));
-  descriptor.CITER_ELINKNO = static_cast<std::uint16_t>(
-      protocol_v1::kGpioSamplesPerFrame);
-  descriptor.DLASTSGA = descriptorAddress(kOverflowDestination);
+  descriptor.CITER_ELINKNO = g_ring.samplesPerBlock();
+  descriptor.DLASTSGA = 0;
   descriptor.CSR = kTcdControl;
-  descriptor.BITER_ELINKNO = static_cast<std::uint16_t>(
-      protocol_v1::kGpioSamplesPerFrame);
+  descriptor.BITER_ELINKNO = g_ring.samplesPerBlock();
 }
 
 void copyDescriptorToHardware(const IMXRT_DMA_TCD_t &source,
@@ -178,11 +177,17 @@ void copyDescriptorToHardware(const IMXRT_DMA_TCD_t &source,
 }
 
 void configureDescriptors(const PrimeResult &prime) {
+  std::int32_t fallback = descriptorAddress(kOverflowDestination);
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  if (g_ring.samplesPerBlock() == stream_layout::kV3Gpio8Samples)
+    fallback = prepareDeadlineStopDescriptor();
+#endif
   for (std::uint8_t destination = 0U;
        destination <= kOverflowDestination; ++destination) {
     configureDescriptor(
         g_gpio_raw_dma_descriptors.descriptors[destination],
         destination);
+    g_gpio_raw_dma_descriptors.descriptors[destination].DLASTSGA = fallback;
   }
   copyDescriptorToHardware(
       g_gpio_raw_dma_descriptors
@@ -200,11 +205,8 @@ bool hardwareDestinationMatches(std::uint8_t destination) {
   const std::uintptr_t current =
       reinterpret_cast<std::uintptr_t>(gpio_dma_route::edmaTcd().DADDR);
   const std::uintptr_t first = reinterpret_cast<std::uintptr_t>(begin);
-  const std::uintptr_t end =
-      first + (destination == kOverflowDestination
-                   ? board::kGpioRawDmaOverflowSinkBytes
-                   : board::kGpioRawDmaBufferBytes);
-  return current >= first && current <= end;
+  return containsDmaDestination(first, current, g_ring.samplesPerBlock(),
+                                destination == kOverflowDestination);
 }
 
 void disableHardware() {
@@ -235,9 +237,12 @@ void dmaMajorLoopIsr() {
     return;
   }
 
+  if (!hardwareDestinationMatches(g_ring.queuedDestination())) {
+    faultFromIsr();
+    return;
+  }
   const MajorLoopResult completed = g_ring.onMajorLoopComplete();
-  if (!completed.ok() ||
-      !hardwareDestinationMatches(completed.active_destination)) {
+  if (!completed.ok()) {
     faultFromIsr();
     return;
   }
@@ -255,7 +260,7 @@ std::uint32_t activeSamples() {
   const IMXRT_DMA_TCD_t &tcd = gpio_dma_route::edmaTcd();
   const std::uint16_t biter = tcd.BITER_ELINKNO;
   const std::uint16_t citer = tcd.CITER_ELINKNO;
-  if (biter != protocol_v1::kGpioSamplesPerFrame || citer > biter) {
+  if (biter != g_ring.samplesPerBlock() || citer > biter) {
     g_ring.recordHardwareError();
     return 0U;
   }
@@ -272,10 +277,18 @@ bool waitForCompleteStopBoundary() {
   tcd.CSR = static_cast<std::uint16_t>(tcd.CSR | DMA_TCD_CSR_DREQ);
   gpio_dma_route::barrier();
 
+  std::uint32_t timeout = kStopBoundaryTimeoutCycles;
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  if (g_ring.samplesPerBlock() == stream_layout::kV3Gpio8Samples) {
+    // One major loop to reach DREQ, plus one for a boundary racing the write.
+    timeout = 2U * g_ring.samplesPerBlock() * (g_pit_load + 1U) *
+              (input_experiment::kCpuHz / variable_rate::kContractClocks.pit_hz);
+  }
+#endif
   const std::uint32_t started = ARM_DWT_CYCCNT;
   std::uint32_t polls = 0U;
   while ((DMA_ERQ & gpio_dma_route::kEdmaChannelMask) != 0U &&
-         ARM_DWT_CYCCNT - started < kStopBoundaryTimeoutCycles &&
+         ARM_DWT_CYCCNT - started < timeout &&
          polls < protocol_v1::kAdcTriggerDiagnosticPollLimit) {
     ++polls;
   }
@@ -312,8 +325,8 @@ bool preparedHardwareValid() {
              gpio_dma_route::kDmamuxConfiguration &&
          tcd.SADDR == &GPIO2_PSR && tcd.ATTR == kTcdAttributes &&
          tcd.NBYTES_MLNO == sizeof(std::uint32_t) &&
-         tcd.CITER_ELINKNO == protocol_v1::kGpioSamplesPerFrame &&
-         tcd.BITER_ELINKNO == protocol_v1::kGpioSamplesPerFrame &&
+         tcd.CITER_ELINKNO == g_ring.samplesPerBlock() &&
+         tcd.BITER_ELINKNO == g_ring.samplesPerBlock() &&
          tcd.CSR == kTcdControl &&
          hardwareDestinationMatches(g_ring.snapshot().active_destination) &&
          (GPIO2_GDIR & board::kGpio2PsrCaptureMask) == 0U &&
@@ -344,7 +357,14 @@ StartStatus prepareHardware(protocol_v2::RateProfile profile) {
     return StartStatus::kResourceBusy;
   }
 
-  const PrimeResult prime = g_ring.prime();
+  // One high-rate completion is one v3 GPIO8 frame. This avoids an extra
+  // pack/copy visit and leaves only the active DMA block partial at STOP.
+  std::uint16_t samples = protocol_v1::kGpioSamplesPerFrame;
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  if (derived.schedule.gpio_sample_rate_hz > protocol_v3::kGpioSampleRateHz)
+    samples = stream_layout::kV3Gpio8Samples;
+#endif
+  const PrimeResult prime = g_ring.prime(samples);
   if (!prime.ok()) {
     forceSafeInputs();
     g_dma_vector.release();
@@ -448,8 +468,8 @@ StopReport stopHardwareImpl(bool preserve_complete_boundary) {
   if (before.running &&
       (DMA_INT & gpio_dma_route::kEdmaChannelMask) != 0U) {
     DMA_CINT = board::kGpioEdmaChannel;
-    const MajorLoopResult pending = g_ring.onMajorLoopComplete();
-    if (!pending.ok()) {
+    if (!hardwareDestinationMatches(g_ring.queuedDestination()) ||
+        !g_ring.onMajorLoopComplete().ok()) {
       g_ring.recordHardwareError();
     }
   }
@@ -534,6 +554,26 @@ HardwareSnapshot hardwareSnapshot() {
 }
 
 }  // namespace
+
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+alignas(board::kCacheLineBytes) static IMXRT_DMA_TCD_t deadline_stop_descriptor
+    __attribute__((section(".dmabuffers"), used));
+static_assert(sizeof(deadline_stop_descriptor) == board::kCacheLineBytes);
+
+THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.deadline_stop")
+std::int32_t prepareDeadlineStopDescriptor() {
+  auto &tcd = deadline_stop_descriptor;
+  configureDescriptor(tcd, kOverflowDestination);
+  // DADDR distinguishes a missed descriptor interrupt from an explicitly
+  // scheduled pressure sink, even when consecutive blocks go to that sink.
+  tcd.DADDR = &g_gpio_raw_dma_overflow_sink.words[1];
+  tcd.BITER_ELINKNO = 1U;
+  tcd.CITER_ELINKNO = 1U;
+  tcd.CSR = DMA_TCD_CSR_DREQ | DMA_TCD_CSR_INTMAJOR;
+  arm_dcache_flush_delete(&tcd, sizeof(tcd));
+  return static_cast<std::int32_t>(address32(&tcd));
+}
+#endif
 
 THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(
     ".flashmem.gpio_raw.storage_available")

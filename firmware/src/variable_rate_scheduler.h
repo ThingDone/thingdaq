@@ -114,8 +114,8 @@ struct DeriveResult {
   constexpr bool ok() const { return status == Status::kOk; }
 };
 
-// Legacy derivation remains closed over the generated v2 table and build
-// clocks. It never rounds a requested rate or chooses a nearest divider.
+// Internal hardware timing uses generated profiles and build clocks. The
+// composite experiment also resolves its additional v3-only profile key.
 DeriveResult derive(protocol_v2::RateProfile profile,
                     ClockDomains clocks = kContractClocks);
 DeriveResult deriveForRates(std::uint32_t adc_pair_rate_hz,

@@ -1,0 +1,163 @@
+diff --git a/cores/teensy4/usb.c b/cores/teensy4/usb.c
+--- a/cores/teensy4/usb.c
++++ b/cores/teensy4/usb.c
+@@ -124,7 +124,11 @@
+ static uint8_t sof_usage = 0;
+ static uint8_t usb_reboot_timer = 0;
+ 
++#ifdef USB_THINGDAQ_COMPOSITE
++extern uint8_t usb_descriptor_buffer[THINGDAQ_EP0_BUFFER_SIZE];
++#else
+ extern uint8_t usb_descriptor_buffer[]; // defined in usb_desc.c
++#endif
+ extern const uint8_t usb_config_descriptor_480[];
+ extern const uint8_t usb_config_descriptor_12[];
+ 
+@@ -567,8 +571,17 @@
+ 		__attribute__((fallthrough));
+ #endif
+ 	  case 0x0680: // GET_DESCRIPTOR
++#ifdef USB_THINGDAQ_COMPOSITE
++	  case (THINGDAQ_MS_OS_REQUEST << 8) | 0xC0:
++	  case (THINGDAQ_WEBUSB_REQUEST << 8) | 0xC0:
++#else
+ 	  case 0x0681:
++#endif
+ 		for (list = usb_descriptor_list; list->addr != NULL; list++) {
++#ifdef USB_THINGDAQ_COMPOSITE
++			uint8_t vendor_request = setup.bmRequestType == 0xC0 ? setup.bRequest : 0;
++			if (list->vendor_request != vendor_request) continue;
++#endif
+ 			if (setup.wValue == list->wValue && setup.wIndex == list->wIndex) {
+ 				uint32_t datalen;
+ 				if ((setup.wValue >> 8) == 3) {
+@@ -578,6 +591,14 @@
+ 				} else {
+ 					datalen = list->length;
+ 				}
++#ifdef USB_THINGDAQ_COMPOSITE
++				if (!datalen || datalen > sizeof(usb_descriptor_buffer)) break;
++				if (setup.wLength == 0) {
++					// No data stage: queue only the IN status packet.
++					endpoint0_receive(NULL, 0, 0);
++					return;
++				}
++#endif
+ 				if (datalen > setup.wLength) datalen = setup.wLength;
+ 
+ 				// copy the descriptor, from PROGMEM to DMAMEM
+@@ -591,10 +612,21 @@
+ 					const uint8_t *src = usb_config_descriptor_480;
+ 					if (usb_high_speed) src = usb_config_descriptor_12;
+ 					memcpy(usb_descriptor_buffer, src, datalen);
++#ifdef USB_THINGDAQ_COMPOSITE
++					if (datalen >= 2) usb_descriptor_buffer[1] = 7;
++#else
+ 					usb_descriptor_buffer[1] = 7;
++#endif
+ 				} else {
+ 					memcpy(usb_descriptor_buffer, list->addr, datalen);
+ 				}
++#ifdef USB_THINGDAQ_COMPOSITE
++				// ZLT (bit 29) suppresses the automatic terminating ZLP when
++				// the host requested exactly this many bytes. A new SETUP
++				// has already flushed both EP0 directions before dispatch.
++				endpoint_queue_head[1].config = (EP0_SIZE << 16)
++					| (datalen == setup.wLength ? (1u << 29) : 0);
++#endif
+ 				// prep transmit
+ 				arm_dcache_flush_delete(usb_descriptor_buffer, datalen);
+ 				endpoint0_transmit(usb_descriptor_buffer, datalen, 0);
+@@ -604,6 +636,9 @@
+ 		break;
+ #if defined(CDC_STATUS_INTERFACE)
+ 	  case 0x2221: // CDC_SET_CONTROL_LINE_STATE
++#ifdef USB_THINGDAQ_COMPOSITE
++		if (setup.wIndex != CDC_STATUS_INTERFACE || setup.wLength != 0) break;
++#endif
+ 		#ifdef CDC_STATUS_INTERFACE
+ 		if (setup.wIndex == CDC_STATUS_INTERFACE) {
+ 			usb_cdc_line_rtsdtr_millis = systick_millis_count;
+@@ -625,9 +660,15 @@
+ 		__attribute__((fallthrough));
+ 		// fall through to next case, to always send ZLP ACK
+ 	  case 0x2321: // CDC_SEND_BREAK
++#ifdef USB_THINGDAQ_COMPOSITE
++		if (setup.wIndex != CDC_STATUS_INTERFACE || setup.wLength != 0) break;
++#endif
+ 		endpoint0_receive(NULL, 0, 0);
+ 		return;
+ 	  case 0x2021: // CDC_SET_LINE_CODING
++#ifdef USB_THINGDAQ_COMPOSITE
++		if (setup.wIndex != CDC_STATUS_INTERFACE || setup.wValue != 0) break;
++#endif
+ 		if (setup.wLength != 7) break;
+ 		endpoint0_setupdata.bothwords = setupdata;
+ 		endpoint0_receive(endpoint0_buffer, 7, 1);
+@@ -742,7 +783,9 @@
+ 		break;
+ #endif
+ 	}
++#ifndef USB_THINGDAQ_COMPOSITE
+ 	printf("endpoint 0 stall\n");
++#endif
+ 	USB1_ENDPTCTRL0 = 0x000010001; // stall
+ }
+ 
+diff --git a/cores/teensy4/usb_desc.c b/cores/teensy4/usb_desc.c
+--- a/cores/teensy4/usb_desc.c
++++ b/cores/teensy4/usb_desc.c
+@@ -2728,8 +2728,17 @@
+ };
+ 
+ 
++#ifdef USB_THINGDAQ_COMPOSITE
++#define DESCRIPTOR_BUFFER_SIZE THINGDAQ_EP0_BUFFER_SIZE
++_Static_assert(CONFIG_DESC_SIZE <= DESCRIPTOR_BUFFER_SIZE, "configuration exceeds EP0 buffer");
++_Static_assert(sizeof(thingdaq_ms_os_20) <= DESCRIPTOR_BUFFER_SIZE, "MS OS set exceeds EP0 buffer");
++_Static_assert(sizeof(thingdaq_bos) <= DESCRIPTOR_BUFFER_SIZE, "BOS exceeds EP0 buffer");
++_Static_assert(sizeof(thingdaq_url) <= DESCRIPTOR_BUFFER_SIZE, "URL exceeds EP0 buffer");
++#else
++#define DESCRIPTOR_BUFFER_SIZE CONFIG_DESC_SIZE
++#endif
+ __attribute__ ((section(".dmabuffers"), aligned(32)))
+-uint8_t usb_descriptor_buffer[CONFIG_DESC_SIZE];
++uint8_t usb_descriptor_buffer[DESCRIPTOR_BUFFER_SIZE];
+ 
+ 
+ 
+@@ -2813,6 +2822,11 @@
+ 
+ const usb_descriptor_list_t usb_descriptor_list[] = {
+ 	//wValue, wIndex, address,          length
++#ifdef USB_THINGDAQ_COMPOSITE
++	{0x0F00, 0, (const uint8_t *)&thingdaq_bos, sizeof(thingdaq_bos), 0},
++	{0, 7, (const uint8_t *)&thingdaq_ms_os_20, sizeof(thingdaq_ms_os_20), THINGDAQ_MS_OS_REQUEST},
++	{THINGDAQ_LANDING_PAGE, 2, (const uint8_t *)&thingdaq_url, sizeof(thingdaq_url), THINGDAQ_WEBUSB_REQUEST},
++#endif
+ 	{0x0100, 0x0000, device_descriptor, sizeof(device_descriptor)},
+ 	{0x0600, 0x0000, qualifier_descriptor, sizeof(qualifier_descriptor)},
+ 	{0x0200, 0x0000, usb_config_descriptor_480, CONFIG_DESC_SIZE},
+diff --git a/cores/teensy4/usb_desc.h b/cores/teensy4/usb_desc.h
+--- a/cores/teensy4/usb_desc.h
++++ b/cores/teensy4/usb_desc.h
+@@ -119,6 +119,9 @@
+     #define THINGDAQ_BULK_ENDPOINT 5
+     #define NUM_ENDPOINTS          THINGDAQ_BULK_ENDPOINT
+     #define ENDPOINT5_CONFIG       (ENDPOINT_RECEIVE_BULK | ENDPOINT_TRANSMIT_BULK)
++    // A USB string's one-byte length can require up to 255 bytes.
++    // Reserve whole cache lines for descriptor DMA and cache maintenance.
++    #define THINGDAQ_EP0_BUFFER_SIZE 256
+     #define THINGDAQ_WEBUSB_REQUEST 0x21
+     #define THINGDAQ_MS_OS_REQUEST  0x22
+     #define THINGDAQ_LANDING_PAGE   1
+@@ -972,6 +975,9 @@
+ 	uint16_t	wIndex;
+ 	const uint8_t	*addr;
+ 	uint16_t	length;
++#ifdef USB_THINGDAQ_COMPOSITE
++	uint8_t		vendor_request; // zero for standard GET_DESCRIPTOR entries
++#endif
+ } usb_descriptor_list_t;
+ 
+ extern const usb_descriptor_list_t usb_descriptor_list[];

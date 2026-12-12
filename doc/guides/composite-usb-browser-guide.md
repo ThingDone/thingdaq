@@ -1,0 +1,57 @@
+---
+type: reference
+title: Browser composite USB acquisition
+created: 2026-12-02
+tags: [webusb, protocol-v3, simulation, evidence]
+related:
+  - '[[composite-usb-browser]]'
+  - '[[composite-usb-native-guide]]'
+  - '[[composite-usb-experiment]]'
+---
+
+# Browser composite USB acquisition
+
+From the experiment checkout, run the following with Python 3.10+ and Node.js 20+ available.
+
+```bash
+cd webusb
+npm test
+npm start
+```
+
+For the mocked browser tests, run `npm ci`, `npx playwright install chromium`, and `npm run test:e2e` in `webusb/`. The suite starts a loopback server on port 8173 and opens an isolated headless browser with a fake USB API. Set `WEBUSB_BROWSER_CHANNEL=chrome` to use an installed Google Chrome.
+
+Headless Chrome passed the simulated capture, STOP and reconnect tests. Physical WebUSB remains unverified because the validation host had no matching Teensy attached. See the [browser validation report](../results/composite-usb-browser.md) for the waveform screenshot location, capture fingerprints and measured queue bounds.
+
+Open http://localhost:8000/ to start a fixture capture. **Read status** queries the firmware counters. **Stop** drains the stream and releases Interface 2. **Export last run (JSON)** saves the latest stopped or interrupted run. To capture again, select **Connect**, choose the configuration, then **Start**. Clear **Live display** before starting for a run with no plot polling. The final counters still include every decoded item.
+
+## Fixture runs
+
+The loopback server supplies the Python-generated frames from `protocol/fixtures-v3/`. The simulated device advertises one combined GPIO8 / ADC configuration with GPIO RAW frames and packed 12-bit ADC pairs. Its EP0 and bulk transfers use the same session, read pool, parser and worker as the physical path. Device ticks advance according to the fixture settings. The host paces delivery for inspection.
+
+Use the Fixture selector while disconnected, or append a test flag such as `?simulate=malformed` to the local URL. The flag locks the page to the named simulation for that visit.
+
+| Fixture | Observable result |
+| --- | --- |
+| `healthy` | Repeating GPIO and ADC frames with contiguous sequence and sample indices |
+| `experimental-rates` | Select a 2, 4 or 8 MS/s GPIO page before connecting. At 8 MS/s the two choices are hardware and synthetic RAW GPIO8 with ADC off. |
+| `full-speed` | 64-byte bulk endpoint descriptors. The other personas use 512-byte descriptors |
+| `malformed` | One damaged GPIO checksum, a sequence event and four missing GPIO samples |
+| `slow-consumer` | Three batches produced per service opportunity. The two-frame device buffer drops excess batches and final STATUS accounts for the lost items |
+| `lease-loss` | The device withdraws the lease on the next capture keepalive |
+| `disconnect` | The device unplugs during capture with transfers outstanding |
+
+## Physical capture
+
+Select **WebUSB device** on localhost in a WebUSB-capable browser. Choose a previously permitted device or use **Connect** to open the chooser for experimental VID/PID `16c0:04f2`. The device must run the composite firmware and Interface 2 must be available. The session leaves CDC available. Select a setting advertised by the device and keep the page active during capture. After suspension, lease expiry or unplug, reconnect to obtain a new generation.
+
+## Reading the evidence
+
+The export uses the probe's version-1 `composite-usb-acquisition` envelope with a single browser case. It records the browser/platform, backend, firmware identity, Git revision, baseline, run settings, and transfer and display options. The source SHA-256 fingerprints the served client, server code and frozen fixture binaries. The configuration SHA-256 covers the exact bytes of `experiments/composite-usb.json`. Each case carries its applied v3 settings in hex. Exact 64-bit values use decimal strings. Unavailable values use JSON `null`, including negotiated USB speed and firmware counters with a clear diagnostic-validity bit.
+
+- Requested rates are the configured GPIO snapshots/s and ADC pairs/s. Measured logical items/s counts both streams. Decoded bytes/s counts each GPIO word at its configured width and four bytes per ADC pair. Bulk IN bytes/s includes frame headers, checksums, malformed bytes and control replies received from CONFIGURE through the final STATUS. The denominator is host elapsed time across that interval.
+- Queue peaks cover outstanding IN requests and completed buffers awaiting consumption in the worker. The read pool bounds both. The plot retains the latest 128 GPIO samples and refreshes at 10 Hz. Replacing older plot points leaves the acquisition loss count unchanged.
+- STATUS latency measures the latest completed status query. STOP latency includes tail drain and final STATUS. A cleanly drained run reconciles missing items with final device production. An interruption preserves the last observed counters and leaves final loss unknown. A passing capture requires confirmed closure and zero observed loss, parser errors and sequence events.
+- The attached backend sets `evidence_kind` to `simulation` or `physical` when the run starts. Fixture throughput measures the local host and replay cadence. Physical link throughput requires a physical capture.
+
+The native client and experiment matrix are documented in [[composite-usb-native-guide]] and [[composite-usb-experiment]].

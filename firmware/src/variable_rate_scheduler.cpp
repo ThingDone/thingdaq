@@ -53,7 +53,8 @@ DeriveResult deriveKnown(const protocol_v2::RateProfileTiming &timing,
     result.status = Status::kArithmeticOverflow;
     return result;
   }
-  if (four_adc != timing.gpio_sample_rate_hz) {
+  if (legacy ? four_adc != timing.gpio_sample_rate_hz
+             : timing.gpio_sample_rate_hz % timing.adc_pair_rate_hz != 0U) {
     result.status = Status::kInvalidFourToOneRatio;
     return result;
   }
@@ -74,17 +75,18 @@ DeriveResult deriveKnown(const protocol_v2::RateProfileTiming &timing,
       clocks.pit_hz / timing.gpio_sample_rate_hz;
   const std::uint64_t pit1_divider =
       timing.gpio_sample_rate_hz / timing.adc_pair_rate_hz;
+  const std::uint64_t half_pair_hz = 2ULL * timing.adc_pair_rate_hz;
   if ((adc_period & 1U) != 0U ||
-      clocks.ipg_hz % (2U * timing.adc_pair_rate_hz) != 0U ||
-      clocks.dwt_hz % (2U * timing.adc_pair_rate_hz) != 0U) {
+      clocks.ipg_hz % half_pair_hz != 0U ||
+      clocks.dwt_hz % half_pair_hz != 0U) {
     result.status = Status::kNonIntegralDivider;
     return result;
   }
   const std::uint64_t phase_ticks = adc_period / 2U;
   const std::uint64_t phase_ipg =
-      clocks.ipg_hz / (2U * timing.adc_pair_rate_hz);
+      clocks.ipg_hz / half_pair_hz;
   const std::uint64_t expected_dwt =
-      clocks.dwt_hz / (2U * timing.adc_pair_rate_hz);
+      clocks.dwt_hz / half_pair_hz;
   if (pit0_divider == 0U || pit1_divider == 0U ||
       !fitsU16(adc_period) || !fitsU16(gpio_period) ||
       !fitsU16(phase_ticks) || !fitsU16(pit0_divider) ||
@@ -141,6 +143,22 @@ DeriveResult deriveKnown(const protocol_v2::RateProfileTiming &timing,
   return result;
 }
 
+THINGDAQ_VARIABLE_RATE_COLD_CODE(".flashmem.variable_rate.public_rate")
+DeriveResult derivePublicRate(board_profile::Rate rate, ClockDomains clocks) {
+  protocol_v2::RateProfileTiming timing{};
+  timing.profile = static_cast<protocol_v2::RateProfile>(rate.id);
+  timing.adc_pair_rate_hz = rate.adc_pair_hz;
+  timing.gpio_sample_rate_hz = rate.gpio_hz;
+  auto result = deriveKnown(timing, clocks, false);
+  if (result.ok() &&
+      (result.schedule.adc_pair_period_ticks != rate.adc_period_ticks ||
+       result.schedule.gpio_sample_period_ticks != rate.gpio_period_ticks ||
+       result.schedule.adc1_phase_ticks != rate.adc1_phase_ticks)) {
+    result.status = Status::kGeneratedContractMismatch;
+  }
+  return result;
+}
+
 }  // namespace
 
 THINGDAQ_VARIABLE_RATE_COLD_CODE(".flashmem.variable_rate.derive")
@@ -148,6 +166,12 @@ DeriveResult derive(protocol_v2::RateProfile profile,
                     ClockDomains clocks) {
   const protocol_v2::RateProfileTiming *timing = timingFor(profile);
   if (timing == nullptr) {
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+    // Capture adapters share this internal profile key. Wire v2 validation
+    // remains closed over its own table. Never override a historical timing.
+    const auto rate = board_profile::rateFor(static_cast<protocol_v3::RateProfile>(profile));
+    if (rate.valid() && clocks == kContractClocks) return derivePublicRate(rate, clocks);
+#endif
     DeriveResult result{};
     result.status = Status::kUnsupportedProfile;
     return result;
@@ -203,19 +227,7 @@ DeriveResult derive(const settings::Record &selected) {
   const auto rate = board_profile::rateFor(
       static_cast<RateProfile>(selected[kSettingsRateProfileOffset]));
   if (!cpu.valid() || !rate.valid()) return {};
-  protocol_v2::RateProfileTiming timing{};
-  timing.profile = static_cast<protocol_v2::RateProfile>(rate.id);
-  timing.adc_pair_rate_hz = rate.adc_pair_hz;
-  timing.gpio_sample_rate_hz = rate.gpio_hz;
-  auto result = deriveKnown(timing,
-      {cpu.timestamp_hz, cpu.pit_hz, cpu.ipg_hz, cpu.cpu_hz}, false);
-  if (result.ok() &&
-      (result.schedule.adc_pair_period_ticks != rate.adc_period_ticks ||
-       result.schedule.gpio_sample_period_ticks != rate.gpio_period_ticks ||
-       result.schedule.adc1_phase_ticks != rate.adc1_phase_ticks)) {
-    result.status = Status::kGeneratedContractMismatch;
-  }
-  return result;
+  return derivePublicRate(rate, {cpu.timestamp_hz, cpu.pit_hz, cpu.ipg_hz, cpu.cpu_hz});
 }
 
 THINGDAQ_VARIABLE_RATE_COLD_CODE(".flashmem.variable_rate.readback_match")

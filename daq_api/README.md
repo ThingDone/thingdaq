@@ -1,15 +1,17 @@
 # thingdone-daq: ThingDAQ Python API
 
-The **1.2.0 development candidate** negotiates public **v3** with fixed
+The **1.3.0 development SDK** adds optional native USB acquisition to public
+protocol **v3**. The default Serial configuration uses fixed
 **600 MHz**, **1 MHz ADC pairs/GPIO**, **12-bit ADC PACK12**, **GPIO RLE_AUTO**,
 and auxiliary **DISABLED** (8 inputs). INPUT selects 16 inputs. Firmware,
-Python and wire versions are independent. Physical qualification is **NOT_RUN**;
-historical 1.1.0/v2 evidence does not qualify this candidate.
+Python and wire versions are independent. The
+[qualified 1.2.0 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.2.0)
+includes the Serial firmware and matching Python wheel.
 
-Install the candidate from a repository checkout with
+Install the development SDK from a repository checkout with
 `python -m pip install ./daq_api` (repository root), or install its locally
 built wheel. The PyPI commands below select the published package, which need
-not include this development candidate. Once installed, no checkout is needed:
+not include this development version. Once installed, no checkout is needed:
 
 ```bash
 python -m thingdone_daq.protocol_upgrade
@@ -23,6 +25,11 @@ Stopped `configure` verifies its echo and GET_SETTINGS readback. Each simulated
 CLI invocation creates a fresh peer; the upgrade demo retains a session across
 compressed/RAW/default changes and verifies v1/v2 compatibility. The omitted
 simulator version remains historical v1.
+
+Use `python -m pip install './daq_api[usb]'` for the optional libusb backend.
+The composite firmware can advertise an 8 MS/s page for RAW GPIO8 on D6–D13
+with the ADCs disabled. See the [native USB guide](https://github.com/ThingDone/thingdaq/blob/main/doc/guides/composite-usb-native-guide.md)
+for the matching build, capture commands and simulator settings.
 
 After checking the [hardware safety guide](https://github.com/ThingDone/thingdaq/blob/main/doc/reference/hardware-safety.md),
 substitute the attached device's serial for these physical commands:
@@ -115,14 +122,14 @@ with ThingDAQ.simulated(protocol_version=3, strict=True) as daq:
 
 Run `python -m thingdone_daq.protocol_upgrade` from the installed package for
 stopped compressed/RAW/default changes and lossless captures at fixed 600 MHz.
-Simulator clocks are metadata; physical public-v3 qualification remains pending.
+Simulator clocks describe the configured rates. The 1.3.0 builds are under development.
 See the [v3 protocol guide](https://github.com/ThingDone/thingdaq/blob/main/doc/protocol/protocol-v3.md)
 and [API reference](https://github.com/ThingDone/thingdaq/blob/main/doc/reference/api-reference.md).
 
 ## Distribution and publication boundary
 
 The host API and firmware are versioned independently from the wire protocol;
-this candidate assigns semantic version `1.2.0` to both and uses wire protocol v3.
+this checkout assigns semantic version `1.3.0` to both and uses wire protocol v3.
 Historical release 1.1.0 used wire protocol v2. The
 host value is single-sourced in `thingdone_daq._version`, exposed as
 `thingdone_daq.__version__`, and consumed by the build metadata declared in

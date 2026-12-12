@@ -1,0 +1,194 @@
+--- a/cores/teensy4/usb.c
++++ b/cores/teensy4/usb.c
+@@ -143,6 +143,26 @@
+ 
+ 
+ static void run_callbacks(endpoint_t *ep);
++#ifdef USB_THINGDAQ_COMPOSITE
++// Invalidate bulk ownership synchronously with the bus event. The foreground
++// reclaims storage only after ENDPTFLUSH/PRIME/STATUS acknowledge cancellation.
++extern void thingdaq_vendor_bus_event(unsigned reason);
++// Bound controller handshakes in USB1 context even if the bus goes away.
++// A subsequent SETUP flushes EP0 before the dTDs or reply buffer are reused.
++static int ep0_wait_clear(volatile uint32_t *reg, uint32_t mask)
++{
++	for (unsigned n = 0; n < 4096; ++n) {
++		if (!(*reg & mask)) return 1;
++	}
++	USB1_ENDPTCTRL0 = USB_ENDPTCTRL_RXS | USB_ENDPTCTRL_TXS;
++	return 0;
++}
++#endif
++#ifdef USB_THINGDAQ_COMPOSITE
++#define WAIT_EP0_PRIME() do { if (!ep0_wait_clear(&USB1_ENDPTPRIME, 0x10001)) return; } while (0)
++#else
++#define WAIT_EP0_PRIME() do { while (USB1_ENDPTPRIME) ; } while (0)
++#endif
+ 
+ 
+ FLASHMEM void usb_init(void)
+@@ -281,7 +301,13 @@
+ 		while (setupstatus) {
+ 			USB1_ENDPTSETUPSTAT = setupstatus;
+ 			setup_t s;
++#ifdef USB_THINGDAQ_COMPOSITE
++			unsigned attempts = 32;
++#endif
+ 			do {
++#ifdef USB_THINGDAQ_COMPOSITE
++				if (!attempts--) return;
++#endif
+ 				USB1_USBCMD |= USB_USBCMD_SUTW;
+ 				s.word1 = endpoint_queue_head[0].setup0;
+ 				s.word2 = endpoint_queue_head[0].setup1;
+@@ -289,10 +315,18 @@
+ 			USB1_USBCMD &= ~USB_USBCMD_SUTW;
+ 			//printf("setup %08lX %08lX\n", s.word1, s.word2);
+ 			USB1_ENDPTFLUSH = (1<<16) | (1<<0); // page 3174
++			#ifdef USB_THINGDAQ_COMPOSITE
++			if (!ep0_wait_clear(&USB1_ENDPTFLUSH, 0x10001)) return;
++			#else
+ 			while (USB1_ENDPTFLUSH & ((1<<16) | (1<<0))) ;
++			#endif
+ 			endpoint0_notify_mask = 0;
+ 			endpoint0_setup(s.bothwords);
++			#ifdef USB_THINGDAQ_COMPOSITE
++			break;
++			#else
+ 			setupstatus = USB1_ENDPTSETUPSTAT; // page 3175
++			#endif
+ 		}
+ 		uint32_t completestatus = USB1_ENDPTCOMPLETE;
+ 		if (completestatus) {
+@@ -341,7 +375,12 @@
+ 	if (status & USB_USBSTS_URI) { // page 3164
+ 		USB1_ENDPTSETUPSTAT = USB1_ENDPTSETUPSTAT; // Clear all setup token semaphores
+ 		USB1_ENDPTCOMPLETE = USB1_ENDPTCOMPLETE; // Clear all the endpoint complete status
++		#ifdef USB_THINGDAQ_COMPOSITE
++		usb_configuration = 0;
++		thingdaq_vendor_bus_event(3); // bus reset
++		#else
+ 		while (USB1_ENDPTPRIME != 0) ; // Wait for any endpoint priming
++		#endif
+ 		USB1_ENDPTFLUSH = 0xFFFFFFFF;  // Cancel all endpoint primed status
+ 		if ((USB1_PORTSC1 & USB_PORTSC1_PR)) {
+ 			//printf("reset\n");
+@@ -368,6 +407,12 @@
+ 		if (usb_timer1_callback != NULL) usb_timer1_callback();
+ 	}
+ 	if (status & USB_USBSTS_PCI) {
++#ifdef USB_THINGDAQ_COMPOSITE
++		if (!(USB1_PORTSC1 & USB_PORTSC1_CCS)) {
++			usb_configuration = 0;
++			thingdaq_vendor_bus_event(5); // disconnect
++		}
++#endif
+ 		if (USB1_PORTSC1 & USB_PORTSC1_HSP) {
+ 			//printf("port at 480 Mbit\n");
+ 			usb_high_speed = 1;
+@@ -456,6 +501,17 @@
+ 		USB1_DEVICEADDR = USB_DEVICEADDR_USBADR(setup.wValue) | USB_DEVICEADDR_USBADRA;
+ 		return;
+ 	  case 0x0900: // SET_CONFIGURATION
++		#ifdef USB_THINGDAQ_COMPOSITE
++		if (setup.wValue > 1 || setup.wIndex || setup.wLength) break;
++		thingdaq_vendor_bus_event(4); // configuration change
++		if (!setup.wValue) {
++			usb_configuration = 0;
++			USB1_ENDPTCTRL2 = USB1_ENDPTCTRL3 = USB1_ENDPTCTRL4 = USB1_ENDPTCTRL5 = 0;
++			USB1_ENDPTFLUSH = 0x003C003C;
++			endpoint0_receive(NULL, 0, 0);
++			return;
++		}
++		#endif
+ 		usb_configuration = setup.wValue;
+ 		// configure all other endpoints
+ 		#if defined(ENDPOINT2_CONFIG)
+@@ -544,6 +600,17 @@
+ 		return;
+ 	  case 0x0302: // SET_FEATURE (endpoint)
+ 		endpoint = setup.wIndex & 0x7F;
++		#ifdef USB_THINGDAQ_COMPOSITE
++		if (endpoint == THINGDAQ_BULK_ENDPOINT) {
++			if (usb_configuration != 1 || setup.wLength || setup.wValue ||
++			    (setup.wIndex & ~0x8Fu)) break;
++			uint32_t stall = (setup.wIndex & 0x80) ? USB_ENDPTCTRL_TXS : USB_ENDPTCTRL_RXS;
++			USB1_ENDPTCTRL5 |= stall;
++			thingdaq_vendor_bus_event(6); // endpoint halted
++			endpoint0_receive(NULL, 0, 0);
++			return;
++		}
++		#endif
+ 		if (endpoint > 7) break;
+ 		dir = setup.wIndex & 0x80;
+ 		if (dir) {
+@@ -555,6 +622,17 @@
+ 		return;
+ 	  case 0x0102: // CLEAR_FEATURE (endpoint)
+ 		endpoint = setup.wIndex & 0x7F;
++		#ifdef USB_THINGDAQ_COMPOSITE
++		if (endpoint == THINGDAQ_BULK_ENDPOINT) {
++			if (usb_configuration != 1 || setup.wLength || setup.wValue ||
++			    (setup.wIndex & ~0x8Fu)) break;
++			uint32_t stall = (setup.wIndex & 0x80) ? USB_ENDPTCTRL_TXS : USB_ENDPTCTRL_RXS;
++			uint32_t reset = (setup.wIndex & 0x80) ? USB_ENDPTCTRL_TXR : USB_ENDPTCTRL_RXR;
++			USB1_ENDPTCTRL5 = (USB1_ENDPTCTRL5 & ~stall) | reset;
++			endpoint0_receive(NULL, 0, 0);
++			return;
++		}
++		#endif
+ 		if (endpoint > 7) break;
+ 		dir = setup.wIndex & 0x80;
+ 		if (dir) {
+@@ -806,7 +884,7 @@
+ 		endpoint_queue_head[1].next = (uint32_t)&endpoint0_transfer_data;
+ 		endpoint_queue_head[1].status = 0;
+ 		USB1_ENDPTPRIME |= (1<<16);
+-		while (USB1_ENDPTPRIME) ;
++		WAIT_EP0_PRIME();
+ 	}
+ 	endpoint0_transfer_ack.next = 1;
+ 	endpoint0_transfer_ack.status = (1<<7) | (notify ? (1 << 15) : 0);
+@@ -816,7 +894,7 @@
+ 	USB1_ENDPTCOMPLETE = (1<<0) | (1<<16);
+ 	USB1_ENDPTPRIME |= (1<<0);
+ 	endpoint0_notify_mask = (notify ? (1 << 0) : 0);
+-	while (USB1_ENDPTPRIME) ;
++	WAIT_EP0_PRIME();
+ }
+ 
+ static void endpoint0_receive(void *data, uint32_t len, int notify)
+@@ -836,7 +914,7 @@
+ 		endpoint_queue_head[0].next = (uint32_t)&endpoint0_transfer_data;
+ 		endpoint_queue_head[0].status = 0;
+ 		USB1_ENDPTPRIME |= (1<<0);
+-		while (USB1_ENDPTPRIME) ;
++		WAIT_EP0_PRIME();
+ 	}
+ 	endpoint0_transfer_ack.next = 1;
+ 	endpoint0_transfer_ack.status = (1<<7) | (notify ? (1 << 15) : 0);
+@@ -846,7 +924,7 @@
+ 	USB1_ENDPTCOMPLETE = (1<<0) | (1<<16);
+ 	USB1_ENDPTPRIME |= (1<<16);
+ 	endpoint0_notify_mask = (notify ? (1 << 16) : 0);
+-	while (USB1_ENDPTPRIME) ;
++	WAIT_EP0_PRIME();
+ }
+ 
+ /*typedef union {
+--- a/cores/teensy4/usb_serial.c
++++ b/cores/teensy4/usb_serial.c
+@@ -75,7 +75,13 @@
+ static uint16_t tx_available=0;
+ static uint16_t tx_packet_size=0;
+ 
++#ifdef USB_THINGDAQ_COMPOSITE
++// Composite CDC serves control traffic. Its other six 512-byte RX pages
++// fund the two vendor TX pages (1024 each) and two vendor RX pages (512).
++#define RX_NUM  2
++#else
+ #define RX_NUM  8
++#endif
+ static transfer_t rx_transfer[RX_NUM] __attribute__ ((used, aligned(32)));
+ DMAMEM static uint8_t rx_buffer[RX_NUM * CDC_RX_SIZE_480] __attribute__ ((aligned(32)));
+ static uint16_t rx_count[RX_NUM];

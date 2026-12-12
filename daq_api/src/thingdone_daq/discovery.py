@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from math import isfinite
-from typing import Protocol, TypeAlias
+from typing import Literal, Protocol, TypeAlias, overload
 
 from serial.tools import list_ports
 from serial.tools.list_ports_common import ListPortInfo
 
+from . import _usb_contract
 from ._generated import protocol_constants as constants
 from .identity import (
     DeviceIdentitySnapshot,
@@ -22,6 +23,7 @@ from .negotiation import InfoNegotiation
 from .protocol_v2 import IncrementalCompatibleFrameParser
 from .reader import BackgroundReader
 from .transport import ByteTransport, SerialTransport
+from .usb_transport import UsbBackend, VendorDevice, discover_vendor_devices
 
 TEENSY_USB_SERIAL_VID = 0x16C0
 TEENSY_USB_SERIAL_PID = 0x0483
@@ -211,23 +213,27 @@ def _candidate_sort_key(candidate: SerialPortCandidate) -> tuple[object, ...]:
 def enumerate_candidates(
     *,
     port_enumerator: PortEnumerator | None = None,
+    composite_cdc: bool = False,
 ) -> tuple[SerialPortCandidate, ...]:
     """Return matching Teensy USB Serial metadata without opening any port.
 
-    All ``0x16C0:0x0483`` ports remain plausible because product strings may be
+    Set ``composite_cdc=True`` to enumerate the experimental read-only CDC ports.
+    By default all ``0x16C0:0x0483`` ports remain plausible because product strings may be
     missing or cached by the operating system. Exact ``ThingDAQ`` product
     matches are ordered first, followed by missing and then other product
     strings. No nonmatching VID/PID is returned or opened by :func:`discover`.
     """
 
+    vid, pid = (
+        (_usb_contract.VID, _usb_contract.PID)
+        if composite_cdc
+        else (TEENSY_USB_SERIAL_VID, TEENSY_USB_SERIAL_PID)
+    )
     enumerate_ports = port_enumerator or _default_port_enumerator
     candidates: list[SerialPortCandidate] = []
     seen_paths: set[str] = set()
     for metadata in enumerate_ports():
-        if (
-            metadata.vid != TEENSY_USB_SERIAL_VID
-            or metadata.pid != TEENSY_USB_SERIAL_PID
-        ):
+        if (metadata.vid, metadata.pid) != (vid, pid):
             continue
         port = metadata.device
         if not isinstance(port, str) or not port or port in seen_paths:
@@ -236,8 +242,8 @@ def enumerate_candidates(
         candidates.append(
             SerialPortCandidate(
                 port=port,
-                vid=TEENSY_USB_SERIAL_VID,
-                pid=TEENSY_USB_SERIAL_PID,
+                vid=vid,
+                pid=pid,
                 serial_number=_optional_text(metadata.serial_number),
                 product=_optional_text(metadata.product),
                 manufacturer=_optional_text(metadata.manufacturer),
@@ -332,7 +338,10 @@ def probe_candidate(
     """
 
     selected_timeout = _validate_timeout(timeout)
-    if candidate.vid != TEENSY_USB_SERIAL_VID or candidate.pid != TEENSY_USB_SERIAL_PID:
+    if (candidate.vid, candidate.pid) not in {
+        (TEENSY_USB_SERIAL_VID, TEENSY_USB_SERIAL_PID),
+        (_usb_contract.VID, _usb_contract.PID),
+    }:
         raise DiscoveryProbeError(
             candidate, "candidate VID/PID is not Teensy USB Serial"
         )
@@ -356,7 +365,8 @@ def probe_candidate(
             shutdown_timeout=selected_timeout,
         )
         reader.start()
-        response = InfoNegotiation().probe(reader, selected_timeout)
+        negotiation = InfoNegotiation(v3_only=candidate.pid == _usb_contract.PID)
+        response = negotiation.probe(reader, selected_timeout)
         if (
             not response.ok
             or response.kind != constants.FrameKind.INFO_RESPONSE
@@ -382,22 +392,59 @@ def probe_candidate(
                 pass
 
 
+@overload
+def discover(
+    timeout: float = ...,
+    *,
+    transport: Literal["serial", "composite-cdc"] = ...,
+    port_enumerator: PortEnumerator | None = ...,
+    composite_cdc: bool = ...,
+    transport_factory: DiscoveryTransportFactory | None = ...,
+) -> tuple[DiscoveredDevice, ...]: ...
+
+
+@overload
+def discover(
+    timeout: float = ...,
+    *,
+    transport: Literal["usb"],
+    port_enumerator: PortEnumerator | None = ...,
+    usb_backend: UsbBackend | None = ...,
+) -> tuple[VendorDevice, ...]: ...
+
+
 def discover(
     timeout: float = DEFAULT_DISCOVERY_TIMEOUT,
     *,
+    transport: Literal["serial", "composite-cdc", "usb"] = "serial",
+    usb_backend: UsbBackend | None = None,
     port_enumerator: PortEnumerator | None = None,
+    composite_cdc: bool = False,
     transport_factory: DiscoveryTransportFactory | None = None,
-) -> tuple[DiscoveredDevice, ...]:
+) -> tuple[DiscoveredDevice, ...] | tuple[VendorDevice, ...]:
     """Return every compatible DAQ found by one fresh metadata/probe scan.
 
+    USB discovery returns descriptor metadata without opening a vendor session.
+    Set ``composite_cdc=True`` to probe only the read-only composite CDC ports.
     A failed, busy, access-denied, disconnected, or non-DAQ candidate is
     omitted without aborting the remaining scan. Calling ``discover`` again
     performs a fresh enumeration, so no COM/device path is cached as identity.
     """
 
     selected_timeout = _validate_timeout(timeout)
+    if transport == "usb":
+        if composite_cdc or transport_factory is not None:
+            raise ValueError("Serial discovery options conflict with USB selection")
+        return discover_vendor_devices(
+            backend=usb_backend, port_enumerator=port_enumerator
+        )
+    if transport not in ("serial", "composite-cdc") or usb_backend is not None:
+        raise ValueError("invalid discovery transport or backend")
+    composite_cdc = composite_cdc or transport == "composite-cdc"
     devices: list[DiscoveredDevice] = []
-    for candidate in enumerate_candidates(port_enumerator=port_enumerator):
+    for candidate in enumerate_candidates(
+        port_enumerator=port_enumerator, composite_cdc=composite_cdc
+    ):
         try:
             device = probe_candidate(
                 candidate,

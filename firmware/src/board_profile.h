@@ -4,6 +4,20 @@
 #include <cstdint>
 
 #include "generated/protocol_v3_constants.h"
+#include "input_experiment_profile.h"
+
+#ifndef THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+#define THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES 0
+#endif
+
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+static_assert(thingdaq::input_experiment::kCpuHz == 600000000U &&
+              !thingdaq::input_experiment::kEqualRates,
+              "Composite rate pages require the 600 MHz clock and native PIT ratios");
+#if defined(__IMXRT1062__) && !defined(USB_THINGDAQ_COMPOSITE)
+#error "Experimental rate pages require composite USB on target"
+#endif
+#endif
 
 namespace thingdaq::board_profile {
 
@@ -63,18 +77,29 @@ struct Rate {
   constexpr bool valid() const { return adc_pair_hz != 0U; }
 };
 
+using RateRecord = std::uint8_t[protocol_v3::kRateProfileInfoPayloadSize];
+
+constexpr const RateRecord* rateRecordFor(std::uint8_t id) {
+  using namespace protocol_v3;
+  if (kRateProfiles[0][kRateProfileInfoRateProfileOffset] == id)
+    return &kRateProfiles[0];
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  for (const auto& bytes : kExperimentalRateProfiles)
+    if (bytes[kRateProfileInfoRateProfileOffset] == id) return &bytes;
+#endif
+  return nullptr;
+}
+
 constexpr Rate rateFor(protocol_v3::RateProfile id) {
   using namespace protocol_v3;
-  for (const auto& bytes : kRateProfiles) {
-    if (bytes[kRateProfileInfoRateProfileOffset] == static_cast<std::uint8_t>(id)) {
-      return {id, field<kRateProfileInfoAdcPairRateHzOffset, 4U>(bytes),
-              field<kRateProfileInfoGpioSampleRateHzOffset, 4U>(bytes),
-              static_cast<std::uint16_t>(field<kRateProfileInfoAdcPairPeriodTicksOffset, 2U>(bytes)),
-              static_cast<std::uint16_t>(field<kRateProfileInfoGpioSamplePeriodTicksOffset, 2U>(bytes)),
-              static_cast<std::uint16_t>(field<kRateProfileInfoAdc1PhaseTicksOffset, 2U>(bytes))};
-    }
-  }
-  return {};
+  const auto* record = rateRecordFor(static_cast<std::uint8_t>(id));
+  if (!record) return {};
+  const auto& bytes = *record;
+  return {id, field<kRateProfileInfoAdcPairRateHzOffset, 4U>(bytes),
+          field<kRateProfileInfoGpioSampleRateHzOffset, 4U>(bytes),
+          static_cast<std::uint16_t>(field<kRateProfileInfoAdcPairPeriodTicksOffset, 2U>(bytes)),
+          static_cast<std::uint16_t>(field<kRateProfileInfoGpioSamplePeriodTicksOffset, 2U>(bytes)),
+          static_cast<std::uint16_t>(field<kRateProfileInfoAdc1PhaseTicksOffset, 2U>(bytes))};
 }
 
 // Keep experimental clocks and historical v2 rates out of public selection.

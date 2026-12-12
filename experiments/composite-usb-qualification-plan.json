@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "kind": "composite-usb-qualification-plan",
+  "required_local": {
+    "python": "SDK and firmware Python suites, type checks and lint pass.",
+    "portable-firmware": "Portable C++ capture, transport, STOP/drain and recovery tests pass.",
+    "generated-protocol": "Regeneration check passes for firmware, SDK and browser.",
+    "sdk-package": "Install wheel and sdist in clean environments. Exercise Serial without the USB extra, USB with the extra and the installed fake-backed example.",
+    "browser": "Node and headless-browser checks pass for acquisition, reconnect and export.",
+    "deterministic-build": "Build rates and Serial rollback from the pinned source epoch in separate fresh cores and caches. Compare reproducible HEX, ELF and linked descriptor identities.",
+    "descriptors": "Verify FS/HS endpoint sizes, qualifier and configuration, WebUSB BOS and URL, MS OS 2.0 WinUSB subset for interface 2, and CDC interfaces 0/1.",
+    "resources": "Pass linked DMA placement, SRAM headroom, bounded queues and USB IRQ stack budget for the frozen configuration.",
+    "capabilities": "Both boot at 1 MS/s. Exact 2 and 4 MS/s GPIO pages require the opt-in composite image. Reject unsupported rates without rounding."
+  },
+  "required_physical": {
+    "windows-binding": "On Windows confirm WinUSB on interface 2 and usbser on CDC 0/1 for the identified board and firmware.",
+    "linux-binding": "On Linux verify non-root permission, claim and release of interface 2 while CDC stays usable.",
+    "full-speed": "Observe 12 Mb/s enumeration, claim and a standard control exchange with 64-byte bulk endpoints.",
+    "high-speed": "Observe 480 Mb/s enumeration, claim and acquisition with 512-byte bulk endpoints.",
+    "cdc-coexistence": "Read CDC identity and status while streaming on vendor bulk. Verify acquisition ownership and frame continuity.",
+    "timing-and-values": "Match requested/applied settings, per-pin values and GPIO sample cadence to an independent reference. For combined runs verify ADC rate and relative phase.",
+    "endurance": "Three distinct measured runs of each required 1 MS/s control width/mode and each physically admitted higher width/mode/rate.",
+    "runtime-resources": "Record watchdog/reset reason, stack and heap headroom, queue high water and memory stability through STOP.",
+    "repeat-lifecycle": "Repeat configure, start, stop and drain. Reconcile produced, delivered, dropped and final tail samples on each stream.",
+    "ownership": "Attempt a competing browser/native claim during acquisition and verify recovery of the original owner.",
+    "host-stall": "Pause consumption, account for buffered and dropped samples, stop and restart cleanly.",
+    "lease-expiry": "Terminate the owner, observe lease expiry, reclaim the interface and restart acquisition.",
+    "usb-reset": "Use an available owned reset, re-enumerate the same serial and restart.",
+    "endpoint-recovery": "Exercise an endpoint error, record it and verify a clean subsequent acquisition.",
+    "browser-suspension": "Record suspend/resume separately from foreground streaming. Account for interrupted acquisition, cleanup and reconnect.",
+    "serial-rollback": "In owned job cleanup flash the pinned Serial HEX, match hardware serial and build ID, then complete a standard acquisition and drain.",
+    "matched-benefit": "Compare repeated matched physical Serial and vendor runs. Report throughput, cadence, CPU, buffer and retention deltas separately."
+  },
+  "required_physical_acquisition_matrix": {
+    "expansion": "One cell per Cartesian product of platform, host path, width, stream mode and workload at the control rate.",
+    "platform": ["Windows", "Linux"],
+    "host_path": ["native-vendor", "browser-foreground"],
+    "gpio_width_bits": [8, 16],
+    "streams": ["digital-only", "combined"],
+    "control_gpio_hz": 1000000,
+    "combined_adc_pair_hz": 1000000,
+    "cadence_tolerance_ppm": 10000,
+    "max_stop_seconds": 1.0,
+    "workloads": {
+      "high-transition": {"gpio_policy": "RAW", "combined_adc_policy": "RAW", "reference": "measured sample cadence and known per-pin transition sequence"},
+      "static": {"gpio_policy": "RLE_AUTO", "combined_adc_policy": "PACK12", "reference": "declared pin levels, decoded counts and measured sample cadence"}
+    },
+    "acceptance": "Require hardware source, identified host, board and stimulus, no loss or corruption, sample conservation through STOP and independently measured timing within the frozen tolerance."
+  },
+  "endurance": {
+    "gpio_width_bits": [8, 16],
+    "streams": ["digital-only", "combined"],
+    "control_gpio_hz": 1000000,
+    "phase07_admitted_higher_rate_cells": [],
+    "excluded_warmup_seconds": 5,
+    "measured_seconds_per_run": 600,
+    "separate_runs": 3
+  },
+  "optional_observations": {
+    "higher-rate-exploration": "2 and 4 MS/s remain exploratory until physical admission for the exact mode and width.",
+    "ambient-and-power": "Record external power and ambient temperature if instrumentation is available.",
+    "full-composite-cdc-acquisition": "Deferred. The Serial-only image supplies independent acquisition and rollback."
+  },
+  "missing_required_coverage": "Keep each missing cell unverified, including unavailable platform, browser grant, USB speed, reference or reset control. Simulation can satisfy only local gates.",
+  "promotion": "All required gates must pass, with a reproducible measured benefit. Preserve negative or inconclusive comparisons."
+}

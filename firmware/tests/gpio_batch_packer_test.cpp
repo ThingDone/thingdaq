@@ -263,11 +263,10 @@ void testDisabledExperimentalProfileRetainsOneBankPacker() {
   }
 }
 
-void testPublicGpio8ReframesExistingRawBlocks() {
+void testPublicGpio8Blocks(thingdaq::settings::Record settings, std::uint32_t dma_count) {
   FakeRawSource source{};
-  expect(source.add(0U, 4048U) && source.add(4048U, 4048U), "existing raw DMA block sizes");
+  expect(source.add(0U, dma_count) && source.add(dma_count, dma_count), "two consecutive DMA blocks");
   PipelineFixture fixture{};
-  auto settings = thingdaq::settings::kBoardDefaults;
   settings[thingdaq::protocol_v3::kSettingsAuxBankModeOffset] = 0U;
   settings[thingdaq::protocol_v3::kSettingsGpioWidthBitsOffset] = 8U;
   settings[thingdaq::protocol_v3::kSettingsGpioPolicyOffset] = 0U;
@@ -280,15 +279,16 @@ void testPublicGpio8ReframesExistingRawBlocks() {
       "one-bank packer accepts 4032 samples");
   const auto packed = gpio.service(fixture.pipeline, 8U, 8U);
   expect(packed.frames_framed == 2U && !packed.pipeline_error && !packed.source_error,
-      "two existing raw blocks become two public frames plus tail");
-  expect(gpio.stopProduction().partial_samples_discarded == 32U, "only actual incomplete tail is dropped");
+      "two DMA blocks produce two public frames");
+  expect(gpio.stopProduction().partial_samples_discarded == 2U * (dma_count - layout::kV3Gpio8Samples), "only actual incomplete tail is dropped");
   fixture.pipeline.serviceReadyFrames();
   for (std::uint64_t i = 0U; i < 2U; ++i) {
     const auto bytes = fixture.pipeline.frontFrame();
     expect(bytes.size == 4092U && wire::validV3DataView(bytes), "GPIO8 public RAW envelope");
     std::uint64_t ticks = 0U;
     wire::loadU64(bytes, 32U, ticks);
-    expect(ticks == i * 32256U, "GPIO8 logical coverage is independent of raw DMA blocks");
+    expect(ticks == i * selected.layout.streams[1].coverage_ticks, "GPIO8 logical coverage is independent of raw DMA blocks");
+    if (bytes.size != 4092U) return;
     for (std::size_t n = 0U; n < 4032U; ++n)
       expect(bytes.data[56U + n] == static_cast<std::uint8_t>((i * 4032U + n) & 255U), "continuous packed values");
     fixture.pipeline.releaseFrontFrame();
@@ -614,7 +614,17 @@ void testTargetProcessingProfileHandlesCounterWrap() {
 }  // namespace
 
 int main() {
-  testPublicGpio8ReframesExistingRawBlocks();
+  testPublicGpio8Blocks(thingdaq::settings::kBoardDefaults, constants::kGpioSamplesPerFrame);
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  for (const auto &rate : thingdaq::protocol_v3::kExperimentalRateProfiles) {
+    for (const auto &row : thingdaq::protocol_v3::kExperimentalConfigurations) {
+      if (row[thingdaq::protocol_v3::kSettingsRateProfileOffset] == rate[0]) {
+        testPublicGpio8Blocks(thingdaq::settings::record(row), layout::kV3Gpio8Samples);
+        break;
+      }
+    }
+  }
+#endif
   testExactMappingAndBatchPrimitive();
   testDisabledExperimentalProfileRetainsOneBankPacker();
   testRawBoundariesBecomeExactChecksummedFrames();

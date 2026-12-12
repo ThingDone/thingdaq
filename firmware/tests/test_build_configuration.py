@@ -93,7 +93,7 @@ class BuildConfigurationTests(unittest.TestCase):
         self.assertEqual(contract["defaults"], policy["defaults"])
         self.assertEqual(contract["defaults"], asdict(V3Settings.defaults()))
         self.assertEqual(600_000_000, policy["clocks"]["cpu_clock_hz"])
-        self.assertEqual([1, 2, 0], policy["firmware_version"])
+        self.assertEqual([1, 3, 0], policy["firmware_version"])
         self.assertEqual(3, policy["protocol_version"])
         self.assertEqual("NOT_RUN", policy["qualification"])
         self.assertEqual(48, len(policy["configurations"]))

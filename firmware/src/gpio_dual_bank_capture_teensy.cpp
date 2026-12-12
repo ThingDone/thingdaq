@@ -279,7 +279,7 @@ volatile const void *psrAddress(Bank bank) {
 }
 
 void configureDescriptor(IMXRT_DMA_TCD_t &descriptor, Bank bank,
-                         std::uint8_t destination) {
+                         std::uint8_t destination, std::int32_t fallback) {
   descriptor.SADDR = psrAddress(bank);
   descriptor.SOFF = 0;
   descriptor.ATTR = kTcdAttributes;
@@ -290,7 +290,7 @@ void configureDescriptor(IMXRT_DMA_TCD_t &descriptor, Bank bank,
                         ? 0
                         : static_cast<std::int16_t>(sizeof(std::uint32_t));
   descriptor.CITER_ELINKNO = static_cast<std::uint16_t>(g_samples_per_block);
-  descriptor.DLASTSGA = descriptorAddress(bank, kOverflowDestination);
+  descriptor.DLASTSGA = fallback;
   descriptor.CSR = kTcdControl;
   descriptor.BITER_ELINKNO = static_cast<std::uint16_t>(g_samples_per_block);
 }
@@ -313,11 +313,19 @@ void copyDescriptorToHardware(Bank bank,
 }
 
 void configureDescriptors(const PrimeResult &prime) {
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  const auto stop_descriptor = g_sample_period_ticks < protocol_v3::kGpioSamplePeriodTicks
+      ? gpio_capture::prepareDeadlineStopDescriptor() : 0;
+#endif
   for (Bank bank : {Bank::kPrimary, Bank::kAuxiliary}) {
     IMXRT_DMA_TCD_t *const descriptors = descriptorBank(bank);
+    auto fallback = descriptorAddress(bank, kOverflowDestination);
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+    if (stop_descriptor != 0) fallback = stop_descriptor;
+#endif
     for (std::uint8_t destination = 0U;
          destination <= kOverflowDestination; ++destination) {
-      configureDescriptor(descriptors[destination], bank, destination);
+      configureDescriptor(descriptors[destination], bank, destination, fallback);
     }
     copyDescriptorToHardware(
         bank, descriptors[prime.active_destination],
@@ -337,11 +345,8 @@ bool hardwareDestinationMatches(Bank bank, std::uint8_t destination) {
   const std::uintptr_t current =
       reinterpret_cast<std::uintptr_t>(hardwareTcd(bank).DADDR);
   const std::uintptr_t first = reinterpret_cast<std::uintptr_t>(begin);
-  const std::uintptr_t end =
-      first + (destination == kOverflowDestination
-                   ? board::kCacheLineBytes
-                   : sizeof(RawBlock));
-  return current >= first && current <= end;
+  return gpio_capture::containsDmaDestination(first, current, g_samples_per_block,
+                                destination == kOverflowDestination);
 }
 
 bool routeValid(const variable_rate::Schedule &schedule) {

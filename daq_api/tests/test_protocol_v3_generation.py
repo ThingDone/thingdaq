@@ -44,6 +44,8 @@ def test_flash_tables_survive_partial_use_in_multiple_translation_units(tmp_path
         "CpuProfiles",
         "RateProfiles",
         "SelectableConfigurations",
+        "ExperimentalRateProfiles",
+        "ExperimentalConfigurations",
     )
     second.write_text(
         '#include "generated/protocol_v3_constants.h"\n'
@@ -82,6 +84,8 @@ def test_flash_tables_survive_partial_use_in_multiple_translation_units(tmp_path
             v3.CPU_PROFILES,
             v3.RATE_PROFILES,
             v3.SELECTABLE_CONFIGURATIONS,
+            v3.EXPERIMENTAL_RATE_PROFILES,
+            v3.EXPERIMENTAL_CONFIGURATIONS,
         )
     )
     assert result.stdout == expected
@@ -127,7 +131,9 @@ def test_v3_determinism_source_hashes_and_schema_formats() -> None:
     validate(contract)
     outputs = GEN.expected_v3_outputs(contract, source)
     assert outputs == GEN.expected_v3_outputs(contract, source)
-    assert len(outputs) == 31
+    assert len(outputs) == 32
+    js = outputs[ROOT / "webusb/public/generated-v3.js"]
+    assert hashlib.sha256(source).hexdigest().encode() in js
     assert v3.SOURCE_SHA256 == hashlib.sha256(source).hexdigest()
     for path, data in outputs.items():
         assert path.read_bytes() == data
@@ -253,6 +259,15 @@ def test_hand_derived_codec_sample_bytes(name: str, expected: bytes) -> None:
         (("cpu_profiles", 0, "cpu_clock_hz"), 528_000_000),
         (("cpu_profiles", 1, "adc_clock_hz"), 0),
         (("rate_profiles", 0, "gpio_sample_rate_hz"), 4_000_000),
+        (
+            ("experimental_rate_pages", "rate_profiles", 0, "gpio_sample_period_ticks"),
+            8,
+        ),
+        (
+            ("experimental_rate_pages", "rate_profiles", 1, "gpio_sample_rate_hz"),
+            3_000_000,
+        ),
+        (("experimental_rate_pages", "rate_profiles", 0, "rate_profile"), 1),
         (("defaults", "cpu_profile"), 2),
         (("command_kinds", 5, "value"), 27),
         (("command_kinds", 5, "response_kind"), "INFO_RESPONSE"),

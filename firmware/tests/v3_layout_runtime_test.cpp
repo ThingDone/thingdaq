@@ -5,7 +5,7 @@
 #include <cassert>
 
 int main(int argc, char **argv) {
-  assert(argc == 3);
+  assert(argc == 4);
   namespace v3 = thingdaq::protocol_v3;
   const bool auxiliary = std::string(argv[1]) == "16";
   const bool compressed = std::string(argv[2]) == "1";
@@ -17,6 +17,13 @@ int main(int argc, char **argv) {
   app::FirmwareRuntime firmware{stream, storage, clock};
   assert(firmware.begin(12345678U));
   auto settings = thingdaq::settings::kBuildDefaults;
+  const unsigned multiplier = static_cast<unsigned>(std::stoul(argv[3]));
+  if (multiplier != 1U) {
+    settings[v3::kSettingsRateProfileOffset] = static_cast<std::uint8_t>(
+        multiplier == 2U ? v3::RateProfile::kAdc1mhzGpio2mhz : v3::RateProfile::kAdc1mhzGpio4mhz);
+    assert(wire::storeU32({settings.data(), settings.size()}, v3::kSettingsGpioSampleRateHzOffset,
+                          1000000U * multiplier));
+  }
   settings[v3::kSettingsSourceOffset] = 1U;
   settings[v3::kSettingsAuxBankModeOffset] = auxiliary ? 1U : 0U;
   settings[v3::kSettingsGpioWidthBitsOffset] = auxiliary ? 16U : 8U;

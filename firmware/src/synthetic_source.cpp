@@ -2,6 +2,11 @@
 
 #include <limits>
 
+#ifdef THINGDAQ_CAPACITY_DIAGNOSTIC
+#include <cstring>
+#include "imxrt.h"
+#endif
+
 #include "board_config.h"
 
 namespace thingdaq::synthetic {
@@ -279,6 +284,29 @@ __attribute__((section(".flashmem.synthetic.fillGpio"), noinline, noipa, used))
 void SyntheticSource::fillGpio(protocol::MutableByteView payload,
                                std::uint64_t first_sample_index, std::uint32_t item_bytes,
                                std::uint64_t logical_frame) {
+#ifdef THINGDAQ_CAPACITY_DIAGNOSTIC
+  // RAW GPIO frames carry a sequence tag, source cycles and a rotating PRBS window.
+  // The staged capacity image uses only synthetic v3 RAW GPIO settings.
+  if (configuration_.protocol_version == protocol_v3::kProtocolVersion &&
+      payload.size >= 8U && payload.size % 4U == 0U) {
+    const auto sequence = static_cast<std::uint32_t>(logical_frame);
+    const auto started = ARM_DWT_CYCCNT;
+    std::uint32_t state = 0x6d2b79f5U;
+    const auto skip = sequence & 255U;
+    for (std::size_t i = 0; i < skip + (payload.size - 8U) / 4U; ++i) {
+      state ^= state << 13;
+      state ^= state >> 17;
+      state ^= state << 5;
+      if (i >= skip)
+        std::memcpy(payload.data + 8U + 4U * (i - skip), &state, 4U);
+    }
+    asm volatile("" ::: "memory");
+    const std::uint32_t cycles = ARM_DWT_CYCCNT - started;
+    std::memcpy(payload.data, &sequence, 4U);
+    std::memcpy(payload.data + 4U, &cycles, 4U);
+    return;
+  }
+#endif
   for (std::size_t sample = 0U;
        sample < payload.size / item_bytes; ++sample) {
     const auto value = first_sample_index + sample;

@@ -17,11 +17,12 @@ related:
 # Public protocol v3 contract
 
 The [canonical schema](../../protocol/protocol-v3.json) defines public wire
-version **3**. The current 1.2.0 development firmware/SDK implement negotiation,
+version **3**. The 1.3.0 development firmware and SDK implement negotiation,
 metadata, atomic stopped configuration, acquisition and CLI support. Normal
 builds use fixed **600 MHz**, **1 MHz** ADC pairs/GPIO, **12-bit ADC PACK12**,
 **GPIO RLE_AUTO** and auxiliary **DISABLED**. Runtime CPU switching is unavailable.
-Physical qualification remains **NOT_RUN**. [[Protocol-V2]] is the historical
+The [[release-1.2.0]] qualification covers the frozen Serial build.
+[[Protocol-V2]] is the historical
 compatibility contract; private `0x82`/`0x83` results are separate research.
 See [[protocol-v3-migration]] for cross-version operation and reset/reconnect.
 
@@ -49,6 +50,7 @@ Private versions `0x82/0x83` are not v3 encodings.
 | GET_STATUS (STATUS) | `0x13 / 0x93` | 0 | 384 |
 | STOP | `0x14 / 0x94` | 0 | 16 |
 | GET_CAPABILITIES | `0x1C / 0x9C` | 0 | 1404 |
+| GET_CAPABILITIES with optional rate selector | `0x1C / 0x9C` | 1 | 1404 |
 | GET_SETTINGS | `0x1D / 0x9D` | 0 | 48 |
 
 Lengths are bytes excluding header/trailer. Normal error responses have a
@@ -156,7 +158,24 @@ simulation explicit. Known clock profiles are:
 | 1 | 600000000 | 150000000 | 37500000 | 24000000 | 8000000 |
 | 2 | 450000000 | 150000000 | 37500000 | 24000000 | 8000000 |
 
-Only rate profile 4 (ADC-pair and GPIO rates both 1000000 Hz) is defined.
+An empty GET_CAPABILITIES request selects boot profile 4 (1 MS/s per ADC
+and GPIO). Composite builds with `--experimental-rates` also accept a
+one-byte profile ID. Each response contains one page. Querying a page
+leaves the active settings intact. Select an advertised tuple while stopped.
+
+| ID | GPIO snapshots/s | Ticks per snapshot | Streams on the 600 MHz build |
+| --- | --- | --- | --- |
+| 4 | 1,000,000 | 8 | ADC, GPIO or both |
+| 5 | 2,000,000 | 4 | GPIO8 or GPIO16, optionally with both ADCs |
+| 0 | 4,000,000 | 2 | GPIO8 or GPIO16, optionally with both ADCs |
+| 6 | 8,000,000 | 1 | GPIO8 alone, RAW, auxiliary DISABLED |
+
+Profile 6 offers hardware and synthetic sources. Both policy fields are
+RAW. The record retains the nominal 1 MHz ADC rate with the ADC stream
+disabled. The normal Serial build rejects the one-byte extension with
+`INVALID_LENGTH`. A rate-enabled build rejects unknown IDs with
+`UNSUPPORTED_CONFIGURATION`. See [[composite-usb-native-guide]].
+
 Capabilities use fixed capacities of two CPU records, one rate record and
 64 complete settings records; counts bound the valid leading entries and
 unused slots are entirely zero. Known profiles alone do not authorize any
@@ -172,8 +191,8 @@ a subset with build defaults drawn from that subset.
 Advertised device limits may be smaller than the canonical maxima; they must
 remain positive, fit the capability response and respect framing and logical
 item capacity relationships.
-Widths follow auxiliary mode DISABLED/INPUT; OUTPUT, 528 MHz and historical
-higher-rate profiles are absent. Reference defaults are both streams, hardware source,
+Widths follow auxiliary mode DISABLED/INPUT. The boot page excludes OUTPUT,
+528 MHz and higher GPIO rates. Reference defaults are both streams, hardware source,
 600 MHz, 1 MHz/1 MHz, 12-bit ADC, auxiliary DISABLED, GPIO RLE_AUTO, ADC PACK12.
 
 CONFIGURE validates and applies all settings atomically while STOPPED with

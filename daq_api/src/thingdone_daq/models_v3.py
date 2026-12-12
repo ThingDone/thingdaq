@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass, fields
+from functools import lru_cache
 
 from ._generated import protocol_v3_constants as c
 from ._incremental import BytesLike
@@ -131,7 +132,10 @@ class V3Settings:
             self.adc_pair_rate_hz,
             self.gpio_sample_rate_hz,
         )
-        if data not in c.SELECTABLE_CONFIGURATIONS:
+        if (
+            data not in c.SELECTABLE_CONFIGURATIONS
+            and data not in c.EXPERIMENTAL_CONFIGURATIONS
+        ):
             raise V3FrameValidationError(
                 "unsupported settings tuple",
                 error_code=c.ErrorCode.UNSUPPORTED_CONFIGURATION,
@@ -198,6 +202,15 @@ class V3Rate:
     gpio_sample_period_ticks: int
     adc1_phase_ticks: int
 
+    @classmethod
+    @lru_cache(maxsize=len(c.RateProfile))
+    def for_profile(cls, profile: c.RateProfile) -> V3Rate:
+        for raw in (*c.RATE_PROFILES, *c.EXPERIMENTAL_RATE_PROFILES):
+            rate = cls.from_bytes(raw)
+            if rate.rate_profile == profile:
+                return rate
+        raise ValueError("unknown v3 rate profile")
+
     def to_bytes(self) -> bytes:
         data = _pack(
             c.RATE_PROFILE_INFO_STRUCT_FORMAT,
@@ -211,13 +224,19 @@ class V3Rate:
             self.adc1_phase_ticks,
             0,
         )
-        _require(data in c.RATE_PROFILES, "unknown or contradictory rate")
+        _require(
+            data in c.RATE_PROFILES or data in c.EXPERIMENTAL_RATE_PROFILES,
+            "unknown or contradictory rate",
+        )
         return data
 
     @classmethod
     def from_bytes(cls, payload: BytesLike) -> V3Rate:
         data = _bounded_bytes(payload, _RATE.size, _RATE.size)
-        _require(data in c.RATE_PROFILES, "unknown or contradictory rate record")
+        _require(
+            data in c.RATE_PROFILES or data in c.EXPERIMENTAL_RATE_PROFILES,
+            "unknown or contradictory rate record",
+        )
         profile, _, _, adc, gpio, adc_ticks, gpio_ticks, phase, _ = _RATE.unpack(data)
         return cls(c.RateProfile(profile), adc, gpio, adc_ticks, gpio_ticks, phase)
 
@@ -737,6 +756,7 @@ class V3Command:
     kind: c.CommandKind
     request_id: int
     settings: V3Settings | None = None
+    rate_page: c.RateProfile | None = None
 
     def to_bytes(self) -> bytes:
         _require(self.kind in tuple(c.CommandKind), "unknown command kind")
@@ -744,9 +764,17 @@ class V3Command:
             (self.kind == c.CommandKind.CONFIGURE) == (self.settings is not None),
             "only CONFIGURE carries settings",
         )
+        payload = self.settings.to_bytes() if self.settings else b""
+        if self.rate_page is not None:
+            _require(
+                self.kind == c.CommandKind.GET_CAPABILITIES
+                and isinstance(self.rate_page, c.RateProfile),
+                "invalid rate page query",
+            )
+            payload = bytes([self.rate_page])
         return encode_v3_frame(
             int(self.kind),
-            self.settings.to_bytes() if self.settings else b"",
+            payload,
             request_id=self.request_id,
         )
 
@@ -764,6 +792,9 @@ class V3Command:
             frame.header.request_id,
             V3Settings.from_bytes(frame.payload)
             if kind == c.CommandKind.CONFIGURE
+            else None,
+            c.RateProfile(frame.payload[0])
+            if kind == c.CommandKind.GET_CAPABILITIES and frame.payload
             else None,
         )
 
@@ -831,6 +862,17 @@ class V3Response:
         _require(self.request_id == command.request_id, "response request ID mismatch")
         expected = c.COMMAND_RESPONSE_KINDS[command.kind]
         _require(self.kind == expected, "response kind mismatch")
+        if self.ok and command.kind == c.CommandKind.GET_CAPABILITIES:
+            page = (
+                command.rate_page
+                if command.rate_page is not None
+                else c.RateProfile.ADC_1MHZ_GPIO_1MHZ
+            )
+            _require(
+                isinstance(self.value, V3Capabilities)
+                and self.value.rate_profiles[0].rate_profile == page,
+                "wrong rate page",
+            )
         if (
             self.status == c.ResponseStatus.OK
             and command.kind == c.CommandKind.CONFIGURE

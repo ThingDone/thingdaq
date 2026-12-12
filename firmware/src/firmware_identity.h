@@ -82,8 +82,8 @@
 #if !defined(F_CPU) || F_CPU != THINGDAQ_EXPERIMENT_CPU_HZ
 #error "ThingDAQ CPU menu must match the selected experiment clock"
 #endif
-#if !defined(USB_SERIAL)
-#error "ThingDAQ requires the USB Serial menu option"
+#if defined(USB_SERIAL) == defined(USB_THINGDAQ_COMPOSITE)
+#error "ThingDAQ requires exactly one supported USB menu selection"
 #endif
 #if !defined(TEENSYDUINO) || TEENSYDUINO != 160
 #error "unexpected Teensy core compile identity"
@@ -123,9 +123,13 @@ inline constexpr char kExpectedTeensyCoreId[] = "teensy:avr";
 inline constexpr char kExpectedTeensyCoreVersion[] = "1.62.0";
 inline constexpr std::uint16_t kExpectedTeensyduinoMacro = 160U;
 inline constexpr char kExpectedCompilerVersion[] = "15.2.1";
+#if defined(USB_THINGDAQ_COMPOSITE)
+inline constexpr char kUsbMode[] = "ThingDAQ Composite";
+#else
 inline constexpr char kUsbMode[] = "USB Serial";
+#endif
 inline constexpr char kOptimization[] = "o2std (-O2)";
-inline constexpr SemanticVersion kFirmwareVersion{1U, 2U, 0U};
+inline constexpr SemanticVersion kFirmwareVersion{1U, 3U, 0U};
 inline constexpr std::uint8_t kProtocolVersion =
     protocol_v1::kProtocolVersion;
 inline constexpr protocol_v1::BoardId kBoardId =

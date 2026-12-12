@@ -440,8 +440,12 @@ Result validateV3Header(const FrameHeader& h, bool commands_only) {
                      ~(request ? 0U : kResponseErrorFlag))) != 0U ||
       (generic && !error))
     return badFlags();
-  if (h.header_length != protocol_v3::kHeaderSize ||
-      h.payload_length != v3PayloadSize(h.kind, error) ||
+  bool valid_size = h.payload_length == v3PayloadSize(h.kind, error);
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  if (h.kind == static_cast<protocol_v1::FrameKind>(protocol_v3::FrameKind::kGetCapabilitiesRequest) &&
+      h.payload_length == protocol_v3::kRatePageRequestPayloadSize) valid_size = true;
+#endif
+  if (h.header_length != protocol_v3::kHeaderSize || !valid_size ||
       h.total_length != protocol_v3::kMinFrameBytes + h.payload_length ||
       h.total_length > (request ? protocol_v3::kMaxCommandFrameBytes
                                 : protocol_v3::kMaxControlFrameBytes))
@@ -475,7 +479,8 @@ bool v3ClocksValid(ByteView bytes, std::size_t offset) {
   return false;
 }
 bool v3TupleValid(ByteView bytes, std::size_t offset) {
-  for (const auto& record : protocol_v3::kSelectableConfigurations)
+  if (!hasRange(bytes.size, offset, protocol_v3::kSettingsPayloadSize)) return false;
+  for (const auto& record : settings::tuplesFor(bytes.data[offset + protocol_v3::kSettingsRateProfileOffset]))
     if (sameBytes(bytes, offset, record)) return true;
   return false;
 }
@@ -595,8 +600,9 @@ Result validateV3Payload(const FrameHeader& h, ByteView p) {
             p.data[offset] == p.data[kCapabilitiesResponseCpuProfilesOffset])
           return badPayload();
       }
-      if (!sameBytes(p, kCapabilitiesResponseRateProfilesOffset,
-                     kRateProfiles[0]))
+      const auto id = p.data[kCapabilitiesResponseRateProfilesOffset + kRateProfileInfoRateProfileOffset];
+      const auto* rate = board_profile::rateRecordFor(id);
+      if (!rate || !sameBytes(p, kCapabilitiesResponseRateProfilesOffset, *rate))
         return badPayload();
       bool defaults_found = false;
       for (std::size_t i = 0U; i < kMaxConfigurationTuples; ++i) {
@@ -606,7 +612,8 @@ Result validateV3Payload(const FrameHeader& h, ByteView p) {
           if (!zeroBytes(p, offset, kSettingsPayloadSize)) return badPayload();
           continue;
         }
-        if (!v3TupleValid(p, offset)) return badPayload();
+        if (!v3TupleValid(p, offset) || p.data[offset + kSettingsRateProfileOffset] != id)
+          return badPayload();
         bool cpu_found = false, equals_defaults = true;
         for (std::size_t j = 0U; j < cpus; ++j)
           cpu_found =
@@ -2538,6 +2545,28 @@ void saturatingIncrement(std::uint64_t &value) {
   }
 }
 
+// The transport sees no rate ID in a v3 data frame. The producer and queue
+// additionally bind this check to the exact period in their selected layout.
+bool validV3Time(bool adc, std::uint32_t selected_period, std::uint64_t ticks,
+                 std::uint32_t items) {
+  const auto fits = [&](std::uint32_t period) {
+    const auto span = static_cast<std::uint64_t>(items) * period;
+    return (selected_period == 0U || selected_period == period) &&
+           ticks % period == 0U &&
+           ticks <= std::numeric_limits<std::uint64_t>::max() - span;
+  };
+  if (adc) return fits(protocol_v3::kAdcPairPeriodTicks);
+  if (fits(protocol_v3::kGpioSamplePeriodTicks)) return true;
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  for (const auto &row : protocol_v3::kExperimentalRateProfiles) {
+    const auto period = board_profile::field<
+        protocol_v3::kRateProfileInfoGpioSamplePeriodTicksOffset, 2U>(row);
+    if (fits(period)) return true;
+  }
+#endif
+  return false;
+}
+
 bool dataFrameShapeMatchesContract(protocol_v1::FrameKind kind,
                                    const DataFrameShape &shape) {
   if (!isDataKind(kind) || shape.item_count == 0U ||
@@ -2553,7 +2582,7 @@ bool dataFrameShapeMatchesContract(protocol_v1::FrameKind kind,
   if (shape.protocol_version == protocol_v3::kProtocolVersion) {
     return payload + protocol_v3::kDataPrefixBytes == shape.payload_bytes &&
         total + protocol_v3::kDataPrefixBytes == shape.frame_bytes &&
-        shape.frame_bytes <= protocol_v1::kDataFrameBytes && shape.item_period_ticks == 8U &&
+        shape.frame_bytes <= protocol_v1::kDataFrameBytes &&
         (kind == protocol_v1::FrameKind::kAdcData ? shape.item_bytes == 4U
              : (shape.item_bytes == 1U || shape.item_bytes == 2U));
   }
@@ -3072,6 +3101,8 @@ Result encodeDataFrameInPlace(FrameFields fields, MutableByteView frame,
   header.item_count = fields.item_count;
   Result result = Result::success();
   if (shape.protocol_version == protocol_v3::kProtocolVersion) {
+    if (!validV3Time(fields.kind == protocol_v1::FrameKind::kAdcData, shape.item_period_ticks,
+                     fields.first_sample_ticks, fields.item_count)) return badPayload();
     const auto offset = protocol_v3::kHeaderSize;
     for (std::size_t i = 0; i < protocol_v3::kDataPrefixBytes; ++i) frame.data[offset + i] = 0U;
     frame.data[offset + protocol_v3::kDataPrefixItemBytesOffset] = static_cast<std::uint8_t>(shape.item_bytes);
@@ -3109,7 +3140,7 @@ Result encodeDataFrameInPlace(FrameFields fields, MutableByteView frame,
 }
 
 THINGDAQ_PROTOCOL_COLD_CODE(".flashmem.protocol.v3_data_shape")
-bool validV3DataView(ByteView b) {
+bool validV3DataView(ByteView b, std::uint32_t selected_period) {
   using namespace protocol_v3;
   if (!b.valid() || b.size < kMinFrameBytes + kDataPrefixBytes ||
       b.size > protocol_v1::kDataFrameBytes) return false;
@@ -3137,12 +3168,11 @@ bool validV3DataView(ByteView b) {
       b.data[kHeaderChecksumAlgorithmOffset] != 1U || (!adc && !gpio) ||
       (flags & ~std::uint16_t{15U}) != 0U || ((flags & 8U) != 0U && (flags & 2U) == 0U) ||
       total != b.size || payload != total - kMinFrameBytes || run == 0U || request != 0U ||
-      items == 0U || ticks % 8U != 0U ||
+      items == 0U || !validV3Time(adc, selected_period, ticks, items) ||
       (adc ? width != 4U : (width != 1U && width != 2U)) ||
       !zeroBytes(b, kHeaderSize + 2U, 2U) ||
       static_cast<std::uint64_t>(items) * width != decoded ||
-      decoded > protocol_v1::kDataFrameBytes - kMinFrameBytes - kDataPrefixBytes ||
-      ticks > std::numeric_limits<std::uint64_t>::max() - static_cast<std::uint64_t>(items) * 8U)
+      decoded > protocol_v1::kDataFrameBytes - kMinFrameBytes - kDataPrefixBytes)
     return false;
   const auto encoded = payload - kDataPrefixBytes;
   if (encoding == Encoding::kRaw) return records == 0U && encoded == decoded;
@@ -3165,8 +3195,7 @@ Result validateV3Settings(ByteView p) {
       p.data[kSettingsWireVersionOffset] != kProtocolVersion ||
       (p.data[kSettingsCpuProfileOffset] != 1U &&
        p.data[kSettingsCpuProfileOffset] != 2U) ||
-      p.data[kSettingsRateProfileOffset] !=
-          static_cast<std::uint8_t>(RateProfile::kAdc1mhzGpio1mhz) ||
+      !board_profile::rateRecordFor(p.data[kSettingsRateProfileOffset]) ||
       p.data[kSettingsAuxBankModeOffset] > 1U ||
       (p.data[kSettingsGpioWidthBitsOffset] != 8U &&
        p.data[kSettingsGpioWidthBitsOffset] != 16U) ||
@@ -3216,15 +3245,19 @@ Result encodeV3CapabilitiesResponse(const Request& request,
     return badKind();
   std::array<std::uint8_t, kCapabilitiesResponsePayloadSize> payload{};
   const auto bytes = mutableView(payload);
-  const auto defaults = application.defaults();
+  const auto* rate = board_profile::rateRecordFor(request.capability_rate);
+  if (!rate) return badPayload();
+  auto defaults = application.defaults();
+  const bool boot_page = defaults[kSettingsRateProfileOffset] == request.capability_rate;
+  const auto table = settings::tuplesFor(request.capability_rate);
   if (!settings::boardSupports(defaults) || !application.supports(defaults))
     return badPayload();
-  for (std::size_t i = 0U; i < defaults.size(); ++i)
-    payload[kCapabilitiesResponseDefaultsOffset + i] = defaults[i];
   std::uint8_t count = 0U;
   std::array<bool, kMaxCpuProfiles> used_cpus{};
-  for (const auto& tuple : kSelectableConfigurations) {
-    if (!application.supports(settings::record(tuple))) continue;
+  for (const auto& tuple : table) {
+    if (tuple[kSettingsRateProfileOffset] != request.capability_rate ||
+        !application.supports(settings::record(tuple))) continue;
+    if (!boot_page && count == 0U) defaults = settings::record(tuple);
     if (count == kMaxConfigurationTuples) return badLength();
     for (std::size_t i = 0U; i < kSettingsPayloadSize; ++i)
       payload[kCapabilitiesResponseConfigurationsOffset +
@@ -3232,6 +3265,9 @@ Result encodeV3CapabilitiesResponse(const Request& request,
     used_cpus[tuple[kSettingsCpuProfileOffset] - 1U] = true;
     ++count;
   }
+  if (count == 0U) return badPayload();
+  for (std::size_t i = 0U; i < defaults.size(); ++i)
+    payload[kCapabilitiesResponseDefaultsOffset + i] = defaults[i];
   payload[kCapabilitiesResponseConfigurationCountOffset] = count;
   count = 0U;
   for (std::size_t cpu = 0U; cpu < used_cpus.size(); ++cpu) {
@@ -3244,7 +3280,7 @@ Result encodeV3CapabilitiesResponse(const Request& request,
   payload[kCapabilitiesResponseCpuProfileCountOffset] = count;
   payload[kCapabilitiesResponseRateProfileCountOffset] = 1U;
   for (std::size_t i = 0U; i < kRateProfileInfoPayloadSize; ++i)
-    payload[kCapabilitiesResponseRateProfilesOffset + i] = kRateProfiles[0][i];
+    payload[kCapabilitiesResponseRateProfilesOffset + i] = (*rate)[i];
   // Existing packet pages remain 4096 bytes. Reserve the public encoding
   // prefix; do not copy the reference contract's larger frame maximum.
   constexpr std::uint32_t samples =
@@ -3375,6 +3411,9 @@ Result decodeRequest(ByteView input, Request &request) {
     decoded.kind = static_cast<protocol_v1::CommandKind>(frame.header.kind);
     decoded.request_id = frame.header.request_id;
     decoded.protocol_version = protocol_v3::kProtocolVersion;
+    if (frame.header.kind == static_cast<protocol_v1::FrameKind>(protocol_v3::FrameKind::kGetCapabilitiesRequest) &&
+        frame.payload.size == protocol_v3::kRatePageRequestPayloadSize)
+      decoded.capability_rate = frame.payload.data[protocol_v3::kRatePageRequestRateProfileOffset];
     if (decoded.kind == protocol_v1::CommandKind::kConfigure)
       for (std::size_t i = 0U; i < decoded.settings.size(); ++i)
         decoded.settings[i] = frame.payload.data[i];

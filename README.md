@@ -1,6 +1,15 @@
 # ThingDAQ
 
-The **supported 1.2.0 release** uses [public protocol v3](doc/protocol/protocol-v3.md):
+**1.3.0 is in development on `main`.** USB Serial is the default. The optional
+composite build adds native bulk USB and WebUSB acquisition. With the high-rate
+pages enabled, it can capture **8 MS/s on D6–D13** as a single RAW byte per
+sample with the ADCs off. For combined RAW capture, both ADCs run at 1 MS/s
+each. See the [firmware and native SDK instructions](doc/guides/composite-usb-native-guide.md),
+[browser monitor](doc/guides/composite-usb-browser-guide.md) and
+[8 MS/s bench results](doc/results/gpio8-8msps-20261209.md).
+
+The [supported 1.2.0 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.2.0)
+uses [public protocol v3](doc/protocol/protocol-v3.md) with
 **fixed 600 MHz**, **1 MHz ADC pairs/GPIO**, **12-bit ADC PACK12**, **GPIO RLE_AUTO**,
 and **auxiliary DISABLED** (8 inputs; INPUT selects 16). Query capabilities and
 configure an exact advertised tuple while STOPPED. Runtime CPU switching is
@@ -8,10 +17,10 @@ unavailable. Exact-artifact physical qualification is **PASS (62/62 cells)**,
 plus identity, metadata/reset, old-SDK and mixed-version checks. See the
 [release notes and artifact hashes](doc/results/release-1.2.0.md),
 [hardware evidence](doc/results/protocol-v3-hardware.md), and
-[migration guide](doc/guides/protocol-v3-migration.md). Remote package publication
-is separate; no 1.2.0 package was published by this qualification.
+[migration guide](doc/guides/protocol-v3-migration.md). Download the qualified
+firmware and matching SDK wheel from the GitHub release.
 
-Install the SDK from the checkout with `python -m pip install ./daq_api`.
+Install the development SDK from the checkout with `python -m pip install ./daq_api`.
 The installed package provides these hardware-free checks:
 
 ```bash
@@ -93,7 +102,7 @@ pins, source, or front end.
 ## Start without hardware
 
 Published packages remain separately versioned. The following installs the
-published package, which need not contain the locally qualified 1.2.0 release:
+published package, which may differ from the GitHub release:
 
 ```bash
 python -m pip install thingdone-daq
@@ -103,7 +112,7 @@ For development from this checkout:
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install --editable './daq_api[dev,numpy]'
+.venv/bin/python -m pip install --editable './daq_api[dev,numpy,usb]'
 ```
 
 Run the complete deterministic demo or a bounded CLI capture:

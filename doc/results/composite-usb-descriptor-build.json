@@ -1,0 +1,426 @@
+{
+  "schema_version": 1,
+  "hardware_enumeration": "unverified",
+  "git_commit": "0fc171eeded2d57011d8d3ba643065a2f2750bc8",
+  "configuration_sha256": "5a6b21f2d19e8bcd5c6a8339e12d63a495f105d7a3070ac75106ea54faa9c6c4",
+  "toolchain": {
+    "arduino_cli": {
+      "identity": "arduino-cli  Version: 1.4.1 Commit: e39419312 Date: 2026-01-19T16:13:12Z",
+      "executable_sha256": "2e082731f7704672e9e0862e6d30af10fb93b2cd9e48f0e4e0076125ab10dae1"
+    },
+    "compiler": {
+      "identity": "arm-none-eabi-g++ (Arm GNU Toolchain 15.2.Rel1 (Build arm-15.86)) 15.2.1 20251203",
+      "executable_sha256": "a8e835322968e81deb71519abb835051899d6cb77d00453295d151c3221c670e"
+    }
+  },
+  "core_version": "1.62.0",
+  "package_archive_sha256": {
+    "teensy-package-1.62.0.tar.zst": "472d0a66708e366bf447c7870032edc549a496d671d651d51e2d3c3f28baffb9",
+    "teensy-compile-15.2.1-linux_x86_64.tar.zst": "aebbfa9a5d0666f43478446459382aa150b1a42a565b16ccd3367a0570fee650",
+    "teensy-tools-1.62.0-linux64.tar.zst": "04f1ef8a458cf6cfeaa638d9daa244846df01510de36d02a203754cf80e5fc39"
+  },
+  "core_inputs": {
+    "patches": {
+      "0001-thingdaq-descriptors.patch": "16b98895783f43ece1bf716ab2979dbfa3f6ead07a8f0dec62383a0678f0fe1b",
+      "0002-thingdaq-ep0.patch": "59bf2544e38a0a0e209995c7eb36545a5b75c02fb78724b7a11aa459cecaa495"
+    },
+    "staged_files": {
+      "boards.txt": "47dd957ce7b884abf6547a83c45c1f34012b3a8845162d315b63f182b4e1aaa3",
+      "cores/teensy4/usb.c": "1edd1a587ef3ec0c59e94fc3a20c68649e8e251efcfa1a98c5b377428f8e53d5",
+      "cores/teensy4/usb_desc.c": "093ba94c23c9acbab5f99dcf0c73adf1c7950b373b27195a2db2c686af76a14a",
+      "cores/teensy4/usb_desc.h": "45019a014cc6b35cb83bc398358fb33d32ace841ed6fbbbf740f111a32dab979",
+      "cores/teensy4/usb_thingdaq_discovery.inc": "551da86052b2be42fe6137bf808df45d1c20b9be317a6b5cb0985b7cd8f2e778",
+      "platform.txt": "24d373f3a2fa4efd96b5980757304e4753443115d4d6c798af12a73a7566217a"
+    },
+    "staged_sha256": "df6b0a45a209e3ecd6ce788c2d938542eaa6b5fb49632cd28d2301e2e3dc1c93",
+    "upstream_files": {
+      "boards.txt": "b58e03c4ccfd5a6f471ba05350987e0f845d0885255dd26fe163422d67c48714",
+      "cores/teensy4/usb.c": "8cb03e83e90527e5574c7977bc8957edbc16f27c2b210c7949a507158f8bf78c",
+      "cores/teensy4/usb_desc.c": "96394f2b1b26dc7b9b6a9d970f4b396c33575624e02fe00c3e30f0df5eb27fda",
+      "cores/teensy4/usb_desc.h": "acc73e2bcc279dcc4ef810475438772e40f0804013a2ab81cb0fdd6b13b36170",
+      "platform.txt": "24d373f3a2fa4efd96b5980757304e4753443115d4d6c798af12a73a7566217a"
+    },
+    "upstream_sha256": "36a34f2bc489ed39eafee2e760191ada53fc69e522b28dff8a6eb1aa2008d29e"
+  },
+  "profiles": {
+    "serial": {
+      "build_id": "thingdaq-29173144568540c1",
+      "source_sha256": "29173144568540c1f5991ffd49a247b3a1836f2607de2fac07f0f8a29c489d83",
+      "build_epoch": 1796211272,
+      "fqbn": "teensy:avr:teensy40:usb=serial,speed=600,opt=o2std",
+      "usb_define": "-DUSB_SERIAL",
+      "manifest": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/serial/teensy-core-ky6y3bmb/artifacts/build-manifest.json",
+      "manifest_sha256": "1b1a6ce301d65931dafff03ded1d8b9c5dad748889f0099f8d212d84b17a7d9b",
+      "descriptor_dump_sha256": "0b1d2fb875d6a12995cfab21d197e4514defaf5cd9f72cb309e23c84d4d4dd01",
+      "platform_sha256": "36a34f2bc489ed39eafee2e760191ada53fc69e522b28dff8a6eb1aa2008d29e",
+      "artifacts": [
+        {
+          "path": "firmware.ino.eep",
+          "sha256": "c4a8b44f3ab62332bf41f3a70722fa89e6b79ebcc2335152b8b0ff4e52650f77",
+          "size_bytes": 34
+        },
+        {
+          "path": "firmware.ino.elf",
+          "sha256": "d3287f8811d98bdf5a1823cf282207bd2678d645e00943a670824ef2fc1e1625",
+          "size_bytes": 2837524
+        },
+        {
+          "path": "firmware.ino.hex",
+          "sha256": "1aa87d2e507326956c168873ffef5170e22020cc1f2f090c4ede575a3f510d1a",
+          "size_bytes": 524284
+        },
+        {
+          "path": "firmware.ino.map",
+          "sha256": "c1ecf288aaa27a62d690376a570c9309846b0fc0c82891c1f6a046a208daab15",
+          "size_bytes": 1591761
+        }
+      ],
+      "memory": {
+        "flash": {
+          "code_bytes": 149132,
+          "data_bytes": 28036,
+          "free_for_files_bytes": 1845252,
+          "headers_bytes": 9196
+        },
+        "ram1": {
+          "code_bytes": 32504,
+          "free_for_locals_bytes": 33024,
+          "padding_bytes": 264,
+          "variables_bytes": 458496
+        },
+        "ram2": {
+          "free_for_heap_bytes": 4096,
+          "variables_bytes": 520192
+        }
+      },
+      "ep0_dma_buffer": {
+        "address": 539475840,
+        "bytes": 98
+      },
+      "headroom": {
+        "ram1_actual_free_for_locals_stack_bytes": 33024,
+        "ram1_minimum_free_for_locals_stack_bytes": 32768,
+        "ram2_actual_free_for_heap_bytes": 4096,
+        "ram2_minimum_free_for_heap_bytes": 4096
+      },
+      "managed_allocations": 13,
+      "overlap_check": "passed"
+    },
+    "composite": {
+      "build_id": "thingdaq-312ceea5e7431523",
+      "source_sha256": "312ceea5e7431523d4cd085a6c8a7c0c7b2da5c397523bd38ebddf8f6e2d5183",
+      "build_epoch": 1796211272,
+      "fqbn": "teensy:avr:teensy40:usb=thingdaq,speed=600,opt=o2std",
+      "usb_define": "-DUSB_THINGDAQ_COMPOSITE",
+      "manifest": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/composite/teensy-core-96dbifdx/artifacts/build-manifest.json",
+      "manifest_sha256": "ae9d1b02ed55006d29da745dab4f224a50a435b67ad96a9ef338ef00532a59b8",
+      "descriptor_dump_sha256": "a1c6cdd88ad1d7a557cb8d47bba07fb4e6bd821df9b91660277e572fa4b0f4fe",
+      "platform_sha256": "df6b0a45a209e3ecd6ce788c2d938542eaa6b5fb49632cd28d2301e2e3dc1c93",
+      "artifacts": [
+        {
+          "path": "firmware.ino.eep",
+          "sha256": "c4a8b44f3ab62332bf41f3a70722fa89e6b79ebcc2335152b8b0ff4e52650f77",
+          "size_bytes": 34
+        },
+        {
+          "path": "firmware.ino.elf",
+          "sha256": "18a516722117c8f157c2f32db73f74355b29c89a0b685dabd35d560393f0925a",
+          "size_bytes": 2838636
+        },
+        {
+          "path": "firmware.ino.hex",
+          "sha256": "2f3bab5797613a8172647c40a05e7466b0c302d281dd2ccd6b6053535917945e",
+          "size_bytes": 524284
+        },
+        {
+          "path": "firmware.ino.map",
+          "sha256": "029295de1862c0e28dbc7533338485b1dde4242b3e491b72373a62092dab5d48",
+          "size_bytes": 1609615
+        }
+      ],
+      "memory": {
+        "flash": {
+          "code_bytes": 149308,
+          "data_bytes": 28296,
+          "free_for_files_bytes": 1845252,
+          "headers_bytes": 8760
+        },
+        "ram1": {
+          "code_bytes": 32680,
+          "free_for_locals_bytes": 33024,
+          "padding_bytes": 88,
+          "variables_bytes": 458496
+        },
+        "ram2": {
+          "free_for_heap_bytes": 3968,
+          "variables_bytes": 520320
+        }
+      },
+      "ep0_dma_buffer": {
+        "address": 539475840,
+        "bytes": 256
+      },
+      "headroom": {
+        "ram1_actual_free_for_locals_stack_bytes": 33024,
+        "ram1_minimum_free_for_locals_stack_bytes": 32768,
+        "ram2_actual_free_for_heap_bytes": 3968,
+        "ram2_minimum_free_for_heap_bytes": 3968
+      },
+      "managed_allocations": 13,
+      "overlap_check": "passed"
+    }
+  },
+  "composite_minus_serial_bytes": {
+    "flash": {
+      "code_bytes": 176,
+      "data_bytes": 260,
+      "free_for_files_bytes": 0,
+      "headers_bytes": -436
+    },
+    "ram1": {
+      "code_bytes": 176,
+      "free_for_locals_bytes": 0,
+      "padding_bytes": -176,
+      "variables_bytes": 0
+    },
+    "ram2": {
+      "free_for_heap_bytes": -128,
+      "variables_bytes": 128
+    }
+  },
+  "linked_composite_descriptors": {
+    "bos": {
+      "capabilities": [
+        {
+          "landing_page_index": 1,
+          "uuid": "3408b638-09a9-47a0-8bfd-a0768815b665",
+          "vendor_code": 33,
+          "version": 256
+        },
+        {
+          "alternate_enumeration": 0,
+          "descriptor_set_bytes": 178,
+          "uuid": "d8dd60df-4589-4cc7-9cd2-659d9e648a9f",
+          "vendor_code": 34,
+          "windows_version": 100859904
+        }
+      ],
+      "total_bytes": 57
+    },
+    "device": {
+      "bcd_device": 633,
+      "bcd_usb": 528,
+      "class": 239,
+      "configuration_count": 1,
+      "ep0_max_packet_bytes": 64,
+      "pid": 1266,
+      "protocol": 1,
+      "serial_string_index": 3,
+      "subclass": 2,
+      "vid": 5824
+    },
+    "full_speed": {
+      "associations": [
+        {
+          "class": 2,
+          "first_interface": 0,
+          "interface_count": 2,
+          "protocol": 1,
+          "subclass": 2
+        }
+      ],
+      "interfaces": [
+        {
+          "alternate": 0,
+          "class": 2,
+          "endpoint_count": 1,
+          "endpoints": [
+            {
+              "address": 130,
+              "interval": 16,
+              "max_packet_bytes": 16,
+              "transfer": "interrupt"
+            }
+          ],
+          "number": 0,
+          "protocol": 1,
+          "subclass": 2
+        },
+        {
+          "alternate": 0,
+          "class": 10,
+          "endpoint_count": 2,
+          "endpoints": [
+            {
+              "address": 3,
+              "interval": 0,
+              "max_packet_bytes": 64,
+              "transfer": "bulk"
+            },
+            {
+              "address": 132,
+              "interval": 0,
+              "max_packet_bytes": 64,
+              "transfer": "bulk"
+            }
+          ],
+          "number": 1,
+          "protocol": 0,
+          "subclass": 0
+        },
+        {
+          "alternate": 0,
+          "class": 255,
+          "endpoint_count": 2,
+          "endpoints": [
+            {
+              "address": 5,
+              "interval": 0,
+              "max_packet_bytes": 64,
+              "transfer": "bulk"
+            },
+            {
+              "address": 133,
+              "interval": 0,
+              "max_packet_bytes": 64,
+              "transfer": "bulk"
+            }
+          ],
+          "number": 2,
+          "protocol": 0,
+          "subclass": 0
+        }
+      ],
+      "total_bytes": 98,
+      "value": 1
+    },
+    "high_speed": {
+      "associations": [
+        {
+          "class": 2,
+          "first_interface": 0,
+          "interface_count": 2,
+          "protocol": 1,
+          "subclass": 2
+        }
+      ],
+      "interfaces": [
+        {
+          "alternate": 0,
+          "class": 2,
+          "endpoint_count": 1,
+          "endpoints": [
+            {
+              "address": 130,
+              "interval": 5,
+              "max_packet_bytes": 16,
+              "transfer": "interrupt"
+            }
+          ],
+          "number": 0,
+          "protocol": 1,
+          "subclass": 2
+        },
+        {
+          "alternate": 0,
+          "class": 10,
+          "endpoint_count": 2,
+          "endpoints": [
+            {
+              "address": 3,
+              "interval": 0,
+              "max_packet_bytes": 512,
+              "transfer": "bulk"
+            },
+            {
+              "address": 132,
+              "interval": 0,
+              "max_packet_bytes": 512,
+              "transfer": "bulk"
+            }
+          ],
+          "number": 1,
+          "protocol": 0,
+          "subclass": 0
+        },
+        {
+          "alternate": 0,
+          "class": 255,
+          "endpoint_count": 2,
+          "endpoints": [
+            {
+              "address": 5,
+              "interval": 0,
+              "max_packet_bytes": 512,
+              "transfer": "bulk"
+            },
+            {
+              "address": 133,
+              "interval": 0,
+              "max_packet_bytes": 512,
+              "transfer": "bulk"
+            }
+          ],
+          "number": 2,
+          "protocol": 0,
+          "subclass": 0
+        }
+      ],
+      "total_bytes": 98,
+      "value": 1
+    },
+    "landing_url": "http://localhost:8000/",
+    "ms_os_20": {
+      "configuration": {
+        "function": {
+          "compatible_id": "WINUSB",
+          "first_interface": 2,
+          "registry_property": {
+            "name": "DeviceInterfaceGUIDs",
+            "type": 7,
+            "values": [
+              "{2846F860-6A3E-49B8-A6C1-467C785224B6}"
+            ]
+          },
+          "sub_compatible_id": "",
+          "subset_bytes": 160
+        },
+        "subset_bytes": 168,
+        "value": 0
+      },
+      "total_bytes": 178,
+      "windows_version": 100859904
+    },
+    "qualifier": {
+      "bcd_usb": 528,
+      "class": 239,
+      "configuration_count": 1,
+      "ep0_max_packet_bytes": 64,
+      "protocol": 1,
+      "subclass": 2
+    }
+  },
+  "validation": {
+    "focused_tests_passed": 70,
+    "subtests_passed": 15,
+    "contract_comparison": "passed",
+    "artifact_rehash": "passed",
+    "default_serial_manifest": "firmware/build/teensy.avr.teensy40.usb_serial.speed_600.opt_o2std/build-manifest.json",
+    "default_serial_manifest_sha256": "b85812bbc51bab45837d926e89abd8d08e869c97a4f6b3d7ab0e1e70ee9c698d",
+    "default_and_staged_serial_hex_identical": true,
+    "prior_composite_elf_and_hex_identical": true
+  },
+  "command_working_directory": "/home/bill/agents/thingdaq_worktrees/experiment/composite-webusb",
+  "commands": {
+    "serial": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/venv/bin/python firmware/tools/build_composite_usb.py --working /home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/serial",
+    "composite": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/venv/bin/python firmware/tools/build_composite_usb.py --working /home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/composite --profile composite",
+    "focused": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/venv/bin/python -m pytest -q --basetemp /home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/pytest firmware/tests/test_composite_usb_build.py firmware/tests/test_composite_usb_descriptors.py firmware/tests/test_composite_usb_probe.py firmware/tests/test_build_configuration.py firmware/tests/test_firmware_identity_resources.py firmware/tests/test_usb_transport.py daq_api/tests/test_discovery.py",
+    "default_serial": "TMPDIR=/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/serial/teensy-core-ky6y3bmb/tmp ARDUINO_DIRECTORIES_DATA=/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/serial/teensy-core-ky6y3bmb/data ARDUINO_DIRECTORIES_USER=/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/serial/teensy-core-ky6y3bmb/sketchbook ARDUINO_DIRECTORIES_DOWNLOADS=/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/serial/teensy-core-ky6y3bmb/downloads ARDUINO_BUILD_CACHE_PATH=/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/default-serial-cache /home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/venv/bin/python firmware/tools/build_firmware.py",
+    "inspect_serial": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/venv/bin/python firmware/tools/dump_usb_descriptors.py /home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/serial/teensy-core-ky6y3bmb/artifacts/build-manifest.json > /home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/serial-descriptors.json",
+    "inspect_composite": "/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/venv/bin/python firmware/tools/dump_usb_descriptors.py /home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/composite/teensy-core-96dbifdx/artifacts/build-manifest.json > /home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/composite-descriptors.json",
+    "compare_contract": "jq -e --slurpfile config experiments/composite-usb.json '\n  $config[0].usb_descriptors as $c |\n  . as $d |\n  [.device.vid, .device.pid, .device.bcd_usb, .device.bcd_device] ==\n    [$c.vid, $c.pid, $c.bcd_usb, $c.bcd_device] and\n  all(\"full_speed\", \"high_speed\"; . as $speed |\n    $d[$speed].value == $c.configuration_value and\n    $d[$speed].associations == [$c.cdc_iad] and\n    ([$d[$speed].interfaces[] | del(.endpoint_count) |\n      .endpoints |= map(del(.interval))] | sort_by(.number)) ==\n    ([$c.interfaces[] | .endpoints |= map(. + {\n      max_packet_bytes: $c.max_packet_bytes[.transfer][$speed]\n    })] | sort_by(.number))) and\n  .landing_url == $c.webusb.landing_url and\n  (.bos.capabilities | map(.vendor_code) | sort) ==\n    ([$c.webusb.vendor_code, $c.ms_os_20.vendor_code] | sort) and\n  .ms_os_20.configuration.value == $c.ms_os_20.configuration_subset_value and\n  (.ms_os_20.configuration.function |\n    .first_interface == $c.ms_os_20.first_interface and\n    .compatible_id == $c.ms_os_20.compatible_id and\n    .registry_property.values == [$c.ms_os_20.device_interface_guid])\n' /home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/composite-descriptors.json",
+    "serial_hex": "cmp firmware/build/teensy.avr.teensy40.usb_serial.speed_600.opt_o2std/firmware.ino.hex /home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/serial/teensy-core-ky6y3bmb/artifacts/firmware.ino.hex",
+    "composite_rebuild": "for ext in elf hex; do cmp \"/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/composite/teensy-core-96dbifdx/artifacts/firmware.ino.$ext\" \"/home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/profiles-N4YEyz/checkpoint/teensy-core-jcztjoxq/artifacts/firmware.ino.$ext\" || exit 1; done",
+    "recheck": "for manifest in /home/bill/agents/teensy_daq/.maestro/playbooks/2026-12-02-Teensydaq/Working/descriptor-build-TVJIs5/{serial,composite}/teensy-core-*/artifacts/build-manifest.json firmware/build/teensy.avr.teensy40.usb_serial.speed_600.opt_o2std/build-manifest.json; do (cd \"$(dirname \"$manifest\")\" && jq -r '.artifacts[] | \"\\(.sha256)  \\(.path)\"' build-manifest.json | sha256sum --check) || exit 1; done"
+  }
+}

@@ -21,6 +21,10 @@ if TYPE_CHECKING:
     from .models import ADCBlock, GPIOBlock
     from .models_v3 import V3Settings
 
+_MIN_GPIO_PERIOD = min(
+    struct.unpack(c.RATE_PROFILE_INFO_STRUCT_FORMAT, raw)[6]
+    for raw in (*c.RATE_PROFILES, *c.EXPERIMENTAL_RATE_PROFILES)
+)
 _HEADER = struct.Struct(c.HEADER_STRUCT_FORMAT)
 _PREFIX = struct.Struct(c.DATA_PREFIX_STRUCT_FORMAT)
 _LOW_NIBBLE = bytes(i & 15 for i in range(256))
@@ -189,9 +193,16 @@ def _decode_v3_header(data: BytesLike, offset: int = 0) -> V3FrameHeader:
             else c.MAX_GPIO8_SAMPLES
         )
         _require(1 <= count <= maximum, "logical item count outside bounds")
-        _require(ticks % c.ADC_PAIR_PERIOD_TICKS == 0, "unaligned timestamp")
+        # Before negotiation the wire header identifies the stream, not its rate.
+        # The block decoder validates the exact applied period.
+        period = (
+            c.ADC_PAIR_PERIOD_TICKS
+            if header.kind == c.FrameKind.ADC_DATA
+            else _MIN_GPIO_PERIOD
+        )
+        _require(ticks % period == 0, "unaligned timestamp")
         _require(
-            ticks + count * c.ADC_PAIR_PERIOD_TICKS <= (1 << 64) - 1,
+            ticks + count * period <= (1 << 64) - 1,
             "timestamp range would wrap within run",
         )
     else:
@@ -221,7 +232,11 @@ def _decode_v3_header(data: BytesLike, offset: int = 0) -> V3FrameHeader:
                 )
             if header.kind == c.FrameKind.START_RESPONSE and not is_error:
                 _require(run != 0, "START requires a nonzero run ID")
-        _require(payload == expected, "incorrect control payload size")
+        page = (
+            header.kind == c.FrameKind.GET_CAPABILITIES_REQUEST
+            and payload == c.RATE_PAGE_REQUEST_PAYLOAD_SIZE
+        )
+        _require(payload == expected or page, "incorrect control payload size")
     return header
 
 
@@ -390,6 +405,8 @@ def _validate_payload(frame: V3Frame) -> None:
         decode_data_payload(frame.header.kind, frame.payload, frame.header.item_count)
     elif frame.header.kind == c.FrameKind.CONFIGURE_REQUEST:
         V3Settings.from_bytes(frame.payload)
+    elif frame.header.kind == c.FrameKind.GET_CAPABILITIES_REQUEST and frame.payload:
+        _require(frame.payload[0] in tuple(c.RateProfile), "unknown rate page")
     elif frame.header.kind not in _REQUEST_KINDS:
         decode_v3_response(frame)
 
@@ -464,7 +481,7 @@ class V3FrameParser(BoundedIncrementalParser[V3FrameHeader, V3Frame]):
 
 def decode_v3_block(frame: V3Frame, settings: V3Settings) -> ADCBlock | GPIOBlock:
     """Decode with the negotiated policies, preserving existing channel views."""
-    from .models import ADCBlock, AdcBlockMetadata, AuxBankMode, GPIOBlock, RateProfile
+    from .models import ADCBlock, AdcBlockMetadata, AuxBankMode, GPIOBlock
 
     header = frame.header
     # Also validate callers constructing V3Frame directly.
@@ -494,10 +511,10 @@ def decode_v3_block(frame: V3Frame, settings: V3Settings) -> ADCBlock | GPIOBloc
             flags=v1.FrameFlag(header.flags),
             checksum_algorithm=v1.ChecksumAlgorithm.ADLER32,
             metadata=AdcBlockMetadata.for_rate_profile(
-                RateProfile(settings.rate_profile), v1.Source(settings.source)
+                settings.rate_profile, v1.Source(settings.source)
             ),
             aux_bank_mode=AuxBankMode(settings.aux_bank_mode),
-            rate_profile=RateProfile(settings.rate_profile),
+            rate_profile=settings.rate_profile,
             protocol_version=c.PROTOCOL_VERSION,
             encoded_payload=frame.payload,
         )
@@ -518,7 +535,7 @@ def decode_v3_block(frame: V3Frame, settings: V3Settings) -> ADCBlock | GPIOBloc
         flags=v1.FrameFlag(header.flags),
         checksum_algorithm=v1.ChecksumAlgorithm.ADLER32,
         aux_bank_mode=AuxBankMode(settings.aux_bank_mode),
-        rate_profile=RateProfile(settings.rate_profile),
+        rate_profile=settings.rate_profile,
         protocol_version=c.PROTOCOL_VERSION,
         encoded_payload=frame.payload,
     )

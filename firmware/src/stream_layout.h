@@ -102,16 +102,17 @@ struct RunLayout {
       // FrameLayout describes decoded samples. The public wire envelope also
       // carries a prefix; keep it inside the existing packet page.
       const bool input = aux_bank_mode == protocol_v2::AuxBankMode::kInput;
-      return !legacy_v2 &&
+      const auto rate = board_profile::rateFor(static_cast<protocol_v3::RateProfile>(rate_profile));
+      return !legacy_v2 && rate.valid() &&
           (input || aux_bank_mode == protocol_v2::AuxBankMode::kDisabled) &&
-          rate_profile == protocol_v2::RateProfile::kAdc1mhzGpio1mhz &&
           (gpio_policy == protocol_v3::GpioPolicy::kRaw ||
            gpio_policy == protocol_v3::GpioPolicy::kRleAuto) &&
           (adc_policy == protocol_v3::AdcPolicy::kRaw ||
            adc_policy == protocol_v3::AdcPolicy::kPack12) &&
           streams[0].valid() && streams[1].valid() &&
           streams[0].item_bytes == 4U && streams[1].item_bytes == (input ? 2U : 1U) &&
-          streams[0].item_period_ticks == 8U && streams[1].item_period_ticks == 8U &&
+          streams[0].item_period_ticks == rate.adc_period_ticks &&
+          streams[1].item_period_ticks == rate.gpio_period_ticks &&
           streams[0].frame_bytes <= protocol_v1::kDataFrameBytes - prefixBytes() &&
           streams[1].frame_bytes <= protocol_v1::kDataFrameBytes - prefixBytes();
     }
@@ -244,14 +245,16 @@ inline Result publicV3(const settings::Record &settings,
   layout.protocol_version = protocol_v3::kProtocolVersion;
   layout.aux_bank_mode = static_cast<protocol_v2::AuxBankMode>(
       settings[protocol_v3::kSettingsAuxBankModeOffset]);
-  layout.rate_profile = protocol_v2::RateProfile::kAdc1mhzGpio1mhz;
+  const auto rate = board_profile::rateFor(static_cast<protocol_v3::RateProfile>(
+      settings[protocol_v3::kSettingsRateProfileOffset]));
+  layout.rate_profile = static_cast<protocol_v2::RateProfile>(rate.id);
   layout.gpio_policy = static_cast<protocol_v3::GpioPolicy>(
       settings[protocol_v3::kSettingsGpioPolicyOffset]);
   layout.adc_policy = static_cast<protocol_v3::AdcPolicy>(
       settings[protocol_v3::kSettingsAdcPolicyOffset]);
-  layout.streams[0] = makeFrameLayout(adc_pairs, 4U, 8U);
+  layout.streams[0] = makeFrameLayout(adc_pairs, 4U, rate.adc_period_ticks);
   layout.streams[1] = makeFrameLayout(gpio_samples,
-      settings[protocol_v3::kSettingsGpioWidthBitsOffset] / 8U, 8U);
+      settings[protocol_v3::kSettingsGpioWidthBitsOffset] / 8U, rate.gpio_period_ticks);
   result.status = layout.valid() ? Status::kOk : Status::kInvalidGeneratedContract;
   return result;
 }

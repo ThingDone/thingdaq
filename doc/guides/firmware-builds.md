@@ -19,9 +19,11 @@ related:
 
 The supported artifact is the unchanged frozen HEX named in [[release-1.2.0]]
 and `firmware/soak/protocol-v3-release.json`; use its recorded hash when flashing.
-Promotion did not rebuild firmware. A new build is not automatically qualified.
+Download the [v1.2.0 firmware and SDK](https://github.com/ThingDone/thingdaq/releases/tag/v1.2.0)
+for that release. The development checkout builds **1.3.0**. See
+[[composite-usb-native-guide]] for the optional high-rate USB image.
 
-For source reproduction from the repository root, with Arduino CLI, Teensy
+For a Serial build from the repository root, with Arduino CLI, Teensy
 core 1.62.0 and Arm GNU 15.2.1 installed:
 
 ```bash

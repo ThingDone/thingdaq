@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ThingDAQ · Acquisition monitor</title>
+<link rel="stylesheet" href="monitor.css">
+<main>
+  <header><span>ThingDAQ</span><h1>Acquisition monitor</h1></header>
+  <section aria-label="Connection and capture">
+    <label>Source <select id="mode"><option value="simulation">Simulation</option><option value="usb">WebUSB device</option></select></label>
+    <label id="devices" hidden>Device <select id="permitted"></select></label>
+    <label id="fixture">Fixture <select id="scenario"></select></label>
+    <span id="transfers">
+      <label>IN requests <input id="depth" type="number" min="1" max="8" value="4"></label>
+      <label>Bytes/request <select id="size"><option>512</option><option>4096</option><option selected>16384</option><option>65536</option></select></label>
+    </span>
+    <label>GPIO rate page <select id="profile">
+      <option value="ADC_1MHZ_GPIO_1MHZ">1 MS/s</option>
+      <option value="ADC_1MHZ_GPIO_2MHZ">Experimental 2 MS/s</option>
+      <option value="ADC_1MHZ_GPIO_4MHZ">Experimental 4 MS/s</option>
+      <option value="ADC_1MHZ_GPIO_8MHZ">Experimental 8 MS/s · RAW GPIO8 only</option>
+    </select></label>
+    <button id="connect">Connect</button><button id="disconnect">Disconnect</button>
+    <p>Device <strong id="identity">—</strong></p>
+    <label>Configuration <select id="config"></select></label>
+    <label><input id="display" type="checkbox" checked> Live display (10 Hz)</label>
+    <button id="start">Start</button><button id="stop">Stop</button><button id="status">Read status</button>
+    <button id="export" disabled>Export last run (JSON)</button>
+    <p role="status" id="state">Disconnected</p>
+    <p role="alert" id="error"></p>
+  </section>
+  <figure id="plot"><figcaption>Digital inputs D0–D3 <small>Latest 128 samples</small></figcaption>
+    <canvas id="wave" width="960" height="172" aria-label="Four digital input traces"></canvas>
+  </figure>
+  <dl><div><dt>Logical items</dt><dd id="items">—</dd></div>
+    <div><dt>Requested GPIO / ADC pairs/s</dt><dd id="requested">—</dd></div>
+    <div><dt>Applied GPIO / ADC pairs/s</dt><dd id="applied">—</dd></div>
+    <div><dt>Bulk IN bytes/s</dt><dd id="wire">—</dd></div>
+    <div><dt>Decoded bytes/s</dt><dd id="decoded">—</dd></div>
+    <div><dt>Measured items/s</dt><dd id="rate">—</dd></div>
+    <div><dt>Missing items</dt><dd id="loss">—</dd></div>
+    <div><dt>Sequence events</dt><dd id="sequences">—</dd></div>
+    <div><dt>Checksum errors</dt><dd id="checksums">—</dd></div>
+    <div><dt>Peak IN requests</dt><dd id="readPeak">—</dd></div>
+    <div><dt>Worker peak bytes / blocks</dt><dd id="queuePeak">—</dd></div>
+    <div><dt>STATUS / STOP latency (ms)</dt><dd id="latency">—</dd></div>
+    <div><dt>Frame errors</dt><dd id="errors">—</dd></div></dl>
+  <details><summary>Firmware status</summary><pre id="snapshot"></pre></details>
+</main>
+<script type="module" src="app.js"></script>
+</html>

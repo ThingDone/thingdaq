@@ -13,6 +13,7 @@ from .models_v3 import (
     V3Capabilities,
     V3Clocks,
     V3Info,
+    V3Rate,
     V3Response,
     V3ResponseValue,
     V3Settings,
@@ -85,6 +86,7 @@ class SimulatedV3Device:
         self,
         *,
         build_id: str = "thingdaq-simulator-v3",
+        experimental_rates: bool = False,
         max_receive_bytes: int = c.MAX_CONTROL_FRAME_BYTES,
         max_requests_per_receive: int = 8,
     ) -> None:
@@ -106,6 +108,22 @@ class SimulatedV3Device:
                 s for s in canonical.configurations if s.cpu_profile == cpu
             ),
         )
+        self._experimental_pages: dict[int, V3Capabilities] = {}
+        if experimental_rates:
+            candidates = tuple(
+                map(V3Settings.from_bytes, c.EXPERIMENTAL_CONFIGURATIONS)
+            )
+            for raw in c.EXPERIMENTAL_RATE_PROFILES:
+                rate = V3Rate.from_bytes(raw)
+                settings = tuple(
+                    s for s in candidates if s.rate_profile == rate.rate_profile
+                )
+                self._experimental_pages[rate.rate_profile] = replace(
+                    self._capabilities,
+                    defaults=settings[0],
+                    configurations=settings,
+                    rate_profiles=(rate,),
+                )
         self._request_parser = BoundedIncrementalParser(
             magic_bytes=c.MAGIC.to_bytes(4, "little"),
             header_size=c.HEADER_SIZE,
@@ -134,6 +152,11 @@ class SimulatedV3Device:
     @property
     def max_receive_bytes(self) -> int:
         return self._max_receive_bytes
+
+    def _page(self, profile: int) -> V3Capabilities | None:
+        if profile == self._capabilities.defaults.rate_profile:
+            return self._capabilities
+        return self._experimental_pages.get(profile)
 
     def reboot(self) -> None:
         """Reset board settings, counters and replay state (use while detached)."""
@@ -264,6 +287,8 @@ class SimulatedV3Device:
         if flags:
             return self._reply(kind, request_id, error=c.ErrorCode.INVALID_FLAGS)
         expected = c.SETTINGS_PAYLOAD_SIZE if kind == c.CommandKind.CONFIGURE else 0
+        if kind == c.CommandKind.GET_CAPABILITIES and payload_size == 1:
+            expected = 1
         if payload_size != expected:
             return self._reply(kind, request_id, error=c.ErrorCode.INVALID_LENGTH)
         if reserved or run or sequence or ticks or count:
@@ -273,7 +298,11 @@ class SimulatedV3Device:
         if kind == c.CommandKind.CONFIGURE:
             try:
                 candidate = V3Settings.from_bytes(wire[c.HEADER_SIZE : -4])
-                self._capabilities.require_supported(candidate)
+                page = self._page(candidate.rate_profile)
+                if page is None:
+                    unsupported = True
+                else:
+                    page.require_supported(candidate)
             except V3FrameValidationError as exc:
                 if exc.error_code != c.ErrorCode.UNSUPPORTED_CONFIGURATION:
                     return self._reply(kind, request_id, error=exc.error_code)
@@ -293,7 +322,17 @@ class SimulatedV3Device:
         if kind == c.CommandKind.INFO:
             value = self.info()
         elif kind == c.CommandKind.GET_CAPABILITIES:
-            value = self._capabilities
+            profile = (
+                wire[c.HEADER_SIZE]
+                if payload_size
+                else self._capabilities.defaults.rate_profile
+            )
+            page = self._page(profile)
+            if page is None:
+                return self._reply(
+                    kind, request_id, error=c.ErrorCode.UNSUPPORTED_CONFIGURATION
+                )
+            value = page
         elif kind == c.CommandKind.GET_STATUS:
             value = self.status()
         elif kind == c.CommandKind.STOP:
@@ -326,6 +365,17 @@ class SimulatedV3Device:
         self._last_stream_index = 0
         self._last_item_count = 0
 
+    def _gpio_payload(self, first: int, count: int, sequence: int) -> bytes:
+        """Supply logical samples before applying the negotiated wire encoding."""
+        pattern = (
+            SyntheticGPIOPattern.ALL_ZERO
+            if sequence % 2 == 0
+            else SyntheticGPIOPattern.HIGH_TRANSITION
+        )
+        return synthetic_gpio_payload(
+            first, count, aux_bank_mode=self.settings.aux_bank_mode, pattern=pattern
+        )
+
     def next_data_frame(self) -> bytes | None:
         if self._state != c.DeviceState.RUNNING or self._pending_data:
             return None
@@ -335,7 +385,12 @@ class SimulatedV3Device:
             for index, mask in enumerate((c.StreamMask.ADC, c.StreamMask.GPIO))
             if settings.stream_mask & mask
         ]
-        stream = streams[self._next_stream_index % len(streams)]
+        rate = V3Rate.for_profile(settings.rate_profile)
+        periods = (rate.adc_pair_period_ticks, rate.gpio_sample_period_ticks)
+        if settings.rate_profile == c.RateProfile.ADC_1MHZ_GPIO_1MHZ:
+            stream = streams[self._next_stream_index % len(streams)]
+        else:
+            stream = min(streams, key=lambda i: self._items[i] * periods[i])
         first = self._items[stream]
         sequence = self._frames[stream]
         if stream == 0:
@@ -348,14 +403,7 @@ class SimulatedV3Device:
             kind = c.FrameKind.ADC_DATA
         else:
             count = c.MAX_LOGICAL_PAYLOAD_BYTES // (settings.gpio_width_bits // 8)
-            pattern = (
-                SyntheticGPIOPattern.ALL_ZERO
-                if sequence % 2 == 0
-                else SyntheticGPIOPattern.HIGH_TRANSITION
-            )
-            raw = synthetic_gpio_payload(
-                first, count, aux_bank_mode=settings.aux_bank_mode, pattern=pattern
-            )
+            raw = self._gpio_payload(first, count, sequence)
             samples = (
                 tuple(raw)
                 if settings.gpio_width_bits == 8
@@ -367,7 +415,8 @@ class SimulatedV3Device:
                 policy=settings.gpio_policy,
             )
             kind = c.FrameKind.GPIO_DATA
-        if (first + count) * c.ADC_PAIR_PERIOD_TICKS > _U64_MAX:
+        period = periods[stream]
+        if (first + count) * period > _U64_MAX:
             self._state = c.DeviceState.STOPPED
             return None
         flags = c.FrameFlag.EPOCH_START if self._epoch_start[stream] else c.FrameFlag(0)
@@ -381,7 +430,7 @@ class SimulatedV3Device:
             flags=flags,
             run_id=self._run_id,
             sequence=sequence & 0xFFFFFFFF,
-            first_sample_ticks=first * c.ADC_PAIR_PERIOD_TICKS,
+            first_sample_ticks=first * period,
             item_count=count,
         )
         self._frames[stream] = min(sequence + 1, _U64_MAX)

@@ -69,7 +69,7 @@ OperationStatus BoundedRawWordDiagnostic::release(
 }
 
 THINGDAQ_GPIO_RAW_COLD_CODE(".flashmem.gpio_raw.prime")
-PrimeResult RawCaptureRing::prime() {
+PrimeResult RawCaptureRing::prime(std::uint16_t samples_per_block) {
   PrimeResult result{};
   const std::uint32_t token = critical_.enter();
   if (running_) {
@@ -83,13 +83,25 @@ PrimeResult RawCaptureRing::prime() {
     return result;
   }
 
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  if (samples_per_block == 0U || samples_per_block > protocol_v1::kGpioSamplesPerFrame) {
+#else
+  if (samples_per_block != samples_per_block_) {
+#endif
+    critical_.exit(token);
+    result.status = OperationStatus::kInvalidBlockSize;
+    return result;
+  }
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  samples_per_block_ = samples_per_block;
+#endif
   progress_ = {};
   invariant_errors_ = 0U;
   next_free_search_ = 0U;
   active_first_sample_ = 0U;
-  queued_first_sample_ = protocol_v1::kGpioSamplesPerFrame;
+  queued_first_sample_ = samples_per_block_;
   next_first_sample_ =
-      2U * static_cast<std::uint64_t>(protocol_v1::kGpioSamplesPerFrame);
+      2U * static_cast<std::uint64_t>(samples_per_block_);
   active_destination_ = takeFreeBuffer(BufferState::kDmaActive,
                                         active_first_sample_);
   queued_destination_ = takeFreeBuffer(BufferState::kDmaQueued,
@@ -145,7 +157,7 @@ MajorLoopResult RawCaptureRing::onMajorLoopComplete() {
     saturatingIncrement(progress_.raw_ring_overruns);
     saturatingAdd(
         progress_.samples_lost,
-        static_cast<std::uint64_t>(protocol_v1::kGpioSamplesPerFrame));
+        static_cast<std::uint64_t>(samples_per_block_));
   } else {
     noteInvariantError();
     result.status = OperationStatus::kInvalidCompletion;
@@ -155,7 +167,7 @@ MajorLoopResult RawCaptureRing::onMajorLoopComplete() {
   saturatingIncrement(progress_.major_loops_completed);
   saturatingAdd(
       progress_.samples_captured,
-      static_cast<std::uint64_t>(protocol_v1::kGpioSamplesPerFrame));
+      static_cast<std::uint64_t>(samples_per_block_));
 
   active_destination_ = queued_destination_;
   active_first_sample_ = queued_first_sample_;
@@ -177,7 +189,7 @@ MajorLoopResult RawCaptureRing::onMajorLoopComplete() {
   queued_destination_ = scheduleFutureDestination();
   saturatingAdd(
       next_first_sample_,
-      static_cast<std::uint64_t>(protocol_v1::kGpioSamplesPerFrame));
+      static_cast<std::uint64_t>(samples_per_block_));
   result.active_destination = active_destination_;
   result.queued_destination = queued_destination_;
   result.status = OperationStatus::kOk;
@@ -210,13 +222,13 @@ AcquireResult RawCaptureRing::acquireReady() {
   result.handle.words = storage_.buffers[selected].words.data();
   result.handle.first_sample = record.first_sample;
   result.handle.sample_count = static_cast<std::uint32_t>(
-      protocol_v1::kGpioSamplesPerFrame);
+      samples_per_block_);
   result.handle.lease = record.lease;
   result.handle.buffer_index = selected;
   saturatingIncrement(progress_.buffers_acquired);
   saturatingAdd(
       progress_.samples_delivered,
-      static_cast<std::uint64_t>(protocol_v1::kGpioSamplesPerFrame));
+      static_cast<std::uint64_t>(samples_per_block_));
   critical_.exit(token);
 
   cache_.invalidateBeforeCpuRead(storage_.buffers[selected].words.data(),
@@ -257,9 +269,9 @@ OperationStatus RawCaptureRing::release(const BufferHandle &handle) {
 THINGDAQ_GPIO_RAW_COLD_CODE(".flashmem.gpio_raw.stop")
 StopReport RawCaptureRing::stop(std::uint32_t active_samples) {
   StopReport report{};
-  if (active_samples > protocol_v1::kGpioSamplesPerFrame) {
+  if (active_samples > samples_per_block_) {
     active_samples = static_cast<std::uint32_t>(
-        protocol_v1::kGpioSamplesPerFrame);
+        samples_per_block_);
     noteInvariantError();
   }
 
@@ -419,7 +431,7 @@ bool RawCaptureRing::allBuffersFree() const {
 
 bool RawCaptureRing::handleMatches(const BufferHandle &handle,
                                    BufferState state) const {
-  if (!handle.valid()) {
+  if (!handle.valid() || handle.sample_count != samples_per_block_) {
     return false;
   }
   const BufferRecord &record = records_[handle.buffer_index];

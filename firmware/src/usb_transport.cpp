@@ -107,7 +107,7 @@ bool responseKind(protocol_v1::FrameKind kind) {
 
 }  // namespace
 
-ServiceReport CdcTransport::serviceReceive() {
+ServiceReport FrameTransport::serviceReceive() {
   ServiceReport report{};
   updateSessionState();
   if (!session_open_) {
@@ -199,7 +199,7 @@ ServiceReport CdcTransport::serviceReceive() {
 }
 
 THINGDAQ_USB_COLD_CODE(".flashmem.usb.command_receive")
-bool CdcTransport::processPendingReceive(ServiceReport &report) {
+bool FrameTransport::processPendingReceive(ServiceReport &report) {
   if (rx_pending_offset_ >= rx_pending_size_) {
     rx_pending_offset_ = 0U;
     rx_pending_size_ = 0U;
@@ -251,7 +251,7 @@ bool CdcTransport::processPendingReceive(ServiceReport &report) {
   return true;
 }
 
-ServiceReport CdcTransport::serviceTransmit() {
+ServiceReport FrameTransport::serviceTransmit() {
   ServiceReport report{};
   updateSessionState();
   if (!session_open_) {
@@ -340,7 +340,12 @@ ServiceReport CdcTransport::serviceTransmit() {
     saturatingIncrement(counters_.tx_write_calls);
     ++report.io_calls;
     const IoCount written =
+#if defined(THINGDAQ_EP5_FRAME_TAIL)
+        stream_.writeFrameChunk(selection.bytes.data + tx_offset_, requested,
+                                requested == frame_remaining);
+#else
         stream_.write(selection.bytes.data + tx_offset_, requested);
+#endif
     if (written == kWriteWouldBlock) {
       saturatingIncrement(counters_.short_capacity_deferrals);
       stalled = true;
@@ -404,7 +409,7 @@ ServiceReport CdcTransport::serviceTransmit() {
   return report;
 }
 
-bool CdcTransport::takeCommand(protocol::ParsedCommand &command) {
+bool FrameTransport::takeCommand(protocol::ParsedCommand &command) {
   if (command_awaiting_response_ || response_queue_.full() ||
       !command_queue_.pop(command)) {
     return false;
@@ -415,7 +420,7 @@ bool CdcTransport::takeCommand(protocol::ParsedCommand &command) {
 }
 
 THINGDAQ_USB_COLD_CODE(".flashmem.usb.response_queue")
-bool CdcTransport::queueResponse(const protocol::ControlFrame &response) {
+bool FrameTransport::queueResponse(const protocol::ControlFrame &response) {
   protocol::DecodedFrame decoded{};
   if (response.size() == 0U ||
       !protocol::decodeFrame(response.view(), decoded).ok() ||
@@ -434,7 +439,7 @@ bool CdcTransport::queueResponse(const protocol::ControlFrame &response) {
 }
 
 THINGDAQ_USB_COLD_CODE(".flashmem.usb.response_abandon")
-bool CdcTransport::abandonResponseReservation() {
+bool FrameTransport::abandonResponseReservation() {
   if (!command_awaiting_response_) {
     return false;
   }
@@ -444,13 +449,13 @@ bool CdcTransport::abandonResponseReservation() {
   return true;
 }
 
-bool CdcTransport::takeSessionStarted() {
+bool FrameTransport::takeSessionStarted() {
   const bool started = session_started_pending_;
   session_started_pending_ = false;
   return started;
 }
 
-bool CdcTransport::hasPendingTransmission() const {
+bool FrameTransport::hasPendingTransmission() const {
   if (active_frame_ != ActiveFrame::kNone || !response_queue_.empty()) {
     return true;
   }
@@ -459,7 +464,7 @@ bool CdcTransport::hasPendingTransmission() const {
 }
 
 THINGDAQ_USB_COLD_CODE(".flashmem.usb.snapshot")
-TransportSnapshot CdcTransport::snapshot() const {
+TransportSnapshot FrameTransport::snapshot() const {
   TransportSnapshot result = counters_;
   result.command_queue_depth = command_queue_.size();
   result.response_queue_depth = response_queue_.size();
@@ -482,7 +487,7 @@ TransportSnapshot CdcTransport::snapshot() const {
   return result;
 }
 
-void CdcTransport::updateSessionState() {
+void FrameTransport::updateSessionState() {
   const bool observed_open = stream_.sessionOpen();
   if (session_state_initialized_ && observed_open == session_open_) {
     return;
@@ -491,7 +496,7 @@ void CdcTransport::updateSessionState() {
 }
 
 THINGDAQ_USB_COLD_CODE(".flashmem.usb.session_transition")
-void CdcTransport::handleSessionTransition(bool observed_open) {
+void FrameTransport::handleSessionTransition(bool observed_open) {
   if (!session_state_initialized_) {
     session_state_initialized_ = true;
     session_open_ = observed_open;
@@ -513,7 +518,7 @@ void CdcTransport::handleSessionTransition(bool observed_open) {
 }
 
 THINGDAQ_USB_COLD_CODE(".flashmem.usb.session_reset")
-void CdcTransport::resetSessionQueues() {
+void FrameTransport::resetSessionQueues() {
   saturatingAdd(
       counters_.session_commands_abandoned,
       static_cast<std::uint32_t>(command_queue_.size()));
@@ -542,7 +547,7 @@ void CdcTransport::resetSessionQueues() {
   parser_.resetSession();
 }
 
-void CdcTransport::publishParserDelta() {
+void FrameTransport::publishParserDelta() {
   const protocol::ParserCounters current = parser_.counters();
   protocol::ParserCounters delta{};
   delta.candidates_rejected = counterDelta(
@@ -566,7 +571,7 @@ void CdcTransport::publishParserDelta() {
   published_parser_counters_ = current;
 }
 
-CdcTransport::FrameSelection CdcTransport::selectTransmitFrame() {
+FrameTransport::FrameSelection FrameTransport::selectTransmitFrame() {
   if (active_frame_ == ActiveFrame::kResponse) {
     protocol::ControlFrame *response = response_queue_.front();
     return {active_frame_, response == nullptr ? protocol::ByteView{}
@@ -595,7 +600,7 @@ CdcTransport::FrameSelection CdcTransport::selectTransmitFrame() {
   return {ActiveFrame::kLowerPriority, lower};
 }
 
-void CdcTransport::completeTransmitFrame(ActiveFrame kind) {
+void FrameTransport::completeTransmitFrame(ActiveFrame kind) {
   if (kind == ActiveFrame::kResponse) {
     if (!response_queue_.popFront()) {
       recordIoError();
@@ -615,12 +620,12 @@ void CdcTransport::completeTransmitFrame(ActiveFrame kind) {
   tx_offset_ = 0U;
 }
 
-void CdcTransport::recordIoError() {
+void FrameTransport::recordIoError() {
   saturatingIncrement(counters_.io_errors);
   statistics_.recordTransportError();
 }
 
-void CdcTransport::recordRxStall() {
+void FrameTransport::recordRxStall() {
   saturatingIncrement(counters_.rx_stall_events);
   saturatingIncrement(counters_.consecutive_rx_stalls);
   if (counters_.consecutive_rx_stalls >
@@ -630,7 +635,7 @@ void CdcTransport::recordRxStall() {
   }
 }
 
-void CdcTransport::recordTxStall() {
+void FrameTransport::recordTxStall() {
   saturatingIncrement(counters_.tx_stall_events);
   saturatingIncrement(counters_.consecutive_tx_stalls);
   if (counters_.consecutive_tx_stalls >

@@ -31,8 +31,26 @@ inline constexpr auto kBoardDefaults = record(protocol_v3::kDefaultSettings[0]);
 inline constexpr std::uint8_t kBuildCpuProfile =
     board_profile::cpuIdForHz(input_experiment::kCpuHz);
 
+using Tuple = std::uint8_t[protocol_v3::kSettingsPayloadSize];
+struct TupleTable {
+  const Tuple* rows;
+  std::size_t count;
+  constexpr const Tuple* begin() const { return rows; }
+  constexpr const Tuple* end() const { return rows + count; }
+};
+constexpr TupleTable tuplesFor(std::uint8_t rate_id) {
+  using namespace protocol_v3;
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  if (rate_id != kBoardDefaults[kSettingsRateProfileOffset])
+    return {kExperimentalConfigurations, std::size(kExperimentalConfigurations)};
+#else
+  (void)rate_id;
+#endif
+  return {kSelectableConfigurations, std::size(kSelectableConfigurations)};
+}
+
 constexpr bool boardSupports(const Record& value) {
-  for (const auto& bytes : protocol_v3::kSelectableConfigurations) {
+  for (const auto& bytes : tuplesFor(value[protocol_v3::kSettingsRateProfileOffset])) {
     bool equal = true;
     for (std::size_t i = 0U; i < value.size(); ++i)
       if (bytes[i] != value[i]) equal = false;

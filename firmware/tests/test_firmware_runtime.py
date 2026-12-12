@@ -144,7 +144,7 @@ class FirmwareRuntimeTests(unittest.TestCase):
         self.assertIn('include "src/firmware_runtime.h"', sketch)
         self.assertIn('include "src/teensy_clock.h"', sketch)
         self.assertIn('include "src/teensy_usb.h"', sketch)
-        self.assertIn("TeensyCdcByteStream", sketch)
+        self.assertIn("TeensyAcquisitionByteStream acquisition_stream", sketch)
         self.assertIn("FirmwareRuntime", sketch)
         self.assertIn("hardwareSerialNumber()", sketch)
         self.assertIn("firmware_runtime.service()", sketch)

@@ -1,6 +1,14 @@
 # Python SDK changelog
 
-## 1.2.0 — development candidate (not published)
+## 1.3.0 — unreleased
+
+- Add optional libusb acquisition, USB discovery and diagnostics, and a
+  simulated USB backend. Serial remains the default transport.
+- Query individual protocol v3 rate pages before configuring capture.
+  The optional 2 and 4 MS/s GPIO pages allow combined acquisition at
+  1 MS/s per ADC. The 8 MS/s page supports RAW GPIO8 alone.
+
+## 1.2.0 — [GitHub release](https://github.com/ThingDone/thingdaq/releases/tag/v1.2.0)
 
 - Add public protocol-v3 negotiation, metadata, configuration, streaming and
   decoding, with advertised 600 MHz / 1 MHz / RLE_AUTO / PACK12 defaults.
@@ -14,7 +22,7 @@
   `python -m thingdone_daq.protocol_upgrade`; retain the checkout example wrapper.
   Update the v3 contract, current guides and client/firmware migration matrix.
 - Firmware 1.2.0, wire protocol 3 and SDK 1.2.0 are independent version axes.
-  Physical qualification remains pending; no package publication is implied.
+  The release passed all 62 physical qualification cases.
 
 ## 1.1.0 — first public package
 

@@ -189,6 +189,15 @@ wire::CommandFrame gpioClockDiagnosticRequest(std::uint32_t request_id,
 
 class FakeCdcStream final : public usb::CdcByteStream {
  public:
+  bool session_open = true;
+  bool closing = false;
+  usb::SessionRunSummary final_run{};
+  bool recoveryPending() override { return closing; }
+  void finishRecovery(const usb::SessionRunSummary &summary) override {
+    final_run = summary;
+    closing = false;
+  }
+  bool sessionOpen() const override { return session_open; }
   usb::IoCount available() override {
     const std::size_t remaining = input_.size() - input_offset_;
     const std::size_t bounded =
@@ -201,6 +210,8 @@ class FakeCdcStream final : public usb::CdcByteStream {
   usb::IoCount read(std::uint8_t *destination,
                     std::size_t capacity) override {
     const std::size_t remaining = input_.size() - input_offset_;
+    ++read_calls;
+    largest_read_request = std::max(largest_read_request, capacity);
     const std::size_t count = std::min({remaining, capacity, max_read_size});
     std::copy_n(input_.data() + input_offset_, count, destination);
     input_offset_ += count;
@@ -212,6 +223,8 @@ class FakeCdcStream final : public usb::CdcByteStream {
   }
 
   usb::IoCount write(const std::uint8_t *source, std::size_t size) override {
+    ++write_calls;
+    largest_write_request = std::max(largest_write_request, size);
     const std::size_t count = std::min(size, max_write_size);
     output.insert(output.end(), source, source + count);
     return static_cast<usb::IoCount>(count);
@@ -223,6 +236,8 @@ class FakeCdcStream final : public usb::CdcByteStream {
 
   bool inputEmpty() const { return input_offset_ == input_.size(); }
 
+  std::size_t read_calls = 0, write_calls = 0;
+  std::size_t largest_read_request = 0, largest_write_request = 0;
   std::size_t max_read_size = 13U;
   std::size_t available_write_size =
       static_cast<std::size_t>(std::numeric_limits<usb::IoCount>::max());
@@ -2304,6 +2319,163 @@ void testHealthTraversesParserRuntimeAndUsbQueue() {
   }
 }
 
+wire::CommandFrame v3Request(thingdaq::protocol_v3::CommandKind kind, std::uint32_t id,
+                             wire::ByteView payload = {}) {
+  wire::FrameFields fields{};
+  fields.version = thingdaq::protocol_v3::kProtocolVersion;
+  fields.kind = static_cast<constants::FrameKind>(kind);
+  fields.request_id = id;
+  wire::CommandFrame frame;
+  expect(wire::encodeFrame(fields, payload, frame).ok(), "encode v3 command");
+  return frame;
+}
+
+void testIndependentSerialQueries() {
+  namespace v3 = thingdaq::protocol_v3;
+  using Kind = v3::CommandKind;
+  using Error = constants::ErrorCode;
+  FakeCdcStream vendor, serial;
+  FakeTickClock clock;
+  packet::OwnedPacketBufferStorage storage;
+  app::FirmwareRuntime firmware{vendor, storage, clock};
+  app::SerialQueryBuffers buffers;
+  app::SerialQueryPort port{buffers};
+  unsigned generation = 1;
+  auto visit = [&] {
+    firmware.service();
+    const auto reads = serial.read_calls, writes = serial.write_calls;
+    port.service(firmware, serial, generation);
+    expect(serial.read_calls - reads <= 1 && serial.write_calls - writes <= 1 &&
+           serial.largest_read_request <= 64 && serial.largest_write_request <= 64,
+           "one bounded CDC read and write per acquisition visit");
+  };
+  expect(firmware.begin(1717), "composite runtime boots");
+  auto settings = thingdaq::settings::kBuildDefaults;
+  settings[v3::kSettingsSourceOffset] = 1;
+  const auto configure = v3Request(Kind::kConfigure, 1, {settings.data(), settings.size()});
+  vendor.appendInput(configure);
+  vendor.appendInput(v3Request(Kind::kStart, 2));
+  serial.appendInput(v3Request(Kind::kGetCapabilities, 1));
+  serial.available_write_size = 0;
+  for (int i = 0; i < 20; ++i) visit();
+  expect(firmware.state() == constants::DeviceState::kRunning && serial.output.empty(),
+         "vendor can start with a stalled CDC reply");
+  clock.ticks += 64000;
+  for (int i = 0; i < 1000 && !firmware.packetSnapshot().sources[0].items_transmitted; ++i)
+    visit();
+  expect(drain(firmware, vendor).quiescent, "vendor drains sample data while CDC is stalled");
+  expect(firmware.packetSnapshot().sources[0].items_transmitted > 0, "vendor accepted ADC samples");
+  const auto before = firmware.statistics().snapshot();
+
+  serial.appendInput(v3Request(Kind::kInfo, 2));
+  serial.appendInput(v3Request(Kind::kGetSettings, 3));
+  serial.appendInput(v3Request(Kind::kGetStatus, 4));
+  serial.appendInput(v3Request(Kind::kGetStatus, 4));
+  serial.appendInput(v3Request(Kind::kStart, 5));
+  serial.appendInput(v3Request(Kind::kStop, 6));
+  serial.appendInput(v3Request(Kind::kConfigure, 7, {settings.data(), settings.size()}));
+  serial.appendInput(emptyRequest(constants::FrameKind::kResetStatsRequest, 8));
+  serial.max_read_size = serial.available_write_size = serial.max_write_size = 1024;
+  for (int i = 0; i < 600; ++i) visit();
+  const auto replies = decodeOutput(serial.output);
+  const Error expected[] = {Error::kOk, Error::kOk, Error::kOk, Error::kOk,
+                            Error::kInvalidRequestId, Error::kUnsupportedConfiguration,
+                            Error::kUnsupportedConfiguration, Error::kUnsupportedConfiguration,
+                            Error::kUnsupportedConfiguration};
+  const unsigned ids[] = {1, 2, 3, 4, 4, 5, 6, 7, 8};
+  expect(replies.size() == std::size(ids), "CDC returns exactly one checked frame per command");
+  if (replies.size() == std::size(ids)) {
+    for (std::size_t i = 0; i < replies.size(); ++i)
+      expect(replies[i].header.request_id == ids[i] && replies[i].header.run_id == 1 &&
+             responseError(replies[i]) == expected[i], "CDC error and correlation match");
+    expect(replies[0].payload.size == v3::kCapabilitiesResponsePayloadSize &&
+           replies[1].payload.size == v3::kInfoResponsePayloadSize &&
+           replies[1].payload.data[v3::kInfoResponseHardwareSerialOffset] == '1' &&
+           replies[2].payload.data[v3::kSettingsResponseSettingsOffset + v3::kSettingsSourceOffset] == 1,
+           "CDC reports capabilities, identity and live vendor settings");
+    std::uint64_t items = 0;
+    expect(replies[3].payload.data[v3::kStatusResponseStateOffset] ==
+               static_cast<unsigned>(v3::DeviceState::kRunning) &&
+           wire::loadU64(replies[3].payload, v3::kStatusResponseAdcItemsProducedOffset, items) &&
+           items == firmware.packetSnapshot().sources[0].items_produced && items != 0,
+           "CDC status reports the running vendor counters");
+  }
+  const auto after = firmware.statistics().snapshot();
+  expect(after.commands_accepted == before.commands_accepted &&
+         after.commands_rejected == before.commands_rejected && after.generation == before.generation,
+         "CDC queries and rejections preserve owner counters");
+
+  serial.output.clear();
+  serial.max_write_size = 11;
+  serial.appendInput(v3Request(Kind::kGetCapabilities, 9));
+  for (int i = 0; i < 10 && serial.output.empty(); ++i) visit();
+  expect(serial.output.size() == serial.max_write_size, "CDC response is partially sent");
+  serial.output.clear();
+  ++generation;  // DTR dropped and rose between foreground visits.
+  serial.appendInput(v3Request(Kind::kInfo, 9));
+  for (int i = 0; i < 40; ++i) visit();
+  const auto reopened = decodeOutput(serial.output);
+  expect(reopened.size() == 1 && reopened[0].header.request_id == 9 &&
+         responseError(reopened[0]) == Error::kOk, "new CDC session drops old tail and reuses ID");
+
+  serial.session_open = false;
+  visit();
+  expect(firmware.state() == constants::DeviceState::kRunning && firmware.runId() == 1,
+         "DTR close leaves vendor capture running");
+  vendor.output.clear();
+  vendor.appendInput(v3Request(Kind::kGetStatus, 2));
+  vendor.appendInput(v3Request(Kind::kStop, 9));
+  expect(drain(firmware, vendor).quiescent, "owner stops normally");
+  const auto owner = decodeOutput(vendor.output);
+  expect(owner.size() == 2 && responseError(owner[0]) == Error::kInvalidRequestId &&
+         owner[1].header.request_id == 9 && responseError(owner[1]) == Error::kOk &&
+         firmware.state() == constants::DeviceState::kIdle, "CDC reopen preserves vendor replay window");
+}
+
+void testVendorRecoveryDuringV3Data() {
+  namespace v3 = thingdaq::protocol_v3;
+  FakeCdcStream stream;
+  FakeTickClock clock;
+  packet::OwnedPacketBufferStorage storage;
+  app::FirmwareRuntime firmware{stream, storage, clock};
+  expect(firmware.begin(1717), "vendor recovery boots");
+  auto settings = thingdaq::settings::kBuildDefaults;
+  settings[v3::kSettingsSourceOffset] = 1;  // synthetic
+  auto send = [&](v3::CommandKind kind, std::uint32_t id, wire::ByteView payload = {}) {
+    stream.appendInput(v3Request(kind, id, payload));
+  };
+  send(v3::CommandKind::kConfigure, 1, {settings.data(), settings.size()});
+  send(v3::CommandKind::kStart, 2);
+  expect(drain(firmware, stream).quiescent && firmware.runId() == 1, "start vendor run");
+  clock.ticks += 64000;
+  for (unsigned i = 0; i < 5; ++i) firmware.service();
+  const auto before = firmware.packetSnapshot();
+  expect(before.pending_frames && firmware.transportSnapshot().active_frame_bytes_sent,
+         "disconnect during a partially accepted v3 frame");
+  stream.session_open = false;
+  const auto end_of_output = stream.output.size();
+  stream.closing = true;
+  for (unsigned i = 0; i < board::kPacketBufferCount && stream.closing; ++i)
+    firmware.service();
+  const auto summary = stream.final_run;
+  expect(!stream.closing && firmware.state() == constants::DeviceState::kIdle &&
+         firmware.packetSnapshot().ready_for_start && !firmware.syntheticSnapshot().running,
+         "vendor close stops acquisition and releases all pages");
+  expect(summary.run_id == 1 && summary.adc_pairs_accepted + summary.adc_pairs_dropped ==
+         before.sources[0].items_produced && summary.gpio_samples_accepted +
+         summary.gpio_samples_dropped == before.sources[1].items_produced &&
+         summary.adc_pairs_dropped + summary.gpio_samples_dropped > 0,
+         "closed run accounts for accepted and abandoned logical samples");
+  expect(stream.output.size() == end_of_output, "no old bytes during cleanup");
+  stream.output.clear();
+  stream.session_open = true;
+  send(v3::CommandKind::kInfo, 1);
+  expect(drain(firmware, stream).quiescent, "new owner reuses a request ID");
+  const auto frames = decodeOutput(stream.output);
+  expect(frames.size() == 1 && frames[0].header.request_id == 1 &&
+         frames[0].payload.data[0] == 0, "new session starts at a clean frame boundary");
+}
+
 void testV3ControlsTraverseRuntimeAndUsbQueue() {
   namespace v3 = thingdaq::protocol_v3;
   FakeCdcStream stream{};
@@ -2347,6 +2519,8 @@ void testV3ControlsTraverseRuntimeAndUsbQueue() {
 
 int main() {
   testV3ControlsTraverseRuntimeAndUsbQueue();
+  testVendorRecoveryDuringV3Data();
+  testIndependentSerialQueries();
   testHealthTraversesParserRuntimeAndUsbQueue();
   testTemperatureTraversesParserRuntimeAndUsbQueue();
   testCompleteControlPlane();

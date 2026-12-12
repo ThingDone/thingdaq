@@ -336,6 +336,7 @@ class PacketBufferPipeline final : public usb::LowerPriorityFrameSource {
   // complete pages and every
   // already complete READY/TRANSMITTING frame through normal USB ownership.
   StopReport stopProduction();
+  void discardSessionFrames();
 
   // Calling beginFill represents production of one complete source frame.
   // Sequence and production counts advance before pool admission so a pool

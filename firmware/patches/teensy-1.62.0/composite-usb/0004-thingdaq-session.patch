@@ -1,0 +1,56 @@
+--- a/cores/teensy4/usb.c
++++ b/cores/teensy4/usb.c
+@@ -147,6 +147,7 @@
+ // Invalidate bulk ownership synchronously with the bus event. The foreground
+ // reclaims storage only after ENDPTFLUSH/PRIME/STATUS acknowledge cancellation.
+ extern void thingdaq_vendor_bus_event(unsigned reason);
++extern unsigned thingdaq_vendor_request(unsigned code, unsigned token, unsigned length, void *data);
+ // Bound controller handshakes in USB1 context even if the bus goes away.
+ // A subsequent SETUP flushes EP0 before the dTDs or reply buffer are reused.
+ static int ep0_wait_clear(volatile uint32_t *reg, uint32_t mask)
+@@ -496,6 +497,21 @@
+ 
+ 	setup.bothwords = setupdata;
+ 	switch (setup.wRequestAndType) {
++	  #ifdef USB_THINGDAQ_COMPOSITE
++	  case 0x30C1: // QUERY
++	  case 0x31C1: // OPEN
++	  case 0x32C1: // KEEPALIVE
++	  case 0x33C1: // CLOSE
++	  case 0x34C1: // PREVIOUS
++		if (setup.wIndex != THINGDAQ_INTERFACE || !setup.wLength ||
++		    setup.wLength > sizeof(usb_descriptor_buffer)) break;
++		if (thingdaq_vendor_request(setup.bRequest, setup.wValue, setup.wLength,
++		                            usb_descriptor_buffer) != setup.wLength) break;
++		endpoint_queue_head[1].config = (EP0_SIZE << 16) | (1u << 29);
++		arm_dcache_flush_delete(usb_descriptor_buffer, setup.wLength);
++		endpoint0_transmit(usb_descriptor_buffer, setup.wLength, 0);
++		return;
++	  #endif
+ 	  case 0x0500: // SET_ADDRESS
+ 		endpoint0_receive(NULL, 0, 0);
+ 		USB1_DEVICEADDR = USB_DEVICEADDR_USBADR(setup.wValue) | USB_DEVICEADDR_USBADRA;
+@@ -504,10 +520,20 @@
+ 		#ifdef USB_THINGDAQ_COMPOSITE
+ 		if (setup.wValue > 1 || setup.wIndex || setup.wLength) break;
+ 		thingdaq_vendor_bus_event(4); // configuration change
++		usb_configuration = 0;
++		USB1_ENDPTCTRL2 = USB1_ENDPTCTRL3 = USB1_ENDPTCTRL4 = USB1_ENDPTCTRL5 = 0;
++		// Repeated configuration can find live CDC dTDs as well as EP5.
++		// Do not let usb_serial_configure overwrite a controller-owned dTD.
++		const uint32_t noncontrol = 0x003C003C;
++		for (unsigned attempt = 0; attempt < 2; ++attempt) {
++			USB1_ENDPTFLUSH = noncontrol;
++			if (!ep0_wait_clear(&USB1_ENDPTFLUSH, noncontrol)) return;
++			if (!((USB1_ENDPTSTATUS | USB1_ENDPTPRIME) & noncontrol)) break;
++		}
++		if ((USB1_ENDPTSTATUS | USB1_ENDPTPRIME) & noncontrol) break;
++		USB1_ENDPTCOMPLETE = noncontrol;
++		endpointN_notify_mask &= ~noncontrol;
+ 		if (!setup.wValue) {
+-			usb_configuration = 0;
+-			USB1_ENDPTCTRL2 = USB1_ENDPTCTRL3 = USB1_ENDPTCTRL4 = USB1_ENDPTCTRL5 = 0;
+-			USB1_ENDPTFLUSH = 0x003C003C;
+ 			endpoint0_receive(NULL, 0, 0);
+ 			return;
+ 		}

@@ -420,7 +420,7 @@ class SimulatedDevice:
         configuration = self._configuration
         if use_v2 and configuration is not None:
             mode = configuration.aux_bank_mode
-            profile = configuration.rate_profile
+            profile = v2_constants.RateProfile(configuration.rate_profile)
         else:
             mode = v2_constants.DEFAULT_AUX_BANK_MODE
             profile = (

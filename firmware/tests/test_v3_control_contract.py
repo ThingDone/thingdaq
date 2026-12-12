@@ -6,6 +6,7 @@ import shutil
 import struct
 import subprocess
 import zlib
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from thingdone_daq._generated import protocol_v3_constants as c
 from thingdone_daq.models_v3 import (
     V3AppliedSettings,
     V3Capabilities,
+    V3Command,
     V3Info,
     V3Response,
     V3Settings,
@@ -20,7 +22,7 @@ from thingdone_daq.models_v3 import (
     V3Stop,
     decode_v3_response,
 )
-from thingdone_daq.protocol_v3 import V3FrameParser
+from thingdone_daq.protocol_v3 import V3FrameParser, decode_v3_block, decode_v3_frame
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "firmware/src"
@@ -57,6 +59,10 @@ def patch(wire: bytes, offset: int, value: bytes) -> bytes:
 
 @pytest.fixture(scope="module", params=[None, 600000000, 450000000])
 def executable(request, tmp_path_factory) -> Path:
+    return compile_control(tmp_path_factory, request.param)
+
+
+def compile_control(tmp_path_factory, cpu=None, *, experimental=False) -> Path:
     compiler = shutil.which("g++")
     if compiler is None:
         pytest.skip("g++ required")
@@ -75,11 +81,8 @@ def executable(request, tmp_path_factory) -> Path:
             "-fno-exceptions",
             "-fno-rtti",
             "-DTHINGDAQ_RELEASE_FIXED_1MHZ=1",
-            *(
-                [f"-DTHINGDAQ_EXPERIMENT_CPU_HZ={request.param}U"]
-                if request.param is not None
-                else []
-            ),
+            *([f"-DTHINGDAQ_EXPERIMENT_CPU_HZ={cpu}U"] if cpu is not None else []),
+            f"-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES={int(experimental)}",
             f"-I{SOURCE}",
             str(ROOT / "firmware/tests/v3_control_contract_test.cpp"),
             *(
@@ -100,7 +103,7 @@ def executable(request, tmp_path_factory) -> Path:
     assert result.returncode == 0, result.stderr
     applied = exchange(output, command(29))[0].value
     assert isinstance(applied, V3AppliedSettings)
-    assert applied.clocks.cpu_clock_hz == (request.param or 600000000)
+    assert applied.clocks.cpu_clock_hz == (cpu or 600000000)
     return output
 
 
@@ -377,3 +380,132 @@ def test_repeated_v2_v3_sessions(executable: Path) -> None:
         [str(executable), "sessions"], check=False, capture_output=True
     )
     assert result.returncode == 0, result.stderr.decode()
+
+
+@pytest.fixture(scope="module")
+def rate_device(tmp_path_factory):
+    return compile_control(tmp_path_factory, experimental=True)
+
+
+@pytest.mark.parametrize(
+    "profile, hz, ticks", [(5, 2_000_000, 4), (0, 4_000_000, 2), (6, 8_000_000, 1)]
+)
+def test_rate_page_and_settings_readback(rate_device, profile, hz, ticks):
+    query = V3Command(
+        c.CommandKind.GET_CAPABILITIES, 1, rate_page=c.RateProfile(profile)
+    )
+    assert V3Command.from_frame(decode_v3_frame(query.to_bytes())) == query
+    page, active = exchange(rate_device, query.to_bytes() + command(29, request_id=2))
+    page.validate_for(query)
+    golden = (
+        ROOT
+        / f"protocol/fixtures-v3-experimental/capabilities-{hz // 1_000_000}mhz.bin"
+    )
+    wire = subprocess.run(
+        [rate_device, "fixed"], input=query.to_bytes(), check=True, capture_output=True
+    ).stdout
+    assert wire == golden.read_bytes()
+    # Independent allowed matrix, including both sources and encoding policies.
+    expected = {
+        (stream, source, aux, 16 if aux else 8, gpio, adc)
+        for stream, source, aux, gpio, adc in product(
+            (2, 3), (0, 1), (0, 1), (0, 1), (0, 1)
+        )
+    }
+    if hz == 8_000_000:
+        expected = {(2, source, 0, 8, 0, 0) for source in (0, 1)}
+    assert {
+        (
+            s.stream_mask,
+            s.source,
+            s.aux_bank_mode,
+            s.gpio_width_bits,
+            s.gpio_policy,
+            s.adc_policy,
+        )
+        for s in page.value.configurations
+    } == expected
+    assert active.value.settings == V3Settings.defaults()
+    caps = page.value
+    assert caps.rate_profiles[0].gpio_sample_rate_hz == hz
+    assert caps.rate_profiles[0].gpio_sample_period_ticks == ticks
+    assert caps.rate_profiles[0].adc_pair_period_ticks == 8
+    assert caps.rate_profiles[0].adc1_phase_ticks == 4
+    assert len(caps.configurations) == len(expected)
+    for s in caps.configurations:
+        assert s.rate_profile == profile and s.gpio_sample_rate_hz == hz
+        assert (
+            s.cpu_profile == c.CpuProfile.CPU_600MHZ and s.adc_pair_rate_hz == 1_000_000
+        )
+        assert s.stream_mask & c.StreamMask.GPIO
+        applied, readback, start = exchange(
+            rate_device,
+            command(17, s.to_bytes())
+            + command(29, request_id=2)
+            + command(18, request_id=3),
+        )
+        assert applied.value.settings == readback.value.settings == s
+        assert start.error_code == c.ErrorCode.OK and start.run_id == 1
+        assert start.value.settings == s
+
+
+def test_rate_page_is_opt_in(executable, rate_device):
+    assert (
+        exchange(executable, command(28, bytes([5])))[0].error_code
+        == c.ErrorCode.INVALID_LENGTH
+    )
+    assert (
+        exchange(executable, command(17, c.EXPERIMENTAL_CONFIGURATIONS[0]))[
+            0
+        ].error_code
+        != c.ErrorCode.OK
+    )
+    assert (
+        exchange(rate_device, command(28, bytes([1])))[0].error_code
+        == c.ErrorCode.UNSUPPORTED_CONFIGURATION
+    )
+    ctl = exchange(rate_device, command(28))[0].value
+    assert ctl.defaults == V3Settings.defaults() and len(ctl.configurations) == 48
+    assert ctl.rate_profiles[0].gpio_sample_rate_hz == 1_000_000
+    release = exchange(executable, command(28))[0].value
+    if release.defaults.cpu_profile == c.CpuProfile.CPU_600MHZ:
+        assert ctl == release
+
+
+@pytest.mark.parametrize("mhz, period", [(2, 4), (4, 2)])
+def test_gpio_frame_at_last_aligned_index(mhz, period):
+    page = ROOT / f"protocol/fixtures-v3-experimental/capabilities-{mhz}mhz.bin"
+    caps = decode_v3_response(decode_v3_frame(page.read_bytes())).value
+    settings = next(
+        s for s in caps.configurations if s.gpio_width_bits == 16 and s.source == 0
+    )
+    wire = (ROOT / "protocol/fixtures-v3/gpio16-raw.bin").read_bytes()
+    count = decode_v3_frame(wire).header.item_count
+    last = (1 << 64) - (count + 1) * period
+
+    def block(tick):
+        return decode_v3_block(
+            decode_v3_frame(patch(wire, 32, struct.pack("<Q", tick))), settings
+        )
+
+    for tick in (period, (1 << 32) - period, last):
+        decoded = block(tick)
+        assert decoded.first_sample_index == tick // period
+        assert decoded.end_tick_exclusive == tick + count * period
+        assert [decoded.sample(i) for i in range(count)] == [0, 65535, 0, 65535]
+    for tick in (last + 1, last + period):
+        with pytest.raises(ValueError, match="timestamp"):
+            block(tick)
+
+
+def test_unknown_rate_selectors_leave_control_page_intact(rate_device):
+    selectors = set(range(256)) - set(c.RateProfile)
+    queries = [command(28, bytes([i]), i + 1) for i in sorted(selectors)]
+    first, *responses, last = exchange(
+        rate_device,
+        command(28, request_id=257) + b"".join(queries) + command(28, request_id=258),
+    )
+    assert {r.request_id - 1 for r in responses} == selectors
+    assert all(r.error_code == c.ErrorCode.UNSUPPORTED_CONFIGURATION for r in responses)
+    assert first.value == last.value
+    assert first.value.defaults == V3Settings.defaults()

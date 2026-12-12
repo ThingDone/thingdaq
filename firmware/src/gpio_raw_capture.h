@@ -32,6 +32,7 @@ enum class OperationStatus : std::uint8_t {
   kNoReadyBuffer,
   kInvalidHandle,
   kInvalidDiagnosticLimit,
+  kInvalidBlockSize,
 };
 
 struct alignas(board::kCacheLineBytes) RawBuffer {
@@ -230,7 +231,9 @@ class RawCaptureRing final : public RawWordSource {
   RawCaptureRing(const RawCaptureRing &) = delete;
   RawCaptureRing &operator=(const RawCaptureRing &) = delete;
 
-  PrimeResult prime();
+  PrimeResult prime(std::uint16_t samples_per_block = protocol_v1::kGpioSamplesPerFrame);
+  std::uint16_t samplesPerBlock() const { return samples_per_block_; }
+  std::uint8_t queuedDestination() const { return queued_destination_; }
   MajorLoopResult onMajorLoopComplete();
   AcquireResult acquireReady() override;
   OperationStatus release(const BufferHandle &handle) override;
@@ -264,6 +267,11 @@ class RawCaptureRing final : public RawWordSource {
   std::uint32_t allocateLease();
   void noteInvariantError();
 
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  std::uint16_t samples_per_block_ = protocol_v1::kGpioSamplesPerFrame;
+#else
+  static constexpr std::uint16_t samples_per_block_ = protocol_v1::kGpioSamplesPerFrame;
+#endif
   RawBufferStorage &storage_;
   RawOverflowSink &overflow_sink_;
   CacheMaintenance &cache_;

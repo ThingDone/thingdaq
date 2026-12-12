@@ -8,10 +8,10 @@ import traceback
 from dataclasses import replace
 from pathlib import Path
 
-from firmware.tools.composite_usb_native_window import capture_native
 from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq.models_v3 import V3Settings
 
+from firmware.tools.composite_usb_native_window import capture_native
 from firmware.tools.rig_board_adapter import discovery_scope, flash_serial
 
 

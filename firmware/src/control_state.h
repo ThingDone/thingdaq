@@ -117,6 +117,17 @@ struct DispatchReadiness {
   std::uint64_t v3_diagnostic_validity = 0U;
 };
 
+class RequestHistory {
+ public:
+  bool remember(std::uint32_t request_id);
+  void clear();
+
+ private:
+  std::array<std::uint32_t, kRecentRequestIdWindow> recent_request_ids_{};
+  std::size_t recent_request_count_ = 0U;
+  std::size_t next_request_slot_ = 0U;
+};
+
 class ControlState {
  public:
   explicit ControlState(
@@ -148,10 +159,18 @@ class ControlState {
   // reopen clears this bounded replay window without changing acquisition
   // state, run identity, configuration, or counters.
   void beginHostSession();
+  void endHostSession() {
+    beginHostSession();
+    negotiated_version_ = 0U;
+  }
 
   DispatchResult dispatch(
       const protocol::Request &request, protocol::ControlFrame &response,
       DispatchReadiness readiness = DispatchReadiness{});
+
+  // Read-only CDC and owner queries share the encoders and live state.
+  protocol::Result encodeQuery(const protocol::Request& request, const DispatchReadiness& readiness,
+                               protocol::ControlFrame& response, protocol_v1::ErrorCode& command_error) const;
 
   constexpr protocol_v1::DeviceState state() const { return state_; }
   constexpr std::uint32_t runId() const { return run_id_; }
@@ -220,7 +239,9 @@ class ControlState {
                          protocol::Result encoding,
                          protocol::ControlFrame &response);
   protocol::InfoResponse infoResponse() const;
-  bool rememberRequestId(std::uint32_t request_id);
+  protocol::Result encodeV3Status(const protocol::Request& request,
+                                  const DispatchReadiness& readiness,
+                                  protocol::ControlFrame& response) const;
 
   protocol_v1::DeviceState state_ = protocol_v1::DeviceState::kBoot;
   protocol::Configuration configuration_ = kIdleConfiguration;
@@ -229,9 +250,7 @@ class ControlState {
   std::uint32_t hardware_serial_ = 0U;
   protocol::AdcInitializationMetadata adc_metadata_{};
   std::uint8_t pending_event_mask_ = 0U;
-  std::array<std::uint32_t, kRecentRequestIdWindow> recent_request_ids_{};
-  std::size_t recent_request_count_ = 0U;
-  std::size_t next_request_slot_ = 0U;
+  RequestHistory request_history_{};
   stats::Statistics statistics_{};
 };
 

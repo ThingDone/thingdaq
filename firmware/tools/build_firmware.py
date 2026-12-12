@@ -194,6 +194,39 @@ class BuildIdentity:
     timestamp_utc: str
 
 
+# Only one dimension changes per diagnostic image. The control fits the
+# frozen EP5 allocation and neither RAM floor is relaxed for these builds.
+BUFFER_CONTROL = {"slots": 2, "copy_bytes": 1024, "short_tail": 0, "tx_budget": 8192}
+BUFFER_SINGLE_2K = BUFFER_CONTROL | {"slots": 1, "copy_bytes": 2048, "max_write": 2048}
+BUFFER_PROFILES = {
+    "control": BUFFER_CONTROL,
+    "one-slot": BUFFER_CONTROL | {"slots": 1},
+    "copy-512": BUFFER_CONTROL | {"copy_bytes": 512},
+    "short-tail": BUFFER_CONTROL | {"short_tail": 1},
+    "frame-tail": BUFFER_CONTROL | {"frame_tail": 1},
+    "single-2k": BUFFER_SINGLE_2K,
+    "single-2k-frame-tail": BUFFER_SINGLE_2K | {"frame_tail": 1},
+    "budget-2048": BUFFER_CONTROL | {"tx_budget": 2048},
+}
+
+
+@dataclass(frozen=True, slots=True)
+class StagedUsbProfile:
+    name: str
+    fqbn: str
+    usb_type: str
+    platform: dict[str, Any]
+    descriptor_contract: dict[str, Any] | None
+    extra_inputs: tuple[Path, ...]
+    minimum_heap_bytes: int
+    descriptor_buffer_bytes: int
+    session_lease_ms: int | None = None
+    cdc_tx_bytes: int = PINNED_USB_TX_BUFFER_BYTES
+    capacity: bool = False
+    buffer_profile: str | None = None
+    experimental_rates: bool = False
+
+
 def run_command(
     command: Sequence[str],
     *,
@@ -249,12 +282,17 @@ def parse_build_properties(output: str) -> dict[str, str]:
     return properties
 
 
-def validate_build_properties(properties: Mapping[str, str]) -> None:
+def validate_build_properties(
+    properties: Mapping[str, str], *, usb_type: str | None = None
+) -> None:
     """Reject a menu selection that differs from the documented target."""
 
+    expected_properties = dict(EXPECTED_BUILD_PROPERTIES)
+    if usb_type is not None:
+        expected_properties["build.usbtype"] = usb_type
     mismatches = [
         f"{name}={properties.get(name)!r}, expected {expected!r}"
-        for name, expected in EXPECTED_BUILD_PROPERTIES.items()
+        for name, expected in expected_properties.items()
         if properties.get(name) != expected
     ]
     definitions = set(properties.get("build.flags.defs", "").split())
@@ -316,7 +354,11 @@ def source_fingerprint(
     return digest.hexdigest()
 
 
-def resolve_build_epoch(environment: Mapping[str, str] | None = None) -> int:
+def resolve_build_epoch(
+    environment: Mapping[str, str] | None = None,
+    *,
+    inputs: Sequence[Path] = SOURCE_INPUTS,
+) -> int:
     """Resolve SOURCE_DATE_EPOCH or the latest source-affecting commit time."""
 
     selected_environment = os.environ if environment is None else environment
@@ -327,9 +369,7 @@ def resolve_build_epoch(environment: Mapping[str, str] | None = None) -> int:
         except ValueError as error:
             raise BuildError("SOURCE_DATE_EPOCH must be a decimal integer") from error
     else:
-        relative_inputs = [
-            str(path.relative_to(REPOSITORY_ROOT)) for path in SOURCE_INPUTS
-        ]
+        relative_inputs = [str(path.relative_to(REPOSITORY_ROOT)) for path in inputs]
         result = run_command(
             [
                 "git",
@@ -351,11 +391,20 @@ def resolve_build_epoch(environment: Mapping[str, str] | None = None) -> int:
     return epoch
 
 
-def build_identity(environment: Mapping[str, str] | None = None) -> BuildIdentity:
+def build_identity(
+    environment: Mapping[str, str] | None = None,
+    *,
+    inputs: Sequence[Path] = SOURCE_INPUTS,
+    platform_hash: str | None = None,
+) -> BuildIdentity:
     """Create deterministic metadata for the current firmware source snapshot."""
 
-    source_id = source_fingerprint(collect_source_files())
-    epoch = resolve_build_epoch(environment)
+    source_id = source_fingerprint(collect_source_files(inputs))
+    if platform_hash is not None:
+        source_id = hashlib.sha256(
+            bytes.fromhex(source_id) + bytes.fromhex(platform_hash)
+        ).hexdigest()
+    epoch = resolve_build_epoch(environment, inputs=inputs)
     timestamp = datetime.fromtimestamp(epoch, tz=timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
@@ -440,15 +489,19 @@ def compile_command(
     identity: BuildIdentity,
     base_definitions: str,
     base_linker_flags: str,
+    output_directory: Path | None = None,
+    *,
+    fqbn: str | None = None,
 ) -> list[str]:
     """Return the immutable command used for every supported firmware build."""
 
-    linker_map = OUTPUT_DIRECTORY / LINKER_MAP_NAME
+    output_directory = output_directory or OUTPUT_DIRECTORY
+    linker_map = output_directory / LINKER_MAP_NAME
     return [
         str(arduino_cli),
         "compile",
         "--fqbn",
-        FQBN,
+        fqbn or FQBN,
         "--clean",
         "--warnings",
         "all",
@@ -458,7 +511,7 @@ def compile_command(
         f"build.flags.ld={base_linker_flags} -Wl,-Map={linker_map},--cref",
         "--export-binaries",
         "--output-dir",
-        str(OUTPUT_DIRECTORY),
+        str(output_directory),
         str(SKETCH_DIRECTORY),
     ]
 
@@ -508,7 +561,11 @@ def parse_memory_usage(output: str) -> dict[str, dict[str, int]]:
     }
 
 
-def validate_memory_headroom(memory_usage: dict[str, dict[str, int]]) -> None:
+def validate_memory_headroom(
+    memory_usage: dict[str, dict[str, int]],
+    *,
+    minimum_heap_bytes: int = MINIMUM_RAM2_FREE_FOR_HEAP_BYTES,
+) -> None:
     """Reject a linked image that violates either explicit runtime margin."""
 
     available = memory_usage["ram1"]["free_for_locals_bytes"]
@@ -519,11 +576,11 @@ def validate_memory_headroom(memory_usage: dict[str, dict[str, int]]) -> None:
             f"{MINIMUM_RAM1_FREE_FOR_LOCALS_BYTES}"
         )
     heap_available = memory_usage["ram2"]["free_for_heap_bytes"]
-    if heap_available < MINIMUM_RAM2_FREE_FOR_HEAP_BYTES:
+    if heap_available < minimum_heap_bytes:
         raise BuildError(
             "RAM2 leaves only "
             f"{heap_available} bytes for heap; requires at least "
-            f"{MINIMUM_RAM2_FREE_FOR_HEAP_BYTES}"
+            f"{minimum_heap_bytes}"
         )
 
 
@@ -1102,6 +1159,96 @@ def auxiliary_input_resource_contract(
     }
 
 
+def experimental_capture_budgets(packet, gpio_raw, resources):
+    """Compute RAW deadlines and shared-pool retention for the linked image."""
+    pages = packet["total_frames"]
+    page_bytes = packet["total_bytes"] // pages
+    overhead = (
+        V3_CONTRACT["header"]["size"]
+        + V3_CONTRACT["trailer"]["size"]
+        + V3_CONTRACT["limits"]["data_prefix_bytes"]
+    )
+    payload = (
+        (page_bytes - overhead) // PACKET_BUFFER_ALIGNMENT * PACKET_BUFFER_ALIGNMENT
+    )
+    if payload != 4032:
+        raise BuildError(
+            "experimental DMA geometry requires 4032 decoded bytes per page"
+        )
+    layouts = V3_CONTRACT["data_layouts"]
+    depth = resources["raw_ring_depth_per_bank"]
+    rows = []
+    rate_pages = V3_CONTRACT["experimental_rate_pages"]
+    for rate in rate_pages["rate_profiles"]:
+        limits = rate_pages["configuration_filters"].get(str(rate["rate_profile"]), {})
+        gpio_hz, adc_hz = rate["gpio_sample_rate_hz"], rate["adc_pair_rate_hz"]
+        for mode, width in (("DISABLED", 8), ("INPUT", 16)):
+            if limits.get("gpio_width_bits", width) != width:
+                continue
+            banks = gpio_raw["mode_views"][mode]
+            gpio_samples = payload // layouts[f"gpio{width}"]["item_bytes"]
+            adc_pairs = payload // layouts["adc"]["item_bytes"]
+            if any(
+                bank["RING"]["bytes"] < depth * gpio_samples * 4
+                for bank in banks.values()
+            ):
+                raise BuildError(
+                    "experimental GPIO DMA blocks exceed the linked raw ring"
+                )
+            if not (0 < gpio_samples <= 0x7FFF and depth > 2):
+                raise BuildError(
+                    "experimental GPIO TCD or two-block lookahead exceeds capacity"
+                )
+            for mask in rate_pages["stream_masks"]:
+                if limits.get("stream_mask", mask) != mask:
+                    continue
+                combined = bool(mask & 1)
+                # Each channel needs at least one peripheral read and memory write.
+                dma_beats = 2 * len(banks) * gpio_hz + (4 * adc_hz if combined else 0)
+                if dma_beats > BOARD_CLOCKS["ipg_clock_hz"]:
+                    raise BuildError("minimum DMA bus demand exceeds the IPG clock")
+                # Integer arithmetic through the last division. Count aggregate
+                # frame arrivals because both streams occupy the same pages.
+                arrivals = gpio_hz * adc_pairs + (
+                    adc_hz * gpio_samples if combined else 0
+                )
+                rows.append(
+                    {
+                        "rate_profile": rate["rate_profile"],
+                        "gpio_hz": gpio_hz,
+                        "gpio_width_bits": width,
+                        "stream_mask": mask,
+                        "gpio_raw_block_samples": gpio_samples,
+                        "ring_blocks_per_bank": depth,
+                        "raw_retention_us": depth * gpio_samples * 1_000_000 // gpio_hz,
+                        "raw_service_slack_us_after_lookahead": (depth - 2)
+                        * gpio_samples
+                        * 1_000_000
+                        // gpio_hz,
+                        "gpio_descriptor_deadline_cycles": DEFAULT_CPU_HZ
+                        * gpio_samples
+                        // gpio_hz,
+                        "shortest_service_interval_cycles": min(
+                            DEFAULT_CPU_HZ * gpio_samples // gpio_hz,
+                            DEFAULT_CPU_HZ * adc_pairs // adc_hz,
+                        )
+                        if combined
+                        else DEFAULT_CPU_HZ * gpio_samples // gpio_hz,
+                        "minimum_dma_bus_beats_per_second": dma_beats,
+                        "shared_cpu_cycles_per_raw_frame_average": DEFAULT_CPU_HZ
+                        * gpio_samples
+                        * adc_pairs
+                        // arrivals,
+                        "empty_packet_pool_capacity_us": pages
+                        * gpio_samples
+                        * adc_pairs
+                        * 1_000_000
+                        // arrivals,
+                    }
+                )
+    return {"layouts": rows, "physical_worst_case_execution_cycles": None}
+
+
 def packet_retention_usage(
     packet_buffers: Mapping[str, Any],
     contract: Mapping[str, Any] | None = None,
@@ -1209,7 +1356,10 @@ def packet_retention_usage(
 
 
 def linker_map_memory_usage(
-    linker_map: str, memory_usage: Mapping[str, Mapping[str, int]]
+    linker_map: str,
+    memory_usage: Mapping[str, Mapping[str, int]],
+    *,
+    minimum_heap_bytes: int = MINIMUM_RAM2_FREE_FOR_HEAP_BYTES,
 ) -> dict[str, Any]:
     """Verify linked DTCM/OCRAM sections against exact map regions and floors."""
 
@@ -1252,7 +1402,7 @@ def linker_map_memory_usage(
         or dma_end - dma_start != reported_ram2_bytes
     ):
         raise BuildError("linker map and Teensy RAM2 summary disagree")
-    if linked_heap_bytes < MINIMUM_RAM2_FREE_FOR_HEAP_BYTES:
+    if linked_heap_bytes < minimum_heap_bytes:
         raise BuildError("linked .bss.dma violates the RAM2 heap floor")
     return {
         "regions": {
@@ -1277,12 +1427,14 @@ def linker_map_memory_usage(
         "ram1_actual_free_for_locals_stack_bytes": int(
             memory_usage["ram1"]["free_for_locals_bytes"]
         ),
-        "ram2_minimum_free_for_heap_bytes": MINIMUM_RAM2_FREE_FOR_HEAP_BYTES,
+        "ram2_minimum_free_for_heap_bytes": minimum_heap_bytes,
         "ram2_actual_free_for_heap_bytes": linked_heap_bytes,
     }
 
 
-def managed_memory_usage(nm_output: str) -> dict[str, Any]:
+def managed_memory_usage(
+    nm_output: str, *, cdc_tx_bytes: int = PINNED_USB_TX_BUFFER_BYTES
+) -> dict[str, Any]:
     """Reject overlaps among every project/pinned allocation in the campaign."""
 
     expected: dict[str, tuple[str, int, int, int]] = {
@@ -1348,7 +1500,7 @@ def managed_memory_usage(nm_output: str) -> dict[str, Any]:
         ),
         "pinned_usb_tx": (
             PINNED_USB_TX_BUFFER_SYMBOL,
-            PINNED_USB_TX_BUFFER_BYTES,
+            cdc_tx_bytes,
             OCRAM_START,
             OCRAM_END,
         ),
@@ -1467,7 +1619,7 @@ def public_build_policy() -> dict[str, Any]:
     }
 
 
-def git_source_state() -> dict[str, Any]:
+def git_source_state(inputs: Sequence[Path] = SOURCE_INPUTS) -> dict[str, Any]:
     """Record the Git commit and dirtiness of the exact firmware inputs."""
 
     commit = run_command(
@@ -1478,7 +1630,7 @@ def git_source_state() -> dict[str, Any]:
     ):
         raise BuildError("Git did not report a full lowercase commit identity")
 
-    relative_inputs = [str(path.relative_to(REPOSITORY_ROOT)) for path in SOURCE_INPUTS]
+    relative_inputs = [str(path.relative_to(REPOSITORY_ROOT)) for path in inputs]
     status = run_command(
         [
             "git",
@@ -1508,16 +1660,159 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def build(arduino_cli_name: str) -> Path:
+def composite_diagnostic_budget(
+    symbols: dict[str, tuple[int, int, str]],
+    build: Path,
+    *,
+    slots: int = 2,
+    copy_bytes: int = 1024,
+) -> dict[str, Any]:
+    """Gate telemetry storage and compiled USB IRQ frames on the pinned target."""
+    vendor = "thingdaq::usb::vendor::(anonymous namespace)::"
+    allocations = {}
+    for name, size, region, alignment in (
+        (vendor + "progress", 64, "DTCM", 8),
+        (vendor + "run_progress", 80, "OCRAM", 8),
+        ("thingdaq_usb_irq_cycles", 8, "DTCM", 8),
+        ("thingdaq::usb::(anonymous namespace)::vendor_io_cycles", 8, "DTCM", 8),
+        (vendor + "rx_td", slots * 32, "DTCM", 32),
+        (vendor + "tx_td", slots * 32, "DTCM", 32),
+        (vendor + "rx_data", slots * 512, "OCRAM", 32),
+        (vendor + "tx_data", slots * copy_bytes, "OCRAM", 32),
+    ):
+        address, actual, kind = symbols.get(name, (0, 0, ""))
+        start, end = (
+            (DTCM_START, DTCM_END) if region == "DTCM" else (OCRAM_START, OCRAM_END)
+        )
+        if (
+            actual != size
+            or kind.lower() != "b"
+            or address % alignment
+            or not start <= address <= end - size
+        ):
+            raise BuildError(f"unexpected composite diagnostic allocation for {name}")
+        allocations[name] = {"address": address, "bytes": size, "region": region}
+
+    # GCC folds endpoint0_setup and usb_service_interrupt into usb_isr on the
+    # pinned build. Charge those frames too if emitted out of line.
+    frames = {}
+    required = {"usb_isr", "thingdaq_vendor_request", "bulkProgress", "bulkIoCycles"}
+    tracked = required | {
+        "endpoint0_setup",
+        "usb_service_interrupt",
+        "expire",
+        "state",
+        "bulkActive",
+        "cancelBulk",
+    }
+    for unit in (
+        "core/usb.c.su",
+        "sketch/src/teensy_usb.cpp.su",
+        "sketch/src/vendor_session.cpp.su",
+        "sketch/src/vendor_bulk.cpp.su",
+    ):
+        for row in (build / unit).read_text().splitlines():
+            location, size_text, kind = row.split("\t")
+            signature = location.split(":", 3)[-1]
+            name = signature.split("(")[0].rsplit("::", 1)[-1].split(".")[0]
+            if name not in tracked:
+                continue
+            if kind != "static":
+                raise BuildError(f"unbounded USB diagnostic IRQ stack frame: {name}")
+            frames[name] = max(frames.get(name, 0), int(size_text))
+    if required - frames.keys():
+        raise BuildError("missing USB diagnostic IRQ stack frames")
+    # Conservative sum on the diagnostic request branch. Allow 108 bytes for
+    # an aligned extended Cortex-M exception frame and 32 for the pinned
+    # memcpy/memset assembly leaves. Higher-priority nested IRQs share MSP.
+    stack_bytes = 108 + 32 + sum(frames.values())
+    if stack_bytes > 256:
+        raise BuildError(
+            f"USB diagnostic IRQ stack budget exceeded: {stack_bytes} > 256"
+        )
+    return {
+        "allocations": allocations,
+        "diagnostic_irq_frames": frames,
+        "diagnostic_irq_budget_bytes": 256,
+        "diagnostic_irq_estimate_bytes": stack_bytes,
+    }
+
+
+def staged_compile_definitions(
+    workspace: Path, profile: StagedUsbProfile
+) -> dict[str, list[str]]:
+    """Read the actual core and sketch invocations from Arduino's compilation database."""
+    build = workspace / "build"
+    core = (
+        workspace / "data/packages/teensy/hardware/avr" / CORE_VERSION / "cores/teensy4"
+    )
+    units = {
+        core / "usb_desc.c",
+        core / "usb.c",
+        build / "sketch/src/teensy_usb.cpp",
+        build / "sketch/firmware.ino.cpp",
+    }
+    definitions = {}
+    for row in json.loads((build / "compile_commands.json").read_text()):
+        unit = Path(row["file"])
+        if unit not in units:
+            continue
+        flags = [arg for arg in row["arguments"] if arg.startswith("-D")]
+        if [flag for flag in flags if flag.startswith("-DUSB_")] != [
+            "-D" + profile.usb_type
+        ]:
+            raise BuildError(
+                f"{unit.name}: unexpected USB compile definitions: {flags}"
+            )
+        definitions[unit.name] = flags
+    if len(definitions) != len(units):
+        raise BuildError(
+            "compile database is missing a staged USB core or firmware translation unit"
+        )
+    return definitions
+
+
+def build(
+    arduino_cli_name: str,
+    *,
+    workspace: Path | None = None,
+    profile: StagedUsbProfile | None = None,
+) -> Path:
     """Validate tool identities, compile the exact target, and write a manifest."""
 
+    if profile and workspace is None:
+        raise BuildError("USB profile builds require an isolated workspace")
+    fqbn = profile.fqbn if profile else FQBN
+    inputs = (*SOURCE_INPUTS, *profile.extra_inputs) if profile else SOURCE_INPUTS
+    heap_floor = (
+        profile.minimum_heap_bytes if profile else MINIMUM_RAM2_FREE_FOR_HEAP_BYTES
+    )
     resolved_cli = shutil.which(arduino_cli_name)
     if resolved_cli is None:
         raise BuildError(f"Arduino CLI executable not found: {arduino_cli_name!r}")
     arduino_cli = Path(resolved_cli).resolve()
 
-    cli_identity = run_command([str(arduino_cli), "version"]).stdout.strip()
-    core_result = run_command([str(arduino_cli), "core", "list", "--format", "json"])
+    cli = [str(arduino_cli)]
+    compile_paths = []
+    environment = dict(os.environ)
+    output_directory = OUTPUT_DIRECTORY
+    if workspace is not None:
+        workspace = workspace.resolve()
+        cli.extend(["--config-file", str(workspace / "arduino-cli.yaml")])
+        compile_paths = ["--build-path", str(workspace / "build")]
+        output_directory = workspace / "artifacts"
+        # Arduino environment variables override even an explicit config file.
+        environment = {
+            k: v for k, v in environment.items() if not k.startswith("ARDUINO_")
+        }
+        environment["TMPDIR"] = str(workspace / "tmp")
+
+    cli_identity = run_command(
+        [*cli, "version"], environment=environment
+    ).stdout.strip()
+    core_result = run_command(
+        [*cli, "core", "list", "--format", "json"], environment=environment
+    )
     try:
         core_inventory = json.loads(core_result.stdout)
     except json.JSONDecodeError as error:
@@ -1533,17 +1828,30 @@ def build(arduino_cli_name: str) -> Path:
 
     properties_result = run_command(
         [
-            str(arduino_cli),
+            *cli,
             "compile",
+            *compile_paths,
             "--fqbn",
-            FQBN,
+            fqbn,
             "--show-properties",
             str(SKETCH_DIRECTORY),
-        ]
+        ],
+        environment=environment,
     )
     properties = parse_build_properties(properties_result.stdout)
-    validate_build_properties(properties)
+    validate_build_properties(
+        properties, usb_type=profile.usb_type if profile else None
+    )
+    if workspace is not None:
+        platform = workspace / "data/packages/teensy/hardware/avr" / CORE_VERSION
+        resolved_core = Path(properties.get("build.core.path", "")).resolve()
+        if resolved_core != platform / "cores/teensy4":
+            raise BuildError("Arduino CLI did not select the staged Teensy 4 core")
     compiler = resolve_compiler(properties)
+    if workspace is not None and not compiler.is_relative_to(
+        workspace / "data/packages/teensy/tools"
+    ):
+        raise BuildError("Arduino CLI did not select the staged Teensy compiler")
     nm = resolve_nm(compiler)
     compiler_identity = run_command([str(compiler), "--version"]).stdout.strip()
     compiler_first_line = compiler_identity.splitlines()[0]
@@ -1553,17 +1861,60 @@ def build(arduino_cli_name: str) -> Path:
         )
 
     public_policy = public_build_policy()
-    identity = build_identity()
+    buffer_settings = None
+    if profile and profile.buffer_profile is not None:
+        if profile.name != "composite" or profile.buffer_profile not in BUFFER_PROFILES:
+            raise BuildError("buffer tuning requires a known composite build profile")
+        buffer_settings = BUFFER_PROFILES[profile.buffer_profile]
+    if profile and profile.experimental_rates and profile.name != "composite":
+        raise BuildError("experimental rate pages require composite USB")
+    if profile and profile.extra_inputs:
+        fingerprint = profile.platform["staged_sha256"]
+        if profile.capacity:
+            fingerprint = hashlib.sha256(
+                bytes.fromhex(fingerprint) + b"unpaced-xorshift32-v1"
+            ).hexdigest()
+        if profile.experimental_rates:
+            fingerprint = hashlib.sha256(
+                bytes.fromhex(fingerprint) + b"rate-pages-v1"
+            ).hexdigest()
+        if buffer_settings:
+            fingerprint = hashlib.sha256(
+                bytes.fromhex(fingerprint)
+                + json.dumps(buffer_settings, sort_keys=True).encode()
+            ).hexdigest()
+        identity = build_identity(inputs=inputs, platform_hash=fingerprint)
+    else:
+        identity = build_identity()
 
-    OUTPUT_DIRECTORY.mkdir(parents=True, exist_ok=True)
-    (OUTPUT_DIRECTORY / LINKER_MAP_NAME).unlink(missing_ok=True)
+    output_directory.mkdir(parents=True, exist_ok=True)
+    (output_directory / LINKER_MAP_NAME).unlink(missing_ok=True)
+    compiler_flags = properties["build.flags.defs"]
+    if profile and profile.experimental_rates:
+        compiler_flags += " -DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1"
+    if buffer_settings:
+        for key, value in buffer_settings.items():
+            compiler_flags += f" -DTHINGDAQ_EP5_{key.upper()}={value}"
+    if profile and profile.capacity:
+        compiler_flags += " -DTHINGDAQ_CAPACITY_DIAGNOSTIC"
+    if profile and profile.session_lease_ms is not None:
+        compiler_flags += (
+            f" -fstack-usage -DTHINGDAQ_VENDOR_LEASE_MS={profile.session_lease_ms}"
+        )
+    if workspace is not None and profile is not None:
+        # Keep DWARF paths stable across private build roots and source checkouts.
+        for path, prefix in ((REPOSITORY_ROOT, "/thingdaq"), (workspace, "/arduino")):
+            compiler_flags += f' "-fdebug-prefix-map={path}={prefix}"'
     command = compile_command(
         arduino_cli,
         identity,
-        properties["build.flags.defs"],
+        compiler_flags,
         properties["build.flags.ld"],
+        output_directory,
+        fqbn=fqbn,
     )
-    compile_environment = dict(os.environ)
+    command = [*cli, command[1], *compile_paths, *command[2:]]
+    compile_environment = environment.copy()
     compile_environment["SOURCE_DATE_EPOCH"] = str(identity.timestamp_epoch)
     compile_environment["TZ"] = "UTC"
     compile_result = run_command(command, environment=compile_environment)
@@ -1574,18 +1925,18 @@ def build(arduino_cli_name: str) -> Path:
     memory_usage = parse_memory_usage(
         f"{compile_result.stdout}\n{compile_result.stderr}"
     )
-    validate_memory_headroom(memory_usage)
+    validate_memory_headroom(memory_usage, minimum_heap_bytes=heap_floor)
 
     artifacts = sorted(
         path
-        for path in OUTPUT_DIRECTORY.rglob("*")
+        for path in output_directory.rglob("*")
         if path.is_file() and path.suffix.lower() in ARTIFACT_SUFFIXES
     )
     artifact_suffixes = {path.suffix.lower() for path in artifacts}
     missing_artifacts = {".elf", ".hex", ".map"} - artifact_suffixes
     if missing_artifacts:
         names = ", ".join(sorted(missing_artifacts))
-        raise BuildError(f"compile produced no {names} artifact in {OUTPUT_DIRECTORY}")
+        raise BuildError(f"compile produced no {names} artifact in {output_directory}")
     elf = next(path for path in artifacts if path.suffix.lower() == ".elf")
     linker_map = next(path for path in artifacts if path.suffix.lower() == ".map")
     linker_map_text = linker_map.read_text(encoding="utf-8")
@@ -1603,8 +1954,13 @@ def build(arduino_cli_name: str) -> Path:
     gpio_packed_buffers = gpio_packed_buffer_usage(nm_result.stdout)
     auxiliary_resources = auxiliary_input_resource_contract()
     packet_retention = packet_retention_usage(packet_buffers)
-    linker_memory = linker_map_memory_usage(linker_map_text, memory_usage)
-    managed_memory = managed_memory_usage(nm_result.stdout)
+    linker_memory = linker_map_memory_usage(
+        linker_map_text, memory_usage, minimum_heap_bytes=heap_floor
+    )
+    managed_memory = managed_memory_usage(
+        nm_result.stdout,
+        cdc_tx_bytes=profile.cdc_tx_bytes if profile else PINNED_USB_TX_BUFFER_BYTES,
+    )
 
     manifest = {
         "schema_version": MANIFEST_SCHEMA_VERSION,
@@ -1626,7 +1982,7 @@ def build(arduino_cli_name: str) -> Path:
         },
         "public_protocol": public_policy,
         "target": {
-            "fqbn": FQBN,
+            "fqbn": fqbn,
             "core_id": CORE_ID,
             "core_version": installed_version,
             "warnings": "all",
@@ -1673,24 +2029,86 @@ def build(arduino_cli_name: str) -> Path:
             ),
             "inputs": [
                 str(path.relative_to(REPOSITORY_ROOT))
-                for path in collect_source_files()
+                for path in collect_source_files(inputs)
             ],
-            **git_source_state(),
+            **git_source_state(inputs),
         },
         "memory_usage": memory_usage,
         "command": command,
         "sketch_directory": str(SKETCH_DIRECTORY.relative_to(REPOSITORY_ROOT)),
-        "output_directory": str(OUTPUT_DIRECTORY.relative_to(REPOSITORY_ROOT)),
+        "output_directory": os.path.relpath(output_directory, REPOSITORY_ROOT),
         "artifacts": [
             {
-                "path": str(path.relative_to(OUTPUT_DIRECTORY)),
+                "path": str(path.relative_to(output_directory)),
                 "size_bytes": path.stat().st_size,
                 "sha256": sha256(path),
             }
             for path in artifacts
         ],
     }
-    manifest_path = OUTPUT_DIRECTORY / MANIFEST_NAME
+    if profile is not None and workspace is not None:
+        symbols = parse_nm_symbols(nm_result.stdout)
+        address, size, _ = symbols.get("usb_descriptor_buffer", (0, 0, ""))
+        if (
+            size != profile.descriptor_buffer_bytes
+            or address % 32
+            or not OCRAM_START <= address <= OCRAM_END - size
+        ):
+            raise BuildError(
+                f"unexpected {profile.name} EP0 DMA buffer at {address:#x} of size {size}"
+            )
+        if __package__:
+            from .dump_usb_descriptors import inspect
+        else:
+            from dump_usb_descriptors import inspect
+        descriptors = inspect(elf, compiler.with_name("arm-none-eabi-objdump"))
+        contract = profile.descriptor_contract
+        vid, pid = (contract["vid"], contract["pid"]) if contract else (0x16C0, 0x0483)
+        if (descriptors["device"]["vid"], descriptors["device"]["pid"]) != (
+            vid,
+            pid,
+        ) or ("bos" in descriptors) != bool(contract):
+            raise BuildError(f"linked descriptors disagree with {profile.name} profile")
+        manifest["usb_profile"] = {
+            "name": profile.name,
+            "platform": profile.platform,
+            "descriptor_contract": profile.descriptor_contract,
+            "linked_descriptors": descriptors,
+            "compile_definitions": staged_compile_definitions(workspace, profile),
+            "ep0_dma_buffer": {"address": address, "bytes": size},
+            "hardware_enumeration": "unverified",
+        }
+        if profile.capacity:
+            manifest["usb_profile"]["capacity_source"] = "unpaced-xorshift32-v1"
+        if profile.experimental_rates:
+            manifest["binary_inspection"]["experimental_capture_budgets"] = (
+                experimental_capture_budgets(
+                    packet_buffers, gpio_raw_dma_buffers, auxiliary_resources
+                )
+            )
+            manifest["binary_inspection"]["experimental_capture_budgets"][
+                "deadline_stop_tcd"
+            ] = dma_allocation_usage(
+                nm_result.stdout,
+                {"terminal": ("thingdaq::gpio_capture::deadline_stop_descriptor", 32)},
+                owner="high-rate GPIO deadline stop",
+                alignment=GPIO_RAW_DMA_BUFFER_ALIGNMENT,
+            )["allocations"]["terminal"]
+            manifest["usb_profile"]["experimental_rate_pages"] = V3_CONTRACT[
+                "experimental_rate_pages"
+            ]
+        if profile.name == "composite":
+            settings = buffer_settings or BUFFER_CONTROL
+            if buffer_settings:
+                manifest["usb_profile"]["buffer_profile"] = profile.buffer_profile
+                manifest["usb_profile"]["buffer_settings"] = buffer_settings
+            manifest["usb_profile"]["diagnostic_budget"] = composite_diagnostic_budget(
+                symbols,
+                workspace / "build",
+                slots=settings["slots"],
+                copy_bytes=settings["copy_bytes"],
+            )
+    manifest_path = output_directory / MANIFEST_NAME
     manifest_path.write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )

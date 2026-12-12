@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "baseline": {"path": "doc/results/composite-usb-baseline.json", "sha256": "f196dff53ff0565e688d218a0b597d16cef3c04b39f3e4b73434bc61a8e20f14"},
+  "encoder_reference": {"path": "doc/results/experiments/rle-encoder-optimization-20261018.json", "sha256": "b9ffa6cf996db7a6de85f6fa695f092e0c0824e13ca400593da23789ac9165b0"},
+  "requested_gpio_rates_hz": [1000000, 2000000, 4000000],
+  "buffer_tuning": {
+    "transfer_bytes": [8192, 16384, 32768, 65536],
+    "in_transfers": [1, 2, 4, 8],
+    "host_transfer_memory_limit_bytes": 1048576,
+    "max_stop_seconds": 1.0,
+    "cadence_tolerance_ppm": 10000,
+    "initial_host_screens": [
+      {"transfer_bytes": 16384, "in_transfers": 4},
+      {"transfer_bytes": 32768, "in_transfers": 4},
+      {"transfer_bytes": 16384, "in_transfers": 2}
+    ]
+  },
+  "initial_control": {"streams": "digital-only", "gpio_width_bits": 16, "gpio_policy": "RAW", "condition": "native-vendor", "workload": "high-transition", "required_mbps": 480},
+  "probes": {
+    "capture_irq": {
+      "compare": "Compare single-bank and paired-bank capture at identical pin cadence. Correlate DMA peaks and drops with per-bank completion, skew and overrun counters.",
+      "arms": [{"gpio_width_bits": 8}, {}],
+      "metrics": ["gpio_dma_peak", "gpio_items_dropped", "gpio_reference_hz", "gpio_device_items_s", "gpio_retention_seconds"]
+    },
+    "packing_compression": {
+      "compare": "Compare RAW and RLE_AUTO with identical static inputs. Repeat with high transitions before considering a codec change.",
+      "arms": [{"workload": "static"}, {"workload": "static", "gpio_policy": "RLE_AUTO"}],
+      "metrics": ["gpio_codec_work_ticks", "gpio_packing_cpu_cycles_estimated", "gpio_dma_peak", "packet_ready_high_water"]
+    },
+    "firmware_usb": {
+      "compare": "Compare matched Serial and vendor diagnostic images using the same synthetic capacity source. Check generator cost alongside endpoint service and packet pressure.",
+      "arms": [{"workload": "capacity", "condition": "native-serial"}, {"workload": "capacity"}],
+      "metrics": ["generator_cycles", "usb_irq_cycles", "bulk_io_cycles", "busy_observations", "peak_pending_bytes", "packet_owned_peak", "useful_payload_MB_s"]
+    },
+    "host_parsing": {
+      "compare": "Replay the same captured byte stream with fixed fragments. Time the parser and decoder separately from USB reads, and verify decoded counts and checksums. Process CPU is contextual only.",
+      "arms": [{"workload": "capacity"}],
+      "metrics": ["host_cpu_seconds", "host_queue_high_water_blocks", "parser_errors", "checksum_errors", "useful_payload_MB_s"],
+      "additional_measurement": "Parser and decoder CPU time per useful byte in offline replay"
+    },
+    "display": {
+      "compare": "Toggle display updates for the same WebUSB stream and compare process CPU, queue high water and throughput with decoding enabled in both arms.",
+      "arms": [{"condition": "browser-vendor-off"}, {"condition": "browser-vendor-on"}],
+      "metrics": ["host_cpu_seconds", "host_queue_high_water_bytes", "useful_payload_MB_s", "stop_latency_seconds"]
+    }
+  }
+}

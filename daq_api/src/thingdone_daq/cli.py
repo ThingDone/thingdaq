@@ -16,6 +16,7 @@ from time import monotonic
 from types import FrameType
 from typing import TextIO
 
+from . import _usb_contract as usb
 from ._generated import protocol_constants as constants
 from ._generated import protocol_v3_constants as v3
 from .calibration import CalibrationError, CalibrationRecord, load_calibration
@@ -41,6 +42,7 @@ from .discovery import (
     DiscoveryError,
     DiscoveryProbeError,
     SerialPortCandidate,
+    discover,
     enumerate_candidates,
 )
 from .identity import ExpectedDeviceIdentity
@@ -62,6 +64,7 @@ from .models_v3 import (
     V3AppliedSettings,
     V3Capabilities,
     V3Info,
+    V3Rate,
     V3Settings,
     V3Status,
 )
@@ -74,6 +77,15 @@ from .transport import (
     TransportError,
     TransportOpenError,
     TransportTimeoutError,
+)
+from .usb_bulk import DEFAULT_IN_TRANSFERS, DEFAULT_TRANSFER_BYTES, UsbBulkTransport
+from .usb_transport import (
+    UsbBindingUnavailable,
+    UsbBusyError,
+    UsbDescriptorError,
+    UsbLeaseLostError,
+    UsbLibraryUnavailable,
+    open_vendor_session,
 )
 
 
@@ -150,7 +162,26 @@ def _add_output_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_transport_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--transport",
+        choices=("serial", "composite-cdc", "usb"),
+        default="serial",
+        help="connection to use (default: serial)",
+    )
+
+
 def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
+    _add_transport_argument(parser)
+    parser.add_argument(
+        "--usb-locator", help="USB bus and physical port path from list --transport usb"
+    )
+    parser.add_argument(
+        "--usb-in-transfers", type=int, help="number of bulk IN slots (default: 4)"
+    )
+    parser.add_argument(
+        "--usb-transfer-bytes", type=int, help="bytes per bulk slot (default: 16384)"
+    )
     parser.add_argument("--port", help="current COM or /dev path")
     parser.add_argument(
         "--hardware-serial",
@@ -189,6 +220,11 @@ def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
         "--simulate",
         action="store_true",
         help="use the in-memory synthetic-stream simulator",
+    )
+    parser.add_argument(
+        "--simulate-experimental-rates",
+        action="store_true",
+        help="enable experimental rate pages on the v3 simulator",
     )
     parser.add_argument(
         "--simulator-version",
@@ -242,7 +278,10 @@ def _add_acquisition_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--rate-profile",
-        choices=tuple(profile.name.lower() for profile in RateProfile),
+        choices=tuple(
+            name.lower()
+            for name in (RateProfile.__members__ | v3.RateProfile.__members__)
+        ),
         help="generated exact ADC/GPIO rate profile",
     )
 
@@ -310,10 +349,22 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
 
     list_parser = commands.add_parser(
-        "list", help="list metadata-filtered Teensy USB Serial candidates"
+        "list", help="list matching device metadata for the selected transport"
     )
+    _add_transport_argument(list_parser)
     _add_output_arguments(list_parser)
     list_parser.set_defaults(action="list")
+
+    usb_parser = commands.add_parser(
+        "usb-diagnose", help="inspect and briefly claim the composite vendor session"
+    )
+    usb_parser.add_argument("--hardware-serial", type=_unsigned_serial)
+    usb_parser.add_argument("--usb-locator")
+    usb_parser.add_argument(
+        "--fake-libusb", action="store_true", help="use the offline simulated device"
+    )
+    _add_output_arguments(usb_parser)
+    usb_parser.set_defaults(action="usb-diagnose")
 
     command_help = {
         "probe": "print identity, capabilities, defaults, supported tuples and active settings",
@@ -376,6 +427,19 @@ def _candidate_for_port(port: str) -> SerialPortCandidate | str:
 
 
 def _open_device(arguments: argparse.Namespace) -> ThingDAQ:
+    if arguments.transport != "usb" and any(
+        option is not None
+        for option in (
+            arguments.usb_locator,
+            arguments.usb_in_transfers,
+            arguments.usb_transfer_bytes,
+        )
+    ):
+        raise ValueError("USB options require --transport usb")
+    if arguments.transport == "usb" and arguments.port is not None:
+        raise ValueError("Use --hardware-serial or --usb-locator with --transport usb")
+    if arguments.simulate and arguments.transport != "serial":
+        raise ValueError("--simulate cannot select a physical transport")
     if arguments.timeout <= 0:
         raise ValueError("timeout must be positive")
     if arguments.sync_attempts < 2:
@@ -391,6 +455,8 @@ def _open_device(arguments: argparse.Namespace) -> ThingDAQ:
     ):
         raise ValueError("--gpio-pattern applies only with --simulate")
 
+    if arguments.simulate_experimental_rates and not arguments.simulate:
+        raise ValueError("--simulate-experimental-rates requires --simulate")
     if arguments.simulator_version is not None and not arguments.simulate:
         raise ValueError("--simulator-version requires --simulate")
 
@@ -403,6 +469,7 @@ def _open_device(arguments: argparse.Namespace) -> ThingDAQ:
     if arguments.simulate:
         return ThingDAQ.simulated(
             protocol_version=arguments.simulator_version or 1,
+            experimental_rates=arguments.simulate_experimental_rates,
             control_only=False,
             strict=strict,
             command_timeout=arguments.timeout,
@@ -430,6 +497,14 @@ def _open_device(arguments: argparse.Namespace) -> ThingDAQ:
     return ThingDAQ.open(
         device,
         hardware_serial=(arguments.hardware_serial if device is None else None),
+        transport=arguments.transport,
+        usb_locator=arguments.usb_locator,
+        usb_in_transfers=DEFAULT_IN_TRANSFERS
+        if arguments.usb_in_transfers is None
+        else arguments.usb_in_transfers,
+        usb_transfer_bytes=DEFAULT_TRANSFER_BYTES
+        if arguments.usb_transfer_bytes is None
+        else arguments.usb_transfer_bytes,
         expected_identity=expected,
         discovery_timeout=arguments.timeout,
         serial_open_timeout=arguments.timeout,
@@ -488,8 +563,31 @@ def _configuration_from_arguments(
     rate_profile = (
         None
         if arguments.rate_profile is None
-        else RateProfile.__members__[arguments.rate_profile.upper()]
+        else (v3.RateProfile.__members__ | RateProfile.__members__)[
+            arguments.rate_profile.upper()
+        ]
     )
+    if isinstance(daq.capabilities, V3Capabilities):
+        for profile in v3.RateProfile:
+            if profile == daq.capabilities.defaults.rate_profile:
+                continue
+            if profile == rate_profile or (
+                rate_profile is None
+                and arguments.gpio_sample_rate_hz
+                == V3Rate.for_profile(profile).gpio_sample_rate_hz
+            ):
+                try:
+                    daq.get_capabilities(profile)
+                except DeviceCommandError as error:
+                    if error.error_code not in (
+                        v3.ErrorCode.UNSUPPORTED_CONFIGURATION,
+                        v3.ErrorCode.INVALID_LENGTH,
+                    ):
+                        raise
+                    raise DeviceCapabilityError(
+                        f"device has no advertised {profile.name} rate page"
+                    ) from error
+                break
     return daq.configure(
         adc=None
         if stream_mask is None
@@ -994,6 +1092,7 @@ def _configuration_details(
         return {
             "protocol_version": 3,
             "settings": configuration.settings,
+            "applied_timing": V3Rate.for_profile(configuration.settings.rate_profile),
             "clocks": configuration.clocks,
         }
 
@@ -1261,7 +1360,16 @@ def _run_monitor(
             "created_at": calibration.created_at.isoformat(),
             "provenance": calibration.provenance,
         }
+    usb_metadata: dict[str, object] = {}
+    if arguments.transport == "usb" and isinstance(daq.transport, UsbBulkTransport):
+        usb_metadata = {
+            "usb_transfer_stats": daq.transport.transfer_stats,
+            "firmware_usb_diagnostics": daq.transport.firmware_diagnostics(),
+        }
+        if not json_output:
+            _print_metadata(usb_metadata, output)
     return {
+        **usb_metadata,
         "command": arguments.command,
         "configuration": _configuration_details(configuration, daq.capabilities),
         "run_id": run_id,
@@ -1279,8 +1387,56 @@ def _run_monitor(
 
 def _execute(arguments: argparse.Namespace, output: TextIO) -> CliExitCode:
     json_output = bool(getattr(arguments, "json", False))
+    if arguments.action == "usb-diagnose":
+        from .usb_simulator import SimulatedUsbBackend
+
+        with open_vendor_session(
+            hardware_serial=arguments.hardware_serial,
+            locator=arguments.usb_locator,
+            backend=SimulatedUsbBackend() if arguments.fake_libusb else None,
+            port_enumerator=tuple if arguments.fake_libusb else None,
+        ) as session:
+            diagnostic = {
+                "command": arguments.command,
+                "evidence_kind": "simulation" if arguments.fake_libusb else "physical",
+                "backend": "fake-libusb" if arguments.fake_libusb else "libusb1",
+                "backend_available": True,
+                "descriptor_compatible": True,
+                "claimed_interface": usb.INTERFACE,
+                "speed": session.device.speed,
+                "packet_bytes": session.device.packet_bytes,
+                "locator": session.device.locator,
+                "hardware_serial": session.device.hardware_serial,
+                "generation": session.generation,
+                "session_state_at_inspection": "open",
+            }
+        diagnostic["interface_released"] = True
+        (_print_json if json_output else _print_metadata)(diagnostic, output)
+        return CliExitCode.OK
+
     if arguments.action == "list":
-        candidates = enumerate_candidates()
+        transport = getattr(arguments, "transport", "serial")
+        if transport == "usb":
+            vendors = discover(transport="usb")
+            metadata = {
+                "command": "list",
+                "transport": "usb",
+                "metadata_only": True,
+                "candidate_count": len(vendors),
+                "candidates": vendors,
+            }
+            if json_output:
+                _print_json(metadata, output)
+            else:
+                print(f"candidate_count={len(vendors)}", file=output)
+                for vendor in vendors:
+                    _print_metadata(vendor, output)
+            return CliExitCode.OK
+        candidates = (
+            enumerate_candidates(composite_cdc=True)
+            if transport == "composite-cdc"
+            else enumerate_candidates()
+        )
         if json_output:
             _print_json(
                 {
@@ -1359,6 +1515,17 @@ def _execute(arguments: argparse.Namespace, output: TextIO) -> CliExitCode:
                 _print_json(
                     {
                         "command": "configure",
+                        **(
+                            {
+                                "requested_timing": {
+                                    "rate_profile": arguments.rate_profile,
+                                    "gpio_sample_rate_hz": arguments.gpio_sample_rate_hz,
+                                    "adc_pair_rate_hz": arguments.adc_pair_rate_hz,
+                                }
+                            }
+                            if isinstance(applied_configuration, V3AppliedSettings)
+                            else {}
+                        ),
                         "state": daq.state,
                         "applied_configuration": _configuration_details(
                             applied_configuration,
@@ -1478,6 +1645,8 @@ def _diagnostic(error: BaseException) -> tuple[CliExitCode, str]:
         for item in causes
     ):
         return CliExitCode.COUNTER_INCONSISTENCY, "loss-detected"
+    if any(isinstance(item, UsbLeaseLostError) for item in causes):
+        return CliExitCode.DISCONNECTED, "usb-lease-lost"
     if any(isinstance(item, CalibrationError) for item in causes):
         return CliExitCode.DEVICE_ERROR, "calibration"
     if any(isinstance(item, DAQStateError) for item in causes):
@@ -1499,6 +1668,8 @@ def _diagnostic(error: BaseException) -> tuple[CliExitCode, str]:
         for item in causes
     ):
         return CliExitCode.TIMEOUT, "timeout"
+    if any(isinstance(item, UsbBusyError) for item in causes):
+        return CliExitCode.BUSY_PORT, "device-busy"
     if any(isinstance(item, SerialPortBusyError) for item in causes):
         return CliExitCode.BUSY_PORT, "busy-port"
     if any(
@@ -1547,6 +1718,7 @@ def _diagnostic_hint(category: str) -> str:
         "invalid-state": "run INFO/STATUS and complete the required lifecycle step",
         "loss-detected": "inspect firmware and host loss counters before retrying",
         "no-device": "connect the device, check permissions, or pass --hardware-serial",
+        "usb-lease-lost": "open a new USB session and configure a fresh run",
         "open-failed": "check the port path, permissions, and USB connection",
         "synchronization": "allow the device to finish booting and retry INFO",
         "timeout": "check the connection or increase --timeout",
@@ -1573,19 +1745,29 @@ def main(argv: list[str] | None = None) -> int:
         exit_code, category = _diagnostic(error)
         hint = _diagnostic_hint(category)
         if bool(getattr(arguments, "json", False)):
-            _print_json(
-                {
-                    "ok": False,
-                    "exit_code": int(exit_code),
-                    "error": {
-                        "category": category,
-                        "type": type(error).__name__,
-                        "message": str(error),
-                        "hint": hint,
-                    },
+            failure: dict[str, object] = {
+                "ok": False,
+                "exit_code": int(exit_code),
+                "error": {
+                    "category": category,
+                    "type": type(error).__name__,
+                    "message": str(error),
+                    "hint": hint,
                 },
-                sys.stderr,
-            )
+            }
+            if arguments.action == "usb-diagnose":
+                failure.update(
+                    command=arguments.command,
+                    evidence_kind="simulation" if arguments.fake_libusb else "physical",
+                    backend="fake-libusb" if arguments.fake_libusb else "libusb1",
+                    backend_available=not isinstance(
+                        error, (UsbBindingUnavailable, UsbLibraryUnavailable)
+                    ),
+                    descriptor_compatible=False
+                    if isinstance(error, UsbDescriptorError)
+                    else None,
+                )
+            _print_json(failure, sys.stderr)
         else:
             print(f"ERROR [{category}] {error}; hint: {hint}", file=sys.stderr)
         return int(exit_code)

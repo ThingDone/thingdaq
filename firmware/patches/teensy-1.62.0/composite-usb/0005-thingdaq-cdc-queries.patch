@@ -1,0 +1,228 @@
+--- a/cores/teensy4/usb.c
++++ b/cores/teensy4/usb.c
+@@ -118,6 +118,14 @@
+ static uint32_t endpoint0_notify_mask=0;
+ static uint32_t endpointN_notify_mask=0;
+ //static int reset_count=0;
++#ifdef USB_THINGDAQ_COMPOSITE
++volatile uint32_t thingdaq_cdc_generation;
++static void cdc_end_session(void)
++{
++	++thingdaq_cdc_generation;
++	usb_cdc_line_rtsdtr = 0;
++}
++#endif
+ volatile uint8_t usb_configuration = 0; // non-zero when USB host as configured device
+ volatile uint8_t usb_high_speed = 0;    // non-zero if running at 480 Mbit/sec speed
+ static uint8_t endpoint0_buffer[8];
+@@ -377,6 +385,7 @@
+ 		USB1_ENDPTSETUPSTAT = USB1_ENDPTSETUPSTAT; // Clear all setup token semaphores
+ 		USB1_ENDPTCOMPLETE = USB1_ENDPTCOMPLETE; // Clear all the endpoint complete status
+ 		#ifdef USB_THINGDAQ_COMPOSITE
++		cdc_end_session();
+ 		usb_configuration = 0;
+ 		thingdaq_vendor_bus_event(3); // bus reset
+ 		#else
+@@ -410,6 +419,7 @@
+ 	if (status & USB_USBSTS_PCI) {
+ #ifdef USB_THINGDAQ_COMPOSITE
+ 		if (!(USB1_PORTSC1 & USB_PORTSC1_CCS)) {
++			cdc_end_session();
+ 			usb_configuration = 0;
+ 			thingdaq_vendor_bus_event(5); // disconnect
+ 		}
+@@ -488,6 +498,22 @@
+ */
+ 
+ static uint8_t reply_buffer[8];
++
++#ifdef USB_THINGDAQ_COMPOSITE
++static int retire_endpoints(uint32_t mask)
++{
++	for (unsigned attempt = 0; attempt < 2; ++attempt) {
++		USB1_ENDPTFLUSH = mask;
++		if (!ep0_wait_clear(&USB1_ENDPTFLUSH, mask)) return 0;
++		if (!((USB1_ENDPTSTATUS | USB1_ENDPTPRIME) & mask)) {
++			USB1_ENDPTCOMPLETE = mask;
++			endpointN_notify_mask &= ~mask;
++			return 1;
++		}
++	}
++	return 0;
++}
++#endif
+ 
+ static void endpoint0_setup(uint64_t setupdata)
+ {
+@@ -519,20 +545,13 @@
+ 	  case 0x0900: // SET_CONFIGURATION
+ 		#ifdef USB_THINGDAQ_COMPOSITE
+ 		if (setup.wValue > 1 || setup.wIndex || setup.wLength) break;
++		cdc_end_session();
+ 		thingdaq_vendor_bus_event(4); // configuration change
+ 		usb_configuration = 0;
+ 		USB1_ENDPTCTRL2 = USB1_ENDPTCTRL3 = USB1_ENDPTCTRL4 = USB1_ENDPTCTRL5 = 0;
+ 		// Repeated configuration can find live CDC dTDs as well as EP5.
+ 		// Do not let usb_serial_configure overwrite a controller-owned dTD.
+-		const uint32_t noncontrol = 0x003C003C;
+-		for (unsigned attempt = 0; attempt < 2; ++attempt) {
+-			USB1_ENDPTFLUSH = noncontrol;
+-			if (!ep0_wait_clear(&USB1_ENDPTFLUSH, noncontrol)) return;
+-			if (!((USB1_ENDPTSTATUS | USB1_ENDPTPRIME) & noncontrol)) break;
+-		}
+-		if ((USB1_ENDPTSTATUS | USB1_ENDPTPRIME) & noncontrol) break;
+-		USB1_ENDPTCOMPLETE = noncontrol;
+-		endpointN_notify_mask &= ~noncontrol;
++		if (!retire_endpoints(0x003C003C)) break;
+ 		if (!setup.wValue) {
+ 			endpoint0_receive(NULL, 0, 0);
+ 			return;
+@@ -742,6 +761,14 @@
+ 	  case 0x2221: // CDC_SET_CONTROL_LINE_STATE
+ #ifdef USB_THINGDAQ_COMPOSITE
+ 		if (setup.wIndex != CDC_STATUS_INTERFACE || setup.wLength != 0) break;
++		if ((setup.wValue ^ usb_cdc_line_rtsdtr) & 1) {
++			// Retire only CDC queues. A close/open pair can fit between loop visits.
++			cdc_end_session();
++			const uint32_t cdc = (1u << CDC_RX_ENDPOINT) | (1u << (16 + CDC_TX_ENDPOINT))
++			                   | (1u << (16 + CDC_ACM_ENDPOINT));
++			if (!usb_configuration || !retire_endpoints(cdc)) break;
++			usb_serial_configure();
++		}
+ #endif
+ 		#ifdef CDC_STATUS_INTERFACE
+ 		if (setup.wIndex == CDC_STATUS_INTERFACE) {
+--- a/cores/teensy4/usb_serial.c
++++ b/cores/teensy4/usb_serial.c
+@@ -67,7 +67,13 @@
+ static void timer_stop();
+ static void usb_serial_flush_callback(void);
+ 
++#ifdef USB_THINGDAQ_COMPOSITE
++#define CDC_QUERY_CODE FLASHMEM
++#define TX_NUM   3  // one 2048-byte page funds the CPU-owned CDC query buffers
++#else
++#define CDC_QUERY_CODE
+ #define TX_NUM   4
++#endif
+ #define TX_SIZE  2048 /* should be a multiple of CDC_TX_SIZE */
+ static transfer_t tx_transfer[TX_NUM] __attribute__ ((used, aligned(32)));
+ DMAMEM static uint8_t txbuffer[TX_SIZE * TX_NUM] __attribute__ ((aligned(32)));
+@@ -101,7 +107,7 @@
+ 	// deallocate all transfer descriptors
+ }
+ 
+-void usb_serial_configure(void)
++CDC_QUERY_CODE void usb_serial_configure(void)
+ {
+ 	int i;
+ 
+@@ -136,19 +142,25 @@
+ /**                               Receive                               **/
+ /*************************************************************************/
+ 
+-static void rx_queue_transfer(int i)
+-{
++CDC_QUERY_CODE static void rx_queue_transfer(int i)
++{
++#ifdef USB_THINGDAQ_COMPOSITE
++	const int irq_enabled = NVIC_IS_ENABLED(IRQ_USB1);
++#endif
+ 	NVIC_DISABLE_IRQ(IRQ_USB1);
+ 	printf("rx queue i=%d\n", i);
+ 	void *buffer = rx_buffer + i * CDC_RX_SIZE_480;
+ 	usb_prepare_transfer(rx_transfer + i, buffer, rx_packet_size, i);
+ 	arm_dcache_delete(buffer, rx_packet_size);
+ 	usb_receive(CDC_RX_ENDPOINT, rx_transfer + i);
+-	NVIC_ENABLE_IRQ(IRQ_USB1);
++#ifdef USB_THINGDAQ_COMPOSITE
++	if (irq_enabled)
++#endif
++		NVIC_ENABLE_IRQ(IRQ_USB1);
+ }
+ 
+ // called by USB interrupt when any packet is received
+-static void rx_event(transfer_t *t)
++CDC_QUERY_CODE static void rx_event(transfer_t *t)
+ {
+ 	int len = rx_packet_size - ((t->status >> 16) & 0x7FFF);
+ 	int i = t->callback_param;
+@@ -188,11 +200,14 @@
+ //static int maxtimes=0;
+ 
+ // read a block of bytes to a buffer
+-int usb_serial_read(void *buffer, uint32_t size)
++CDC_QUERY_CODE int usb_serial_read(void *buffer, uint32_t size)
+ {
+ 	uint8_t *p = (uint8_t *)buffer;
+ 	uint32_t count=0;
+ 
++#ifdef USB_THINGDAQ_COMPOSITE
++	const int irq_enabled = NVIC_IS_ENABLED(IRQ_USB1);
++#endif
+ 	NVIC_DISABLE_IRQ(IRQ_USB1);
+ 	//if (++maxtimes > 15) while (1) ;
+ 	uint32_t tail = rx_tail;
+@@ -220,7 +235,10 @@
+ 			rx_queue_transfer(i);
+ 		}
+ 	}
+-	NVIC_ENABLE_IRQ(IRQ_USB1);
++#ifdef USB_THINGDAQ_COMPOSITE
++	if (irq_enabled)
++#endif
++		NVIC_ENABLE_IRQ(IRQ_USB1);
+ 	return count;
+ }
+ 
+@@ -235,7 +253,7 @@
+ }
+ 
+ // number of bytes available in the receive buffer
+-int usb_serial_available(void)
++CDC_QUERY_CODE int usb_serial_available(void)
+ {
+ 	uint32_t n = rx_available;
+ 	if (n == 0) yield();
+@@ -326,7 +344,7 @@
+ }
+ 
+ 
+-int usb_serial_write(const void *buffer, uint32_t size)
++CDC_QUERY_CODE int usb_serial_write(const void *buffer, uint32_t size)
+ {
+ 	uint32_t sent=0;
+ 	const uint8_t *data = (const uint8_t *)buffer;
+@@ -401,8 +419,13 @@
+ 	return sent;
+ }
+ 
+-int usb_serial_write_buffer_free(void)
+-{
++CDC_QUERY_CODE int usb_serial_write_buffer_free(void)
++{
++#ifdef USB_THINGDAQ_COMPOSITE
++	// The query adapter masks USB1 and limits writes to this very descriptor.
++	if (tx_available) return tx_available;
++	return (usb_transfer_status(tx_transfer + tx_head) & 0x80) ? 0 : TX_SIZE;
++#else
+ 	uint32_t sum = 0;
+ 	tx_noautoflush = 1;
+ 	for (uint32_t i=0; i < TX_NUM; i++) {
+@@ -412,6 +435,7 @@
+ 	asm("dsb" ::: "memory");
+ 	tx_noautoflush = 0;
+ 	return sum;
++#endif
+ }
+ 
+ void usb_serial_flush_output(void)
+@@ -432,7 +456,7 @@
+ 	tx_noautoflush = 0;
+ }
+ 
+-static void usb_serial_flush_callback(void)
++CDC_QUERY_CODE static void usb_serial_flush_callback(void)
+ {
+ 	if (tx_noautoflush) return;
+ 	if (!usb_configuration) return;

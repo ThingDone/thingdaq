@@ -6,6 +6,10 @@
 #include "firmware_identity.h"
 #include "usb_transport.h"
 
+namespace thingdaq::runtime {
+class FirmwareRuntime;
+}
+
 namespace thingdaq::usb {
 
 inline constexpr std::uint16_t kTeensyUsbSerialVendorId = 0x16C0U;
@@ -21,14 +25,45 @@ bool parseDecimalHardwareSerial(const std::uint16_t *code_units,
 
 #if defined(ARDUINO_TEENSY40) && defined(__IMXRT1062__)
 
-class TeensyCdcByteStream final : public CdcByteStream {
+class TeensyCdcByteStream final : public ByteStream {
  public:
+#if defined(USB_THINGDAQ_COMPOSITE)
+  std::uint32_t beginQueryVisit();
+#endif
   bool sessionOpen() const override;
   IoCount available() override;
   IoCount read(std::uint8_t *destination, std::size_t capacity) override;
   IoCount availableForWrite() override;
   IoCount write(const std::uint8_t *source, std::size_t size) override;
+
+#if defined(USB_THINGDAQ_COMPOSITE)
+ private:
+  std::uint32_t generation_ = 0;
+#endif
 };
+
+#if defined(USB_THINGDAQ_COMPOSITE)
+void serviceSerialQueries(runtime::FirmwareRuntime& runtime);
+
+class TeensyVendorByteStream final : public ByteStream {
+ public:
+  bool recoveryPending() override;
+  void finishRecovery(const SessionRunSummary &summary) override;
+  bool sessionOpen() const override;
+  IoCount available() override;
+  IoCount read(std::uint8_t *destination, std::size_t capacity) override;
+  IoCount availableForWrite() override;
+  IoCount write(const std::uint8_t *source, std::size_t size) override;
+#if defined(THINGDAQ_EP5_FRAME_TAIL)
+  IoCount writeFrameChunk(const std::uint8_t *source, std::size_t size,
+                          bool end_of_frame) override;
+#endif
+};
+
+using TeensyAcquisitionByteStream = TeensyVendorByteStream;
+#else
+using TeensyAcquisitionByteStream = TeensyCdcByteStream;
+#endif
 
 std::uint32_t hardwareSerialNumber();
 

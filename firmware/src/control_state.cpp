@@ -28,6 +28,12 @@ constexpr bool capabilityEnabled(protocol_v1::Capability capability) {
           capabilities::capabilityBit(capability)) != 0U;
 }
 
+constexpr bool isV3Query(protocol_v3::CommandKind kind) {
+  using protocol_v3::CommandKind;
+  return kind == CommandKind::kInfo || kind == CommandKind::kGetCapabilities ||
+         kind == CommandKind::kGetSettings || kind == CommandKind::kGetStatus;
+}
+
 }  // namespace
 
 THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.boot")
@@ -68,6 +74,10 @@ bool ControlState::recoverToIdle() {
 
 THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.host_session")
 void ControlState::beginHostSession() {
+  request_history_.clear();
+}
+
+void RequestHistory::clear() {
   recent_request_ids_ = {};
   recent_request_count_ = 0U;
   next_request_slot_ = 0U;
@@ -83,7 +93,7 @@ DispatchResult ControlState::dispatch(const protocol::Request &request,
             protocol_v1::ErrorCode::kInvalidState,
             protocol::Result::success()};
   }
-  if (!rememberRequestId(request.request_id)) {
+  if (!request_history_.remember(request.request_id)) {
     return reject(request, protocol_v1::ErrorCode::kInvalidRequestId,
                   response);
   }
@@ -363,7 +373,7 @@ DispatchResult ControlState::dispatch(const protocol::Request &request,
               protocol::ValidationIssue::kBadKind)};
 }
 
-bool ControlState::rememberRequestId(std::uint32_t request_id) {
+bool RequestHistory::remember(std::uint32_t request_id) {
   if (request_id == 0U) {
     return false;
   }
@@ -397,32 +407,18 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
   using protocol_v3::CommandKind;
   if (!protocol::isV3Command(static_cast<std::uint8_t>(request.kind)))
     return reject(request, ErrorCode::kUnknownFrameKind, response);
-  if (!settings_known_ &&
-      request.kind != protocol_v1::CommandKind::kConfigure &&
-      request.kind != static_cast<protocol_v1::CommandKind>(CommandKind::kGetCapabilities))
+  const auto kind = static_cast<CommandKind>(request.kind);
+  if (isV3Query(kind)) {
+    ErrorCode command_error;
+    const auto encoding = encodeQuery(request, readiness, response, command_error);
+    return encoded(request, command_error, encoding, response);
+  }
+  if (!settings_known_ && kind != CommandKind::kConfigure)
     return reject(request, ErrorCode::kInternalError, response);
   if (!settings::boardSupports(active_settings_.settings))
     return reject(request, ErrorCode::kUnsupportedConfiguration, response);
-  const auto kind = static_cast<CommandKind>(request.kind);
   protocol::Result result{};
   switch (kind) {
-    case CommandKind::kInfo:
-      result =
-          protocol::encodeV3InfoResponse(request, run_id_, hardware_serial_,
-                                         active_settings_.clocks, response);
-      break;
-    case CommandKind::kGetCapabilities:
-      result = protocol::encodeV3CapabilitiesResponse(
-          request, run_id_, settings_application_, response);
-      break;
-    case CommandKind::kGetSettings:
-      // Historical non-release v2 rates have no public-v3 settings record.
-      if (negotiated_version_ == protocol_v2::kProtocolVersion && has_configuration_ &&
-          configuration_.rate_profile != protocol_v2::RateProfile::kAdc1mhzGpio1mhz)
-        return reject(request, ErrorCode::kUnsupportedConfiguration, response);
-      result = protocol::encodeV3SettingsResponse(request, run_id_,
-                                                  active_settings_, response);
-      break;
     case CommandKind::kConfigure: {
       const auto valid = protocol::validateV3Settings(
           {request.settings.data(), request.settings.size()});
@@ -473,44 +469,85 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
       pending_event_mask_ |= eventBit(Event::kStartEpoch);
       break;
     }
-    case CommandKind::kStop:
-    case CommandKind::kGetStatus: {
-      if (kind == CommandKind::kStop) {
-        if (negotiated_version_ != 0U && negotiated_version_ != protocol_v3::kProtocolVersion)
-          return reject(request, ErrorCode::kInvalidState, response);
-        if (state_ == protocol_v1::DeviceState::kRunning) {
-          transitionTo(protocol_v1::DeviceState::kIdle);
-          configuration_ = kIdleConfiguration;
-          has_configuration_ = false;
-          pending_event_mask_ &= static_cast<std::uint8_t>(~eventBit(Event::kStartEpoch));
-          pending_event_mask_ |= eventBit(Event::kStop);
-        }
-      }
-      protocol::V3Status status{};
-      status.pending_frames = readiness.pending_frames;
-      status.diagnostics = readiness.v3_diagnostics;
-      status.diagnostic_validity = readiness.v3_diagnostic_validity;
-      status.state = state_ == protocol_v1::DeviceState::kRunning
-                         ? protocol_v3::DeviceState::kRunning
-                     : readiness.pending_frames != 0U
-                         ? protocol_v3::DeviceState::kDraining
-                         : protocol_v3::DeviceState::kStopped;
-      if (kind == CommandKind::kStop &&
-          negotiated_version_ != 0U && negotiated_version_ != protocol_v3::kProtocolVersion)
+    case CommandKind::kStop: {
+      if (negotiated_version_ != 0U && negotiated_version_ != protocol_v3::kProtocolVersion)
         return reject(request, ErrorCode::kInvalidState, response);
-      const auto snapshot = statistics_.snapshot();
-      const auto& adc = snapshot.data_path.adc;
-      const auto& gpio = snapshot.data_path.gpio;
-      status.counters = {adc.frames_generated,  adc.frames_dropped,
-                         adc.items_generated,   adc.items_dropped,
-                         gpio.frames_generated, gpio.frames_dropped,
-                         gpio.items_generated,  gpio.items_dropped};
-      result =
-          protocol::encodeV3StatusResponse(request, run_id_, status, response);
+      if (state_ == protocol_v1::DeviceState::kRunning) {
+        transitionTo(protocol_v1::DeviceState::kIdle);
+        configuration_ = kIdleConfiguration;
+        has_configuration_ = false;
+        pending_event_mask_ &= static_cast<std::uint8_t>(~eventBit(Event::kStartEpoch));
+        pending_event_mask_ |= eventBit(Event::kStop);
+      }
+      result = encodeV3Status(request, readiness, response);
       break;
     }
+    default:
+      return reject(request, ErrorCode::kUnknownFrameKind, response);
   }
   return encoded(request, ErrorCode::kOk, result, response);
+}
+
+THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.query")
+protocol::Result ControlState::encodeQuery(const protocol::Request& request,
+                                           const DispatchReadiness& readiness,
+                                           protocol::ControlFrame& response,
+                                           protocol_v1::ErrorCode& command_error) const {
+  using protocol_v3::CommandKind;
+  using protocol_v1::ErrorCode;
+  command_error = ErrorCode::kOk;
+  const auto reject_query = [&](ErrorCode error) {
+    command_error = error;
+    return protocol::encodeTypedErrorResponse(request, run_id_, error, response);
+  };
+  const auto kind = static_cast<CommandKind>(request.kind);
+  if (request.protocol_version != protocol_v3::kProtocolVersion || !isV3Query(kind))
+    return reject_query(ErrorCode::kUnsupportedConfiguration);
+  if (!settings_known_ && kind != CommandKind::kGetCapabilities)
+    return reject_query(ErrorCode::kInternalError);
+  if (!settings::boardSupports(active_settings_.settings))
+    return reject_query(ErrorCode::kUnsupportedConfiguration);
+  switch (kind) {
+    case CommandKind::kInfo:
+      return protocol::encodeV3InfoResponse(request, run_id_, hardware_serial_,
+                                            active_settings_.clocks, response);
+    case CommandKind::kGetCapabilities:
+      if (!board_profile::rateRecordFor(request.capability_rate))
+        return reject_query(ErrorCode::kUnsupportedConfiguration);
+      return protocol::encodeV3CapabilitiesResponse(request, run_id_, settings_application_, response);
+    case CommandKind::kGetSettings:
+      if (negotiated_version_ == protocol_v2::kProtocolVersion && has_configuration_ &&
+          configuration_.rate_profile != protocol_v2::RateProfile::kAdc1mhzGpio1mhz)
+        return reject_query(ErrorCode::kUnsupportedConfiguration);
+      return protocol::encodeV3SettingsResponse(request, run_id_, active_settings_, response);
+    case CommandKind::kGetStatus:
+      return encodeV3Status(request, readiness, response);
+    default:
+      return reject_query(ErrorCode::kUnsupportedConfiguration);
+  }
+}
+
+THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.v3_status")
+protocol::Result ControlState::encodeV3Status(const protocol::Request& request,
+                                              const DispatchReadiness& readiness,
+                                              protocol::ControlFrame& response) const {
+  protocol::V3Status status{};
+  status.pending_frames = readiness.pending_frames;
+  status.diagnostics = readiness.v3_diagnostics;
+  status.diagnostic_validity = readiness.v3_diagnostic_validity;
+  status.state = state_ == protocol_v1::DeviceState::kRunning
+                     ? protocol_v3::DeviceState::kRunning
+                 : readiness.pending_frames != 0U
+                     ? protocol_v3::DeviceState::kDraining
+                     : protocol_v3::DeviceState::kStopped;
+  const auto snapshot = statistics_.snapshot();
+  const auto& adc = snapshot.data_path.adc;
+  const auto& gpio = snapshot.data_path.gpio;
+  status.counters = {adc.frames_generated,  adc.frames_dropped,
+                     adc.items_generated,   adc.items_dropped,
+                     gpio.frames_generated, gpio.frames_dropped,
+                     gpio.items_generated,  gpio.items_dropped};
+  return protocol::encodeV3StatusResponse(request, run_id_, status, response);
 }
 
 THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.apply_settings")

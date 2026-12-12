@@ -2,6 +2,7 @@
 
 import builtins
 import struct
+from contextlib import contextmanager
 from dataclasses import replace
 
 import pytest
@@ -33,6 +34,8 @@ from thingdone_daq.protocol_v3 import (
     encode_v3_frame,
 )
 from thingdone_daq.simulator_v3 import SimulatedV3Device
+from thingdone_daq.usb_bulk import UsbBulkTransport
+from thingdone_daq.usb_simulator import SimulatedUsbBackend
 
 
 def block_wire(*, adc=True, policy=1, width=8, count=37, first=80):
@@ -151,15 +154,45 @@ def test_pack12_all_codes_against_independent_literal_packing_without_numpy(
     assert list(value.adc1) == [0x123] * 37
 
 
+@contextmanager
+def consumer_session(device, backend, *, strict=False, read_chunk_size=None):
+    wire = InMemoryTransport(device, read_chunk_size=read_chunk_size)
+    transport = wire
+    if backend == "fake-libusb":
+        transport = UsbBulkTransport(
+            backend=SimulatedUsbBackend(lambda: wire),
+            locator="1-1",
+            port_enumerator=tuple,
+            transfer_bytes=512,
+        )
+    with ThingDAQ.open(transport, strict=strict) as daq:
+
+        def read_block():
+            # The direct simulator gets this credit from BackgroundReader.
+            # On USB the device must produce data independently of host reads.
+            if backend == "fake-libusb":
+                wire.request_stream_frame()
+            return daq.read_block()
+
+        yield daq, read_block
+    assert not wire.is_open and not daq.reader.is_running
+    if backend == "fake-libusb":
+        assert not transport._worker.is_alive()
+
+
+@pytest.mark.parametrize("backend", ["in-memory", "fake-libusb"])
 @pytest.mark.parametrize("width", [8, 16])
-def test_public_stream_metrics_mixed_encoding_and_interleaved_control(width):
-    with ThingDAQ.simulated(protocol_version=3, strict=True) as daq:
+def test_public_stream_metrics_mixed_encoding_and_interleaved_control(width, backend):
+    with consumer_session(SimulatedV3Device(), backend, strict=True) as (
+        daq,
+        read_block,
+    ):
         daq.configure(aux_bank_mode=int(width == 16))
         daq.start()
         before = daq.reader_counters
         blocks = []
         for _ in range(8):
-            blocks.append(daq.read_block())
+            blocks.append(read_block())
             status = daq.status()
             assert reconcile_run_counters(status).exact
             assert snapshot_firmware_faults(status).clear
@@ -175,13 +208,16 @@ def test_public_stream_metrics_mixed_encoding_and_interleaved_control(width):
             ):
                 name = f"{stream}_{metric}_received"
                 assert getattr(after, name) - getattr(before, name) == expected
+        assert [b.encoding for b in blocks if isinstance(b, ADCBlock)] == [
+            c.Encoding.ADC_PACK12
+        ] * 4
         assert [b.encoding for b in blocks if isinstance(b, GPIOBlock)] == [
             c.Encoding.GPIO_RLE,
             c.Encoding.RAW,
         ] * 2
         daq.stop()
         assert daq.start() == 2
-        assert daq.read_block().first_sample_ticks == 0
+        assert read_block().first_sample_ticks == 0
 
 
 @pytest.mark.parametrize(
@@ -318,9 +354,8 @@ def test_legacy_checksums_and_received_wire_metrics(version, checksum):
 
 @pytest.mark.parametrize("adc,width", [(True, 8), (False, 8), (False, 16)])
 @pytest.mark.parametrize("policy", [0, 1])
-def test_stop_tail_decodes_and_accounts_without_delivering(
-    monkeypatch, adc, width, policy
-):
+@pytest.mark.parametrize("backend", ["in-memory", "fake-libusb"])
+def test_stop_tail_decodes_and_accounts_without_delivering(backend, adc, width, policy):
     class TailDevice(SimulatedV3Device):
         tail = None
 
@@ -337,8 +372,7 @@ def test_stop_tail_decodes_and_accounts_without_delivering(
             return responses
 
     device = TailDevice()
-    monkeypatch.setattr("thingdone_daq.client.SimulatedV3Device", lambda: device)
-    with ThingDAQ.simulated(protocol_version=3, read_chunk_size=17) as daq:
+    with consumer_session(device, backend, read_chunk_size=17) as (daq, read_block):
         daq.configure(
             aux_bank_mode=int(width == 16), adc_policy=policy, gpio_policy=policy
         )
@@ -363,7 +397,7 @@ def test_stop_tail_decodes_and_accounts_without_delivering(
         assert getattr(counters, f"{stream}_wire_bytes_received") == tail_size
         assert counters.queued_blocks == 0
         daq.start()
-        assert daq.read_block().first_sample_ticks == 0
+        assert read_block().first_sample_ticks == 0
 
 
 @pytest.mark.parametrize("width", [8, 16])

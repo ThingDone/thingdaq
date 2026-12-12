@@ -1,0 +1,4 @@
+# Experimental ThingDAQ composite device. Grant the active local seat raw USB access.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="16c0", ATTR{idProduct}=="04f2", TAG+="uaccess"
+# Grant the same seat access to the composite CDC tty.
+SUBSYSTEM=="tty", KERNEL=="ttyACM*", ATTRS{idVendor}=="16c0", ATTRS{idProduct}=="04f2", TAG+="uaccess"

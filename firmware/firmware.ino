@@ -18,8 +18,7 @@
 #include "src/teensy_usb.h"
 #include "src/variable_rate_scheduler_teensy.h"
 namespace {
-// Packet banks stay CPU-owned; the CDC core copies into its own DMA TX ring.
-thingdaq::usb::TeensyCdcByteStream cdc_stream{};
+thingdaq::usb::TeensyAcquisitionByteStream acquisition_stream{};
 DMAMEM thingdaq::packet::PacketBufferReserveStorage packet_storage_reserve{};
 thingdaq::packet::PacketBufferStorage packet_storage{
     thingdaq::benchmark::teensyPacketPrimaryStorage(),
@@ -35,8 +34,8 @@ thingdaq::adc_packer::AdcFramePacker adc_packer{
     thingdaq::adc_capture::teensyAdcDmaCapture()};
 thingdaq::clock::TeensyTickClock tick_clock{};
 thingdaq::runtime::FirmwareRuntime firmware_runtime{
-    cdc_stream, packet_storage, tick_clock,
-    thingdaq::synthetic::Mode::kRealtime,
+    acquisition_stream, packet_storage, tick_clock,
+    thingdaq::synthetic::kBuildMode,
     &thingdaq::benchmark::teensyRunner(),
     &thingdaq::gpio_clock::teensyRunner(),
     &thingdaq::gpio_capture::teensyRawCapture(), &gpio_packer,
@@ -50,8 +49,7 @@ thingdaq::runtime::FirmwareRuntime firmware_runtime{
 }  // namespace
 
 void setup() {
-  // No serial facade/DTR wait/banner; both ADCs are independently configured
-  // and calibrated under a DWT deadline before bounded BOOT completion.
+  // Both ADCs calibrate under a DWT deadline before BOOT completes.
   // Temporarily leave the watchdog uninitialized while the intermittent ADC
   // fault remains unresolved; see doc/results/watchdog-disabled-20260927.md.
   // (void)thingdaq::watchdog::begin();
@@ -59,7 +57,9 @@ void setup() {
 }
 
 void loop() {
-  // One bounded control/data-path iteration; Teensy's main() yields afterward.
   (void)firmware_runtime.service();
+#if defined(USB_THINGDAQ_COMPOSITE)
+  thingdaq::usb::serviceSerialQueries(firmware_runtime);
+#endif
   thingdaq::watchdog::refresh();
 }

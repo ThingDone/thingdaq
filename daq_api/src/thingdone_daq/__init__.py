@@ -280,6 +280,8 @@ from .transport import (
     TransportOpenError,
     TransportTimeoutError,
 )
+from .usb_bulk import UsbBulkTransport, UsbTransferStats
+from .usb_transport import VendorDevice
 
 __all__ = [
     "CALIBRATION_FILE_FORMAT",
@@ -470,6 +472,8 @@ __all__ = [
     "UnexpectedStreamGapError",
     "UnexpectedStreamValidationError",
     "UnsupportedChecksumError",
+    "UsbBulkTransport",
+    "UsbTransferStats",
     "V3AdcPolicy",
     "V3AppliedSettings",
     "V3Capabilities",
@@ -483,6 +487,7 @@ __all__ = [
     "V3RateProfile",
     "V3Settings",
     "V3Status",
+    "VendorDevice",
     "__version__",
     "align_by_timestamp",
     "analyze_stream_continuity",

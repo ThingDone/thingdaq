@@ -1,0 +1,30 @@
+--- a/cores/teensy4/usb.c
++++ b/cores/teensy4/usb.c
+@@ -290,7 +290,19 @@
+ }
+ 
+ 
++#ifdef USB_THINGDAQ_COMPOSITE
++uint64_t thingdaq_usb_irq_cycles;
++static void usb_service_interrupt(void);
+ void usb_isr(void)
++{
++	uint32_t started = ARM_DWT_CYCCNT;
++	usb_service_interrupt();
++	thingdaq_usb_irq_cycles += (uint32_t)(ARM_DWT_CYCCNT - started);
++}
++static void usb_service_interrupt(void)
++#else
++void usb_isr(void)
++#endif
+ {
+ 	//printf("*");
+ 
+@@ -529,6 +541,7 @@
+ 	  case 0x32C1: // KEEPALIVE
+ 	  case 0x33C1: // CLOSE
+ 	  case 0x34C1: // PREVIOUS
++	  case 0x35C1: // TRANSPORT DIAGNOSTICS
+ 		if (setup.wIndex != THINGDAQ_INTERFACE || !setup.wLength ||
+ 		    setup.wLength > sizeof(usb_descriptor_buffer)) break;
+ 		if (thingdaq_vendor_request(setup.bRequest, setup.wValue, setup.wLength,

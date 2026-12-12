@@ -2859,7 +2859,8 @@ def atomic_write_text(path: Path, contents: str) -> None:
             mode = path.stat().st_mode & 0o777
         except FileNotFoundError:
             mode = 0o644
-        os.fchmod(descriptor, mode)
+        if hasattr(os, "fchmod"):
+            os.fchmod(descriptor, mode)
         owned_descriptor = descriptor
         descriptor = -1
         with os.fdopen(owned_descriptor, "w", encoding="utf-8", newline="\n") as handle:

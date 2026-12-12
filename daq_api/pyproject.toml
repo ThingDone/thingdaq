@@ -40,6 +40,7 @@ thingdone-daq-demo = "thingdone_daq.demo:main"
 thingdone-daq-soak = "thingdone_daq.soak:main"
 
 [project.optional-dependencies]
+usb = ["libusb1>=3.4,<3.5"]
 numpy = [
     "numpy>=1.24",
 ]

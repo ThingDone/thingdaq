@@ -54,6 +54,33 @@ void runtimeSession() {
       assert(firmware.transportSnapshot().active_frame_bytes_sent != 0U);
       continue;
     }
+    if (operation == "R") {
+      // The old host died mid-command with a partial IN frame on the wire.
+      const auto transport = firmware.transportSnapshot();
+      assert(transport.active_frame_bytes_sent && !transport.active_frame_is_response);
+      stream.available_write_size = 0;
+      stream.appendInput(inputCommand(argument));
+      for (unsigned i = 0; i < 100U && !stream.inputEmpty(); ++i)
+        assert(!firmware.service().internal_error);
+      assert(stream.inputEmpty() && firmware.state() == constants::DeviceState::kRunning);
+      const auto produced = firmware.syntheticSnapshot().streams;
+      const auto boundary = stream.output.size();
+      stream.session_open = false;
+      stream.closing = true;
+      for (unsigned i = 0; i < board::kPacketBufferCount && stream.closing; ++i)
+        assert(!firmware.service().internal_error);
+      assert(!stream.closing && firmware.packetSnapshot().ready_for_start);
+      assert(stream.output.size() == boundary);
+      const auto &run = stream.final_run;
+      // Out-of-band metadata lets the SDK parse each connection independently.
+      std::cerr << boundary << ' ' << transport.active_frame_bytes_sent << ' ' << run.run_id << ' '
+                << run.adc_pairs_accepted << ' ' << run.gpio_samples_accepted << ' '
+                << run.adc_pairs_dropped << ' ' << run.gpio_samples_dropped << ' '
+                << produced[0].items_generated << ' ' << produced[1].items_generated << '\n';
+      stream.session_open = true;
+      stream.available_write_size = board::kUsbTxMaxWriteBytes;
+      continue;
+    }
     if (operation == "C") stream.appendInput(inputCommand(argument));
     else if (operation == "T") clock.ticks += std::stoull(argument);
     else {
