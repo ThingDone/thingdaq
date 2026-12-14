@@ -379,6 +379,74 @@
         "name": "ADC_PACK12",
         "value": 2
       }
+    ],
+    "carrier_mode": [
+      {
+        "name": "AUTO",
+        "value": 0
+      },
+      {
+        "name": "STRICT",
+        "value": 1
+      },
+      {
+        "name": "BARE",
+        "value": 2
+      }
+    ],
+    "carrier_path": [
+      {
+        "name": "UNAVAILABLE",
+        "value": 0
+      },
+      {
+        "name": "DIRECT",
+        "value": 1
+      },
+      {
+        "name": "BUFFERED",
+        "value": 2
+      }
+    ],
+    "carrier_probe": [
+      {
+        "name": "SKIPPED",
+        "value": 0
+      },
+      {
+        "name": "NO_MATCH",
+        "value": 1
+      },
+      {
+        "name": "UNSTABLE",
+        "value": 2
+      },
+      {
+        "name": "MATCH",
+        "value": 3
+      },
+      {
+        "name": "CLOCK_UNAVAILABLE",
+        "value": 4
+      }
+    ],
+    "carrier_fault": [
+      {
+        "name": "NONE",
+        "value": 0
+      },
+      {
+        "name": "OE",
+        "value": 1
+      },
+      {
+        "name": "DIR",
+        "value": 2
+      },
+      {
+        "name": "OE_AND_DIR",
+        "value": 3
+      }
     ]
   },
   "payload_schemas": {
@@ -1353,6 +1421,53 @@
           "type": "u8",
           "enum": "rate_profile",
           "offset": 0
+        }
+      ]
+    },
+    "carrier_response": {
+      "size": 8,
+      "fields": [
+        {
+          "name": "response_status",
+          "type": "u8",
+          "enum": "response_status",
+          "offset": 0
+        },
+        {
+          "name": "reserved",
+          "type": "u8",
+          "required": 0,
+          "offset": 1
+        },
+        {
+          "name": "error_code",
+          "type": "u16",
+          "enum": "error_code",
+          "offset": 2
+        },
+        {
+          "name": "mode",
+          "type": "u8",
+          "enum": "carrier_mode",
+          "offset": 4
+        },
+        {
+          "name": "path",
+          "type": "u8",
+          "enum": "carrier_path",
+          "offset": 5
+        },
+        {
+          "name": "probe",
+          "type": "u8",
+          "enum": "carrier_probe",
+          "offset": 6
+        },
+        {
+          "name": "fault",
+          "type": "u8",
+          "enum": "carrier_fault",
+          "offset": 7
         }
       ]
     }
@@ -2461,6 +2576,24 @@
       ]
     },
     {
+      "name": "GET_CARRIER_REQUEST",
+      "value": 30,
+      "class": "request",
+      "payload_schema": "empty",
+      "response_kind": "GET_CARRIER_RESPONSE",
+      "allowed_flags": []
+    },
+    {
+      "name": "GET_CARRIER_RESPONSE",
+      "value": 158,
+      "class": "response",
+      "payload_schema": "carrier_response",
+      "error_payload_schema": "response_prefix",
+      "allowed_flags": [
+        "RESPONSE_ERROR"
+      ]
+    },
+    {
       "name": "ERROR_RESPONSE",
       "value": 159,
       "class": "error_response",
@@ -2512,6 +2645,13 @@
       "value": 29,
       "request_kind": "GET_SETTINGS_REQUEST",
       "response_kind": "GET_SETTINGS_RESPONSE"
+    },
+    {
+      "name": "GET_CARRIER",
+      "value": 30,
+      "request_kind": "GET_CARRIER_REQUEST",
+      "response_kind": "GET_CARRIER_RESPONSE",
+      "optional": true
     }
   ],
   "framing_rules": {
@@ -2539,7 +2679,8 @@
     "STOP": "RUNNING stops production and enters DRAINING if complete queued frames or a partial transport tail remain, otherwise STOPPED. Repeated STOP in DRAINING/STOPPED is idempotent. Response reports state/pending complete-or-partial frames and current run_id. Preserve settings and final counters. Continue sending queued complete old-run frames without truncation; automatically enter STOPPED only after every data byte is transmitted. Host drains through ordered GET_STATUS response reporting STOPPED,pending_frames=0 before restarting/reconfiguring.",
     "GET_STATUS": "STATUS uses existing GET_STATUS ID. Allowed in all states; snapshot of state, run_id, pending frames and per-stream run counters. Produced includes dropped; items are logical ADC pairs/GPIO samples regardless of encoding. Counters are u64 saturating, reset only on successful START or reboot; dropped <= produced. Queued/draining frames count as produced. STOPPED requires pending_frames=0; DRAINING requires pending_frames>0. Diagnostics append per-stream codec completed/RAW/deadline/resource counters, accumulated/max work and maximum age in 8 MHz ticks, transmitted complete wire-frame bytes, selected logical items per frame, maximum RAW frame bytes including prefix, and retention_ticks. Retention is an upper bound if every shared packet page belongs to that stream: page count * logical items * period; it is not guaranteed simultaneous retention or a compression ratio. Layout fields describe the active/most recent v3 run, unavailable before the first run and after legacy acquisition. Wire totals include the header, prefix and trailer and count only completed frames. Codec counters saturate at their source widths (u32 counts/maxima, u64 work), reset on START and remain queryable after STOP. STATUS payload is 384 bytes. Offsets 256/264 and 272/280 append ADC and GPIO logical/encoded byte totals for completed transmissions; logical bytes use 4 bytes per ADC pair and 1/2 bytes per GPIO sample, encoded bytes exclude all framing. Offsets 288 through 368 expose parser/transport errors, packet READY/transmit high-water, ADC DMA/ETC errors, GPIO hardware errors, ADC/GPIO raw invariant errors and packet invalid-operation/encoding errors. GPIO hardware/invariant totals include primary and auxiliary owners. Offset 376 holds diagnostic_validity: bit i marks availability of the diagnostic u64 at offset 80+8*i, for i=0..36. Reserved bits must be zero; unavailable fields must contain zero on wire and decode to None/null, never a measured zero. Availability is independent of saturation. Simulator/control-only peers leave unsupported diagnostics unavailable. Temperature, watchdog and full DMA conservation are not provided by this STATUS. Codec compressed completions equal completed minus RAW fallback; RAW policies bypass both counters.",
     "reboot": "Reset to STOPPED, run_id=0, empty queues/counters/replay history and board defaults. Settings are session-only, never persisted. CDC reconnect preserves settings/state; a host must query and STOP/drain as necessary. Wire version changes require a separate stopped, drained session; CONFIGURE wire_version is always 3.",
-    "unsupported_commands": "IDs reserved from v1/v2 are not implemented in v3; return generic ERROR_RESPONSE with UNKNOWN_FRAME_KIND. No auxiliary OUTPUT, 528 MHz profile, or additional boards are selectable. Higher digital rates require an experimental rate page."
+    "unsupported_commands": "IDs reserved from v1/v2 are not implemented in v3; return generic ERROR_RESPONSE with UNKNOWN_FRAME_KIND. No auxiliary OUTPUT, 528 MHz profile, or additional boards are selectable. Higher digital rates require an experimental rate page.",
+    "GET_CARRIER": "Optional read-only snapshot in every state. BARE skips probing and selects DIRECT. AUTO/STRICT select BUFFERED only on MATCH (48 reads of D4 high and D5 low, an electrical pattern external wiring can mimic, no board identity guarantee). First read mismatch is NO_MATCH, mismatch after any matches is UNSTABLE. Either selects DIRECT in AUTO or UNAVAILABLE in STRICT. CLOCK_UNAVAILABLE selects UNAVAILABLE in both. Only BUFFERED can have a non-NONE fault. First OE and/or DIR readback mismatch releases OE and blocks buffered GPIO until reset, retaining the boot path across STOP and START attempts. Older v3 peers return ERROR_RESPONSE with matching request_id, RESPONSE_ERROR, UNKNOWN_FRAME_KIND and rejected_kind 30."
   },
   "data_semantics": {
     "prefix": "Every data payload begins with the 12-byte data_prefix, followed by encoded samples. item_count counts logical ADC pairs or GPIO samples, never runs or encoded bytes. decoded_bytes=item_count*item_bytes; require 1<=item_count<=kind/width maximum before multiplication or allocation. ADC item_bytes=4; GPIO item_bytes=active gpio_width_bits/8. run_count=0 for RAW/PACK12.",
@@ -4226,6 +4367,47 @@
         "adc_pair_rate_hz": 1000000,
         "gpio_sample_rate_hz": 1000000
       }
+    },
+    {
+      "name": "get_carrier-request",
+      "kind": "GET_CARRIER_REQUEST",
+      "payload": {
+        "schema": "empty",
+        "values": {}
+      },
+      "request_id": 9
+    },
+    {
+      "name": "get_carrier-response",
+      "kind": "GET_CARRIER_RESPONSE",
+      "payload": {
+        "schema": "carrier_response",
+        "values": {
+          "response_status": 0,
+          "error_code": 0,
+          "mode": 0,
+          "path": 2,
+          "probe": 3,
+          "fault": 2
+        }
+      },
+      "request_id": 9
+    },
+    {
+      "name": "get_carrier-unsupported",
+      "kind": "ERROR_RESPONSE",
+      "payload": {
+        "schema": "error_response",
+        "values": {
+          "response_status": 1,
+          "error_code": 2,
+          "rejected_kind": 30
+        }
+      },
+      "request_id": 9,
+      "flags": [
+        "RESPONSE_ERROR"
+      ]
     }
   ],
   "data_layouts": {

@@ -748,7 +748,78 @@ class V3Status(V3Stop):
         return result
 
 
-V3ResponseValue = V3Info | V3Capabilities | V3AppliedSettings | V3Stop | V3Status
+@dataclass(frozen=True, slots=True)
+class V3Carrier:
+    """Firmware selection and first readback fault, without board identification."""
+
+    mode: c.CarrierMode
+    path: c.CarrierPath
+    probe: c.CarrierProbe
+    fault: c.CarrierFault
+
+    def __post_init__(self) -> None:
+        _require(
+            isinstance(self.mode, c.CarrierMode)
+            and isinstance(self.path, c.CarrierPath)
+            and isinstance(self.probe, c.CarrierProbe)
+            and isinstance(self.fault, c.CarrierFault),
+            "invalid carrier enum",
+        )
+        if self.mode == c.CarrierMode.BARE:
+            _require(self.probe == c.CarrierProbe.SKIPPED, "bare probe must be skipped")
+            expected = c.CarrierPath.DIRECT
+        elif self.probe == c.CarrierProbe.MATCH:
+            expected = c.CarrierPath.BUFFERED
+        elif self.probe == c.CarrierProbe.CLOCK_UNAVAILABLE:
+            expected = c.CarrierPath.UNAVAILABLE
+        else:
+            _require(
+                self.probe in (c.CarrierProbe.NO_MATCH, c.CarrierProbe.UNSTABLE),
+                "carrier probe cannot be skipped",
+            )
+            expected = (
+                c.CarrierPath.DIRECT
+                if self.mode == c.CarrierMode.AUTO
+                else c.CarrierPath.UNAVAILABLE
+            )
+        _require(self.path == expected, "carrier path contradicts mode/probe")
+        _require(
+            self.path == c.CarrierPath.BUFFERED or self.fault == c.CarrierFault.NONE,
+            "carrier fault requires buffered path",
+        )
+
+    def to_payload(self) -> bytes:
+        return _pack(
+            c.CARRIER_RESPONSE_STRUCT_FORMAT,
+            c.ResponseStatus.OK,
+            0,
+            c.ErrorCode.OK,
+            self.mode,
+            self.path,
+            self.probe,
+            self.fault,
+        )
+
+    @classmethod
+    def from_payload(cls, payload: BytesLike) -> V3Carrier:
+        data = _success(payload, c.CARRIER_RESPONSE_PAYLOAD_SIZE)
+        _, _, _, mode, path, probe, fault = struct.unpack(
+            c.CARRIER_RESPONSE_STRUCT_FORMAT, data
+        )
+        try:
+            return cls(
+                c.CarrierMode(mode),
+                c.CarrierPath(path),
+                c.CarrierProbe(probe),
+                c.CarrierFault(fault),
+            )
+        except ValueError as exc:
+            raise V3FrameValidationError("invalid carrier observation") from exc
+
+
+V3ResponseValue = (
+    V3Info | V3Capabilities | V3AppliedSettings | V3Stop | V3Status | V3Carrier
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -860,6 +931,12 @@ class V3Response:
     def validate_for(self, command: V3Command) -> None:
         """Check correlation and exact CONFIGURE echo without mutating any state."""
         _require(self.request_id == command.request_id, "response request ID mismatch")
+        if self.kind == c.FrameKind.ERROR_RESPONSE:
+            _require(
+                not self.ok and self.rejected_kind == command.kind,
+                "rejected kind mismatch",
+            )
+            return
         expected = c.COMMAND_RESPONSE_KINDS[command.kind]
         _require(self.kind == expected, "response kind mismatch")
         if self.ok and command.kind == c.CommandKind.GET_CAPABILITIES:
@@ -937,6 +1014,8 @@ def decode_v3_response(frame: V3Frame) -> V3Response:
         c.FrameKind.GET_SETTINGS_RESPONSE,
     ):
         value = V3AppliedSettings.from_payload(data)
+    elif kind == c.FrameKind.GET_CARRIER_RESPONSE:
+        value = V3Carrier.from_payload(data)
     elif kind == c.FrameKind.GET_STATUS_RESPONSE:
         value = V3Status.from_payload(data)
     elif kind == c.FrameKind.STOP_RESPONSE:

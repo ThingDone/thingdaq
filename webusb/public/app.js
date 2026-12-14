@@ -25,6 +25,7 @@ function controls(state) {
   el.disconnect.disabled = busy || !client;
   el.start.disabled = busy || !client || running || !client.configurations.length;
   el.stop.disabled = busy || !running;
+  el.carrier.disabled = busy || !client?.carrier;
   el.status.disabled = busy || !client?.status;
   el.config.disabled = busy || !client || running;
   el.mode.disabled = busy || testScenario !== null;
@@ -52,7 +53,7 @@ async function disconnect(state = 'Disconnected', reason, cleanStop = false) {
   }
   client = null;
   running = false;
-  el.identity.textContent = '—';
+  el.identity.textContent = el.carrierResult.textContent = '—';
   el.config.replaceChildren();
   openingDevice = null;
   controls(state);
@@ -213,6 +214,20 @@ el.connect.onclick = () => action(connect);
 el.disconnect.onclick = () => action(() => disconnect(running ? 'Interrupted by disconnect' : 'Disconnected'));
 el.display.onchange = () => { el.plot.hidden = !el.display.checked; };
 el.start.onclick = () => action(start);
+el.carrier.onclick = () => action(async () => {
+  const current = generation;
+  el.carrierResult.textContent = 'Reading…';
+  const result = await client.carrier();
+  if (current !== generation) return;
+  if (!result) {
+    el.carrierResult.textContent = 'Diagnostics unavailable on this firmware';
+    return;
+  }
+  const {mode, path, probe, fault} = result;
+  const warning = fault !== 'NONE' ? ' · GPIO locked out. Check D4/D5 wiring and reset the board.' :
+    path === 'UNAVAILABLE' ? ' · GPIO input unavailable. Check the probe result and wiring.' : '';
+  el.carrierResult.textContent = 'Build ' + mode + ' · Path ' + path + ' · Probe ' + probe + ' · Fault ' + fault + warning;
+});
 el.status.onclick = () => action(async () => {
   const current = generation;
   const snapshot = await client.status();
@@ -258,5 +273,6 @@ void action(async () => {
   el.scenario.value = scenario;
   await selectMode();
   await connect();
-  await start();
+  // The fault fixture opens stopped so the lockout can be inspected.
+  if (scenario !== 'carrier-fault') await start();
 });

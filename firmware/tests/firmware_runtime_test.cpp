@@ -2551,7 +2551,27 @@ void testIndependentSerialQueries() {
            serial.largest_read_request <= 64 && serial.largest_write_request <= 64,
            "one bounded CDC read and write per acquisition visit");
   };
-  expect(firmware.begin(1717), "composite runtime boots");
+  static thingdaq::carrier::Snapshot observation;
+  static unsigned queries;
+  observation = {v3::CarrierMode::kAuto, v3::CarrierPath::kDirect,
+                 v3::CarrierProbe::kUnstable, v3::CarrierFault::kNone};
+  queries = 0;
+  expect(firmware.begin(1717, [] {
+    ++queries;
+    return observation;
+  }), "composite runtime boots");
+  vendor.appendInput(v3Request(Kind::kGetCarrier, 10));
+  expect(drain(firmware, vendor).quiescent, "stopped owner reads direct selection");
+  const auto direct = decodeOutput(vendor.output);
+  expect(queries == 1 && direct.size() == 1 && direct[0].header.run_id == 0 &&
+         direct[0].payload.size == v3::kCarrierResponsePayloadSize &&
+         direct[0].payload.data[v3::kCarrierResponsePathOffset] == 1 &&
+         direct[0].payload.data[v3::kCarrierResponseProbeOffset] == 2,
+         "direct selection retains the unstable probe result");
+  vendor.output.clear();
+  // Supply a separate buffered scenario to both ports for the active run.
+  observation = {v3::CarrierMode::kStrict, v3::CarrierPath::kBuffered,
+                 v3::CarrierProbe::kMatch, v3::CarrierFault::kNone};
   auto settings = thingdaq::settings::kBuildDefaults;
   settings[v3::kSettingsSourceOffset] = 1;
   const auto configure = v3Request(Kind::kConfigure, 1, {settings.data(), settings.size()});
@@ -2568,7 +2588,12 @@ void testIndependentSerialQueries() {
   expect(drain(firmware, vendor).quiescent, "vendor drains sample data while CDC is stalled");
   expect(firmware.packetSnapshot().sources[0].items_transmitted > 0, "vendor accepted ADC samples");
   const auto before = firmware.statistics().snapshot();
+  // GET_STATUS publishes the latest packet totals into the statistics mirror.
+  const auto produced = firmware.packetSnapshot().sources[0].items_produced;
 
+  observation.fault = v3::CarrierFault::kOe;
+  vendor.output.clear();
+  vendor.appendInput(v3Request(Kind::kGetCarrier, 11));
   serial.appendInput(v3Request(Kind::kInfo, 2));
   serial.appendInput(v3Request(Kind::kGetSettings, 3));
   serial.appendInput(v3Request(Kind::kGetStatus, 4));
@@ -2577,14 +2602,17 @@ void testIndependentSerialQueries() {
   serial.appendInput(v3Request(Kind::kStop, 6));
   serial.appendInput(v3Request(Kind::kConfigure, 7, {settings.data(), settings.size()}));
   serial.appendInput(emptyRequest(constants::FrameKind::kResetStatsRequest, 8));
+  serial.appendInput(v3Request(Kind::kGetCarrier, 11));
+  serial.appendInput(v3Request(Kind::kGetCarrier, 11));
   serial.max_read_size = serial.available_write_size = serial.max_write_size = 1024;
   for (int i = 0; i < 600; ++i) visit();
   const auto replies = decodeOutput(serial.output);
   const Error expected[] = {Error::kOk, Error::kOk, Error::kOk, Error::kOk,
                             Error::kInvalidRequestId, Error::kUnsupportedConfiguration,
                             Error::kUnsupportedConfiguration, Error::kUnsupportedConfiguration,
-                            Error::kUnsupportedConfiguration};
-  const unsigned ids[] = {1, 2, 3, 4, 4, 5, 6, 7, 8};
+                            Error::kUnsupportedConfiguration, Error::kOk,
+                            Error::kInvalidRequestId};
+  const unsigned ids[] = {1, 2, 3, 4, 4, 5, 6, 7, 8, 11, 11};
   expect(replies.size() == std::size(ids), "CDC returns exactly one checked frame per command");
   if (replies.size() == std::size(ids)) {
     for (std::size_t i = 0; i < replies.size(); ++i)
@@ -2595,6 +2623,18 @@ void testIndependentSerialQueries() {
            replies[1].payload.data[v3::kInfoResponseHardwareSerialOffset] == '1' &&
            replies[2].payload.data[v3::kSettingsResponseSettingsOffset + v3::kSettingsSourceOffset] == 1,
            "CDC reports capabilities, identity and live vendor settings");
+    const auto bulk = decodeOutput(vendor.output);
+    const auto& carrier = replies[9];
+    expect(queries == 3 && bulk.size() == 1 && bulk[0].header.run_id == 1 &&
+           bulk[0].header.request_id == 11 && bulk[0].header.kind == carrier.header.kind &&
+           static_cast<v3::FrameKind>(carrier.header.kind) == v3::FrameKind::kGetCarrierResponse &&
+           carrier.payload.size == v3::kCarrierResponsePayloadSize &&
+           carrier.payload.data[v3::kCarrierResponseFaultOffset] == 1 &&
+           carrier.payload.data[v3::kCarrierResponsePathOffset] == 2 &&
+           bulk[0].payload.size == carrier.payload.size &&
+           std::equal(carrier.payload.data, carrier.payload.data + carrier.payload.size,
+                      bulk[0].payload.data),
+           "bulk and CDC see the same latched fault with independent request histories");
     std::uint64_t items = 0;
     expect(replies[3].payload.data[v3::kStatusResponseStateOffset] ==
                static_cast<unsigned>(v3::DeviceState::kRunning) &&
@@ -2605,7 +2645,11 @@ void testIndependentSerialQueries() {
   const auto after = firmware.statistics().snapshot();
   expect(after.commands_accepted == before.commands_accepted &&
          after.commands_rejected == before.commands_rejected && after.generation == before.generation,
-         "CDC queries and rejections preserve owner counters");
+         "CDC and carrier queries preserve owner counters");
+  expect(firmware.packetSnapshot().sources[0].items_produced == produced &&
+         vendor.session_open && !vendor.closing && firmware.runId() == 1 &&
+         firmware.state() == constants::DeviceState::kRunning,
+         "observer leaves acquisition and vendor ownership intact");
 
   serial.output.clear();
   serial.max_write_size = 11;

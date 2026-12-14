@@ -52,12 +52,46 @@ Private versions `0x82/0x83` are not v3 encodings.
 | GET_CAPABILITIES | `0x1C / 0x9C` | 0 | 1404 |
 | GET_CAPABILITIES with optional rate selector | `0x1C / 0x9C` | 1 | 1404 |
 | GET_SETTINGS | `0x1D / 0x9D` | 0 | 48 |
+| GET_CARRIER | `0x1E / 0x9E` | 0 | 8 |
 
 Lengths are bytes excluding header/trailer. Normal error responses have a
 four-byte prefix; generic ERROR_RESPONSE (`0x9F`) has eight bytes including
 the rejected kind. IDs `0x15..0x1B` remain reserved for legacy commands and
 are not reallocated. The maximum command/control frame sizes are 68/2048.
 JSON defines every offset, enum, reserved byte, validation order and error.
+
+### Optional carrier observation
+
+GET_CARRIER reads a snapshot in STOPPED, RUNNING or DRAINING on Serial,
+vendor bulk or composite CDC. It never probes pins, changes capture state,
+resets counters or acquires or renews a lease. Success appends four u8 fields
+to the ordinary four-byte response prefix.
+
+| Offset | Field | Values |
+| --- | --- | --- |
+| 4 | Build mode | 0 AUTO, 1 STRICT, 2 BARE |
+| 5 | Boot path | 0 UNAVAILABLE, 1 DIRECT, 2 BUFFERED |
+| 6 | Probe | 0 SKIPPED, 1 NO_MATCH, 2 UNSTABLE, 3 MATCH, 4 CLOCK_UNAVAILABLE |
+| 7 | Latched readback fault | 0 NONE, 1 OE, 2 DIR, 3 OE_AND_DIR |
+
+BARE always reports SKIPPED, DIRECT and NONE. AUTO and STRICT test for
+D4 high and D5 low under opposing weak pulls. All 48 reads must match to
+select BUFFERED. External wiring can mimic this pattern, so MATCH cannot
+establish board identity. The probe stops at the first mismatch. A mismatch
+on the first read gives NO_MATCH, one after any matches gives UNSTABLE.
+Either selects DIRECT in AUTO and UNAVAILABLE in STRICT. Without the delay
+clock both report CLOCK_UNAVAILABLE and UNAVAILABLE.
+
+Only BUFFERED can report a fault. The first mismatching read latches which
+of OE and DIR differed from the expected levels. Firmware releases OE and
+blocks further buffered GPIO capture until reset. STOP and subsequent START
+attempts retain both the fault and the BUFFERED selection. Reject unknown
+values and combinations outside these rules.
+
+Older v3 firmware answers with generic ERROR_RESPONSE (`0x9F`), the same
+request ID, RESPONSE_ERROR, UNKNOWN_FRAME_KIND and rejected kind `0x1E`
+(payload `01 00 02 00 1E 00 00 00`). Only this correlated rejection means
+the optional observation is unsupported. Preserve other errors and timeouts.
 
 ### Envelope, checksum and correlation
 
@@ -266,7 +300,7 @@ not required device capacities or qualification claims.
 | DRAINING + CONFIGURE or START | BUSY; no mutation |
 | DRAINING + final transmitted byte | Automatically STOPPED, pending_frames=0 |
 | STOPPED/DRAINING + STOP | Idempotent; preserve settings and final counters |
-| Any state + INFO/CAPABILITIES/SETTINGS/STATUS | Read-only snapshot |
+| Any state + INFO/CAPABILITIES/SETTINGS/STATUS or optional GET_CARRIER | Read-only snapshot |
 
 STOP's response may still report DRAINING. Consume queued old-run data and an
 ordered GET_STATUS reporting STOPPED/pending_frames=0 before restarting or

@@ -125,6 +125,12 @@ def capabilities(cpp):
     return decode_v3_response(frames[0]).value
 
 
+def test_fragmented_carrier_query_matches_golden_reply(cpp):
+    query = (FIXTURES / "get_carrier-request.bin").read_bytes()
+    result = run_session(cpp, [request(query)], "runtime")
+    assert result.stdout == (FIXTURES / "get_carrier-response.bin").read_bytes()
+
+
 def test_build_manifest_matches_actual_firmware_metadata(cpp):
     if cpp[1] != 600:
         return  # Historical clock is deliberately not the normal build policy.

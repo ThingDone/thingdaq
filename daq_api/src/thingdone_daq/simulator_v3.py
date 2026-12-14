@@ -11,6 +11,7 @@ from ._incremental import BoundedIncrementalParser, BytesLike
 from .models_v3 import (
     V3AppliedSettings,
     V3Capabilities,
+    V3Carrier,
     V3Clocks,
     V3Info,
     V3Rate,
@@ -37,7 +38,13 @@ from .synthetic import (
 
 _HEADER = struct.Struct(c.HEADER_STRUCT_FORMAT)
 _U64_MAX = (1 << 64) - 1
-_REQUEST_KINDS = {int(kind) for kind in c.CommandKind}
+_REQUEST_KINDS = frozenset(map(int, c.CommandKind))
+_DIRECT = V3Carrier(
+    c.CarrierMode.AUTO,
+    c.CarrierPath.DIRECT,
+    c.CarrierProbe.NO_MATCH,
+    c.CarrierFault.NONE,
+)
 
 
 @dataclass(frozen=True)
@@ -87,6 +94,7 @@ class SimulatedV3Device:
         *,
         build_id: str = "thingdaq-simulator-v3",
         experimental_rates: bool = False,
+        carrier: V3Carrier | None = _DIRECT,
         max_receive_bytes: int = c.MAX_CONTROL_FRAME_BYTES,
         max_requests_per_receive: int = 8,
     ) -> None:
@@ -95,6 +103,9 @@ class SimulatedV3Device:
         if max_requests_per_receive <= 0:
             raise ValueError("max_requests_per_receive must be positive")
         self._build_id = build_id
+        self._request_kinds = _REQUEST_KINDS
+        if carrier is None:  # v1.3.0 has no GET_CARRIER.
+            self._request_kinds = _REQUEST_KINDS.difference([c.CommandKind.GET_CARRIER])
         self._max_receive_bytes = max_receive_bytes
         self._max_requests_per_receive = max_requests_per_receive
         canonical = V3Capabilities.canonical()
@@ -134,7 +145,9 @@ class SimulatedV3Device:
             checksum_error=V3ChecksumMismatchError,
         )
         self._recent_request_ids: deque[int] = deque(maxlen=16)
+        self._carrier = None
         self.reboot()
+        self._carrier = carrier
         self.info().to_payload()  # Validate identity at construction.
 
     @property
@@ -160,6 +173,8 @@ class SimulatedV3Device:
 
     def reboot(self) -> None:
         """Reset board settings, counters and replay state (use while detached)."""
+        if self._carrier is not None:
+            self._carrier = replace(self._carrier, fault=c.CarrierFault.NONE)
         self._settings = self._capabilities.defaults
         self._state = c.DeviceState.STOPPED
         self._run_id = 0
@@ -240,7 +255,7 @@ class SimulatedV3Device:
         value: V3ResponseValue | None = None,
         error: c.ErrorCode = c.ErrorCode.OK,
     ) -> bytes:
-        known = kind in _REQUEST_KINDS
+        known = kind in self._request_kinds
         return V3Response(
             c.COMMAND_RESPONSE_KINDS[c.CommandKind(kind)]
             if known
@@ -270,7 +285,7 @@ class SimulatedV3Device:
             ticks,
             count,
         ) = _HEADER.unpack_from(wire)
-        if kind not in _REQUEST_KINDS:
+        if kind not in self._request_kinds:
             # Unknown kinds precede replay validation; zero IDs are the sole
             # correlation exception and must report INVALID_REQUEST_ID.
             if request_id and request_id not in self._recent_request_ids:
@@ -333,6 +348,9 @@ class SimulatedV3Device:
                     kind, request_id, error=c.ErrorCode.UNSUPPORTED_CONFIGURATION
                 )
             value = page
+        elif kind == c.CommandKind.GET_CARRIER:
+            assert self._carrier is not None
+            value = self._carrier
         elif kind == c.CommandKind.GET_STATUS:
             value = self.status()
         elif kind == c.CommandKind.STOP:
@@ -345,6 +363,16 @@ class SimulatedV3Device:
                 assert candidate is not None
                 self._settings = candidate
             elif kind == c.CommandKind.START:
+                if (
+                    self._carrier is not None
+                    and self._settings.source == c.Source.HARDWARE
+                    and self._settings.stream_mask & c.StreamMask.GPIO
+                    and (
+                        self._carrier.path == c.CarrierPath.UNAVAILABLE
+                        or self._carrier.fault != c.CarrierFault.NONE
+                    )
+                ):
+                    return self._reply(kind, request_id, error=c.ErrorCode.BUSY)
                 self._run_id = (self._run_id + 1) & 0xFFFFFFFF or 1
                 self._reset_epoch()
                 self._state = c.DeviceState.RUNNING

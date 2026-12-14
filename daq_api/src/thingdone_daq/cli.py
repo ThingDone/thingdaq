@@ -399,6 +399,12 @@ def build_parser() -> argparse.ArgumentParser:
             help=help_text,
         )
         _add_connection_arguments(command_parser)
+        if name == "probe":
+            command_parser.add_argument(
+                "--carrier",
+                action="store_true",
+                help="read optional carrier build mode, boot path, probe and latched fault",
+            )
         if name == "configure":
             _add_acquisition_arguments(command_parser)
         _add_output_arguments(command_parser)
@@ -1496,12 +1502,30 @@ def _execute(arguments: argparse.Namespace, output: TextIO) -> CliExitCode:
                 else daq.configuration,
                 "state": daq.state,
             }
+            if arguments.carrier:
+                carrier = daq.get_carrier()
+                metadata["carrier"] = carrier
+                if carrier is None:
+                    metadata["carrier_warning"] = (
+                        "Carrier diagnostics unavailable on this firmware"
+                    )
+                elif carrier.fault != v3.CarrierFault.NONE:
+                    metadata["carrier_warning"] = (
+                        f"{carrier.fault.name} readback mismatch. Check D4/D5 wiring and "
+                        "reset the board to clear the GPIO lockout."
+                    )
+                elif carrier.path == v3.CarrierPath.UNAVAILABLE:
+                    metadata["carrier_warning"] = (
+                        "GPIO input unavailable. Check the probe result and wiring."
+                    )
             if json_output:
                 _print_json(metadata, output)
             elif isinstance(info, V3Info):
                 _print_metadata(metadata, output)
             else:
                 _print_info(info, output)
+                if arguments.carrier:
+                    print("carrier=unavailable", file=output)
         elif arguments.action == "status":
             status = daq.status()
             if json_output:

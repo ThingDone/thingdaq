@@ -491,3 +491,107 @@ def test_eight_mhz_page_streams_only_raw_gpio8():
         pytest.raises(DeviceCommandError),
     ):
         release.get_capabilities(profile)
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_legacy_carrier_unavailable_without_request(version):
+    with ThingDAQ.simulated(protocol_version=version) as daq:
+        before = daq.reader_counters.responses_matched
+        assert daq.get_carrier() is None
+        assert daq.reader_counters.responses_matched == before
+        assert daq.info().protocol_version == version
+
+
+@pytest.mark.parametrize("extended", [True, False])
+def test_carrier_is_opt_in_and_does_not_disturb_capture(extended):
+    from test_version_negotiation import RecordingTransport
+    from thingdone_daq import V3Carrier, V3CarrierPath
+
+    device = SimulatedV3Device() if extended else SimulatedV3Device(carrier=None)
+    peer = RecordingTransport(device)
+    k = c.CommandKind
+    with ThingDAQ.open(peer) as daq:
+        assert [r.header.kind for r in peer.requests] == [
+            k.INFO,
+            k.INFO,
+            k.GET_CAPABILITIES,
+            k.GET_SETTINGS,
+            k.GET_STATUS,
+        ]
+        peer.requests.clear()
+        run = daq.start()
+        result = daq.get_carrier()
+        if extended:
+            assert isinstance(result, V3Carrier)
+            assert result.path is V3CarrierPath.DIRECT
+        else:
+            assert result is None
+        assert daq.read_block().run_id == run
+        daq.stop()
+        assert [r.header.kind for r in peer.requests] == [
+            k.GET_SETTINGS,
+            k.INFO,
+            k.START,
+            k.GET_CARRIER,
+            k.STOP,
+        ]
+
+
+def test_carrier_composite_cdc_does_not_stop_owner():
+    from test_version_negotiation import PhysicalV3Device, RecordingTransport
+    from thingdone_daq import SerialPortCandidate, _usb_contract
+
+    device = PhysicalV3Device()
+    peer = RecordingTransport(device)
+    port = SerialPortCandidate("COM8", _usb_contract.VID, _usb_contract.PID, "123456")
+    with ThingDAQ.open(RecordingTransport(device)) as owner:
+        run = owner.start()
+        with ThingDAQ.open(port, serial_transport_factory=lambda _: peer) as observer:
+            peer.requests.clear()
+            assert observer.get_carrier().probe == c.CarrierProbe.NO_MATCH
+        assert [r.header.kind for r in peer.requests] == [c.CommandKind.GET_CARRIER]
+        assert owner.status().run_id == run
+        assert owner.state == c.DeviceState.RUNNING
+
+
+@pytest.mark.parametrize("bad", ["id", "rejected", "error", "typed", "payload", "run"])
+def test_carrier_only_correlated_generic_unknown_is_unavailable(bad):
+    from thingdone_daq import CommandTimeoutError, InMemoryTransport
+    from thingdone_daq.models_v3 import V3Response
+
+    class Broken(SimulatedV3Device):
+        def _reply(self, kind, request_id, value=None, error=c.ErrorCode.OK):
+            if kind != c.CommandKind.GET_CARRIER:
+                return super()._reply(kind, request_id, value, error)
+            if bad == "typed":
+                return super()._reply(
+                    kind, request_id, error=c.ErrorCode.UNKNOWN_FRAME_KIND
+                )
+            if bad == "payload":
+                from test_simulator_v3 import raw_request
+
+                return raw_request(
+                    c.FrameKind.GET_CARRIER_RESPONSE, request_id, bytes(8)
+                )
+            return V3Response(
+                c.FrameKind.ERROR_RESPONSE,
+                request_id + (bad == "id"),
+                self.run_id + (bad == "run"),
+                c.ResponseStatus.ERROR,
+                c.ErrorCode.BUSY if bad == "error" else c.ErrorCode.UNKNOWN_FRAME_KIND,
+                rejected_kind=kind - (bad == "rejected"),
+            ).to_bytes()
+
+    with ThingDAQ.open(InMemoryTransport(Broken()), command_timeout=0.2) as daq:
+        if bad == "run":
+            daq.start()
+        expected = {
+            "run": (UnexpectedMessageError, "run mismatch"),
+            "payload": (UnexpectedMessageError, "malformed"),
+            "id": (CommandTimeoutError, "GET_CARRIER"),
+            "error": (DeviceCommandError, "BUSY"),
+        }.get(bad, (DeviceCommandError, "UNKNOWN_FRAME_KIND"))
+        with pytest.raises(expected[0], match=expected[1]):
+            daq.get_carrier()
+        if bad == "id":
+            assert daq.reader_counters.late_responses == 1

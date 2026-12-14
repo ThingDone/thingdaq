@@ -322,6 +322,11 @@ int main(int argc, char** argv) {
                  .ok());
     } else {
       thingdaq::control::DispatchReadiness ready{};
+      ready.carrier_reader = [] {
+        return thingdaq::carrier::Snapshot{
+            v3::CarrierMode::kStrict, v3::CarrierPath::kUnavailable,
+            v3::CarrierProbe::kNoMatch, v3::CarrierFault::kNone};
+      };
       if (mode == "draining") {
         ready.pending_frames = 3U;
         ready.configuration_ready = false;
@@ -329,7 +334,16 @@ int main(int argc, char** argv) {
       }
       const auto mode_before = control.negotiatedVersion();
       const auto calls_before = fake.calls;
+      const auto before = control.statistics().snapshot();
+      const auto active = control.activeSettings();
       assert(control.dispatch(command.request, response, ready).responseReady());
+      if (wire::isV3CarrierQuery(command.request)) {
+        const auto after = control.statistics().snapshot();
+        assert(before.commands_accepted == after.commands_accepted &&
+               before.commands_rejected == after.commands_rejected);
+        assert(active.settings == control.activeSettings().settings &&
+               active.clocks == control.activeSettings().clocks);
+      }
       if (command.request.kind != v1::CommandKind::kConfigure &&
           command.request.kind != v1::CommandKind::kStart) {
         assert(control.negotiatedVersion() == mode_before);

@@ -66,6 +66,7 @@ from .models import (
 from .models_v3 import (
     V3AppliedSettings,
     V3Capabilities,
+    V3Carrier,
     V3Info,
     V3Settings,
     V3Status,
@@ -1043,6 +1044,12 @@ class ThingDAQ:
             if rate_profile is not None:
                 return self._v3.get_rate_page(rate_profile)
             return self._v3.get_capabilities()
+
+    def get_carrier(self) -> V3Carrier | None:
+        """Read the boot path and latched fault, or None on unsupported firmware."""
+        with self._lock:
+            self._ensure_open()
+            return self._v3.get_carrier() if self._v3 is not None else None
 
     def get_settings(self) -> V3AppliedSettings:
         """Read exact v3 applied settings and clocks over the wire."""

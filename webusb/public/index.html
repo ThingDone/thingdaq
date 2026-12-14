@@ -25,7 +25,9 @@
     <label>Configuration <select id="config"></select></label>
     <label><input id="display" type="checkbox" checked> Live display (10 Hz)</label>
     <button id="start">Start</button><button id="stop">Stop</button><button id="status">Read status</button>
+    <button id="carrier" disabled>Read carrier</button>
     <button id="export" disabled>Export last run (JSON)</button>
+    <p>Carrier <span id="carrierResult" aria-live="polite">—</span></p>
     <p role="status" id="state">Disconnected</p>
     <p role="alert" id="error"></p>
   </section>

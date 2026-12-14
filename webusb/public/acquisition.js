@@ -89,6 +89,7 @@ export class Acquisition {
     this.measurement = {started: performance.now(), wireBytes: 0n, peakReads: this.reads, lengths: Array(33 - Math.clz32(this.transferBytes)).fill(0)};
     this.appliedTiming = await this.call('start', index, display, measureTransitions, referencePatterns);
   }
+  async carrier() { return this.call('carrier'); }
   async status() {
     const sent = performance.now();
     const status = await this.call('status');

@@ -5,9 +5,10 @@ import { QUERY, OPEN, KEEPALIVE, CLOSE } from './usb.js';
 
 const unhex = raw => Uint8Array.from(raw.match(/../g), pair => parseInt(pair, 16));
 
-export const scenarios = ['healthy', 'experimental-rates', 'full-speed', 'malformed', 'slow-consumer', 'lease-loss', 'disconnect'];
+export const scenarios = ['healthy', 'carrier-legacy', 'carrier-buffered', 'carrier-fault',
+  'experimental-rates', 'full-speed', 'malformed', 'slow-consumer', 'lease-loss', 'disconnect'];
 // A WebUSB peer backed by the Python generator's frozen frame bytes. Only
-// request IDs, run counters, capability selection and checksums change in replay.
+// IDs, counters, selections, simulated carrier observations and checksums vary.
 export class SimulatedUSB extends EventTarget {
   constructor(experiment, manifest, scenario = 'healthy', settingsHex) {
     super();
@@ -213,10 +214,26 @@ class FixtureDevice {
         fields = {settings: this.settings};
         break;
       }
+      case v.CommandKind.GET_CARRIER:
+        run_id = this.started || this.batch ? this.generation : 0;
+        if (this.scenario === 'carrier-legacy') {
+          reply = this.fixtures.get('get_carrier-unsupported.bin').slice();
+        } else if (this.scenario === 'carrier-buffered') {
+          fields = {fault: v.CarrierFault.NONE};
+        } else if (this.scenario !== 'carrier-fault') {
+          // The unchanged golden response represents a latched DIR mismatch.
+          fields = {path: v.CarrierPath.DIRECT, probe: v.CarrierProbe.NO_MATCH, fault: v.CarrierFault.NONE};
+        }
+        break;
       case v.CommandKind.GET_SETTINGS:
         fields = {settings: this.settings};
         break;
       case v.CommandKind.START:
+        if (this.scenario === 'carrier-fault' && !this.synthetic && this.streamFiles.some(([s]) => s === 'gpio')) {
+          reply = this.fixtures.get('start-error.bin').slice();
+          fields = {error_code: v.ErrorCode.BUSY};
+          break;
+        }
         fields = {settings: this.settings};
         this.started = true;
         run_id = this.generation;
@@ -245,7 +262,7 @@ class FixtureDevice {
     writeFields(reply, record('header', reply).flags & v.FrameFlag.RESPONSE_ERROR ? 'response_prefix' : v.frames[record('header', reply).kind].layout, v.layouts.header.size, fields);
     this.frames.push(sealFrame(reply));
     this.deliver();
-    if (kind === v.CommandKind.START) {
+    if (kind === v.CommandKind.START && this.started) {
       this.produce();
       this.timer = setInterval(() => this.produce(), 25);
     }

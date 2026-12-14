@@ -8,6 +8,7 @@ from ._generated import protocol_v3_constants as c
 from .models_v3 import (
     V3AppliedSettings,
     V3Capabilities,
+    V3Carrier,
     V3Info,
     V3Response,
     V3Settings,
@@ -47,6 +48,14 @@ class V3Session:
             )
         except RequestTimeoutError as exc:
             raise CommandTimeoutError(exc) from exc
+        # The reader already matched the wire version and request ID.
+        if (
+            kind == c.CommandKind.GET_CARRIER
+            and response.kind == c.FrameKind.ERROR_RESPONSE
+            and response.rejected_kind == kind
+            and response.error_code == c.ErrorCode.UNKNOWN_FRAME_KIND
+        ):
+            return response
         if not response.ok:
             raise DeviceCommandError(
                 c.FrameKind(kind), response.error_code, response.request_id
@@ -110,6 +119,29 @@ class V3Session:
             ):
                 return page
         return self.capabilities
+
+    def get_carrier(self) -> V3Carrier | None:
+        from .client import CommandTimeoutError, UnexpectedMessageError
+
+        before = self.reader.parser_counters.corruption_events
+        try:
+            response = self.command(c.CommandKind.GET_CARRIER)
+        except CommandTimeoutError as exc:
+            if self.reader.parser_counters.corruption_events != before:
+                raise UnexpectedMessageError(
+                    "GET_CARRIER timed out after malformed wire data"
+                ) from exc
+            raise
+        # Only a local START establishes a stream here. A CDC observer may
+        # follow a new vendor run since its last STATUS.
+        run_id = self.reader.active_run_id
+        if run_id and response.run_id != run_id:
+            raise UnexpectedMessageError("GET_CARRIER run mismatch")
+        if not response.ok:
+            return None
+        if not isinstance(response.value, V3Carrier):
+            raise UnexpectedMessageError("invalid GET_CARRIER response")
+        return response.value
 
     def get_settings(self) -> V3AppliedSettings:
         from .client import UnexpectedMessageError

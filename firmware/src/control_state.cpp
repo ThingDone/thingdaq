@@ -31,7 +31,8 @@ constexpr bool capabilityEnabled(protocol_v1::Capability capability) {
 constexpr bool isV3Query(protocol_v3::CommandKind kind) {
   using protocol_v3::CommandKind;
   return kind == CommandKind::kInfo || kind == CommandKind::kGetCapabilities ||
-         kind == CommandKind::kGetSettings || kind == CommandKind::kGetStatus;
+         kind == CommandKind::kGetSettings || kind == CommandKind::kGetStatus ||
+         kind == CommandKind::kGetCarrier;
 }
 
 }  // namespace
@@ -503,6 +504,12 @@ protocol::Result ControlState::encodeQuery(const protocol::Request& request,
   const auto kind = static_cast<CommandKind>(request.kind);
   if (request.protocol_version != protocol_v3::kProtocolVersion || !isV3Query(kind))
     return reject_query(ErrorCode::kUnsupportedConfiguration);
+  // Independent of acquisition settings, including after a failed rollback.
+  if (kind == CommandKind::kGetCarrier) {
+    if (!readiness.carrier_reader) return reject_query(ErrorCode::kInternalError);
+    return protocol::encodeV3CarrierResponse(request, run_id_,
+                                              readiness.carrier_reader(), response);
+  }
   if (!settings_known_ && kind != CommandKind::kGetCapabilities)
     return reject_query(ErrorCode::kInternalError);
   if (!settings::boardSupports(active_settings_.settings))
@@ -632,24 +639,20 @@ bool ControlState::transitionTo(protocol_v1::DeviceState next) {
   return true;
 }
 
+THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.reject")
 DispatchResult ControlState::reject(const protocol::Request &request,
                                     protocol_v1::ErrorCode error,
                                     protocol::ControlFrame &response) {
   const protocol::Result encoding =
       protocol::encodeTypedErrorResponse(request, run_id_, error, response);
-  if (encoding.ok()) {
-    statistics_.recordCommandRejected(error);
-    return {DispatchStatus::kResponseReady, error, encoding};
-  }
-  return encoded(request, protocol_v1::ErrorCode::kInternalError, encoding,
-                 response);
+  return encoded(request, error, encoding, response);
 }
 
+THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.encoded")
 DispatchResult ControlState::encoded(const protocol::Request &request,
                                      protocol_v1::ErrorCode command_error,
                                      protocol::Result encoding,
                                      protocol::ControlFrame &response) {
-  (void)request;
   if (!encoding.ok()) {
     response.clear();
     statistics_.recordCommandRejected(
@@ -657,6 +660,9 @@ DispatchResult ControlState::encoded(const protocol::Request &request,
     return {DispatchStatus::kEncodingFailure,
             protocol_v1::ErrorCode::kInternalError, encoding};
   }
+  // The optional observer participates in replay protection only.
+  if (protocol::isV3CarrierQuery(request))
+    return {DispatchStatus::kResponseReady, command_error, encoding};
   if (command_error == protocol_v1::ErrorCode::kOk) {
     statistics_.recordCommandAccepted();
   } else {

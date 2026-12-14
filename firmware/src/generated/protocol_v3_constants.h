@@ -1,6 +1,6 @@
 // Generated public protocol-v3 constants. Do not edit by hand.
 // Source: protocol/protocol-v3.json
-// Source SHA-256: 89de5a9d6c04fc509005ab15dcbecbaab8bb053b685638fea8a42518624a7b45
+// Source SHA-256: 7b659b3cfc90e1e730bebadfe9b6ec7f18e366846b844043a08cd77028feee1d
 #pragma once
 
 #include <cstdint>
@@ -16,7 +16,7 @@
 
 namespace thingdaq::protocol_v3 {
 
-inline constexpr char kSourceSha256[] = "89de5a9d6c04fc509005ab15dcbecbaab8bb053b685638fea8a42518624a7b45";
+inline constexpr char kSourceSha256[] = "7b659b3cfc90e1e730bebadfe9b6ec7f18e366846b844043a08cd77028feee1d";
 inline constexpr bool kWireIsLittleEndian = true;
 inline constexpr std::uint32_t kMagic = 3735928559U;
 inline constexpr std::uint32_t kProtocolVersion = 3U;
@@ -240,6 +240,14 @@ inline constexpr std::uint32_t kGpio16RleRecordRunLengthOffset = 0U;
 inline constexpr std::uint32_t kGpio16RleRecordValueOffset = 2U;
 inline constexpr std::uint32_t kRatePageRequestPayloadSize = 1U;
 inline constexpr std::uint32_t kRatePageRequestRateProfileOffset = 0U;
+inline constexpr std::uint32_t kCarrierResponsePayloadSize = 8U;
+inline constexpr std::uint32_t kCarrierResponseResponseStatusOffset = 0U;
+inline constexpr std::uint32_t kCarrierResponseReservedOffset = 1U;
+inline constexpr std::uint32_t kCarrierResponseErrorCodeOffset = 2U;
+inline constexpr std::uint32_t kCarrierResponseModeOffset = 4U;
+inline constexpr std::uint32_t kCarrierResponsePathOffset = 5U;
+inline constexpr std::uint32_t kCarrierResponseProbeOffset = 6U;
+inline constexpr std::uint32_t kCarrierResponseFaultOffset = 7U;
 
 enum class FrameKind : std::uint8_t {
   kAdcData = 1U,
@@ -258,6 +266,8 @@ enum class FrameKind : std::uint8_t {
   kGetCapabilitiesResponse = 156U,
   kGetSettingsRequest = 29U,
   kGetSettingsResponse = 157U,
+  kGetCarrierRequest = 30U,
+  kGetCarrierResponse = 158U,
   kErrorResponse = 159U,
 };
 
@@ -269,6 +279,7 @@ enum class CommandKind : std::uint8_t {
   kStop = 20U,
   kGetCapabilities = 28U,
   kGetSettings = 29U,
+  kGetCarrier = 30U,
 };
 
 enum class FrameFlag : std::uint16_t {
@@ -359,6 +370,33 @@ enum class Encoding : std::uint8_t {
   kRaw = 0U,
   kGpioRle = 1U,
   kAdcPack12 = 2U,
+};
+
+enum class CarrierMode : std::uint8_t {
+  kAuto = 0U,
+  kStrict = 1U,
+  kBare = 2U,
+};
+
+enum class CarrierPath : std::uint8_t {
+  kUnavailable = 0U,
+  kDirect = 1U,
+  kBuffered = 2U,
+};
+
+enum class CarrierProbe : std::uint8_t {
+  kSkipped = 0U,
+  kNoMatch = 1U,
+  kUnstable = 2U,
+  kMatch = 3U,
+  kClockUnavailable = 4U,
+};
+
+enum class CarrierFault : std::uint8_t {
+  kNone = 0U,
+  kOe = 1U,
+  kDir = 2U,
+  kOeAndDir = 3U,
 };
 
 inline constexpr std::uint8_t kDefaultSettings[][20] THINGDAQ_V3_TABLE_DATA("DEFAULT_SETTINGS") = {

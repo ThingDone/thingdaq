@@ -65,6 +65,23 @@ function checkState({fields: s, header}) {
   return s;
 }
 
+function carrierObservation({mode, path, probe, fault}) {
+  function name(values, value) {
+    const key = Object.keys(values).find(k => values[k] === value);
+    requireWire(key, 'Unknown carrier value');
+    return key;
+  }
+  const result = {mode: name(v.CarrierMode, mode), path: name(v.CarrierPath, path),
+    probe: name(v.CarrierProbe, probe), fault: name(v.CarrierFault, fault)};
+  const bare = mode === v.CarrierMode.BARE;
+  const expected = probe === v.CarrierProbe.MATCH ? v.CarrierPath.BUFFERED :
+    probe === v.CarrierProbe.CLOCK_UNAVAILABLE || mode === v.CarrierMode.STRICT ?
+      v.CarrierPath.UNAVAILABLE : v.CarrierPath.DIRECT;
+  requireWire(bare === (probe === v.CarrierProbe.SKIPPED) && path === expected &&
+    (fault === v.CarrierFault.NONE || path === v.CarrierPath.BUFFERED), 'Inconsistent carrier observation');
+  return result;
+}
+
 function reconcile(streams, status) {
   let missing = 0n;
   for (const [name, stream] of Object.entries(streams)) {
@@ -156,6 +173,13 @@ export class Capture {
       (h.kind === v.FrameKind[v.frames[p.kind].response] ||
        (h.kind === v.FrameKind.ERROR_RESPONSE && fields.rejected_kind === p.kind)), 'Uncorrelated v3 reply');
     p.received = true;
+    if (p.kind === v.CommandKind.GET_CARRIER) {
+      requireWire(!this.run || h.run_id === this.run.id, 'Carrier run mismatch');
+      if (h.kind === v.FrameKind.ERROR_RESPONSE && fields.error_code === v.ErrorCode.UNKNOWN_FRAME_KIND) {
+        p.resolve(null);
+        return;
+      }
+    }
     if (h.flags & v.FrameFlag.RESPONSE_ERROR) {
       const code = Object.keys(v.ErrorCode).find(k => v.ErrorCode[k] === fields.error_code);
       p.reject(new Error('Device rejected command: ' + (code ?? fields.error_code)));
@@ -271,6 +295,11 @@ export class Capture {
       queue: this.transport.queue, decodedBytes: run.decodedBytes, waveformHighWater: run.waveform?.count ?? 0,
       discardedBytes: this.parser.discardedBytes, checksumErrors: this.parser.checksumErrors, errors: this.parser.errors,
       warning: this.warning, words: run.waveform?.snapshot()};
+  }
+
+  async carrier() {
+    const reply = await this.request(v.CommandKind.GET_CARRIER);
+    return reply === null ? null : carrierObservation(reply.fields);
   }
 
   async status() {

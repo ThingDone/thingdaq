@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "carrier.h"
 #include "generated/protocol_constants.h"
 #include "generated/protocol_v2_constants.h"
 #include "input_experiment_profile.h"
@@ -291,6 +292,13 @@ struct Request {
 // V3 controls retain the legacy envelope and bounded response storage.
 bool isV3Command(std::uint8_t kind);
 Result validateV3Settings(ByteView bytes);
+constexpr bool isV3CarrierQuery(const Request& request) {
+  return request.protocol_version == protocol_v3::kProtocolVersion &&
+         static_cast<protocol_v3::CommandKind>(request.kind) ==
+             protocol_v3::CommandKind::kGetCarrier;
+}
+Result encodeV3CarrierResponse(const Request& request, std::uint32_t run_id,
+                               carrier::Snapshot snapshot, ControlFrame& output);
 Result encodeV3SettingsResponse(const Request& request, std::uint32_t run_id,
                                 const settings::Applied& applied,
                                 ControlFrame& output);

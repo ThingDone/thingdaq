@@ -594,10 +594,61 @@
         "wire_version": 3
       },
       "total_length": 68
+    },
+    {
+      "checksum": "0x9b0603c0",
+      "checksum_algorithm": "ADLER32",
+      "file": "get_carrier-request.bin",
+      "first_sample_ticks": 0,
+      "flags": 0,
+      "frame_hex": "efbeadde031e00002c0001003000000000000000000000000000000009000000000000000000000000000000c003069b",
+      "frame_sha256": "3595fd411311730a3090705c38d3d7e4b2c3767bf808381489fc6bbb9e89e2f7",
+      "item_count": 0,
+      "kind": "GET_CARRIER_REQUEST",
+      "payload_length": 0,
+      "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "request_id": 9,
+      "run_id": 0,
+      "sequence": 0,
+      "total_length": 48
+    },
+    {
+      "checksum": "0xd2f40457",
+      "checksum_algorithm": "ADLER32",
+      "file": "get_carrier-response.bin",
+      "first_sample_ticks": 0,
+      "flags": 0,
+      "frame_hex": "efbeadde039e00002c000100380000000800000000000000000000000900000000000000000000000000000000000000000203025704f4d2",
+      "frame_sha256": "f9ede0198faeb55b1384797ef5a48578f4d8273c2a9878e5003e893260cfda71",
+      "item_count": 0,
+      "kind": "GET_CARRIER_RESPONSE",
+      "payload_length": 8,
+      "payload_sha256": "eeaaa9b0e2b838828944028b02677ef2c2d4d5ff0763832ec26f9d994b8d911a",
+      "request_id": 9,
+      "run_id": 0,
+      "sequence": 0,
+      "total_length": 56
+    },
+    {
+      "checksum": "0xea2104f2",
+      "checksum_algorithm": "ADLER32",
+      "file": "get_carrier-unsupported.bin",
+      "first_sample_ticks": 0,
+      "flags": 32768,
+      "frame_hex": "efbeadde039f00802c0001003800000008000000000000000000000009000000000000000000000000000000010002001e000000f20421ea",
+      "frame_sha256": "a06a59b64e23ce921d60c1d43d30a4561d6b526e488402daaac7cd37b1012eee",
+      "item_count": 0,
+      "kind": "ERROR_RESPONSE",
+      "payload_length": 8,
+      "payload_sha256": "203cd51f7d80be31e5217e281f179af97125c4af856d648bab28127cd74e1192",
+      "request_id": 9,
+      "run_id": 0,
+      "sequence": 0,
+      "total_length": 56
     }
   ],
   "generator": "tools/generate_protocol.py",
   "protocol_version": 3,
   "source": "protocol/protocol-v3.json",
-  "source_sha256": "89de5a9d6c04fc509005ab15dcbecbaab8bb053b685638fea8a42518624a7b45"
+  "source_sha256": "7b659b3cfc90e1e730bebadfe9b6ec7f18e366846b844043a08cd77028feee1d"
 }

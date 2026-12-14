@@ -112,6 +112,7 @@ struct DispatchReadiness {
       protocol_v1::ErrorCode::kUnsupportedConfiguration;
   temperature::Reading temperature{};
   health::Reading runtime_health{};
+  carrier::Reader carrier_reader = nullptr;
   std::uint32_t pending_frames = 0U;
   std::array<std::uint64_t, protocol_v3::kStatusDiagnosticCount> v3_diagnostics{};
   std::uint64_t v3_diagnostic_validity = 0U;

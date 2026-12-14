@@ -22,7 +22,11 @@ void runtimeSession() {
   packet::OwnedPacketBufferStorage storage;
   FakeTickClock clock;
   app::FirmwareRuntime firmware{stream, storage, clock};
-  assert(firmware.begin(12345678U));
+  assert(firmware.begin(12345678U, [] {
+    using namespace thingdaq::protocol_v3;
+    return thingdaq::carrier::Snapshot{CarrierMode::kAuto, CarrierPath::kBuffered,
+                                       CarrierProbe::kMatch, CarrierFault::kDir};
+  }));
   auto pump = [&]() {
     for (unsigned pass = 0; pass < 100000U; ++pass) {
       assert(!firmware.service().internal_error);

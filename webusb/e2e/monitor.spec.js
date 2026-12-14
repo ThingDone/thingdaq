@@ -349,3 +349,36 @@ test('explicit rate pages require advertisement and export applied timing', asyn
       gpio_sample_period_ticks: ticks, timestamp_hz: 8000000});
   }
 });
+
+for (const [scenario, message] of [
+  ['healthy', /Build AUTO.*Path DIRECT.*NO_MATCH.*NONE/],
+  ['carrier-buffered', /Build AUTO.*Path BUFFERED.*MATCH.*NONE/],
+  ['carrier-legacy', /unavailable/i],
+]) {
+  test('read carrier during capture and clear on reconnect: ' + scenario, async ({page}) => {
+    await page.goto('/?simulate=' + scenario);
+    await expect(page.locator('#state')).toContainText('Capturing');
+    const result = page.locator('#carrierResult');
+    await expect(result).toHaveText('—');
+    await page.locator('#carrier').click();
+    await expect(result).toHaveText(message);
+    await expect(page.locator('#state')).toContainText('Capturing');
+    await stop(page);
+    expect((await exportRun(page)).passed).toBe(true);
+    await page.locator('#connect').click();
+    await expect(page.locator('#state')).toHaveText('Connected');
+    await expect(result).toHaveText('—');
+  });
+}
+
+test('a latched DIR fault survives reconnect and explains the reset', async ({page}) => {
+  await page.goto('/?simulate=carrier-fault');
+  for (let i = 0; i < 2; i++) {
+    await expect(page.locator('#state')).toHaveText('Connected');
+    await expect(page.locator('#carrierResult')).toHaveText('—');
+    await page.locator('#carrier').click();
+    await expect(page.locator('#carrierResult')).toHaveText(/BUFFERED.*DIR.*reset/i);
+    await page.locator('#disconnect').click();
+    if (!i) await page.locator('#connect').click();
+  }
+});

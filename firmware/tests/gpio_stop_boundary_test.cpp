@@ -50,7 +50,7 @@ namespace thingdaq::gpio_capture {
 bool rawStorageActive(RawStorageOwner) { return true; }
 void releaseRawStorage(RawStorageOwner) {}
 }
-namespace carrier { bool inputsEnabled() { return enabled; } }
+namespace thingdaq::carrier { bool inputsEnabled() { return enabled; } }
 void forceSafeInputs() { enabled = false; }
 void disableDmaAndRoute() { requests = 0; }
 void disableHardware() { disableDmaAndRoute(); }

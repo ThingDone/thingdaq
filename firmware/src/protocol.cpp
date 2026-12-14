@@ -392,6 +392,7 @@ constexpr bool v3Request(protocol_v1::FrameKind kind) {
     case protocol_v3::CommandKind::kGetStatus:
     case protocol_v3::CommandKind::kStop:
     case protocol_v3::CommandKind::kGetCapabilities:
+    case protocol_v3::CommandKind::kGetCarrier:
     case protocol_v3::CommandKind::kGetSettings:
       return true;
   }
@@ -412,6 +413,8 @@ std::size_t v3PayloadSize(protocol_v1::FrameKind kind, bool error) {
                ? kConfigureRequestPayloadSize
                : 0U;
   switch (static_cast<FrameKind>(kind)) {
+    case FrameKind::kGetCarrierResponse:
+      return kCarrierResponsePayloadSize;
     case FrameKind::kInfoResponse:
       return kInfoResponsePayloadSize;
     case FrameKind::kConfigureResponse:
@@ -495,6 +498,33 @@ bool fixedStringValid(ByteView bytes, std::size_t offset, std::size_t count) {
   }
   return terminated && bytes.data[offset] != 0U;
 }
+THINGDAQ_PROTOCOL_COLD_CODE(".flashmem.protocol.carrier_validation")
+bool validCarrierResponse(ByteView p) {
+  using namespace protocol_v3;
+  const auto mode = static_cast<CarrierMode>(p.data[kCarrierResponseModeOffset]);
+  const auto path = static_cast<CarrierPath>(p.data[kCarrierResponsePathOffset]);
+  const auto probe = static_cast<CarrierProbe>(p.data[kCarrierResponseProbeOffset]);
+  const auto fault = static_cast<CarrierFault>(p.data[kCarrierResponseFaultOffset]);
+  if (fault > CarrierFault::kOeAndDir ||
+      (fault != CarrierFault::kNone && path != CarrierPath::kBuffered))
+    return false;
+  if (mode == CarrierMode::kBare)
+    return probe == CarrierProbe::kSkipped && path == CarrierPath::kDirect;
+  if (mode != CarrierMode::kAuto && mode != CarrierMode::kStrict) return false;
+  switch (probe) {
+    case CarrierProbe::kMatch:
+      return path == CarrierPath::kBuffered;
+    case CarrierProbe::kNoMatch:
+    case CarrierProbe::kUnstable:
+      return path == (mode == CarrierMode::kAuto ? CarrierPath::kDirect
+                                               : CarrierPath::kUnavailable);
+    case CarrierProbe::kClockUnavailable:
+      return path == CarrierPath::kUnavailable;
+    default:
+      return false;
+  }
+}
+
 Result validateV3Payload(const FrameHeader& h, ByteView p) {
   using namespace protocol_v3;
   if (v3Request(h.kind)) {
@@ -518,6 +548,8 @@ Result validateV3Payload(const FrameHeader& h, ByteView p) {
                : badPayload();
   }
   switch (static_cast<FrameKind>(h.kind)) {
+    case FrameKind::kGetCarrierResponse:
+      return validCarrierResponse(p) ? Result::success() : badPayload();
     case FrameKind::kConfigureResponse:
     case FrameKind::kStartResponse:
     case FrameKind::kGetSettingsResponse:
@@ -3211,6 +3243,21 @@ Result validateV3Settings(ByteView p) {
   loadU32(p, kSettingsAdcPairRateHzOffset, adc);
   loadU32(p, kSettingsGpioSampleRateHzOffset, gpio);
   return adc != 0U && gpio != 0U ? Result::success() : badPayload();
+}
+
+THINGDAQ_PROTOCOL_COLD_CODE(".flashmem.protocol.encodeV3CarrierResponse")
+Result encodeV3CarrierResponse(const Request& request, std::uint32_t run_id,
+                               carrier::Snapshot snapshot, ControlFrame& output) {
+  using namespace protocol_v3;
+  if (!isV3CarrierQuery(request)) return badKind();
+  std::array<std::uint8_t, kCarrierResponsePayloadSize> payload{};
+  payload[kCarrierResponseModeOffset] = static_cast<std::uint8_t>(snapshot.mode);
+  payload[kCarrierResponsePathOffset] = static_cast<std::uint8_t>(snapshot.path);
+  payload[kCarrierResponseProbeOffset] = static_cast<std::uint8_t>(snapshot.probe);
+  payload[kCarrierResponseFaultOffset] = static_cast<std::uint8_t>(snapshot.fault);
+  return encodeFrame(responseFields(static_cast<protocol_v1::FrameKind>(
+                         FrameKind::kGetCarrierResponse), request, run_id),
+                     view(payload), output);
 }
 
 THINGDAQ_PROTOCOL_COLD_CODE(".flashmem.protocol.encodeV3SettingsResponse")

@@ -280,7 +280,63 @@ def test_contradictory_tuple_rejected(
     )
 
 
-@pytest.mark.parametrize("kind", [0, 15, *range(21, 28), 30, 255])
+@pytest.mark.parametrize("mode", ["fixed", "running", "draining"])
+def test_carrier_observation_across_legacy_states(executable: Path, mode: str) -> None:
+    query = command(0x1E, request_id=31)
+    damaged = bytearray(query)
+    damaged[-1] ^= 1
+    result = subprocess.run(
+        [str(executable), mode],
+        input=bytes(damaged) + query + query,
+        capture_output=True,
+        check=True,
+    )
+    # Check independent wire bytes even when the SDK predates this query.
+    first, duplicate = result.stdout[:56], result.stdout[56:]
+    for wire, payload in (
+        (first, bytes.fromhex("00000000 01000100")),
+        (duplicate, bytes.fromhex("01000900")),
+    ):
+        assert wire[5] == 0x9E and wire[44:-4] == payload
+        assert struct.unpack_from("<H", wire, 6)[0] == (0x8000 if payload[0] else 0)
+        assert struct.unpack_from("<III", wire, 20) == (int(mode != "fixed"), 0, 31)
+        assert struct.unpack_from("<I", wire, len(wire) - 4)[0] == zlib.adler32(
+            wire[:-4]
+        )
+
+
+def test_carrier_malformed_requests_and_responses(executable: Path) -> None:
+    query = command(0x1E)
+    for wire, code in (
+        (command(0x1E, b"\0"), 4),
+        (command(0x1E, request_id=0), 9),
+        (patch(query, 6, b"\x01"), 3),
+        (patch(query, 11, b"\x01"), 5),
+    ):
+        reply = subprocess.run(
+            [str(executable), "fixed"], input=wire, capture_output=True, check=True
+        ).stdout
+        assert reply[5] == 0x9E and reply[44:-4] == bytes([1, 0, code, 0])
+        assert reply[28:32] == wire[28:32]
+    success = (ROOT / "protocol/fixtures-v3/get_carrier-response.bin").read_bytes()
+    for wire in (
+        patch(query, 4, b"\x01"),
+        patch(query, 4, b"\x02"),
+        patch(success, 45, b"\x01"),
+        patch(success, 48, b"\x02"),  # bare cannot be buffered
+        patch(success, 49, b"\x01"),  # direct cannot have a fault
+        patch(success, 50, b"\x00"),
+        patch(success, 51, b"\x04"),
+    ):
+        result = subprocess.run([str(executable), "validate"], input=wire, check=False)
+        assert result.returncode == int(
+            c.ErrorCode.UNKNOWN_FRAME_KIND
+            if wire[4] != 3
+            else c.ErrorCode.INVALID_PAYLOAD
+        )
+
+
+@pytest.mark.parametrize("kind", [0, 15, *range(21, 28), 31, 255])
 def test_reserved_command_ids_have_generic_errors(executable: Path, kind: int) -> None:
     response = exchange(executable, command(kind))[0]
     assert response.kind == c.FrameKind.ERROR_RESPONSE

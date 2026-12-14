@@ -53,7 +53,9 @@ FirmwareRuntime::FirmwareRuntime(usb::ByteStream &stream,
         temperature_reader_(temperature_reader), health_reader_(health_reader) {}
 
 THINGDAQ_RUNTIME_COLD_CODE(".flashmem.runtime.begin")
-bool FirmwareRuntime::begin(std::uint32_t hardware_serial) {
+bool FirmwareRuntime::begin(std::uint32_t hardware_serial,
+                            carrier::Reader carrier_reader) {
+  carrier_reader_ = carrier_reader;
   return control_.completeBoot(hardware_serial,
                                acquisition_controller_.initialize());
 }
@@ -61,6 +63,10 @@ bool FirmwareRuntime::begin(std::uint32_t hardware_serial) {
 THINGDAQ_RUNTIME_COLD_CODE(".flashmem.runtime.query_readiness")
 void FirmwareRuntime::populateQueryReadiness(const protocol::Request& request,
                                             control::DispatchReadiness& readiness) {
+  if (protocol::isV3CarrierQuery(request)) {
+    readiness.carrier_reader = carrier_reader_;
+    return;
+  }
   if (request.protocol_version == protocol_v3::kProtocolVersion)
     readiness.pending_frames = static_cast<std::uint32_t>(packet_pipeline_.snapshot().pending_frames);
   if (request.kind != protocol_v1::CommandKind::kGetStatus) return;
@@ -384,8 +390,9 @@ void FirmwareRuntime::answerSerialQuery(const protocol::ParsedCommand& command,
     return;
   }
   control::DispatchReadiness readiness{};
-  if (request.kind == protocol_v1::CommandKind::kGetStatus &&
-      request.protocol_version == protocol_v3::kProtocolVersion)
+  if (protocol::isV3CarrierQuery(request) ||
+      (request.kind == protocol_v1::CommandKind::kGetStatus &&
+       request.protocol_version == protocol_v3::kProtocolVersion))
     populateQueryReadiness(request, readiness);
   ErrorCode command_error;
   if (!control_.encodeQuery(request, readiness, response, command_error).ok())

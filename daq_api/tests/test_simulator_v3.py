@@ -485,3 +485,91 @@ def test_transport_close_accounts_for_discarded_tail():
     frame = decode_v3_frame(device.next_data_frame())
     assert frame.header.flags & c.FrameFlag.GAP_BEFORE
     assert frame.header.flags & c.FrameFlag.EPOCH_START
+
+
+@pytest.mark.parametrize(
+    "mode,path,probe,fault",
+    [
+        (2, 1, 0, 0),
+        *((mode, 0, 4, 0) for mode in (0, 1)),
+        *((mode, 1 - mode, probe, 0) for mode in (0, 1) for probe in (1, 2)),
+        *((mode, 2, 3, fault) for mode in (0, 1) for fault in range(4)),
+    ],
+)
+def test_carrier_states_and_reset(mode, path, probe, fault):
+    from thingdone_daq.models_v3 import V3Carrier
+
+    carrier = V3Carrier.from_payload(bytes([0, 0, 0, 0, mode, path, probe, fault]))
+    device = SimulatedV3Device(carrier=carrier)
+    before = device.status()
+    assert command(device, c.CommandKind.GET_CARRIER, 1).value == carrier
+    assert device.status() == before
+    if fault or not path:
+        assert not command(device, c.CommandKind.START, 2).ok
+        command(device, c.CommandKind.STOP, 3)
+        assert command(device, c.CommandKind.GET_CARRIER, 4).value == carrier
+        assert not command(device, c.CommandKind.START, 5).ok
+        device.reboot()
+        assert (
+            command(device, c.CommandKind.GET_CARRIER, 6).value.fault
+            == c.CarrierFault.NONE
+        )
+    else:
+        assert command(device, c.CommandKind.START, 2).ok
+        device.set_transport_pending_data(True)
+        command(device, c.CommandKind.STOP, 3)
+        assert command(device, c.CommandKind.GET_CARRIER, 4).value == carrier
+        assert device.state == c.DeviceState.DRAINING
+
+
+@pytest.mark.parametrize(
+    "payload,flags",
+    [
+        (bytes(7), 0),
+        (bytes(9), 0),
+        (bytes.fromhex("0001000000010100"), 0),
+        (bytes.fromhex("0000000000010100"), 1),
+        (bytes.fromhex("0000000000010100"), 0x8000),
+        (bytes.fromhex("010002001e000001"), 0x8000),
+        *(
+            (bytes(4) + bytes.fromhex(fields), 0)
+            for fields in (
+                "ff010100",
+                "00ff0100",
+                "0001ff00",
+                "000203ff",
+                "02010100",
+                "01010100",
+                "00010300",
+                "00020100",
+                "00010101",
+                "00010400",
+                "00000000",
+                "00000100",
+            )
+        ),
+    ],
+)
+def test_invalid_carrier_reply(payload, flags):
+    from thingdone_daq.protocol_v3 import V3FrameValidationError
+
+    kind = (
+        c.FrameKind.ERROR_RESPONSE if payload[0] else c.FrameKind.GET_CARRIER_RESPONSE
+    )
+    with pytest.raises(V3FrameValidationError):
+        decode_v3_frame(raw_request(kind=kind, payload=payload, flags=flags))
+
+
+def test_old_carrier_rejection_requires_correlation():
+    from thingdone_daq.protocol_v3 import V3FrameValidationError
+
+    reply = command(SimulatedV3Device(carrier=None), c.CommandKind.GET_CARRIER, 1)
+    assert reply.kind == c.FrameKind.ERROR_RESPONSE
+    assert reply.error_code == c.ErrorCode.UNKNOWN_FRAME_KIND
+    assert reply.rejected_kind == c.CommandKind.GET_CARRIER
+    for request in (
+        V3Command(c.CommandKind.GET_CARRIER, 2),
+        V3Command(c.CommandKind.INFO, 1),
+    ):
+        with pytest.raises(V3FrameValidationError):
+            reply.validate_for(request)

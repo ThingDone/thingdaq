@@ -472,3 +472,48 @@ def test_status_diagnostics_preserve_unavailable_measurements(
         assert "adc_codec_completed=None" in output
         assert "adc_encoded_bytes_transmitted=None" in output
         assert "transport_errors=None" in output
+
+
+@pytest.mark.parametrize("version", [1, 2, 3])
+def test_probe_carrier_is_explicit(capsys, sessions, version):
+    assert "carrier" not in run_cli(capsys, "probe", version=version)
+    report = run_cli(capsys, "probe", "--carrier", version=version)
+    if version < 3:
+        assert report["carrier"] is None
+    else:
+        assert report["carrier"] == {
+            "mode": "AUTO",
+            "path": "DIRECT",
+            "probe": "NO_MATCH",
+            "fault": "NONE",
+        }
+
+
+def test_probe_carrier_unsupported_and_latched(capsys, monkeypatch):
+    from thingdone_daq import (
+        V3Carrier,
+        V3CarrierFault,
+        V3CarrierMode,
+        V3CarrierPath,
+        V3CarrierProbe,
+    )
+
+    carrier = None
+    monkeypatch.setattr(
+        "thingdone_daq.client.SimulatedV3Device",
+        lambda: SimulatedV3Device(carrier=carrier),
+    )
+    assert run_cli(capsys, "probe", "--carrier")["carrier"] is None
+    assert "unavailable" in run_cli(capsys, "probe", "--carrier", json_output=False)
+    carrier = V3Carrier(
+        V3CarrierMode.STRICT,
+        V3CarrierPath.BUFFERED,
+        V3CarrierProbe.MATCH,
+        V3CarrierFault.OE_AND_DIR,
+    )
+    report = run_cli(capsys, "probe", "--carrier")
+    assert report["carrier"]["fault"] == "OE_AND_DIR"
+    assert "reset" in report["carrier_warning"].lower()
+    text = run_cli(capsys, "probe", "--carrier", json_output=False)
+    for word in ("STRICT", "BUFFERED", "OE_AND_DIR", "reset"):
+        assert word in text

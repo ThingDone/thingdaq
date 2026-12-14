@@ -34,6 +34,22 @@ Headless Chrome passed the simulated capture, STOP and reconnect tests. Physical
 
 Open http://localhost:8000/ to start a fixture capture. **Read status** queries the firmware counters. **Stop** drains the stream and releases Interface 2. **Export last run (JSON)** saves the latest stopped or interrupted run. To capture again, select **Connect**, choose the configuration, then **Start**. Clear **Live display** before starting for a run with no plot polling. The final counters still include every decoded item.
 
+## Carrier diagnostics
+
+Choose **Read carrier** while connected or capturing. Each click reads one
+snapshot without probing the pins or interrupting capture. The released
+v1.3.0 firmware reports diagnostics unavailable. A new connection clears
+the previous display.
+
+- **Build** shows AUTO, STRICT or BARE. **Path** shows the actual boot
+  selection (DIRECT, BUFFERED or UNAVAILABLE).
+- **Probe** records the pull test. BARE skips it. External wiring can mimic
+  a MATCH on D4/D5. A buffered selection cannot establish board identity
+  or electrical qualification.
+- **Fault** records the first OE, DIR or combined readback mismatch. Firmware
+  releases OE and blocks buffered GPIO capture. Check D4/D5 wiring and reset
+  the board. STOP, START and reconnect cannot clear the latch.
+
 ## Fixture runs
 
 The loopback server supplies the Python-generated frames from `protocol/fixtures-v3/`. The simulated device advertises one combined GPIO8 / ADC configuration with GPIO RAW frames and packed 12-bit ADC pairs. Its EP0 and bulk transfers use the same session, read pool, parser and worker as the physical path. Device ticks advance according to the fixture settings. The host paces delivery for inspection.
@@ -43,6 +59,9 @@ Use the Fixture selector while disconnected, or append a test flag such as `?sim
 | Fixture | Observable result |
 | --- | --- |
 | `healthy` | Repeating GPIO and ADC frames with contiguous sequence and sample indices |
+| `carrier-legacy` | A v1.3.0-compatible rejection leaves capture running |
+| `carrier-buffered` | Simulated AUTO match with buffered inputs and no fault |
+| `carrier-fault` | Opens stopped with a simulated latched DIR mismatch. Choose **Read carrier** before attempting capture. |
 | `experimental-rates` | Select a 2, 4 or 8 MS/s GPIO page before connecting. At 8 MS/s the two choices are hardware and synthetic RAW GPIO8 with ADC off. |
 | `full-speed` | 64-byte bulk endpoint descriptors. The other personas use 512-byte descriptors |
 | `malformed` | One damaged GPIO checksum, a sequence event and four missing GPIO samples |

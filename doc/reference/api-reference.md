@@ -431,6 +431,21 @@ with enum names. Legacy JSON retains `info` and adds capabilities and active
 configuration; `defaults` is `null` because legacy INFO has no defaults table.
 Legacy human INFO output retains its existing field names.
 
+Use `thingdone-daq probe --carrier` or `thingdone-daq probe --carrier --json`
+to add one read-only observation on v3. Try it offline with
+`thingdone-daq probe --simulate --simulator-version 3 --carrier --json`.
+Python's `daq.get_carrier()` returns a `V3Carrier` even when the selected
+`path` is `UNAVAILABLE`. Legacy protocols and v1.3.0 return `None` (JSON
+`"carrier": null`). Other errors propagate. Opening a session and starting
+capture issue no carrier queries. Composite CDC can read during vendor capture.
+
+`carrier.mode` is the build policy (AUTO, STRICT or BARE). `carrier.path`
+reports the selected input path, and `carrier.probe` records the boot
+observation. A MATCH cannot identify a board or qualify its electrical behavior.
+A non-NONE `carrier.fault` records the first OE, DIR or combined mismatch.
+Check D4/D5 wiring and reset the board to clear the buffered GPIO lockout.
+STOP and reconnect preserve the latch. See [[protocol-v3]] for valid combinations.
+
 Configure and capture accept `--cpu-profile`, `--rate-profile`,
 `--adc-pair-rate-hz`, `--gpio-sample-rate-hz`, `--adc-resolution-bits`,
 `--gpio-policy`, and `--adc-policy`. Selector names are lowercase enum names

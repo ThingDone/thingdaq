@@ -165,7 +165,7 @@ function makeWorker() {
   return worker;
 }
 
-function replay({wrongId = false, extraFrames = 0, shiftedGap = false} = {}) {
+function replay({carrierReply, wrongId = false, extraFrames = 0, shiftedGap = false} = {}) {
   let stopped = false;
   const readers = [];
   const requests = [];
@@ -216,6 +216,7 @@ function replay({wrongId = false, extraFrames = 0, shiftedGap = false} = {}) {
         d.setUint16(h.fields.flags[1], v.FrameFlag.GAP_BEFORE, true);
         d.setBigUint64(h.fields.first_sample_ticks[1], BigInt(6 + extraFrames * 4) * 8n, true);
       }));
+      if (name === 'GET_CARRIER' && carrierReply) parts[0] = carrierReply(header.request_id);
       send(Buffer.concat(parts));
       return {status: 'ok', bytesWritten: bytes.length};
     }
@@ -513,3 +514,71 @@ for (const scenario of ['healthy', 'full-speed', 'malformed', 'slow-consumer', '
     }
   });
 }
+
+for (const [scenario, expected] of [
+  ['healthy', {mode: 'AUTO', path: 'DIRECT', probe: 'NO_MATCH', fault: 'NONE'}],
+  ['carrier-buffered', {mode: 'AUTO', path: 'BUFFERED', probe: 'MATCH', fault: 'NONE'}],
+  ['carrier-legacy', null],
+]) {
+  test('explicit carrier read preserves a live run: ' + scenario, async t => {
+    const {device} = new SimulatedUSB(experiment, manifest, scenario);
+    const session = new VendorSession(device, experiment, assert.fail);
+    await session.open();
+    const capture = new Acquisition(session, assert.fail, {}, makeWorker);
+    t.after(() => capture.close());
+    await capture.identify();
+    await capture.start(0, false);
+    const before = await capture.snapshot();
+    const reading = capture.carrier();
+    await assert.rejects(capture.status(), /Command pending/);
+    assert.deepEqual(await reading, expected);
+    assert.equal((await capture.status()).run_id, before.runId);
+    const after = await capture.stop();
+    assert.ok(after.items >= before.items && after.items > 0n);
+    assert.equal(after.loss, 0n);
+    assert.equal(after.errors, 0);
+  });
+}
+
+for (const [name, source, header, fields, pattern] of [
+  ['stale ID', 'get_carrier-unsupported', {request_id: 55}, {}, /Uncorrelated/],
+  ['wrong rejection', 'get_carrier-unsupported', {}, {rejected_kind: v.CommandKind.INFO}, /Uncorrelated/],
+  ['generic BUSY', 'get_carrier-unsupported', {}, {error_code: v.ErrorCode.BUSY}, /BUSY/],
+  ['typed unknown', 'get_settings-error', {kind: v.FrameKind.GET_CARRIER_RESPONSE}, {error_code: v.ErrorCode.UNKNOWN_FRAME_KIND}, /UNKNOWN_FRAME_KIND/],
+  ['stale run', 'get_carrier-response', {run_id: 9}, {}, /run mismatch/],
+  ['unknown mode', 'get_carrier-response', {}, {mode: 3}, /carrier/i],
+  ['unknown path', 'get_carrier-response', {}, {path: 3}, /carrier/i],
+  ['unknown probe', 'get_carrier-response', {}, {probe: 5}, /carrier/i],
+  ['unknown fault', 'get_carrier-response', {}, {fault: 4}, /carrier/i],
+  ['direct fault', 'get_carrier-response', {}, {path: 1, probe: 1}, /carrier/i],
+  ['bare match', 'get_carrier-response', {}, {mode: 2}, /carrier/i],
+  ['strict direct', 'get_carrier-response', {}, {mode: 1, path: 1, probe: 2, fault: 0}, /carrier/i],
+]) {
+  test('reject carrier reply with ' + name, async t => {
+    const {session} = replay({carrierReply(request_id) {
+      const bytes = fixture(source);
+      writeFields(bytes, 'header', 0, {request_id, run_id: 1, ...header});
+      const layout = source === 'get_carrier-unsupported' ? 'error_response' : 'carrier_response';
+      writeFields(bytes, layout, v.layouts.header.size, fields);
+      return sealFrame(bytes);
+    }});
+    const capture = new Acquisition(session, () => {}, {}, makeWorker);
+    t.after(() => capture.close());
+    await capture.identify();
+    await capture.start(0, false);
+    await assert.rejects(capture.carrier(), pattern);
+  });
+}
+
+test('carrier prefix, reserved bytes, flags and size must match the generated layout', () => {
+  for (const bytes of [
+    edit('get_carrier-response', d => d.setUint8(v.layouts.header.size + 1, 1)),
+    edit('get_carrier-unsupported', d => d.setUint8(v.layouts.header.size + 5, 1)),
+    edit('get_carrier-response', d => d.setUint16(v.layouts.header.fields.flags[1], v.FrameFlag.RESPONSE_ERROR, true)),
+    edit('get_carrier-response', d => d.setUint32(v.layouts.header.fields.payload_length[1], 7, true)),
+  ]) {
+    const parser = new FrameParser();
+    parser.push(bytes, assert.fail);
+    assert.equal(parser.errors, 1);
+  }
+});

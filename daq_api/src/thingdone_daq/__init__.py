@@ -35,6 +35,18 @@ from ._generated.protocol_v3_constants import (
     AdcPolicy as V3AdcPolicy,
 )
 from ._generated.protocol_v3_constants import (
+    CarrierFault as V3CarrierFault,
+)
+from ._generated.protocol_v3_constants import (
+    CarrierMode as V3CarrierMode,
+)
+from ._generated.protocol_v3_constants import (
+    CarrierPath as V3CarrierPath,
+)
+from ._generated.protocol_v3_constants import (
+    CarrierProbe as V3CarrierProbe,
+)
+from ._generated.protocol_v3_constants import (
     CpuProfile as V3CpuProfile,
 )
 from ._generated.protocol_v3_constants import (
@@ -201,6 +213,7 @@ from .models import (
 from .models_v3 import (
     V3AppliedSettings,
     V3Capabilities,
+    V3Carrier,
     V3Clocks,
     V3Info,
     V3Rate,
@@ -477,6 +490,11 @@ __all__ = [
     "V3AdcPolicy",
     "V3AppliedSettings",
     "V3Capabilities",
+    "V3Carrier",
+    "V3CarrierFault",
+    "V3CarrierMode",
+    "V3CarrierPath",
+    "V3CarrierProbe",
     "V3Clocks",
     "V3CpuProfile",
     "V3DeviceState",

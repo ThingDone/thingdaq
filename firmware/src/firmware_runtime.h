@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "acquisition_controller.h"
+#include "carrier.h"
 #include "checksum_benchmark.h"
 #include "control_state.h"
 #include "gpio_capture_diagnostic.h"
@@ -65,7 +66,8 @@ class FirmwareRuntime {
                   temperature::Reader temperature_reader = nullptr,
                   health::Reader health_reader = nullptr);
 
-  bool begin(std::uint32_t hardware_serial);
+  bool begin(std::uint32_t hardware_serial,
+             carrier::Reader carrier_reader = nullptr);
   LoopReport service();
 
   constexpr protocol_v1::DeviceState state() const {
@@ -126,6 +128,7 @@ class FirmwareRuntime {
   gpio_diagnostic::Runner *gpio_capture_diagnostic_ = nullptr;
   temperature::Reader temperature_reader_ = nullptr;
   health::Reader health_reader_ = nullptr;
+  carrier::Reader carrier_reader_ = nullptr;
   std::uint32_t packet_stats_generation_ = 0U;
   usb::TransportSnapshot transport_stats_baseline_{};
   std::size_t transport_command_queue_high_water_ = 0U;

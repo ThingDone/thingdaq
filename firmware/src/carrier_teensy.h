@@ -1,6 +1,8 @@
 #pragma once
 
 #include "board_config.h"
+#include "carrier.h"
+#include "interrupt_guard_teensy.h"
 
 #if defined(ARDUINO_TEENSY40) && defined(__IMXRT1062__)
 
@@ -17,8 +19,20 @@ inline constexpr std::uint32_t kControlMask = CORE_PIN4_BITMASK | CORE_PIN5_BITM
 
 // Selected once in setup(), before the capture adapters or their ISRs run.
 // A later control fault must never turn a Rev C capture into a bare one.
-enum class Path : std::uint8_t { kUnavailable, kDirect, kBuffered };
+using Path = protocol_v3::CarrierPath;
+using Probe = protocol_v3::CarrierProbe;
+using Fault = protocol_v3::CarrierFault;
 inline Path inputPath = Path::kUnavailable;
+inline Probe bootProbe = Probe::kClockUnavailable;
+inline volatile Fault latchedFault = Fault::kNone;
+
+__attribute__((section(".flashmem.carrier.snapshot"), noinline, noipa))
+inline Snapshot snapshot() {
+  interrupts::Guard guard;
+  return {THINGDAQ_REQUIRE_REV_C ? protocol_v3::CarrierMode::kStrict
+                               : protocol_v3::CarrierMode::kAuto,
+          inputPath, bootProbe, latchedFault};
+}
 
 inline void disableInputs() {
   if (inputPath == Path::kBuffered) CORE_PIN4_PORTSET = CORE_PIN4_BITMASK;
@@ -28,6 +42,8 @@ inline bool initializeControls() {
   // With both drivers off, check R8 (OE pull-up) and R7 (DIR pull-down)
   // against weak opposing pulls. Restore the original pads on a bare board.
   inputPath = Path::kUnavailable;
+  bootProbe = Probe::kClockUnavailable;
+  latchedFault = Fault::kNone;
   const std::uint32_t mux4 = CORE_PIN4_CONFIG, mux5 = CORE_PIN5_CONFIG;
   const std::uint32_t pad4 = CORE_PIN4_PADCONFIG, pad5 = CORE_PIN5_PADCONFIG;
   GPIO9_GDIR &= ~kControlMask;
@@ -42,6 +58,7 @@ inline bool initializeControls() {
     delayMicroseconds(1000);
     for (unsigned i = 0; i < 16U; ++i) {
       if ((GPIO9_PSR & kControlMask) != CORE_PIN4_BITMASK) {
+        bootProbe = (pass == 0U && i == 0U) ? Probe::kNoMatch : Probe::kUnstable;
         matched = false;
         break;
       }
@@ -58,6 +75,8 @@ inline bool initializeControls() {
   }
 
   // Preload OE high before enabling its driver. D5 always stays an input.
+  // External wiring can also produce this pattern.
+  bootProbe = Probe::kMatch;
   inputPath = Path::kBuffered;
   CORE_PIN4_PADCONFIG = IOMUXC_PAD_HYS;
   CORE_PIN5_PADCONFIG = IOMUXC_PAD_HYS;
@@ -68,7 +87,12 @@ inline bool initializeControls() {
 }
 
 inline bool controlsMatch(std::uint32_t expected) {
-  if ((GPIO9_PSR & kControlMask) == expected) return true;
+  if (latchedFault != Fault::kNone) return false;
+  const auto mismatch = (GPIO9_PSR & kControlMask) ^ expected;
+  if (mismatch == 0U) return true;
+  latchedFault = mismatch == CORE_PIN4_BITMASK ? Fault::kOe
+                 : mismatch == CORE_PIN5_BITMASK ? Fault::kDir
+                                                : Fault::kOeAndDir;
   // A control changed while driving. Release OE to R8 and disallow
   // another START until reset. Normal STOP actively drives OE high.
   GPIO9_GDIR &= ~CORE_PIN4_BITMASK;
@@ -85,6 +109,7 @@ inline bool inputsEnabled() {
 __attribute__((section(".flashmem.carrier.enable"), noinline, noipa))
 inline bool enableInputs() {
   if (inputPath != Path::kBuffered) return inputPath == Path::kDirect;
+  if (latchedFault != Fault::kNone) return false;
   // Both buffers will drive the Teensy even for GPIO8. Check both fast
   // and DMA-visible aliases, and read back OE high and DIR low on GPIO9.
   if (((GPIO7_GDIR | GPIO2_GDIR) & board::kGpio2PsrCaptureMask) != 0U ||
@@ -107,6 +132,12 @@ inline bool enableInputs() {
 }
 
 #else
+
+__attribute__((section(".flashmem.carrier.snapshot"), noinline, noipa))
+inline Snapshot snapshot() {
+  return {protocol_v3::CarrierMode::kBare, protocol_v3::CarrierPath::kDirect,
+          protocol_v3::CarrierProbe::kSkipped, protocol_v3::CarrierFault::kNone};
+}
 
 inline void disableInputs() {}
 inline bool enableInputs() { return true; }

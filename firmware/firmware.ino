@@ -3,6 +3,7 @@
 #include "src/adc_dma_capture_teensy.h"
 #include "src/adc_initializer_teensy.h"
 #include "src/adc_trigger_teensy.h"
+#include "src/carrier_teensy.h"
 #include "src/checksum_benchmark_teensy.h"
 #include "src/gpio_clock_diagnostic_teensy.h"
 #include "src/gpio_capture_diagnostic_teensy.h"
@@ -52,7 +53,7 @@ void setup() {
   // Temporarily leave the watchdog uninitialized while the intermittent ADC
   // fault remains unresolved; see doc/results/watchdog-disabled-20260927.md.
   // (void)thingdaq::watchdog::begin();
-  (void)firmware_runtime.begin(thingdaq::usb::hardwareSerialNumber());
+  (void)firmware_runtime.begin(thingdaq::usb::hardwareSerialNumber(), &thingdaq::carrier::snapshot);
 }
 
 void loop() {

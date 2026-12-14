@@ -131,7 +131,7 @@ def test_v3_determinism_source_hashes_and_schema_formats() -> None:
     validate(contract)
     outputs = GEN.expected_v3_outputs(contract, source)
     assert outputs == GEN.expected_v3_outputs(contract, source)
-    assert len(outputs) == 32
+    assert len(outputs) == 35
     js = outputs[ROOT / "webusb/public/generated-v3.js"]
     assert hashlib.sha256(source).hexdigest().encode() in js
     assert v3.SOURCE_SHA256 == hashlib.sha256(source).hexdigest()
@@ -149,6 +149,76 @@ def test_v3_determinism_source_hashes_and_schema_formats() -> None:
                 getattr(v3, f"{name.upper()}_{field['name'].upper()}_OFFSET")
                 == field["offset"]
             )
+
+
+def test_preserve_pre_carrier_vectors_and_decoding() -> None:
+    from thingdone_daq.models_v3 import decode_v3_response
+    from thingdone_daq.protocol_v3 import decode_v3_frame
+
+    assert (v3.INFO_RESPONSE_PAYLOAD_SIZE, v3.STATUS_RESPONSE_PAYLOAD_SIZE) == (
+        132,
+        384,
+    )
+    digest = hashlib.sha256()
+    for path in sorted((ROOT / "protocol/fixtures-v3").glob("*.bin")):
+        if path.name.startswith("get_carrier-"):
+            continue
+        wire = path.read_bytes()
+        digest.update(path.name.encode() + wire)
+        if wire[5] >= 128:
+            assert decode_v3_response(decode_v3_frame(wire)).to_bytes() == wire
+    assert digest.hexdigest() == (
+        "5b54ba6cf21a0414cd039a52adba6df7a363a382c0820fcdecbab9ab97f45be2"
+    )
+
+
+def test_optional_carrier_wire_contract() -> None:
+    contract = load()
+    kinds = [k["value"] for k in contract["frame_kinds"]]
+    assert len(set(kinds)) == len(kinds)
+    for source in (GEN.SOURCE_PATH, GEN.V2_SOURCE_PATH):
+        legacy, _ = GEN.load_contract(source)
+        assert {0x1E, 0x9E}.isdisjoint(k["value"] for k in legacy["frame_kinds"])
+    assert v3.CommandKind.GET_CARRIER == v3.FrameKind.GET_CARRIER_REQUEST == 0x1E
+    assert v3.FrameKind.GET_CARRIER_RESPONSE == 0x9E
+    assert v3.CARRIER_RESPONSE_PAYLOAD_SIZE == 8
+    for suffix, kind, flags, payload in (
+        ("request", 0x1E, 0, b""),
+        ("response", 0x9E, 0, bytes.fromhex("00000000 00020302")),
+        ("unsupported", 0x9F, 0x8000, bytes.fromhex("01000200 1e000000")),
+    ):
+        size = 48 + len(payload)
+        assert size <= (68 if kind == 0x1E else 2048)
+        body = (
+            struct.pack(
+                "<IBBH HBB IIII IQI",
+                0xDEADBEEF,
+                3,
+                kind,
+                flags,
+                44,
+                1,
+                0,
+                size,
+                len(payload),
+                0,
+                0,
+                9,
+                0,
+                0,
+            )
+            + payload
+        )
+        wire = (ROOT / f"protocol/fixtures-v3/get_carrier-{suffix}.bin").read_bytes()
+        assert wire == body + struct.pack("<I", zlib.adler32(body))
+
+
+@pytest.mark.parametrize("suffix", ["response", "unsupported"])
+def test_carrier_fixture_correlation(suffix: str) -> None:
+    contract = load()
+    fixture(contract, f"get_carrier-{suffix}")["request_id"] = 8
+    with pytest.raises(GEN.ContractError):
+        validate(contract)
 
 
 def test_fixtures_have_independently_valid_framing_checksums_and_hashes() -> None:
@@ -250,6 +320,13 @@ def test_hand_derived_codec_sample_bytes(name: str, expected: bytes) -> None:
 @pytest.mark.parametrize(
     ("path", "value"),
     [
+        (("command_kinds", 7, "optional"), False),
+        (("command_kinds", 7, "value"), 29),
+        (("command_kinds", 7, "response_kind"), "GET_SETTINGS_RESPONSE"),
+        (("frame_kinds", -2, "value"), 159),
+        (("payload_schemas", "carrier_response", "size"), 9),
+        (("payload_schemas", "carrier_response", "fields", 1, "required"), 1),
+        (("payload_schemas", "carrier_response", "fields", 4, "enum"), "carrier_mode"),
         (("protocol_version",), 0x83),
         (("header", "size"), 48),
         (("limits", "max_logical_payload_bytes"), 2**32),
@@ -314,6 +391,12 @@ def test_rejects_invalid_tuple_tables(case: str) -> None:
         ("get_capabilities-response", "values", "cpu_profile_count", 0),
         ("get_capabilities-response", "values", "max_data_frame_bytes", 2**32 - 1),
         ("info-response", "values", "hardware_serial", "real-device"),
+        ("get_carrier-response", "values", "fault", 4),
+        ("get_carrier-response", "values", "path", 1),
+        ("get_carrier-response", "values", "mode", 2),
+        ("get_carrier-response", "values", "probe", 4),
+        ("get_carrier-unsupported", "values", "rejected_kind", 29),
+        ("get_carrier-unsupported", "values", "error_code", 3),
         ("info-error", "values", "error_code", 0),
         ("stop-response", "values", "pending_frames", 1),
         ("adc-pack12", "prefix", "encoding", 1),

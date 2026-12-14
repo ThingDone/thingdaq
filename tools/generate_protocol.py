@@ -1048,6 +1048,16 @@ def validate_v3_contract(
         "device_state": {"STOPPED": 1, "RUNNING": 3, "DRAINING": 4},
         "board_id": {"TEENSY_40": 1},
         "mcu_id": {"IMXRT1062": 1},
+        "carrier_mode": {"AUTO": 0, "STRICT": 1, "BARE": 2},
+        "carrier_path": {"UNAVAILABLE": 0, "DIRECT": 1, "BUFFERED": 2},
+        "carrier_probe": {
+            "SKIPPED": 0,
+            "NO_MATCH": 1,
+            "UNSTABLE": 2,
+            "MATCH": 3,
+            "CLOCK_UNAVAILABLE": 4,
+        },
+        "carrier_fault": {"NONE": 0, "OE": 1, "DIR": 2, "OE_AND_DIR": 3},
     }
     for name in (
         "response_status",
@@ -1084,6 +1094,7 @@ def validate_v3_contract(
         "info_response": 132,
         "capabilities_response": 1404,
         "status_response": 384,
+        "carrier_response": 8,
         "stop_response": 16,
         "error_response": 8,
         "data_prefix": 12,
@@ -1111,6 +1122,15 @@ def validate_v3_contract(
                     in {"settings", "cpu_profile_info", "rate_profile_info"},
                     "nested schema must be a leaf record",
                 )
+    require(
+        schemas["carrier_response"]["fields"]
+        == schemas["response_prefix"]["fields"]
+        + [
+            {"name": name, "type": "u8", "enum": f"carrier_{name}", "offset": offset}
+            for offset, name in enumerate(("mode", "path", "probe", "fault"), 4)
+        ],
+        "carrier wire layout changed",
+    )
     settings_fields = schemas["settings"]["fields"]
     require(
         [(f["name"], f["type"], f["offset"]) for f in settings_fields]
@@ -1305,6 +1325,7 @@ def validate_v3_contract(
             "STOP": 20,
             "GET_CAPABILITIES": 28,
             "GET_SETTINGS": 29,
+            "GET_CARRIER": 30,
         },
         "command IDs changed",
     )
@@ -1314,7 +1335,7 @@ def validate_v3_contract(
         for entry in old["frame_kinds"]
     }
     require(
-        not (old_ids & {28, 29, 156, 157}),
+        not (old_ids & {28, 29, 30, 156, 157, 158}),
         "new command IDs collide with legacy definitions",
     )
     kinds = enum_map(contract["frame_kinds"])
@@ -1338,6 +1359,7 @@ def validate_v3_contract(
         "STOP": "stop_response",
         "GET_CAPABILITIES": "capabilities_response",
         "GET_SETTINGS": "settings_response",
+        "GET_CARRIER": "carrier_response",
     }
     for cmd in contract["command_kinds"]:
         name = cmd["name"]
@@ -1346,6 +1368,8 @@ def validate_v3_contract(
             and cmd["response_kind"] == name + "_RESPONSE",
             "command correlation mismatch",
         )
+        if name == "GET_CARRIER":
+            require(cmd.get("optional") is True, "carrier observation must be optional")
         request = by_name[cmd["request_kind"]]
         response = by_name[cmd["response_kind"]]
         require(
@@ -1394,6 +1418,29 @@ def validate_v3_contract(
     for fixture in fixtures:
         if by_name[fixture["kind"]]["class"] != "data":
             validate_v3_control_fixture(contract, fixture)
+    vectors = {f["name"]: f for f in fixtures}
+    carrier_id = vectors.get("get_carrier-request", {}).get("request_id")
+    for suffix, kind in (
+        ("request", "GET_CARRIER_REQUEST"),
+        ("response", "GET_CARRIER_RESPONSE"),
+        ("unsupported", "ERROR_RESPONSE"),
+    ):
+        vector = vectors.get("get_carrier-" + suffix, {})
+        require(
+            vector.get("kind") == kind
+            and vector.get("request_id") == carrier_id
+            and vector.get("flags", [])
+            == (["RESPONSE_ERROR"] if suffix == "unsupported" else [])
+            and not vector.get("run_id", 0),
+            "carrier fixture correlation mismatch",
+        )
+    rejected = vectors["get_carrier-unsupported"]["payload"]["values"]
+    require(
+        rejected["rejected_kind"] == commands["GET_CARRIER"]
+        and rejected["error_code"]
+        == expected_enums["error_code"]["UNKNOWN_FRAME_KIND"],
+        "carrier unsupported fixture mismatch",
+    )
     build_golden_frames(contract)
 
 
@@ -1445,6 +1492,18 @@ def validate_v3_control_fixture(
             raise ContractError("v3 fixture unknown rate definition")
 
     check_record(schema_name, values)
+    if schema_name == "carrier_response":
+        # (build mode, probe) determines the boot path even after a lockout.
+        paths = {(2, 0): 1}
+        for mode in (0, 1):
+            paths[mode, 1] = paths[mode, 2] = 1 if mode == 0 else 0
+            paths[mode, 3] = 2
+            paths[mode, 4] = 0
+        path = values["path"]
+        if paths.get((values["mode"], values["probe"])) != path or (
+            path != 2 and values["fault"]
+        ):
+            raise ContractError("v3 fixture inconsistent carrier observation")
     if "response_status" in values:
         error = "RESPONSE_ERROR" in fixture.get("flags", [])
         if (values["response_status"] == 1) != error or (
