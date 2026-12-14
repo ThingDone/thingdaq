@@ -5,9 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
-constexpr std::uint16_t DMA_TCD_CSR_DREQ = 8;
-constexpr std::uint16_t DMA_TCD_CSR_ESG = 16;
-constexpr std::uint16_t DMA_TCD_CSR_DONE = 128;
+#include "dma_stop_csr.h"
 constexpr std::size_t kConverterCount = 2;
 constexpr std::uint32_t kAdcDmaChannelMask = 3;
 constexpr std::uint32_t kStopBoundaryTimeoutCycles = 1000;
@@ -26,18 +24,6 @@ constexpr std::array<Converter, 2> kAdcConverterConfigurations{{{0}, {1}}};
 namespace interrupts { struct Guard { Guard() {} ~Guard() {} }; }
 void barrier() {}
 void saturatingIncrement(unsigned &v) { ++v; }
-unsigned csr_writes = 0;
-struct Csr {
-  std::uint16_t value = DMA_TCD_CSR_ESG | 2;
-  operator std::uint16_t() const { return value; }
-  void operator=(std::uint16_t next) {
-    ++csr_writes;
-    // Hardware checks the prior DONE, not just the value being written.
-    if (value & DMA_TCD_CSR_DONE)
-      next = static_cast<std::uint16_t>(next & ~DMA_TCD_CSR_ESG);
-    value = next;
-  }
-};
 struct IMXRT_DMA_TCD_t {
   std::uint16_t BITER_ELINKNO = 1008, CITER_ELINKNO = 1008;
   Csr CSR;

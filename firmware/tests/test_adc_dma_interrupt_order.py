@@ -71,19 +71,14 @@ def test_dma_interrupt_order(interrupt_order_executable, scenario):
     )
 
 
-@pytest.fixture(scope="module")
-def stop_boundary_executable(tmp_path_factory):
-    directory = tmp_path_factory.mktemp("adc-stop-boundary")
-    source = (ROOT / "firmware/src/adc_dma_capture_teensy.cpp").read_text()
+def build_stop_boundary(directory, adapter, target, signatures, *flags):
+    source = (ROOT / "firmware/src" / adapter).read_text()
     functions = []
-    for signature in (
-        "constexpr std::uint16_t stopBoundaryArmMinimumPairs(",
-        "bool waitForCompleteStopBoundary()",
-    ):
+    for signature in signatures:
         start = source.index(signature)
         end = source.index("\n}\n", start) + 3
         functions.append(source[start:end])
-    (directory / "adc_dma_stop_under_test.h").write_text("\n".join(functions))
+    (directory / f"{target}_stop_under_test.h").write_text("\n".join(functions))
     executable = directory / "stop-boundary"
     subprocess.run(
         [
@@ -94,14 +89,28 @@ def stop_boundary_executable(tmp_path_factory):
             "-Wextra",
             "-Werror",
             f"-I{directory}",
-            str(ROOT / "firmware/tests/adc_dma_stop_boundary_test.cpp"),
+            f"-I{ROOT / 'firmware/src'}",
+            str(ROOT / f"firmware/tests/{target}_stop_boundary_test.cpp"),
+            *flags,
             "-o",
             str(executable),
         ],
         check=True,
-        capture_output=True,
     )
     return executable
+
+
+@pytest.fixture(scope="module")
+def stop_boundary_executable(tmp_path_factory):
+    return build_stop_boundary(
+        tmp_path_factory.mktemp("adc-stop-boundary"),
+        "adc_dma_capture_teensy.cpp",
+        "adc_dma",
+        (
+            "constexpr std::uint16_t stopBoundaryArmMinimumPairs(",
+            "bool waitForCompleteStopBoundary()",
+        ),
+    )
 
 
 @pytest.mark.parametrize(
@@ -120,3 +129,42 @@ def test_stop_boundary_preserves_scatter_gather(stop_boundary_executable, scenar
     subprocess.run(
         [str(stop_boundary_executable), scenario], check=True, capture_output=True
     )
+
+
+@pytest.fixture(scope="module", params=[4048, 4032])
+def gpio_stop_executable(tmp_path_factory, request):
+    return build_stop_boundary(
+        tmp_path_factory.mktemp("gpio-stop-boundary"),
+        "gpio_raw_capture_teensy.cpp",
+        "gpio",
+        (
+            "void dmaMajorLoopIsr()",
+            "std::uint32_t activeSamples()",
+            "bool waitForCompleteStopBoundary()",
+            "StopReport stopHardwareImpl(",
+        ),
+        f"-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES={int(request.param == 4032)}",
+        str(ROOT / "firmware/src/gpio_raw_capture.cpp"),
+        str(ROOT / "firmware/src/statistics.cpp"),
+    )
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "ordinary",
+        "done",
+        "retiring",
+        "pending",
+        "masked",
+        "masked-pending",
+        "done-stuck",
+        "no-headroom",
+        "just-safe",
+        "stuck",
+        "frozen-clock",
+        "combined",
+    ],
+)
+def test_gpio_stop_boundary(gpio_stop_executable, scenario):
+    subprocess.run([str(gpio_stop_executable), scenario], check=True, timeout=5)

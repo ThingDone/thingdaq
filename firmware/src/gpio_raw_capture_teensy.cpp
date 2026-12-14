@@ -280,25 +280,70 @@ bool waitForCompleteStopBoundary() {
   ARM_DEMCR |= ARM_DEMCR_TRCENA;
   ARM_DWT_CTRL |= ARM_DWT_CTRL_CYCCNTENA;
   IMXRT_DMA_TCD_t &tcd = gpio_dma_route::edmaTcd();
-  tcd.CSR = static_cast<std::uint16_t>(tcd.CSR | DMA_TCD_CSR_DREQ);
-  gpio_dma_route::barrier();
-
+  const std::uint16_t samples = g_ring.samplesPerBlock();
+  const std::uint32_t period = g_pit_load + 1U;
+  const std::uint32_t block_ticks = samples * period;
+  constexpr std::uint32_t pit_hz = variable_rate::kContractClocks.pit_hz;
+  // Like ADC, reserve three quarters of a block (3,024 periods at 8 MS/s).
+  // Cap the reserve at 1 ms so even a 500 kS/s block (8.096 ms) can
+  // finish within the 10 ms deadline after deferring a late arm.
+  const std::uint32_t reserve = block_ticks * 3U / 4U;
+  const std::uint32_t arm_ticks =
+      reserve < pit_hz / 1000U ? reserve : pit_hz / 1000U;
   std::uint32_t timeout = kStopBoundaryTimeoutCycles;
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
-  if (g_ring.samplesPerBlock() == stream_layout::kV3Gpio8Samples) {
-    // One major loop to reach DREQ, plus one for a boundary racing the write.
-    timeout = 2U * g_ring.samplesPerBlock() * (g_pit_load + 1U) *
-              (input_experiment::kCpuHz / variable_rate::kContractClocks.pit_hz);
+  if (samples == stream_layout::kV3Gpio8Samples) {
+    timeout = static_cast<std::uint32_t>(
+        2ULL * block_ticks * input_experiment::kCpuHz / pit_hz);
   }
 #endif
   const std::uint32_t started = ARM_DWT_CYCCNT;
   std::uint32_t polls = 0U;
+  bool armed = false;
+  bool pending = false;
+  while (ARM_DWT_CYCCNT - started < timeout &&
+         polls < protocol_v1::kAdcTriggerDiagnosticPollLimit) {
+    ++polls;
+    const interrupts::Guard interrupt_guard;
+    if (!g_hardware_running || g_faulted ||
+        (DMA_ERQ & gpio_dma_route::kEdmaChannelMask) == 0U ||
+        (DMA_ERR & gpio_dma_route::kEdmaChannelMask) != 0U ||
+        tcd.BITER_ELINKNO != samples) {
+      return false;
+    }
+    const std::uint16_t remaining = tcd.CITER_ELINKNO;
+    if ((DMA_INT & gpio_dma_route::kEdmaChannelMask) != 0U) {
+      // Give the ISR a chance to install the next link. If the caller
+      // keeps IRQs masked, leave this completion for stopHardwareImpl.
+      if (pending) return false;
+      pending = true;
+      continue;
+    }
+    pending = false;
+    if (remaining > samples || remaining * period <= arm_ticks) {
+      continue;
+    }
+    // PRIMASK excludes the ISR, but DMA keeps running. CITER leaves the
+    // reserve even if one transfer is in flight. A CSR write with DONE
+    // set would clear ESG and turn the next descriptor into a DADDR offset.
+    DMA_CDNE = board::kGpioEdmaChannel;
+    gpio_dma_route::barrier();
+    if ((tcd.CSR & (DMA_TCD_CSR_DONE | DMA_TCD_CSR_ESG)) != DMA_TCD_CSR_ESG) {
+      return false;
+    }
+    tcd.CSR = static_cast<std::uint16_t>(tcd.CSR | DMA_TCD_CSR_DREQ);
+    gpio_dma_route::barrier();
+    armed = true;
+    break;
+  }
+  if (!armed) return false;
   while ((DMA_ERQ & gpio_dma_route::kEdmaChannelMask) != 0U &&
          ARM_DWT_CYCCNT - started < timeout &&
          polls < protocol_v1::kAdcTriggerDiagnosticPollLimit) {
     ++polls;
   }
-  return (DMA_ERQ & gpio_dma_route::kEdmaChannelMask) == 0U;
+  return (DMA_ERQ & gpio_dma_route::kEdmaChannelMask) == 0U &&
+         !g_faulted && (DMA_ERR & gpio_dma_route::kEdmaChannelMask) == 0U;
 }
 
 THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.target_start")
@@ -482,8 +527,9 @@ StopReport stopHardwareImpl(bool preserve_complete_boundary) {
   }
   const std::uint32_t partial_samples =
       g_ring.snapshot().running ? activeSamples() : 0U;
-  if (boundary_stop_requested &&
-      (!boundary_stop_completed || partial_samples != 0U)) {
+  const bool boundary_failed = boundary_stop_requested &&
+      (!boundary_stop_completed || partial_samples != 0U);
+  if (boundary_failed) {
     saturatingIncrement(g_stop_errors);
   }
   DMA_CINT = board::kGpioEdmaChannel;
@@ -503,6 +549,9 @@ StopReport stopHardwareImpl(bool preserve_complete_boundary) {
   if (report.status != OperationStatus::kOk &&
       report.status != OperationStatus::kNotRunning) {
     saturatingIncrement(g_stop_errors);
+  }
+  if (boundary_failed && report.status == OperationStatus::kOk) {
+    report.status = OperationStatus::kInvalidCompletion;
   }
   if (!preserve_complete_boundary && !source_was_stopped) {
     saturatingIncrement(g_stop_errors);
