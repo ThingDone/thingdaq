@@ -154,6 +154,8 @@ struct StopReport {
 
 struct Snapshot {
   stats::GpioRawCaptureProgress progress{};
+  // Exclusive end of completed DMA blocks, excluding any active STOP tail.
+  std::uint64_t completed_samples = 0U;
   std::array<BufferState, board::kGpioRawDmaRingDepth> buffer_states{};
   std::uint8_t active_destination = kInvalidDestination;
   std::uint8_t queued_destination = kInvalidDestination;

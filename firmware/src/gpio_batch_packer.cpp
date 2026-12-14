@@ -135,8 +135,14 @@ OperationStatus GpioBatchPacker::startRun(
 }
 
 THINGDAQ_GPIO_PACKER_COLD_CODE(".flashmem.gpio_packer.stop")
-StopReport GpioBatchPacker::stopProduction() {
+StopReport GpioBatchPacker::stopProduction(std::uint64_t completed_samples) {
   StopReport report{};
+  if (running_ && completed_samples > next_source_sample_) {
+    // A lost DMA block can finish a partial logical frame. Queue those drops
+    // behind earlier packed frames before discarding the remaining tail.
+    ServiceReport gap{};
+    accountRawGap(completed_samples - next_source_sample_, gap);
+  }
   running_ = false;
   if (current_frame_samples_ != 0U) {
     invalidateCurrentFrame();

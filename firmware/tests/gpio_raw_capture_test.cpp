@@ -5,8 +5,11 @@
 #include <limits>
 #include <string>
 
+#include "gpio_batch_packer.h"
 #include "gpio_raw_capture.h"
 #include "gpio_raw_storage_teensy.h"
+
+#include "raw_run_settings.h"
 
 namespace {
 
@@ -384,10 +387,75 @@ void testCommonStatisticsProjectionAndSaturation() {
          "packet plus raw GPIO loss projection saturates without wrapping");
 }
 
+void testStoppedGpioLoss(std::uint16_t words, unsigned blocks,
+                         std::uint32_t partial = 0U) {
+  namespace packet = thingdaq::packet;
+  namespace packer = thingdaq::gpio_packer;
+  Fixture fixture{};
+  packet::OwnedPacketBufferStorage storage{};
+  packet::PacketBufferPipeline pipeline{storage};
+  packer::PackedBufferStorage packed{};
+  packer::GpioBatchPacker gpio{fixture.ring, packed};
+  const auto layout = thingdaq::stream_layout::publicV3(
+      thingdaq::test::rawRunSettings(packet::kGpioStreamMask, 8U, words == 4032U));
+  constexpr auto checksum = constants::ChecksumAlgorithm::kAdler32;
+  expect(layout.ok() && layout.layout.streams[1].item_count == 4032U &&
+             pipeline.startRun(1U, checksum, packet::kGpioStreamMask,
+                               layout.layout) == packet::OperationStatus::kOk &&
+             gpio.startRun(1U, checksum, pipeline) == packer::OperationStatus::kOk &&
+             fixture.ring.prime(words).ok(), "start GPIO8 RAW ring and packer");
+  for (unsigned i = 0U; i < blocks; ++i) {
+    if (i == 4U && blocks == 7U) {
+      expect(gpio.service(pipeline, 4U, 4U).frames_framed == 4U,
+             "free GPIO pages for a successor after two scheduled sink blocks");
+    }
+    expect(fixture.ring.onMajorLoopComplete().ok(), "complete GPIO8 DMA block");
+  }
+  expect(fixture.ring.stop(partial).ok(), "stop GPIO8");
+  // Leave packed frames queued across finalization to check sequence order.
+  const auto drain = gpio.service(pipeline, board::kGpioRawDmaRingDepth, 1U);
+  const auto raw = fixture.ring.snapshot();
+  const auto lost = blocks == 4U ? 0U : 2U;
+  expect(raw.quiescent && !drain.source_error && !drain.pipeline_error &&
+             raw.progress.samples_captured == blocks * words + partial &&
+             raw.progress.samples_lost == lost * words + partial, "GPIO8 ring loss");
+  const auto stop = gpio.stopProduction(raw.completed_samples);
+  expect(gpio.stopProduction(raw.completed_samples).dropped_frames_to_publish ==
+             stop.dropped_frames_to_publish,
+         "repeated GPIO8 STOP preserves pending loss");
+  expect(stop.partial_samples_discarded == blocks * words % 4032U,
+         "discard only residual samples of completed GPIO8 DMA blocks");
+  expect(!gpio.service(pipeline, 0U, 4U).pipeline_error && gpio.quiescent(),
+         "flush GPIO8 suffix after ready frames");
+  pipeline.stopProduction();
+  const auto wire = pipeline.sourceCounters(packet::Stream::kGpio);
+  const auto progress = gpio.snapshot(pipeline).progress;
+  expect(wire.items_produced == blocks * 4032U &&
+             wire.items_dropped == lost * 4032U && wire.frames_dropped == lost &&
+             wire.next_sequence == blocks &&
+             progress.raw_gap_samples == lost * words &&
+             progress.raw_drop_samples_projected +
+                     progress.packer_drop_samples_projected == lost * 4032U,
+         "GPIO8 STOP projects complete logical losses exactly once");
+  for (unsigned i = 0U; i < blocks - lost; ++i) {
+    pipeline.serviceReadyFrames();
+    std::uint32_t sequence = 0U;
+    expect(thingdaq::protocol::loadU32(
+               pipeline.frontFrame(), thingdaq::protocol_v3::kHeaderSequenceOffset,
+               sequence) &&
+               sequence == (i < 4U ? i : i + lost), "retained GPIO8 sequence");
+    pipeline.releaseFrontFrame();
+  }
+}
+
 }  // namespace
 
 int main() {
+  testStoppedGpioLoss(4048U, 4U);
+  testStoppedGpioLoss(4048U, 6U);
+  testStoppedGpioLoss(4048U, 4U, 4000U);
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  for (auto count : {4U, 6U, 7U}) testStoppedGpioLoss(4032U, count);
   testShortBlocksUnderPressure();
 #endif
   testSelectiveInputRemap();

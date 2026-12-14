@@ -346,6 +346,7 @@ Snapshot RawCaptureRing::snapshot() {
   Snapshot value{};
   const std::uint32_t token = critical_.enter();
   value.progress = progress_;
+  value.completed_samples = active_first_sample_;
   for (std::size_t index = 0U; index < records_.size(); ++index) {
     value.buffer_states[index] = records_[index].state;
   }

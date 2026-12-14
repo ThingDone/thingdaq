@@ -135,7 +135,8 @@ class GpioBatchPacker final {
       protocol_v1::ChecksumAlgorithm checksum_algorithm,
       const packet::PacketBufferPipeline &pipeline,
       std::uint64_t start_epoch_ticks = 0U);
-  StopReport stopProduction();
+  // Supply the stopped ring position after consuming all ready raw buffers.
+  StopReport stopProduction(std::uint64_t completed_samples = 0U);
 
   ServiceReport service(
       packet::PacketBufferPipeline &pipeline,

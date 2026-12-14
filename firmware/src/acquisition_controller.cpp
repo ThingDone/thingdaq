@@ -703,13 +703,17 @@ bool Controller::gpioPathDrained(Report &report) {
   gpio_packer::Snapshot packer = gpio_packer_->snapshot(packet_pipeline_);
   if (capture.ready_depth == 0U && capture.packing_depth == 0U &&
       packer.running) {
-    report.gpio_packer_stop = gpio_packer_->stopProduction();
+    report.gpio_packer_stop =
+        gpio_packer_->stopProduction(capture.completed_samples);
     report.gpio_packer_stopped = true;
     packer = gpio_packer_->snapshot(packet_pipeline_);
   }
   if (!packer.running && !packer.quiescent) {
     report.gpio_packer = gpio_packer_->service(
         packet_pipeline_, 0U, board::kGpioPackedRingDepth);
+    if (report.gpio_packer.pipeline_error) {
+      report.internal_error = true;
+    }
     packer = gpio_packer_->snapshot(packet_pipeline_);
   }
   return capture.quiescent && packer.quiescent;
