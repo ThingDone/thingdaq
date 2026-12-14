@@ -8,6 +8,7 @@
 
 constexpr std::size_t kDmaPipelineDepth = TEST_PIPELINE_DEPTH;
 constexpr std::size_t kInvalidPipelineIndex = kDmaPipelineDepth;
+constexpr std::size_t kConverterCount = 2;
 constexpr std::size_t kPairDispatchConverter = 1;
 constexpr std::uint32_t kDmaAlignmentWaitCycles = 6000;
 constexpr std::uint32_t kAdcDmaChannelMask = 3;
@@ -26,9 +27,29 @@ unsigned completions = 0;
 bool inject_before_observation = false;
 bool inject_during_processing = false;
 bool reject_completion = false;
+namespace interrupts {
+bool masked = false;
+struct Guard {
+  bool previous = masked;
+  Guard() { masked = true; }
+  ~Guard() { masked = previous; }
+};
+}
+struct TeensyAdcDmaCapture {
+  std::size_t serviceOwnership();
+};
 struct Ring {
   unsigned errors = 0;
-  void recordDmaError(unsigned, unsigned) { ++errors; }
+  unsigned error_channels = 0;
+  void recordDmaError(unsigned epoch, unsigned converter) {
+    assert(epoch == g_epoch && converter < 2);
+    ++errors;
+    error_channels |= 1U << converter;
+  }
+  std::size_t serviceDiscarded() {
+    assert(!interrupts::masked);
+    return 0;
+  }
 } g_ring;
 struct ClearInterrupt {
   void operator=(unsigned channel) { DMA_INT &= ~(1U << channel); }
@@ -83,6 +104,34 @@ bool processInferredPairCompletion() {
 int main(int argc, char **argv) {
   assert(argc == 2);
   const std::string scenario = argv[1];
+  if (scenario.rfind("error-", 0) == 0) {
+    TeensyAdcDmaCapture capture;
+    const bool idle = scenario == "error-idle";
+    const bool unrelated = scenario == "error-unrelated";
+    const bool dispatch = scenario.find("dispatch") != std::string::npos;
+    const bool foreground_first = scenario.find("poll") != std::string::npos;
+    g_hardware_prepared = !idle;
+    DMA_INT = dispatch ? 2U : 0U;
+    DMA_ERR = unrelated ? 8U : (scenario.back() == '0' ? 1U : 2U);
+    if (!dispatch) active = {0, 0};
+    if (foreground_first || idle || unrelated) {
+      capture.serviceOwnership();
+      assert(g_faulted == (!idle && !unrelated));
+      assert(g_ring.errors == unsigned(g_faulted));
+      assert(completions == 0 && g_stale_interrupts == 0);
+      if (idle || unrelated) {
+        assert(DMA_ERR == (idle ? 2U : 8U));
+        return 0;
+      }
+    }
+    // The other observer and the final STOP pass see the same sticky bit.
+    assert(!servicePendingDmaPair());
+    capture.serviceOwnership();
+    assert(!servicePendingDmaPair());
+    assert(g_faulted && g_ring.errors == 1 && g_ring.error_channels == DMA_ERR);
+    assert(completions == 0 && DMA_INT == 0);
+    return 0;
+  }
   bool expected_ok = true;
   unsigned expected_completions = 1;
   unsigned expected_errors = 0;
@@ -106,13 +155,12 @@ int main(int argc, char **argv) {
                       : std::array<std::size_t, 2>{0, 1};
     if (no_common) { active = remaining; expected_completions = 0; }
   } else if (scenario == "skew" || scenario == "outside-window" ||
-             scenario == "invalid-destination" || scenario == "dma-error") {
+             scenario == "invalid-destination") {
     if (scenario == "skew") active = {2, 0};
     if (scenario == "outside-window")
       active = {kDmaPipelineDepth - 1, kDmaPipelineDepth - 1};
     if (scenario == "invalid-destination")
       active = {kDmaPipelineDepth, kDmaPipelineDepth};
-    if (scenario == "dma-error") { active = {0, 0}; DMA_ERR = 1; }
     expected_ok = false;
     expected_completions = 0;
     expected_errors = 2;

@@ -72,6 +72,16 @@ COMPILE_SOURCES = tuple(
 
 class FirmwareRuntimeTests(unittest.TestCase):
     def test_runtime_integrates_the_complete_control_plane(self) -> None:
+        self.check_runtime(CPP_TEST)
+
+    def test_dma_fault_recovery_without_completion(self) -> None:
+        self.check_runtime(
+            CPP_TEST.with_name("dma_fault_runtime_test.cpp"),
+            f"-I{CPP_TEST.parent / 'fakes/teensy40'}",
+            str(FIRMWARE_SOURCE / "adc_dma_capture.cpp"),
+        )
+
+    def check_runtime(self, source: Path, *extra: str) -> None:
         compiler = shutil.which("g++")
         if compiler is None:
             self.skipTest("g++ is required for portable firmware tests")
@@ -91,7 +101,8 @@ class FirmwareRuntimeTests(unittest.TestCase):
                     "-fno-exceptions",
                     "-fno-rtti",
                     f"-I{FIRMWARE_SOURCE}",
-                    str(CPP_TEST),
+                    str(source),
+                    *extra,
                     *(str(path) for path in COMPILE_SOURCES),
                     "-o",
                     str(executable),
@@ -107,6 +118,7 @@ class FirmwareRuntimeTests(unittest.TestCase):
             )
             run_result = subprocess.run(
                 [str(executable)],
+                timeout=15,
                 capture_output=True,
                 check=False,
                 text=True,

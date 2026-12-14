@@ -95,7 +95,18 @@ struct IMXRT_PIT_CHANNEL_t {
 };
 
 struct IMXRT_DMA_TCD_t {
-  volatile std::uint32_t marker = 0U;
+  // Keep the descriptor stride with native host pointers. Capture always
+  // uses a fixed source, so the two zero source offsets need no per-TCD space.
+  const volatile void *SADDR{};
+  volatile void *DADDR{};
+  inline static std::int16_t SOFF{};
+  inline static std::int32_t SLAST{};
+  union {
+    volatile std::uint32_t marker = 0U;
+    std::int32_t DLASTSGA;
+  };
+  std::uint16_t ATTR{}, NBYTES_MLNO{}, CITER_ELINKNO{}, BITER_ELINKNO{}, CSR{};
+  std::int16_t DOFF{};
 };
 
 struct IMXRT_ADCS_t {

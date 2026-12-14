@@ -15,8 +15,10 @@ def interrupt_order_executable(tmp_path_factory, request):
     source = (ROOT / "firmware/src/adc_dma_capture_teensy.cpp").read_text()
     functions = []
     for signature in (
+        "bool dmaFaulted() {",
         "std::size_t waitForSafePipelineProgress()",
         "bool servicePendingDmaPair()",
+        "std::size_t TeensyAdcDmaCapture::serviceOwnership()",
     ):
         start = source.index(signature)
         end = source.index("\n}\n", start) + 3
@@ -59,7 +61,13 @@ def interrupt_order_executable(tmp_path_factory, request):
         "skew",
         "outside-window",
         "invalid-destination",
-        "dma-error",
+        "error-idle",
+        "error-unrelated",
+        *(
+            f"error-{order}-{converter}"
+            for order in ("poll", "service", "dispatch", "poll-dispatch")
+            for converter in (0, 1)
+        ),
         "ring-rejection",
     ],
 )

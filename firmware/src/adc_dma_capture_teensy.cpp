@@ -496,6 +496,8 @@ bool configuredHardwareValid() {
   return true;
 }
 
+bool dmaFaulted();
+
 THINGDAQ_ADC_DMA_TARGET_COLD_CODE(
     ".flashmem.adc_dma.pipeline_complete")
 bool processInferredPairCompletion() {
@@ -505,14 +507,7 @@ bool processInferredPairCompletion() {
       g_pipeline_destinations[2];
   for (std::size_t converter = 0U; converter < kConverterCount;
        ++converter) {
-    const std::uint8_t channel =
-        board::kAdcConverterConfigurations[converter].edma_channel;
-    const std::uint32_t mask = channelMask(converter);
-    if ((DMA_ERR & mask) != 0U) {
-      DMA_CERR = channel;
-      g_ring.recordDmaError(g_epoch, static_cast<std::uint8_t>(converter));
-      return false;
-    }
+    if (dmaFaulted()) return false;
     const CompletionResult completed = g_ring.onMajorLoopComplete(
         static_cast<std::uint8_t>(converter), g_epoch,
         completed_generation, completed_destination);
@@ -586,6 +581,23 @@ void recordFaultTrace(std::uint32_t reason, std::uint32_t adc0 = 0U,
 #endif
 }
 
+// Called at the capture IRQ priority or under interrupts::Guard. Keep ERR
+// sticky until STOP so a second observer cannot lose the original evidence.
+bool dmaFaulted() {
+  if (g_faulted) return true;
+  if (!g_hardware_prepared) return false;
+  const std::uint32_t errors = DMA_ERR & kAdcDmaChannelMask;
+  if (errors == 0U) return false;
+  g_faulted = true;
+  recordFaultTrace(2U);
+  for (std::uint8_t converter = 0U; converter < kConverterCount; ++converter) {
+    if ((errors & channelMask(converter)) != 0U) {
+      g_ring.recordDmaError(g_epoch, converter);
+    }
+  }
+  return true;
+}
+
 THINGDAQ_ADC_DMA_TARGET_COLD_CODE(
     ".flashmem.adc_dma.pipeline_wait")
 std::size_t waitForSafePipelineProgress() {
@@ -642,7 +654,7 @@ bool servicePendingDmaPair() {
   }
   for (std::size_t attempt = 0U; attempt < kDmaPipelineDepth; ++attempt) {
     if ((DMA_INT & channelMask(kPairDispatchConverter)) == 0U) {
-      return true;
+      return !dmaFaulted();
     }
 
     // ADC1's enabled NVIC line is only a wakeup. Acknowledge both latched
@@ -652,9 +664,10 @@ bool servicePendingDmaPair() {
                    .edma_channel;
     DMA_CINT = board::kAdcConverterConfigurations[0].edma_channel;
     barrier();
+    if (dmaFaulted()) return false;
     const std::size_t completed_generations = waitForSafePipelineProgress();
-    if (completed_generations == kInvalidPipelineIndex ||
-        (DMA_ERR & kAdcDmaChannelMask) != 0U) {
+    if (dmaFaulted()) return false;
+    if (completed_generations == kInvalidPipelineIndex) {
       recordFaultTrace(2U);
       g_ring.recordDmaError(g_epoch, 0U);
       g_ring.recordDmaError(g_epoch, 1U);
@@ -744,7 +757,9 @@ std::uint32_t activeMinorPairs(std::size_t converter) {
   const std::uint16_t citer = tcd.CITER_ELINKNO;
   if (biter != g_pairs_per_buffer || citer > biter) {
     recordFaultTrace(5U, static_cast<std::uint32_t>(converter), biter, citer);
-    g_ring.recordDmaError(g_epoch, static_cast<std::uint8_t>(converter));
+    if (!g_faulted) {
+      g_ring.recordDmaError(g_epoch, static_cast<std::uint8_t>(converter));
+    }
     return 0U;
   }
   return static_cast<std::uint32_t>(biter - citer);
@@ -995,9 +1010,7 @@ StopReport stopHardwareAfterTriggers() {
   disableRequests();
   disableInterrupts();
   interrupts::Guard interrupt_guard;
-  if ((DMA_INT & channelMask(kPairDispatchConverter)) != 0U) {
-    (void)servicePendingDmaPair();
-  }
+  (void)servicePendingDmaPair();
 #if defined(THINGDAQ_EXPERIMENT_GPIO_RLE)
   fault_trace::retainStoppedProgress(
       static_cast<std::uint32_t>(DMA_DCHPRI0) |
@@ -1116,6 +1129,10 @@ StartStatus TeensyAdcDmaCapture::prepare(
 }
 
 bool TeensyAdcDmaCapture::stopAtBoundaryBeforeTriggers() {
+  {
+    const interrupts::Guard interrupt_guard;
+    if (dmaFaulted()) return false;
+  }
   return waitForCompleteStopBoundary();
 }
 
@@ -1124,6 +1141,10 @@ StopReport TeensyAdcDmaCapture::stopAfterTriggers() {
 }
 
 std::size_t TeensyAdcDmaCapture::serviceOwnership() {
+  {
+    const interrupts::Guard interrupt_guard;
+    (void)dmaFaulted();
+  }
   return g_ring.serviceDiscarded();
 }
 
@@ -1138,6 +1159,7 @@ OperationStatus TeensyAdcDmaCapture::release(
 
 Snapshot TeensyAdcDmaCapture::rawSnapshot() {
   const interrupts::Guard interrupt_guard;
+  (void)dmaFaulted();
   Snapshot value = g_ring.snapshot();
   value.resource_conflicts = g_resource_conflicts;
   value.start_errors = g_start_errors;
