@@ -60,7 +60,29 @@ The export uses the probe's version-1 `composite-usb-acquisition` envelope with 
 
 - Requested rates are the configured GPIO snapshots/s and ADC pairs/s. Measured logical items/s counts both streams. Decoded bytes/s counts each GPIO word at its configured width and four bytes per ADC pair. Bulk IN bytes/s includes frame headers, checksums, malformed bytes and control replies received from CONFIGURE through the final STATUS. The denominator is host elapsed time across that interval.
 - Queue peaks cover outstanding IN requests and completed buffers awaiting consumption in the worker. The read pool bounds both. The plot retains the latest 128 GPIO samples and refreshes at 10 Hz. Replacing older plot points leaves the acquisition loss count unchanged.
-- STATUS latency measures the latest completed status query. STOP latency includes tail drain and final STATUS. A cleanly drained run reconciles missing items with final device production. An interruption preserves the last observed counters and leaves final loss unknown. A passing capture requires confirmed closure and zero observed loss, parser errors and sequence events.
+- STATUS latency measures the latest completed status query. STOP latency includes tail drain and final STATUS.
 - The attached backend sets `evidence_kind` to `simulation` or `physical` when the run starts. Fixture throughput measures the local host and replay cadence. Physical link throughput requires a physical capture.
+
+### Pass conditions and interrupted runs
+
+A run passes only after the monitor drains the STOP tail, receives a matching
+`STOPPED` STATUS with zero pending frames and confirms USB closure. ADC and GPIO
+must each match the device's produced frame and item counts, with zero device
+drops, index gaps, sequence events, checksum errors or parser errors. Any
+available nonzero v3 fault counter fails the run, including codec deadline or
+resource drops, transport, DMA, hardware, invariant and packet errors. Codec
+activity, byte totals, timing and queue peaks are measurements.
+
+`STOPPED` describes the drain. Check `passed` for the verdict. A drained run
+with loss or a firmware fault shows the reason on the page and in the case's
+`error` field. The monitor sums the ADC and GPIO item deficits once. Reported
+drops and observed gaps can describe the same loss. If closure fails,
+`transport_closed` is `null` and the run fails even after a successful drain.
+
+Contradictory totals or an incomplete drain produce an `INTERRUPTED` export
+with `passed=false` and `missing_items=null`. The case retains the reason and
+last available counts, including `observed_missing_items` for gaps seen so far.
+Unavailable observations remain `null`. Select **Connect** and **Start** for a
+fresh session.
 
 The native client and experiment matrix are documented in [[composite-usb-native-guide]] and [[composite-usb-experiment]].

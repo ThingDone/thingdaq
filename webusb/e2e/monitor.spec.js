@@ -22,11 +22,11 @@ async function stop(page) {
   await expect(page.locator('#state')).toHaveText('Stopped · USB session released');
 }
 
-async function exportRun(page, artifact) {
+async function exportRun(page, artifact, kind = 'simulation') {
   const downloaded = page.waitForEvent('download');
   await page.locator('#export').click();
   const download = await downloaded;
-  expect(download.suggestedFilename()).toMatch(/^thingdaq-simulation-.*\.json$/);
+  expect(download.suggestedFilename()).toMatch(new RegExp('^thingdaq-' + kind + '-.*\\.json$'));
   if (artifact) await download.saveAs(artifact);
   return JSON.parse(await readFile(artifact ?? await download.path(), 'utf8'));
 }
@@ -109,7 +109,7 @@ for (const [problem, message] of [
   });
 }
 
-test('bulk IN stall closes pending reads and reconnect claims a fresh vendor generation', async ({page}) => {
+async function mockDevice(page) {
   await switchToUSB(page);
   await page.evaluate(async () => {
     const {SimulatedUSB} = await import('/simulation.js');
@@ -125,18 +125,34 @@ test('bulk IN stall closes pending reads and reconnect claims a fresh vendor gen
         return original(number);
       };
     }
+    const {record, sealFrame, writeFields} = await import('/protocol.js');
+    const {layouts, FrameKind} = await import('/generated-v3.js');
     const read = device.transferIn.bind(device);
     device.transferIn = async (...args) => {
       const result = await read(...args);
-      if (!usb.stallNextRead) return result;
-      usb.stallNextRead = false;
-      return {status: 'stall'};
+      if (usb.stallNextRead) {
+        usb.stallNextRead = false;
+        return {status: 'stall'};
+      }
+      if (usb.finalMutation && result.data && !device.started) {
+        const bytes = new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength);
+        if (record('header', bytes).kind === FrameKind.GET_STATUS_RESPONSE) {
+          writeFields(bytes, 'status_response', layouts.header.size, usb.finalMutation);
+          sealFrame(bytes);
+          usb.finalMutation = null;
+        }
+      }
+      return result;
     };
     const close = device.close.bind(device);
     device.close = () => { usb.pendingAtClose = device.reads.length; return close(); };
   });
   await page.locator('#connect').click();
   await expect(page.locator('#state')).toHaveText('Connected');
+}
+
+test('bulk IN stall closes pending reads and reconnect claims a fresh vendor generation', async ({page}) => {
+  await mockDevice(page);
   await page.locator('#start').click();
   await expect(page.locator('#items')).toHaveText(/^[1-9]\d*$/);
   const generation = await page.evaluate(() => {
@@ -160,6 +176,45 @@ test('bulk IN stall closes pending reads and reconnect claims a fresh vendor gen
     ['claimInterface', 2], ['releaseInterface', 2], ['claimInterface', 2], ['releaseInterface', 2],
   ]);
 });
+
+for (const [name, fields, reason, interrupted] of [
+  ['DMA error', {diagnostic_validity: 1n << 30n, adc_dma_error_events: 1n}, /adc_dma_error_events=1/, false],
+  ['contradictory drops', {gpio_frames_dropped: 1n, gpio_items_dropped: 4n}, /GPIO.*drops/, true],
+]) {
+  test('final STATUS ' + name + ' fails export, drains reads and permits reconnect', async ({page}) => {
+    await mockDevice(page);
+    await page.locator('#display').uncheck();
+    await page.locator('#start').click();
+    await expect(page.locator('#state')).toContainText('display off');
+    const generation = await page.evaluate(fields => {
+      navigator.usb.finalMutation = fields;
+      return navigator.usb.device.generation;
+    }, fields);
+    await page.locator('#stop').click();
+    await expect(page.getByRole('alert')).toHaveText(reason);
+    await expect(page.locator('#connect')).toBeEnabled();
+    await expect(page.locator('#state')).toContainText(interrupted ? 'Interrupted' : 'Stopped');
+    await expect(page.locator('#items')).toHaveText(/^[1-9]\d*$/);
+    await expect(page.locator('#loss')).toHaveText(interrupted ? /Unknown/ : '0');
+    const failed = await exportRun(page, undefined, 'physical');
+    expect(failed.passed).toBe(false);
+    const c = failed.cases[0];
+    expect(c).toMatchObject({passed: false, display_enabled: false, transport_closed: true,
+      final_state: interrupted ? 'INTERRUPTED' : 'STOPPED', missing_items: interrupted ? null : '0',
+      received_items: await page.locator('#items').innerText(), observed_missing_items: '0',
+      error: await page.getByRole('alert').innerText()});
+    if (!interrupted) expect(c.firmware_status.adc_dma_error_events).toBe('1');
+    expect(await page.evaluate(() => navigator.usb.pendingAtClose)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => navigator.usb.device.reads.length)).toBe(0);
+    await page.locator('#connect').click();
+    await page.locator('#start').click();
+    await stop(page);
+    await expect(page.locator('#error')).toBeEmpty();
+    const healthy = await exportRun(page, undefined, 'physical');
+    expect(healthy.passed).toBe(true);
+    expect(healthy.cases[0].session_generation).toBe(generation + 1);
+  });
+}
 
 for (const scenario of ['freeze', 'lease-loss']) {
   test(scenario + ' interrupts the run and requires explicit reconnect and START', async ({page}) => {
@@ -237,7 +292,7 @@ test('sustained slow rendering preserves bounds, accounts for dropped batches an
   const c = report.cases[0], status = c.firmware_status;
   expect(report).toMatchObject({evidence_kind: 'simulation', passed: false});
   expect(c).toMatchObject({scenario: 'slow-consumer', final_state: 'STOPPED', transport_closed: true,
-    error: null, checksum_errors: 0, parser_errors: 0, waveform_samples_high_water: 128,
+    error: expect.stringContaining('gpio_items_dropped='), checksum_errors: 0, parser_errors: 0, waveform_samples_high_water: 128,
     transfer_depth: 4, transfer_bytes: 16384, in_requests_high_water: 4, host_queue_capacity_bytes: 65536,
     block_queue_capacity: 4});
   expect(c.block_queue_high_water).toBeGreaterThan(0);

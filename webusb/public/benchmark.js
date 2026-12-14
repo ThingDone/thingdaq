@@ -1,4 +1,5 @@
 // Run one planned window on the existing worker/parser and an already granted board.
+import { finalErrors } from './evidence.js';
 import { Acquisition } from './acquisition.js';
 import { SimulatedUSB } from './simulation.js';
 import { availableUSB, deadline, matches, VendorSession } from './usb.js';
@@ -101,15 +102,12 @@ export async function collect(req) {
     raw.stop_latency_seconds = client.stopLatencyMs / 1000;
     raw.final_loss = {missing_items: final.loss, sequence_errors: final.sequences,
       checksum_errors: final.checksumErrors, parser_errors: final.errors};
-    if (final.loss || final.sequences || final.errors) raw.errors.push('Parser, sequence or device loss');
-    for (const s of ['gpio', 'adc']) {
-      if (raw.final_status[s + '_items_dropped'] || raw.final_status[s + '_frames_dropped'] ||
-          raw.final_status[s + '_items_produced'] !== final.streams[s].items) raw.errors.push(s + ' loss');
-    }
+    raw.errors.push(...finalErrors(final, raw.final_status));
   } catch (error) {
     raw.errors.push(error.message);
   } finally {
     try { await (client ?? session).close(); } catch (error) { raw.errors.push(error.message); }
+    if (fault && !raw.errors.includes(fault.message)) raw.errors.push(fault.message);
     canvas.remove();
   }
   return JSON.parse(exactJSON(raw));

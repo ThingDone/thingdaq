@@ -1,3 +1,5 @@
+import { DeviceState } from './generated-v3.js';
+
 // The mode and descriptors belong to the opened session. Form selections
 // can change after STOP while the previous result is still downloadable.
 export function beginEvidence(client, selection, display, origin, provenance, experiment, browser) {
@@ -34,16 +36,55 @@ export function observations(snapshot) {
   };
 }
 
+// Match snapshot_firmware_faults for v3. A null diagnostic is unavailable.
+// Codec activity, byte counts, timing and queue peaks are measurements.
+const faultCounters = [
+  'adc_codec_deadline_drops', 'adc_codec_resource_drops',
+  'gpio_codec_deadline_drops', 'gpio_codec_resource_drops',
+  'parser_errors', 'transport_errors', 'adc_dma_error_events', 'adc_etc_error_events',
+  'gpio_hardware_errors', 'adc_raw_invariant_errors', 'gpio_raw_invariant_errors',
+  'packet_invalid_operations', 'packet_encoding_rejections',
+];
+
+export function finalErrors(snapshot, status) {
+  if (!snapshot?.runId || status?.run_id !== snapshot.runId ||
+      status.state !== DeviceState.STOPPED || status.pending_frames !== 0) {
+    return ['Missing drained STATUS for this run'];
+  }
+  const errors = [];
+  for (const name of ['adc', 'gpio']) {
+    for (const unit of ['frames', 'items']) {
+      const key = name + '_' + unit;
+      const dropped = status[key + '_dropped'];
+      if (dropped !== 0n) errors.push(key + '_dropped=' + dropped);
+      else if (status[key + '_produced'] !== snapshot.streams[name][unit]) errors.push(key + ' total mismatch');
+    }
+  }
+  for (const key of faultCounters) {
+    if (status[key]) errors.push(key + '=' + status[key]);
+  }
+  if (snapshot.loss !== 0n) errors.push('Missing items ' + snapshot.loss);
+  if (snapshot.sequences !== 0n) errors.push('Sequence errors ' + snapshot.sequences);
+  if (snapshot.errors !== 0 || snapshot.checksumErrors !== 0 || snapshot.discardedBytes) {
+    errors.push(snapshot.warning || 'Host parser error');
+  }
+  return errors;
+}
+
 export function finishEvidence(report, client, snapshot, status, cleanStop, error, closed) {
   const c = report.cases[0];
+  const errors = cleanStop ? finalErrors(snapshot, status) : [];
+  if (error) errors.push(error);
+  else if (!cleanStop) errors.push('Capture interrupted before STOP');
+  else if (!closed) errors.push('USB closure unconfirmed');
   Object.assign(c, observations(snapshot), {
     applied_timing: client.appliedTiming ?? null,
     final_state: cleanStop ? 'STOPPED' : 'INTERRUPTED', transport_closed: closed ? true : null,
-    missing_items: cleanStop ? snapshot.loss : null, firmware_status: status ?? null,
+    missing_items: cleanStop ? snapshot?.loss ?? null : null, firmware_status: status ?? null,
     status_latency_ms: client.statusLatencyMs ?? null, stop_latency_ms: client.stopLatencyMs ?? null,
-    error: error || null,
+    error: errors.join(' · ') || null,
   });
-  c.passed = cleanStop && closed && !error && snapshot.loss === 0n && snapshot.sequences === 0n && snapshot.errors === 0;
+  c.passed = errors.length === 0;
   report.passed = c.passed;
   return report;
 }

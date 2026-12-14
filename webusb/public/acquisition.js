@@ -42,7 +42,11 @@ export class Acquisition {
   async message(data) {
     if (this.closed) return;
     this.session.checkLease();
-    if (data.type === 'error') throw new Error(data.message);
+    if (data.type === 'error') {
+      const error = new Error(data.message);
+      if (data.snapshot) error.snapshot = this.metrics(data.snapshot);
+      throw error;
+    }
     if (data.type === 'reply') {
       this.calls.get(data.method)?.resolve(data.value);
       return;

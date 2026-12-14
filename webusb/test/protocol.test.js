@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as v from '../public/generated-v3.js';
-import { FrameParser, adler32, command, exactJSON, hex } from '../public/protocol.js';
+import { FrameParser, adler32, command, exactJSON, hex, record, sealFrame, writeFields } from '../public/protocol.js';
 import { Worker } from 'node:worker_threads';
 import { advertised } from '../public/capture.js';
 import { SimulatedUSB } from '../public/simulation.js';
 import { VendorSession } from '../public/usb.js';
-import { beginEvidence, finishEvidence } from '../public/evidence.js';
+import { beginEvidence, finalErrors, finishEvidence } from '../public/evidence.js';
 import { Acquisition } from '../public/acquisition.js';
 
 const root = new URL('../../protocol/', import.meta.url);
@@ -165,7 +165,7 @@ function makeWorker() {
   return worker;
 }
 
-function replay({wrongId = false, extraFrames = 0} = {}) {
+function replay({wrongId = false, extraFrames = 0, shiftedGap = false} = {}) {
   let stopped = false;
   const readers = [];
   const requests = [];
@@ -196,8 +196,11 @@ function replay({wrongId = false, extraFrames = 0} = {}) {
           stopped = true;
         }
         if (name === 'GET_STATUS' && stopped) {
-          d.setBigUint64(h.size + v.layouts.status_response.fields.gpio_items_produced[1], BigInt(10 + 4 * extraFrames), true);
-          d.setBigUint64(h.size + v.layouts.status_response.fields.adc_items_produced[1], 2n, true);
+          writeFields(new Uint8Array(d.buffer, d.byteOffset, d.byteLength), 'status_response', h.size, {
+            gpio_frames_produced: BigInt(3 + extraFrames), adc_frames_produced: 1n,
+            gpio_items_produced: BigInt(10 + 4 * extraFrames) - BigInt(shiftedGap),
+            adc_items_produced: 2n + BigInt(shiftedGap),
+          });
         }
       }));
       if (name === 'START') {
@@ -240,11 +243,28 @@ for (const display of [true, false]) {
       assert.equal(final.items, 410n);
       assert.equal(final.loss, 2n);
       assert.equal(final.sequences, 1n);
+      assert.equal(final.streams.gpio.frames, 102n);
+      assert.equal(final.streams.gpio.gaps, 2n);
+      assert.equal(final.streams.adc.frames, 1n);
+      assert.equal(final.streams.adc.gaps, 0n);
       assert.equal(capture.finalStatus.pending_frames, 0);
       assert.deepEqual(requests, ['INFO', 'GET_CAPABILITIES', 'CONFIGURE', 'GET_SETTINGS', 'START', 'STOP', 'GET_STATUS']);
     } finally { await capture.close(); }
   });
 }
+
+test('an ADC deficit cannot cover a GPIO gap in the STOP tail', async t => {
+  const {session} = replay({shiftedGap: true});
+  let interruption;
+  const capture = new Acquisition(session, e => { interruption = e; }, {}, makeWorker);
+  t.after(() => capture.close());
+  await capture.identify();
+  await capture.start(0, false);
+  await assert.rejects(capture.stop(), /GPIO.*logical indices/);
+  assert.equal(interruption.snapshot.items, 10n);
+  assert.equal(interruption.snapshot.loss, 2n);
+  assert.equal(capture.finalStatus, undefined);
+});
 
 test('the wrong response ID interrupts discovery', async () => {
   const {session} = replay({wrongId: true});
@@ -329,6 +349,98 @@ test('an active run without further samples expires while reads remain outstandi
 const experiment = JSON.parse(readFileSync(new URL('../../experiments/composite-usb.json', import.meta.url)));
 const manifest = Object.fromEntries(schema.golden_fixtures.map(f =>
   [f.name + '.bin', fixture(f.name).toString('hex')]));
+
+test('final assessment distinguishes v3 faults from activity and unconfirmed cleanup', () => {
+  const status = decode(fixture('get_status-response')).fields;
+  const counts = {items: 0n, frames: 0n};
+  const snapshot = {runId: status.run_id, streams: {adc: counts, gpio: counts},
+    loss: 0n, sequences: 0n, checksumErrors: 0, errors: 0};
+  const names = Object.keys(v.layouts.status_response.fields);
+  const diagnostics = names.slice(names.indexOf('adc_codec_completed'), names.indexOf('diagnostic_validity'));
+  for (const [bit, name] of diagnostics.entries()) {
+    const errors = finalErrors(snapshot, {...status, [name]: 1n, diagnostic_validity: 1n << BigInt(bit)});
+    // Wire order in protocol-v3.md, including both codec drop pairs.
+    const fault = [2, 3, 9, 10, 26, 27].includes(bit) || bit >= 30;
+    assert.deepEqual(errors, fault ? [name + '=1'] : [], name);
+  }
+  for (const change of [{run_id: 2}, {state: v.DeviceState.DRAINING}, {pending_frames: 1},
+    {adc_frames_produced: 1n}, {gpio_items_produced: 1n}, {gpio_items_dropped: 1n}]) {
+    assert.ok(finalErrors(snapshot, {...status, ...change}).length);
+  }
+  for (const change of [{sequences: 1n}, {errors: 1}, {checksumErrors: 1}, {discardedBytes: 1n}]) {
+    assert.ok(finalErrors({...snapshot, ...change}, status).length);
+  }
+  const report = finishEvidence({cases: [{}]}, {}, snapshot, status, true, '', false);
+  assert.equal(report.passed, false);
+  assert.equal(report.cases[0].transport_closed, null);
+  assert.match(report.cases[0].error, /closure unconfirmed/);
+});
+
+const large = (1n << 53n) + 1n;
+for (const [name, fields, reason, loss] of [
+  ['healthy', {}, null, 0n],
+  ['offsetting stream totals', {adc_items_produced: 3n, gpio_items_produced: 3n}, /GPIO.*items/i, null],
+  ['DMA fault', {diagnostic_validity: 1n << 30n, adc_dma_error_events: 1n}, /adc_dma_error_events/, 0n],
+  ['impossible drops', {gpio_frames_dropped: 1n, gpio_items_dropped: 4n}, /GPIO.*drop/i, null],
+  ['frame undercount', {adc_frames_produced: 0n}, /ADC.*frames/i, null],
+  ['frame drop exceeds deficit', {gpio_frames_dropped: 1n}, /GPIO.*drop/i, null],
+  ['item drop exceeds deficit', {adc_items_dropped: 1n}, /ADC.*drop/i, null],
+  ['missing tail', {gpio_frames_produced: 2n, gpio_items_produced: 8n,
+    gpio_frames_dropped: 1n, gpio_items_dropped: 4n}, /gpio/i, 4n],
+  ['large deficit', {adc_frames_produced: large + 1n, adc_items_produced: large + 2n}, /adc/i, large],
+  ['throughput and peaks', {diagnostic_validity: (1n << 14n) | (1n << 28n),
+    adc_wire_bytes_transmitted: large, packet_ready_high_water: 1n}, null, 0n],
+]) {
+  test('final STATUS with display off: ' + name, async t => {
+    const {device} = new SimulatedUSB(experiment, manifest);
+    // Deliver exactly one batch regardless of worker scheduling.
+    const produce = device.produce.bind(device);
+    device.produce = () => { if (!device.batch) produce(); };
+    const read = device.transferIn.bind(device);
+    let injected = false, interruption;
+    device.transferIn = async (...args) => {
+      const result = await read(...args);
+      if (!result.data) return result;
+      const bytes = new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength);
+      if (record('header', bytes).kind === v.FrameKind.GET_STATUS_RESPONSE && !device.started) {
+        writeFields(bytes, 'status_response', v.layouts.header.size, fields);
+        sealFrame(bytes);
+        injected = true;
+      }
+      return result;
+    };
+    const interrupt = error => { interruption = error; };
+    const session = new VendorSession(device, experiment, interrupt);
+    await session.open();
+    const capture = new Acquisition(session, interrupt, {}, makeWorker);
+    t.after(() => capture.close());
+    await capture.identify();
+    const report = beginEvidence(capture, 0, false, {backend: 'fixture-webusb'}, {}, experiment, {});
+    await capture.start(0, false);
+    const final = await capture.stop().catch(error => {
+      assert.equal(error, interruption);
+      return error.snapshot;
+    });
+    await capture.close();
+    assert.ok(injected);
+    assert.equal(session.pending.size, 0);
+    finishEvidence(report, capture, final, capture.finalStatus, !interruption, interruption?.message, true);
+    const c = JSON.parse(exactJSON(report)).cases[0];
+    assert.equal(report.passed, !reason);
+    assert.equal(c.passed, report.passed);
+    assert.equal(c.received_items, '6');
+    assert.equal(c.checksum_errors, 0);
+    assert.equal(c.final_state, loss === null ? 'INTERRUPTED' : 'STOPPED');
+    assert.equal(c.missing_items, loss?.toString() ?? null);
+    if (reason) assert.match(c.error, reason);
+    else assert.equal(c.error, null);
+    if (loss === null) assert.equal(c.observed_missing_items, '0');
+    else {
+      assert.equal(c.firmware_status.adc_codec_work_ticks, null);
+      for (const [key, value] of Object.entries(fields)) assert.equal(c.firmware_status[key], String(value));
+    }
+  });
+}
 
 for (const scenario of ['healthy', 'full-speed', 'malformed', 'slow-consumer', 'lease-loss', 'disconnect']) {
   test('fixture acquisition and export: ' + scenario, {timeout: 5000}, async t => {

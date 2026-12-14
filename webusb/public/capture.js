@@ -65,6 +65,28 @@ function checkState({fields: s, header}) {
   return s;
 }
 
+function reconcile(streams, status) {
+  let missing = 0n;
+  for (const [name, stream] of Object.entries(streams)) {
+    const label = 'Final STATUS ' + name.toUpperCase();
+    const frames = status[name + '_frames_produced'] - stream.frames;
+    const items = status[name + '_items_produced'] - stream.items;
+    const droppedFrames = status[name + '_frames_dropped'];
+    const droppedItems = status[name + '_items_dropped'];
+    requireWire(frames >= 0n, label + ' frames below received count');
+    requireWire(items >= 0n, label + ' items below received count');
+    requireWire(droppedFrames <= frames && droppedItems <= items && droppedFrames <= droppedItems,
+      label + ' drops contradict received counts');
+    requireWire(items >= stream.gaps, label + ' contradicts logical indices');
+    // Each lost wire frame held at least one item. Pre-framing losses may
+    // account for missing items without a corresponding dropped frame.
+    requireWire(frames - droppedFrames <= items - droppedItems, label + ' missing frames exceed missing items');
+    // Gaps and declared drops may describe the same missing items.
+    missing += items;
+  }
+  return missing;
+}
+
 export class Capture {
   parser = new FrameParser();
   nextId = 1;
@@ -155,7 +177,7 @@ export class Capture {
     await this.request(v.CommandKind.START, undefined, frame => {
       checkEcho(frame.fields, s);
       this.run = {id: frame.header.run_id, settings: s, streams: new Map(), waveform: display ? new Waveform() : null,
-        referencePatterns, checked: {adc: 0n, gpio: 0n}, mismatches: {adc: 0n, gpio: 0n}, measureTransitions, transitionPairs: 0n, changedPairs: 0n, adjacentPairs: 0n, adjacentChanges: 0n, decodedBytes: 0n, missing: 0n, sequenceErrors: 0n, received: 0n};
+        referencePatterns, checked: {adc: 0n, gpio: 0n}, mismatches: {adc: 0n, gpio: 0n}, measureTransitions, transitionPairs: 0n, changedPairs: 0n, adjacentPairs: 0n, adjacentChanges: 0n, decodedBytes: 0n, sequenceErrors: 0n, received: 0n};
       this.lastData = performance.now();
       this.watchdog = setInterval(() => {
         if (performance.now() - this.lastData >= 2500) {
@@ -208,9 +230,9 @@ export class Capture {
     const gap = firstIndex - next;
     if (h.sequence !== (prior?.sequence ?? 0) || !!(h.flags & v.FrameFlag.GAP_BEFORE) ||
         gap || Boolean(h.flags & v.FrameFlag.EPOCH_START) !== !prior) run.sequenceErrors++;
-    run.missing += gap;
     run.streams.set(h.kind, {sequence: (h.sequence + 1) >>> 0, index: firstIndex + BigInt(h.item_count),
       endTick: h.first_sample_ticks + BigInt(h.item_count * (adc ? this.timing.adc_pair_period_ticks : this.parser.gpioPeriod)),
+      frames: (prior?.frames ?? 0n) + 1n, gaps: (prior?.gaps ?? 0n) + gap,
       items: (prior?.items ?? 0n) + BigInt(h.item_count)});
     run.received += BigInt(h.item_count);
     run.decodedBytes += BigInt(h.item_count * width);
@@ -239,11 +261,16 @@ export class Capture {
     const streams = {};
     for (const [name, kind] of [['adc', v.FrameKind.ADC_DATA], ['gpio', v.FrameKind.GPIO_DATA]]) {
       const stream = run.streams.get(kind);
-      streams[name] = {items: stream?.items ?? 0n, index: stream?.index ?? null, tick: stream?.endTick ?? null};
+      streams[name] = {frames: stream?.frames ?? 0n, items: stream?.items ?? 0n, gaps: stream?.gaps ?? 0n,
+        index: stream?.index ?? null, tick: stream?.endTick ?? null};
     }
-    return {streams, checked: run.checked, mismatches: run.mismatches, adjacentPairs: run.adjacentPairs, adjacentChanges: run.adjacentChanges, transitionPairs: run.transitionPairs, changedPairs: run.changedPairs, items: run.received, loss: run.missing, sequences: run.sequenceErrors,
+    return {runId: run.id, streams, checked: run.checked, mismatches: run.mismatches,
+      adjacentPairs: run.adjacentPairs, adjacentChanges: run.adjacentChanges,
+      transitionPairs: run.transitionPairs, changedPairs: run.changedPairs,
+      items: run.received, loss: streams.adc.gaps + streams.gpio.gaps, sequences: run.sequenceErrors,
       queue: this.transport.queue, decodedBytes: run.decodedBytes, waveformHighWater: run.waveform?.count ?? 0,
-      checksumErrors: this.parser.checksumErrors, errors: this.parser.errors, warning: this.warning, words: run.waveform?.snapshot()};
+      discardedBytes: this.parser.discardedBytes, checksumErrors: this.parser.checksumErrors, errors: this.parser.errors,
+      warning: this.warning, words: run.waveform?.snapshot()};
   }
 
   async status() {
@@ -279,10 +306,8 @@ export class Capture {
       if (state.state === v.DeviceState.DRAINING) await new Promise(resolve => setTimeout(resolve, 10));
     } while (state.state !== v.DeviceState.STOPPED);
     requireWire(this.parser.length === 0, 'Incomplete frame after final STOP status');
-    const missing = state.adc_items_produced + state.gpio_items_produced - run.received;
-    requireWire(missing >= run.missing, 'Final STATUS contradicts logical indices');
-    run.missing = missing;
     const snapshot = this.snapshot();
+    snapshot.loss = reconcile(snapshot.streams, state);
     this.run = null;
     return {snapshot, status: state, statusLatencyMs: this.statusLatencyMs};
   }

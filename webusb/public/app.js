@@ -48,7 +48,7 @@ async function disconnect(state = 'Disconnected', reason, cleanStop = false) {
   const previous = client, report = activeReport, snapshot = latest, status = lastStatus;
   activeReport = null;
   if (running && !previous?.finalStatus) {
-    el.loss.textContent = el.display.checked ? 'Unknown (last seen ' + el.loss.textContent + ')' : 'Unknown';
+    el.loss.textContent = snapshot ? 'Unknown (last seen ' + snapshot.loss + ')' : 'Unknown';
   }
   client = null;
   running = false;
@@ -64,6 +64,7 @@ async function disconnect(state = 'Disconnected', reason, cleanStop = false) {
   if (report) {
     lastReport = finishEvidence(report, previous, snapshot, status, cleanStop,
       [reason || (cleanStop ? undefined : 'Capture interrupted before STOP'), cleanupError?.message].filter(Boolean).join(' · '), !cleanupError);
+    if (cleanStop && !lastReport.passed) el.error.textContent = lastReport.cases[0].error;
     el.export.disabled = false;
   }
   if (cleanupError) throw cleanupError;
@@ -71,6 +72,7 @@ async function disconnect(state = 'Disconnected', reason, cleanStop = false) {
 
 function interrupt(error) {
   void action(async () => {
+    if (error.snapshot) render(error.snapshot);
     el.error.textContent = error.message;
     try { await disconnect('Interrupted · reconnect to start a new session', error.message); }
     catch (cleanup) { el.error.textContent += ' · ' + cleanup.message; }
