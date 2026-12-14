@@ -1,0 +1,41 @@
+--- a/cores/teensy4/usb.c
++++ b/cores/teensy4/usb.c
+@@ -276,3 +276,20 @@
+ 		//printf("USB1_ENDPTSETUPSTAT=%X\n", setupstatus);
+-		while (setupstatus) {
++		for (;;) {
++			// Sample after SETUPSTAT. Priming a new request clears both
++			// EP0 completion bits and reuses the dTDs and setup buffer.
++			uint32_t ep0 = USB1_ENDPTCOMPLETE & 0x10001;
++			if (ep0) {
++				USB1_ENDPTCOMPLETE = ep0;
++			}
++			if (ep0 & endpoint0_notify_mask) {
++				endpoint0_notify_mask = 0;
++				// SET_LINE_CODING primes exactly seven OUT bytes and an
++				// IN ZLP. Require zero remaining bytes and clean status
++				// on both dTDs (ignore IOC and reserved token bits).
++				uint32_t tokens = endpoint0_transfer_data.status
++				                | endpoint0_transfer_ack.status;
++				if (!(tokens & 0x7FFF00FFu)) endpoint0_complete();
++			}
++			if (!setupstatus) break;
++			endpoint0_notify_mask = 0; // SETUP aborts any unfinished transfer
+ 			USB1_ENDPTSETUPSTAT = setupstatus;
+@@ -292,3 +309,4 @@
+ 		}
+-		uint32_t completestatus = USB1_ENDPTCOMPLETE;
++		// A later EP0 completion belongs to the next UI interrupt.
++		uint32_t completestatus = USB1_ENDPTCOMPLETE & ~0x10001u;
+ 		if (completestatus) {
+@@ -296,6 +314,2 @@
+ 			//printf("USB1_ENDPTCOMPLETE=%lX\n", completestatus);
+-			if (completestatus & endpoint0_notify_mask) {
+-				endpoint0_notify_mask = 0;
+-				endpoint0_complete();
+-			}
+ 			completestatus &= endpointN_notify_mask;
+@@ -337,2 +351,3 @@
+ 	if (status & USB_USBSTS_URI) { // page 3164
++		endpoint0_notify_mask = 0;
+ 		USB1_ENDPTSETUPSTAT = USB1_ENDPTSETUPSTAT; // Clear all setup token semaphores

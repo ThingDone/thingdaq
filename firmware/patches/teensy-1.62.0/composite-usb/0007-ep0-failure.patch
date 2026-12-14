@@ -1,0 +1,25 @@
+--- a/cores/teensy4/usb.c
++++ b/cores/teensy4/usb.c
+@@ -328,5 +328,2 @@
+ 			do {
+-#ifdef USB_THINGDAQ_COMPOSITE
+-				if (!attempts--) return;
+-#endif
+ 				USB1_USBCMD |= USB_USBCMD_SUTW;
+@@ -334,3 +331,11 @@
+ 				s.word2 = endpoint_queue_head[0].setup1;
++#ifdef USB_THINGDAQ_COMPOSITE
++			} while (!(USB1_USBCMD & USB_USBCMD_SUTW) && --attempts);
++			if (!attempts) {
++				USB1_ENDPTCTRL0 = USB_ENDPTCTRL_RXS | USB_ENDPTCTRL_TXS;
++				break; // service other endpoints and the acknowledged USBSTS
++			}
++#else
+ 			} while (!(USB1_USBCMD & USB_USBCMD_SUTW));
++#endif
+ 			USB1_USBCMD &= ~USB_USBCMD_SUTW;
+@@ -339,3 +344,3 @@
+ 			#ifdef USB_THINGDAQ_COMPOSITE
+-			if (!ep0_wait_clear(&USB1_ENDPTFLUSH, 0x10001)) return;
++			if (!ep0_wait_clear(&USB1_ENDPTFLUSH, 0x10001)) break;
+ 			#else

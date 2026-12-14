@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -31,6 +32,9 @@ def core_build(tmp_path_factory):
     shutil.copytree(installed / core, platform / core)
     for file in ("boards.txt", "platform.txt"):
         shutil.copyfile(installed / file, platform / file)
+    serial = root / "serial"
+    shutil.copytree(platform, serial)
+    builder.patch_platform(serial, "serial")
     builder.patch_platform(platform)
 
     return root, platform, core, installed, gcc
@@ -66,12 +70,18 @@ def descriptor_objects(core_build):
 
     # All Serial descriptor data and its relocations should remain byte-identical.
     upstream = compile_unit(installed, "USB_SERIAL", "original.o")
-    serial = compile_unit(platform, "USB_SERIAL", "serial.o")
+    serial = compile_unit(root / "serial", "USB_SERIAL", "serial.o")
     assert serial.read_bytes() == upstream.read_bytes()
 
     upstream_ep0 = compile_unit(installed, "USB_SERIAL", "upstream-usb.o", "usb.c")
-    serial_ep0 = compile_unit(platform, "USB_SERIAL", "serial-usb.o", "usb.c")
-    assert serial_ep0.read_bytes() == upstream_ep0.read_bytes()
+    serial_ep0 = compile_unit(root / "serial", "USB_SERIAL", "serial-usb.o", "usb.c")
+    assert serial_ep0.read_bytes() != upstream_ep0.read_bytes()
+    for unit in ("usb_desc.c", "usb.c"):
+        control = compile_unit(platform, "USB_SERIAL", f"control-{unit}.o", unit)
+        assert (
+            control.read_bytes()
+            == (serial if unit == "usb_desc.c" else serial_ep0).read_bytes()
+        )
 
     obj = compile_unit(platform, "USB_THINGDAQ_COMPOSITE", "composite.o")
     return {"serial": serial, "composite": obj}
@@ -309,11 +319,37 @@ def test_configuration_at_bus_speed(descriptors, suffix, speed):
     assert len(interfaces) == config[4]
 
 
-def test_ep0_dispatch_and_dma(core_build):
+@pytest.mark.parametrize("personality", ["USB_SERIAL", "USB_THINGDAQ_COMPOSITE"])
+def test_ep0_dispatch_and_dma(core_build, tmp_path, personality):
     root, platform, core, _, _ = core_build
+    if personality == "USB_SERIAL":
+        platform = root / "serial"
+    # Keep the ISR intact. Model W1C stores, count dispatches and replace the
+    # ARM-only bootloader body at the boundary where the ELF replay also stops.
+    source = (platform / core / "usb.c").read_text()
+    for register in ("USBSTS", "ENDPTSETUPSTAT", "ENDPTCOMPLETE"):
+        source, count = re.subn(
+            rf"^(\s*USB1_{register}) = ([^;]+);",
+            r"\1 &= ~(\2);",
+            source,
+            flags=re.MULTILINE,
+        )
+        assert count >= 2
+    source, count = re.subn(
+        r"(void _reboot_Teensyduino_\(void\)\s*\{).*?\n}",
+        r"\1 ++reboots; longjmp(bootloader, 1); }",
+        source,
+        flags=re.DOTALL,
+    )
+    assert count == 1
+    entry = "static void endpoint0_complete(void)\n{"
+    assert source.count(entry) == 1
+    (tmp_path / "host_usb.c").write_text(
+        source.replace(entry, entry + "\n++completions;")
+    )
     # Non-PIE keeps dTD pointers representable in the controller's 32-bit fields.
     # LTO discards uncalled ARM-only routines when linking this host executable.
-    binary = root / "ep0-test"
+    binary = tmp_path / "ep0-test"
     subprocess.run(
         [
             "gcc",
@@ -325,7 +361,9 @@ def test_ep0_dispatch_and_dma(core_build):
             "-D__IMXRT1062__",
             "-DARDUINO_TEENSY40",
             "-DF_CPU=600000000",
-            "-DUSB_THINGDAQ_COMPOSITE",
+            f"-D{personality}",
+            "-I",
+            tmp_path,
             "-DLAYOUT_US_ENGLISH",
             "-I",
             platform / core,

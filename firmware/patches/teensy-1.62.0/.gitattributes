@@ -1,0 +1,3 @@
+# Unified diff context prefixes tab-indented C with a literal space.
+# The builder checks source additions with git apply --whitespace=error-all.
+*.patch whitespace=-space-before-tab

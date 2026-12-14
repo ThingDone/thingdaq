@@ -1831,6 +1831,7 @@ Result validateStatus(ByteView payload) {
       protocol_v1::kStatusResponseAdcTriggerConfigurationFlagsOffset);
 }
 
+THINGDAQ_PROTOCOL_COLD_CODE(".flashmem.protocol.benchmark_request")
 Result decodeChecksumBenchmarkRequest(ByteView payload,
                                       ChecksumBenchmarkRequest &request) {
   if (payload.size != protocol_v1::kChecksumBenchmarkRequestPayloadSize) {
@@ -2735,6 +2736,7 @@ std::uint32_t adler32(ByteView input) {
   return checksum::adler32(input.data, input.size);
 }
 
+THINGDAQ_PROTOCOL_COLD_CODE(".flashmem.protocol.benchmark_validation")
 bool validChecksumBenchmarkRequest(const ChecksumBenchmarkRequest &request) {
   if (!isSupportedChecksum(request.checksum_algorithm) ||
       request.batch_count == 0U ||
@@ -3185,6 +3187,7 @@ bool isV3Command(std::uint8_t kind) {
   return v3Request(static_cast<protocol_v1::FrameKind>(kind));
 }
 
+THINGDAQ_PROTOCOL_COLD_CODE(".flashmem.protocol.settings_validation")
 Result validateV3Settings(ByteView p) {
   using namespace protocol_v3;
   if (!p.valid() || p.size != kSettingsPayloadSize) return badLength();

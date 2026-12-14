@@ -1781,11 +1781,32 @@ def staged_compile_definitions(
     return definitions
 
 
+def profile_fingerprint(profile: StagedUsbProfile) -> str:
+    """Bind the staged platform and any compile-time variants to the source ID."""
+    fingerprint = profile.platform["staged_sha256"]
+    if profile.capacity:
+        fingerprint = hashlib.sha256(
+            bytes.fromhex(fingerprint) + b"unpaced-xorshift32-v1"
+        ).hexdigest()
+    if profile.experimental_rates:
+        fingerprint = hashlib.sha256(
+            bytes.fromhex(fingerprint) + b"rate-pages-v1"
+        ).hexdigest()
+    if profile.buffer_profile:
+        buffer_settings = BUFFER_PROFILES[profile.buffer_profile]
+        fingerprint = hashlib.sha256(
+            bytes.fromhex(fingerprint)
+            + json.dumps(buffer_settings, sort_keys=True).encode()
+        ).hexdigest()
+    return fingerprint
+
+
 def build(
     arduino_cli_name: str,
     *,
     workspace: Path | None = None,
     profile: StagedUsbProfile | None = None,
+    standard_export: bool = False,
     carrier: str = DEFAULT_CARRIER,
 ) -> Path:
     """Validate tool identities, compile the exact target, and write a manifest."""
@@ -1814,7 +1835,8 @@ def build(
         workspace = workspace.resolve()
         cli.extend(["--config-file", str(workspace / "arduino-cli.yaml")])
         compile_paths = ["--build-path", str(workspace / "build")]
-        output_directory = workspace / "artifacts"
+        if not standard_export:
+            output_directory = workspace / "artifacts"
         # Arduino environment variables override even an explicit config file.
         environment = {
             k: v for k, v in environment.items() if not k.startswith("ARDUINO_")
@@ -1882,23 +1904,9 @@ def build(
         buffer_settings = BUFFER_PROFILES[profile.buffer_profile]
     if profile and profile.experimental_rates and profile.name != "composite":
         raise BuildError("experimental rate pages require composite USB")
-    if profile and profile.extra_inputs:
-        fingerprint = profile.platform["staged_sha256"]
-        if profile.capacity:
-            fingerprint = hashlib.sha256(
-                bytes.fromhex(fingerprint) + b"unpaced-xorshift32-v1"
-            ).hexdigest()
-        if profile.experimental_rates:
-            fingerprint = hashlib.sha256(
-                bytes.fromhex(fingerprint) + b"rate-pages-v1"
-            ).hexdigest()
-        if buffer_settings:
-            fingerprint = hashlib.sha256(
-                bytes.fromhex(fingerprint)
-                + json.dumps(buffer_settings, sort_keys=True).encode()
-            ).hexdigest()
+    if profile:
         identity = build_identity(
-            inputs=inputs, platform_hash=fingerprint, carrier=carrier
+            inputs=inputs, platform_hash=profile_fingerprint(profile), carrier=carrier
         )
     elif carrier != DEFAULT_CARRIER:
         identity = build_identity(carrier=carrier)
@@ -2165,16 +2173,36 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default="arduino-cli",
         help="Arduino CLI executable name or path (default: arduino-cli)",
     )
+    parser.add_argument("--arduino-data", type=Path, default=Path.home() / ".arduino15")
+    parser.add_argument(
+        "--working", type=Path, help="retain artifacts in a new private build directory"
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Command-line entry point."""
 
+    if __package__:
+        from . import build_composite_usb as usb
+    else:
+        import build_composite_usb as usb
+
     arguments = parse_args(argv)
     try:
-        build(arguments.arduino_cli, carrier=arguments.carrier)
-    except BuildError as error:
+        workspace, profile = usb.stage_profile(
+            arguments.working or OUTPUT_DIRECTORY.parent / "staged-cores",
+            arguments.arduino_data,
+            "serial",
+        )
+        usb.base.build(
+            arguments.arduino_cli,
+            workspace=workspace,
+            profile=profile,
+            standard_export=arguments.working is None,
+            carrier=arguments.carrier,
+        )
+    except (OSError, usb.base.BuildError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Phase 02 firmware against a private copy of the installed Teensy core."""
+"""Build ThingDAQ firmware against a private copy of the installed Teensy core."""
 
 from __future__ import annotations
 
@@ -23,8 +23,14 @@ PATCHES = (
 )
 # build_firmware.source_fingerprint over boards.txt, platform.txt and cores/teensy4.
 UPSTREAM_SHA256 = "36a34f2bc489ed39eafee2e760191ada53fc69e522b28dff8a6eb1aa2008d29e"
-PATCHED_SHA256 = "35d821d6f892d3763196d7b5b08e3aea0ebc6b789f448a2331b64ada2993034d"
+SERIAL_SHA256 = "6319a53f6918bc71d55f5fcc44509748e682b9b6c7cf46762d64ba330cf4fd1c"
+PATCHED_SHA256 = "30c0f6571fc8460a895ec5b8159cf5c3093742d483622f310725109e7f2bd474"
+COMMON_PATCHES = PATCHES.parent / "common"
+COMMON_HASHES = {
+    "0001-ep0-completion.patch": "b3f0eb51e0331b9baf1e46aa1fc1922f199b5c4f31f7a1a9c9e314656b80dfef",
+}
 PATCH_HASHES = {
+    "0007-ep0-failure.patch": "4284196ff2186bf48c02440f92262f23b1d14b5ab73cf582969dab7a79b7e5f5",
     "0006-thingdaq-diagnostics.patch": "54512412b01c823eb70f69710b56ebbe635b1342f2b6c8dd5e88478af6ae5073",
     "0005-thingdaq-cdc-queries.patch": "a8ffbfc1fc444f3be0f499dff3f6cbcee6e04097d077adb4669e1b3eb6bb74ea",
     "0004-thingdaq-session.patch": "b9ba2e0d0fba3e6c57016c96b8fb8c48e8dc149fd1ff0d842f6b42d1b500a61a",
@@ -67,13 +73,31 @@ def require_upstream(actual: str) -> None:
         )
 
 
-def patch_platform(platform: Path) -> None:
+def patch_series(profile: str) -> tuple[str, dict[Path, str]]:
+    """Pin the complete series in application order, including the shared fix."""
+    if profile == "upstream":
+        return UPSTREAM_SHA256, {}
+    if profile not in ("serial", "composite"):
+        raise base.BuildError(f"unknown USB build profile {profile!r}")
+    series = [(COMMON_PATCHES, COMMON_HASHES)]
+    if profile == "composite":
+        series.insert(0, (PATCHES, PATCH_HASHES))
+    patches = {}
+    for directory, expected in series:
+        hashes = {p: base.sha256(p) for p in sorted(directory.glob("*.patch"))}
+        if {p.name: digest for p, digest in hashes.items()} != expected:
+            raise base.BuildError(
+                f"incomplete or changed Teensy patch series: {hashes}"
+            )
+        patches.update(hashes)
+    return (PATCHED_SHA256 if profile == "composite" else SERIAL_SHA256), patches
+
+
+def patch_platform(platform: Path, profile: str = "composite") -> None:
     """Accept only the entire upstream or the entire expected patched tree."""
-    hashes = {p.name: base.sha256(p) for p in sorted(PATCHES.glob("*.patch"))}
-    if hashes != PATCH_HASHES:
-        raise base.BuildError(f"incomplete or changed Teensy patch series: {hashes}")
+    expected, patches = patch_series(profile)
     actual = platform_hash(platform)
-    if actual == PATCHED_SHA256:
+    if actual == expected:
         return
     require_upstream(actual)
     environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -84,15 +108,15 @@ def patch_platform(platform: Path) -> None:
             "-C",
             str(platform),
             "apply",
-            "--whitespace=nowarn",
-            *(str(PATCHES / name) for name in sorted(hashes)),
+            "--whitespace=error-all",
+            *map(str, patches),
         ],
         environment=environment,
     )
     actual = platform_hash(platform)
-    if actual != PATCHED_SHA256:
+    if actual != expected:
         raise base.BuildError(
-            f"incomplete patched platform: {actual}, expected {PATCHED_SHA256}"
+            f"incomplete patched platform: {actual}, expected {expected}"
         )
 
 
@@ -100,8 +124,6 @@ def stage_workspace(
     working: Path, installed: Path, *, profile: str = "composite"
 ) -> Path:
     """Create a fresh build root; concurrent invocations never share writable files."""
-    if profile not in ("serial", "composite"):
-        raise base.BuildError(f"unknown USB build profile {profile!r}")
     working, installed = working.resolve(), installed.resolve()
     if working.is_relative_to(installed):
         raise base.BuildError(
@@ -113,8 +135,7 @@ def stage_workspace(
     platform = data / PLATFORM
     shutil.copytree(installed / PLATFORM, platform)
     require_upstream(platform_hash(platform))
-    if profile == "composite":
-        patch_platform(platform)
+    patch_platform(platform, profile)
 
     for tool, version in TEENSY_TOOLS.items():
         relative = Path("packages/teensy/tools") / tool / version
@@ -151,12 +172,13 @@ def build_profile(workspace: Path, installed: Path, name: str) -> base.StagedUsb
     platform = workspace / "data" / PLATFORM
     composite = name == "composite"
     staged_hash = platform_hash(platform)
-    expected = PATCHED_SHA256 if composite else UPSTREAM_SHA256
+    expected, patches = patch_series(name)
     if staged_hash != expected:
         raise base.BuildError(
             f"{name} staged platform SHA-256: {staged_hash}, expected {expected}"
         )
     upstream = installed / PLATFORM
+    require_upstream(platform_hash(upstream))
     staged_files = list(PLATFORM_FILES)
     if composite:
         staged_files.append("cores/teensy4/usb_thingdaq_discovery.inc")
@@ -167,7 +189,7 @@ def build_profile(workspace: Path, installed: Path, name: str) -> base.StagedUsb
         },
         "staged_sha256": staged_hash,
         "staged_files": {path: base.sha256(platform / path) for path in staged_files},
-        "patches": PATCH_HASHES if composite else {},
+        "patches": {path.name: digest for path, digest in patches.items()},
     }
     if composite:
         config = json.loads(DESCRIPTOR_CONFIG.read_text())
@@ -187,7 +209,7 @@ def build_profile(workspace: Path, installed: Path, name: str) -> base.StagedUsb
             descriptor_contract=config["usb_descriptors"],
             session_lease_ms=lease,
             cdc_tx_bytes=3 * 2048,
-            extra_inputs=(Path(__file__).resolve(), DESCRIPTOR_CONFIG, PATCHES),
+            extra_inputs=(Path(__file__).resolve(), DESCRIPTOR_CONFIG, *patches),
             # The Serial EP0 array occupies 128 bytes after DMA alignment, composite 256.
             minimum_heap_bytes=base.MINIMUM_RAM2_FREE_FOR_HEAP_BYTES - 128,
             descriptor_buffer_bytes=256,
@@ -198,19 +220,29 @@ def build_profile(workspace: Path, installed: Path, name: str) -> base.StagedUsb
         usb_type="USB_SERIAL",
         platform=provenance,
         descriptor_contract=None,
-        extra_inputs=(),
+        extra_inputs=(Path(__file__).resolve(), *patches),
         minimum_heap_bytes=base.MINIMUM_RAM2_FREE_FOR_HEAP_BYTES,
         descriptor_buffer_bytes=98,
     )
+
+
+def stage_profile(
+    working: Path, installed: Path, name: str
+) -> tuple[Path, base.StagedUsbProfile]:
+    workspace = stage_workspace(working, installed, profile=name)
+    print(f"Staged platform: {workspace / 'data' / PLATFORM}", flush=True)
+    return workspace, build_profile(workspace, installed, name)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     base.add_carrier_argument(parser)
     parser.add_argument(
-        "--working", type=Path, required=True, help="Phase 01 Working directory"
+        "--working", type=Path, required=True, help="private build parent directory"
     )
-    parser.add_argument("--profile", choices=("serial", "composite"), default="serial")
+    parser.add_argument(
+        "--profile", choices=("serial", "composite", "upstream"), default="serial"
+    )
     parser.add_argument("--arduino-data", type=Path, default=Path.home() / ".arduino15")
     parser.add_argument("--arduino-cli", default="arduino-cli")
     parser.add_argument(
@@ -234,22 +266,15 @@ def main() -> int:
     if args.buffer_profile and args.profile != "composite":
         parser.error("--buffer-profile requires --profile composite")
     try:
-        workspace = stage_workspace(
-            args.working, args.arduino_data, profile=args.profile
+        workspace, profile = stage_profile(
+            args.working, args.arduino_data, args.profile
         )
-        print(f"Staged platform: {workspace / 'data' / PLATFORM}", flush=True)
-        profile = build_profile(workspace, args.arduino_data, args.profile)
         profile = replace(
             profile,
             buffer_profile=args.buffer_profile,
             experimental_rates=args.experimental_rates,
+            capacity=args.capacity,
         )
-        if args.capacity:
-            profile = replace(
-                profile,
-                capacity=True,
-                extra_inputs=profile.extra_inputs or (Path(__file__).resolve(),),
-            )
         base.build(
             args.arduino_cli,
             workspace=workspace,

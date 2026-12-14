@@ -2,23 +2,18 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import subprocess
-import sys
 import tempfile
 import unittest
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
+from firmware.tools import build_composite_usb, build_firmware
+
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 BUILD_HELPER_PATH = REPOSITORY_ROOT / "firmware/tools/build_firmware.py"
-SPEC = importlib.util.spec_from_file_location("build_firmware", BUILD_HELPER_PATH)
-assert SPEC is not None and SPEC.loader is not None
-build_firmware = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = build_firmware
-SPEC.loader.exec_module(build_firmware)
 
 
 class BuildConfigurationTests(unittest.TestCase):
@@ -524,12 +519,48 @@ class BuildConfigurationTests(unittest.TestCase):
 
     def test_standard_build_selects_auto_and_overrides_have_distinct_ids(self) -> None:
         self.assertEqual(build_firmware.parse_args([]).carrier, "auto")
-        with patch.object(build_firmware, "build") as build:
+        workspace, profile = Path("/private"), object()
+        with (
+            patch.object(
+                build_composite_usb, "stage_profile", return_value=(workspace, profile)
+            ) as stage,
+            patch.object(build_firmware, "build") as build,
+        ):
             self.assertEqual(build_firmware.main([]), 0)
-            build.assert_called_once_with("arduino-cli", carrier="auto")
+            stage.assert_called_once_with(
+                build_firmware.OUTPUT_DIRECTORY.parent / "staged-cores",
+                Path.home() / ".arduino15",
+                "serial",
+            )
+            build.assert_called_once_with(
+                "arduino-cli",
+                workspace=workspace,
+                profile=profile,
+                standard_export=True,
+                carrier="auto",
+            )
             build.reset_mock()
-            self.assertEqual(build_firmware.main(["--carrier", "rev-c"]), 0)
-            build.assert_called_once_with("arduino-cli", carrier="rev-c")
+            self.assertEqual(
+                build_firmware.main(
+                    [
+                        "--carrier",
+                        "rev-c",
+                        "--working",
+                        "work",
+                        "--arduino-data",
+                        "data",
+                    ]
+                ),
+                0,
+            )
+            stage.assert_called_with(Path("work"), Path("data"), "serial")
+            build.assert_called_once_with(
+                "arduino-cli",
+                workspace=workspace,
+                profile=profile,
+                standard_export=False,
+                carrier="rev-c",
+            )
         for platform_hash in (None, "aa" * 32):
             identity = partial(
                 build_firmware.build_identity,

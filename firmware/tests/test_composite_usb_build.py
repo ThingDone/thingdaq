@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from dataclasses import replace
 
 import pytest
 
@@ -17,7 +18,8 @@ def installation(tmp_path, monkeypatch):
     core.mkdir(parents=True)
     header = core / "usb_desc.h"
     header.write_text("#define EXAMPLE 1\n")
-    (core / "usb.c").touch()
+    usb = core / "usb.c"
+    usb.write_text("// upstream\n")
     (core / "usb_serial.c").touch()
     (core / "usb_desc.c").touch()
     boards = platform / "boards.txt"
@@ -31,6 +33,17 @@ def installation(tmp_path, monkeypatch):
     (installed / "packages/builtin").mkdir()
     for index in ("package_index", "package_teensy_index", "library_index"):
         (installed / f"{index}.json").write_text("{}")
+    common = tmp_path / "common"
+    common.mkdir()
+    fix = common / "completion.patch"
+    fix.write_text(
+        "--- a/cores/teensy4/usb.c\n+++ b/cores/teensy4/usb.c\n"
+        "@@ -1 +1 @@\n-// upstream\n+// corrected\n"
+    )
+    monkeypatch.setattr(builder, "COMMON_PATCHES", common)
+    monkeypatch.setattr(builder, "COMMON_HASHES", {fix.name: builder.base.sha256(fix)})
+    usb.write_text("// corrected\n")
+    monkeypatch.setattr(builder, "SERIAL_SHA256", builder.platform_hash(platform))
     patches = tmp_path / "patches"
     patches.mkdir()
     (patches / "usb.patch").write_text(
@@ -52,6 +65,7 @@ def installation(tmp_path, monkeypatch):
     discovery.write_text("// discovery\n")
     monkeypatch.setattr(builder, "PATCHED_SHA256", builder.platform_hash(platform))
     header.write_text("#define EXAMPLE 1\n")
+    usb.write_text("// upstream\n")
     discovery.unlink()
     return installed
 
@@ -127,17 +141,72 @@ def test_incomplete_patch_series_rejected(tmp_path, installation):
         builder.stage_workspace(tmp_path / "Working", installation)
 
 
-def test_serial_profile_uses_pristine_core(tmp_path, installation):
-    workspace = builder.stage_workspace(
-        tmp_path / "Working", installation, profile="serial"
+@pytest.mark.parametrize("name", ["serial", "composite"])
+def test_common_patch_and_staged_drift_fail_closed(tmp_path, installation, name):
+    workspace, profile = builder.stage_profile(tmp_path / "Working", installation, name)
+    platform = workspace / "data" / builder.PLATFORM
+    builder.patch_platform(platform, name)
+    assert profile.platform["staged_sha256"] == builder.platform_hash(platform)
+    usb = platform / "cores/teensy4/usb.c"
+    assert usb.read_text() == "// corrected\n"
+    assert (
+        installation / builder.PLATFORM / "cores/teensy4/usb.c"
+    ).read_text() == "// upstream\n"
+    usb.write_text("// drift\n")
+    with pytest.raises(builder.base.BuildError, match="staged platform SHA-256"):
+        builder.build_profile(workspace, installation, name)
+    (builder.COMMON_PATCHES / "completion.patch").write_text("changed")
+    with pytest.raises(builder.base.BuildError, match="changed Teensy patch series"):
+        builder.stage_workspace(tmp_path / "Working", installation, profile=name)
+
+
+def test_real_pins_and_variant_identity():
+    assert (
+        builder.UPSTREAM_SHA256
+        == "36a34f2bc489ed39eafee2e760191ada53fc69e522b28dff8a6eb1aa2008d29e"
     )
     assert (
-        builder.platform_hash(workspace / "data" / builder.PLATFORM)
-        == builder.UPSTREAM_SHA256
+        len({builder.UPSTREAM_SHA256, builder.SERIAL_SHA256, builder.PATCHED_SHA256})
+        == 3
     )
+    for name in ("upstream", "serial", "composite"):
+        _, patches = builder.patch_series(name)
+        assert len(patches) == {"upstream": 0, "serial": 1, "composite": 8}[name]
 
 
-@pytest.mark.parametrize("name", ["serial", "composite"])
+def test_reproducible_profile_identity(tmp_path, installation, monkeypatch):
+    base = builder.base
+    # Synthetic patches live under tmp_path. Hash them relative to that test root.
+    monkeypatch.setattr(base, "REPOSITORY_ROOT", tmp_path)
+
+    def identity(profile):
+        inputs = tuple(p for p in profile.extra_inputs if p.suffix == ".patch")
+        return base.build_identity(
+            {"SOURCE_DATE_EPOCH": "0"},
+            inputs=(*inputs, installation / builder.PLATFORM / "boards.txt"),
+            platform_hash=base.profile_fingerprint(profile),
+        ).build_id
+
+    builds = {}
+    for name in ("upstream", "serial", "composite"):
+        first, profile = builder.stage_profile(tmp_path / "Working", installation, name)
+        second, repeated = builder.stage_profile(
+            tmp_path / "Working", installation, name
+        )
+        assert first != second and profile == repeated
+        assert identity(profile) == identity(repeated)
+        builds[name] = identity(profile)
+    rates = replace(profile, experimental_rates=True)
+    tail = replace(rates, buffer_profile="frame-tail")
+    assert len({*builds.values(), identity(rates), identity(tail)}) == 5
+    assert identity(
+        replace(profile, platform={"staged_sha256": "00" * 32})
+    ) != identity(profile)
+    (builder.COMMON_PATCHES / "completion.patch").write_text("changed")
+    assert identity(profile) != builds["composite"]
+
+
+@pytest.mark.parametrize("name", ["upstream", "serial", "composite"])
 @pytest.mark.parametrize("carrier", ["auto", "bare", "rev-c"])
 def test_build_entry_selects_profile(
     tmp_path, installation, monkeypatch, name, carrier
@@ -150,8 +219,10 @@ def test_build_entry_selects_profile(
         "--arduino-data",
         str(installation),
     ]
-    if name == "composite":
+    if name != "serial":
         args.extend(["--profile", name])
+    if name == "composite":
+        args.extend(["--experimental-rates", "--buffer-profile", "frame-tail"])
     if carrier != "auto":
         args.extend(["--carrier", carrier])
     monkeypatch.setattr(sys, "argv", args)
@@ -175,9 +246,23 @@ def test_build_entry_selects_profile(
     assert profile.usb_type == ("USB_THINGDAQ_COMPOSITE" if composite else "USB_SERIAL")
     assert profile.session_lease_ms == (5000 if composite else None)
     assert profile.cdc_tx_bytes == (6144 if composite else 8192)
-    assert profile.platform["patches"] == (builder.PATCH_HASHES if composite else {})
+    assert profile.experimental_rates == composite
+    assert profile.buffer_profile == ("frame-tail" if composite else None)
+    hashes = {} if name == "upstream" else builder.COMMON_HASHES.copy()
+    if composite:
+        hashes.update(builder.PATCH_HASHES)
+    assert profile.platform["patches"] == hashes
+    assert {
+        p.name: builder.base.sha256(p)
+        for p in profile.extra_inputs
+        if p.suffix == ".patch"
+    } == hashes
     platform = workspace / "data" / builder.PLATFORM
-    expected_hash = builder.PATCHED_SHA256 if composite else builder.UPSTREAM_SHA256
+    expected_hash = {
+        "serial": builder.SERIAL_SHA256,
+        "composite": builder.PATCHED_SHA256,
+        "upstream": builder.UPSTREAM_SHA256,
+    }[name]
     assert (
         profile.platform["staged_sha256"]
         == builder.platform_hash(platform)
@@ -205,12 +290,12 @@ def test_invalid_session_timing_rejected(
         builder.build_profile(workspace, installation, "composite")
 
 
+@pytest.mark.parametrize("name", ["serial", "composite"])
 @pytest.mark.parametrize(
     "drift", ["shared core", "wrong personality", "multiple personalities"]
 )
-def test_compile_database_proves_staged_selection(tmp_path, installation, drift):
-    workspace = builder.stage_workspace(tmp_path / "Working", installation)
-    profile = builder.build_profile(workspace, installation, "composite")
+def test_compile_database_proves_staged_selection(tmp_path, installation, name, drift):
+    workspace, profile = builder.stage_profile(tmp_path / "Working", installation, name)
     core = workspace / "data" / builder.PLATFORM / "cores/teensy4"
     build = workspace / "build"
     build.mkdir()
@@ -220,7 +305,7 @@ def test_compile_database_proves_staged_selection(tmp_path, installation, drift)
         build / "sketch/src/teensy_usb.cpp",
         build / "sketch/firmware.ino.cpp",
     ]
-    flag = "-DUSB_THINGDAQ_COMPOSITE"
+    flag = "-D" + profile.usb_type
     rows = [
         {"file": str(unit), "arguments": ["cc", flag, "-c", str(unit)]}
         for unit in units
@@ -237,7 +322,9 @@ def test_compile_database_proves_staged_selection(tmp_path, installation, drift)
     else:
         if drift == "wrong personality":
             rows[0]["arguments"].remove(flag)
-        rows[0]["arguments"].append("-DUSB_SERIAL")
+        rows[0]["arguments"].append(
+            "-DUSB_SERIAL" if name == "composite" else "-DUSB_THINGDAQ_COMPOSITE"
+        )
         error = "unexpected USB compile definitions"
     database.write_text(json.dumps(rows))
     with pytest.raises(builder.base.BuildError, match=error):

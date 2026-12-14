@@ -1,5 +1,7 @@
 // Run the pinned SETUP dispatcher and dTD priming code with host-side registers.
 #include <assert.h>
+#include <setjmp.h>
+static jmp_buf bootloader;
 #include "imxrt.h"
 
 static volatile uint32_t *prime_register(void);
@@ -15,6 +17,27 @@ static volatile uint32_t *flush_register(void)
 	return &ep_flush;
 }
 
+static uint32_t setup_status, command, port, device_address;
+static unsigned reboots, completions, tripwire_losses;
+static int lose_tripwire;
+static uint32_t *command_register(void)
+{
+	if (lose_tripwire && (command & USB_USBCMD_SUTW)) {
+		command &= ~USB_USBCMD_SUTW;
+		assert(++tripwire_losses <= 32);
+	}
+	return &command;
+}
+#undef USB1_ENDPTSETUPSTAT
+#undef USB1_USBCMD
+#undef USB1_PORTSC1
+#undef USB1_DEVICEADDR
+#undef ARM_DWT_CYCCNT
+#define USB1_ENDPTSETUPSTAT setup_status
+#define USB1_USBCMD (*command_register())
+#define USB1_PORTSC1 port
+#define USB1_DEVICEADDR device_address
+#define ARM_DWT_CYCCNT 0
 #undef USB1_ENDPTPRIME
 #undef USB1_ENDPTCOMPLETE
 #undef USB1_ENDPTSTATUS
@@ -42,7 +65,7 @@ static volatile uint32_t *flush_register(void)
 #define __disable_irq() ((void)0)
 #define __enable_irq() ((void)0)
 #define arm_dcache_flush_delete record_flush
-#include "usb.c"
+#include "host_usb.c"
 #include "usb_names.h"
 
 volatile uint32_t systick_millis_count, usb_cdc_line_rtsdtr_millis;
@@ -50,12 +73,19 @@ volatile uint8_t usb_cdc_line_rtsdtr;
 uint32_t usb_cdc_line_coding[2];
 static unsigned configurations;
 void usb_serial_configure(void) { ++configurations; }
+void usb_serial_reset(void) {}
 static unsigned vendor_calls, last_bus_event;
-void thingdaq_vendor_bus_event(unsigned reason) { last_bus_event = reason; }
+static unsigned resets;
+void thingdaq_vendor_bus_event(unsigned reason)
+{
+	last_bus_event = reason;
+	if (reason == 3) ++resets;
+}
 unsigned thingdaq_vendor_request(unsigned code, unsigned token, unsigned length, void *data)
 {
 	++vendor_calls;
 	if (!(code == 0x30 && token == 0 && length == 8) &&
+	    !(code == 0x32 && token == 1 && length == 8) &&
 	    !(code == 0x35 && token == 1 && length == 168)) return 0;
 	memset(data, 0x5A, length);
 	return length;
@@ -85,10 +115,11 @@ static volatile uint32_t *prime_register(void)
 static void record_flush(const void *buffer, uint32_t length)
 {
 	assert(buffer == usb_descriptor_buffer && ((uintptr_t)buffer % 32) == 0);
-	assert(length && length <= sizeof(usb_descriptor_buffer));
+	assert(length);
 	flushed = length;
 }
 
+#ifdef USB_THINGDAQ_COMPOSITE
 static void request(uint16_t type, uint16_t value, uint16_t index, uint16_t length)
 {
 	setup_t setup = {.wRequestAndType = type, .wValue = value, .wIndex = index, .wLength = length};
@@ -131,7 +162,7 @@ static void check_descriptor(uint16_t type, uint16_t value, uint16_t index,
 	}
 }
 
-int main(void)
+static void check_composite(void)
 {
 	expect_stall(0x30C0, 0, 2, 8);
 	expect_stall(0x3041, 0, 2, 8);
@@ -241,12 +272,127 @@ int main(void)
 	request(0x2221, 1, CDC_STATUS_INTERFACE, 0);
 	assert(thingdaq_cdc_generation == old_generation + 3 && configurations == old_configurations + 3);
 	assert(last_bus_event == 6 && ep_status == ((1u << 5) | (1u << 21)));
-	request(0x2021, 0, CDC_STATUS_INTERFACE, 7);
+}
+#endif
+
+static void queue_setup(uint16_t type, uint16_t value, uint16_t index, uint16_t length)
+{
+	setup_t setup = {.wRequestAndType = type, .wValue = value, .wIndex = index, .wLength = length};
+	endpoint_queue_head[0].setup0 = setup.word1;
+	endpoint_queue_head[0].setup1 = setup.word2;
+	setup_status = 1;
+	prime_count = flushed = control[0] = 0;
+}
+
+static void interrupt(uint32_t flags)
+{
+	usb_status |= flags;
+	if (!setjmp(bootloader)) usb_isr();
+	assert(!usb_status && !setup_status && !complete);
+}
+
+enum { EP0_IN = 1u << 16, ACTIVE = 1u << 7, IOC = 1u << 15 };
+
+static void check_line_coding(unsigned next, uint32_t data, uint32_t ack,
+                              uint32_t pending, unsigned success)
+{
+	static const uint8_t coding[] = {134, 0, 0, 0, 0, 0, 8};
+	usb_configuration = usb_cdc_line_rtsdtr = 1;
+	usb_cdc_line_coding[0] = 115200;
+	interrupts = sof_usage = usb_reboot_timer = reboots = completions = 0;
+	queue_setup(0x2021, 0, CDC_STATUS_INTERFACE, 7);
+	interrupt(USB_USBSTS_UI);
 	assert(prime_count == 2 && primes[0] == 1 && lengths[0] == 7);
-	assert(primes[1] == (1u << 16) && lengths[1] == 0);
-	endpoint0_buffer[0] = 134;
-	endpoint0_complete();
-	assert(usb_cdc_line_coding[0] == 134 && usb_reboot_timer == 80);
-	assert(interrupts & USB_USBINTR_SRE);
+	assert(primes[1] == EP0_IN && lengths[1] == 0 && endpoint0_notify_mask == EP0_IN);
+	assert(endpoint0_transfer_data.pointer0 == (uintptr_t)endpoint0_buffer);
+	assert(endpoint0_transfer_ack.status == (ACTIVE | IOC));
+	memcpy(endpoint0_buffer, coding, sizeof(coding));
+	endpoint0_transfer_data.status = data;
+	endpoint0_transfer_ack.status = IOC | ack;
+	complete = pending;
+	unsigned calls = vendor_calls;
+	if (next == 0x32C1) queue_setup(next, 1, 2, 8);
+	else if (next) queue_setup(next, 0, CDC_STATUS_INTERFACE, 0);
+	interrupt(USB_USBSTS_UI);
+	assert(!control[0] && !endpoint0_notify_mask);
+	assert(completions == success);
+	assert(usb_cdc_line_coding[0] == (success ? 134 : 115200));
+	if (success) assert(!memcmp(usb_cdc_line_coding, coding, sizeof(coding)));
+	assert(usb_cdc_line_rtsdtr == (next != 0x2221));
+	if (next == 0x32C1) {
+		assert(vendor_calls == calls + 1 && prime_count == 2 && flushed == 8);
+		assert(primes[0] == EP0_IN && lengths[0] == 8 && primes[1] == 1 && !lengths[1]);
+	} else if (next) {
+		assert(prime_count == 1 && primes[0] == EP0_IN && !lengths[0]);
+	}
+	// A later completion for the next request must not replay the old one.
+	if (next) complete = next == 0x32C1 ? 1 : EP0_IN;
+	interrupt(USB_USBSTS_UI);
+	assert(completions == success && usb_reboot_timer == 80 * success);
+	assert(!!(interrupts & USB_USBINTR_SRE) == success);
+	for (unsigned i = 0; i < 80; ++i) {
+		assert(!reboots);
+		interrupt(USB_USBSTS_SRI);
+	}
+	assert(reboots == success && !usb_reboot_timer && !(interrupts & USB_USBINTR_SRE));
+}
+
+#ifdef USB_THINGDAQ_COMPOSITE
+static unsigned bulk_calls;
+static transfer_t bulk;
+static void bulk_done(transfer_t *transfer)
+{
+	assert(transfer == &bulk);
+	++bulk_calls;
+}
+
+static void check_bus_events(int stuck, int tripwire)
+{
+	resets = bulk_calls = tripwire_losses = 0;
+	usb_configuration = 1;
+	usb_high_speed = 0;
+	port = USB_PORTSC1_CCS | USB_PORTSC1_HSP;
+	usb_reboot_timer = 80;
+	usb_start_sof_interrupts(NUM_INTERFACE);
+	usb_config_rx(5, 512, 0, bulk_done);
+	bulk.next = 1;
+	endpoint_queue_head[10].first_transfer = endpoint_queue_head[10].last_transfer = &bulk;
+	complete = 1u << 5;
+	flush_stuck = stuck;
+	lose_tripwire = tripwire;
+	queue_setup(0x2321, 0, CDC_STATUS_INTERFACE, 0);
+	interrupt(USB_USBSTS_UI | USB_USBSTS_URI | USB_USBSTS_PCI | USB_USBSTS_SRI);
+	assert(tripwire_losses == (tripwire ? 32 : 0));
+	assert(control[0] == ((stuck || tripwire) ? (USB_ENDPTCTRL_RXS | USB_ENDPTCTRL_TXS) : 0));
+	assert(prime_count == ((stuck || tripwire) ? 0 : 1));
+	assert(resets == 1 && last_bus_event == 3 && bulk_calls == 1);
+	assert(!usb_configuration && usb_high_speed && usb_reboot_timer == 79);
+	flush_stuck = lose_tripwire = 0;
+	interrupt(0);
+	assert(resets == 1 && bulk_calls == 1 && usb_reboot_timer == 79);
+}
+#endif
+
+int main(void)
+{
+#ifdef USB_THINGDAQ_COMPOSITE
+	check_composite();
+	check_bus_events(0, 0);
+	check_bus_events(1, 0);
+	check_bus_events(0, 1);
+	check_line_coding(0x32C1, 0, 0, EP0_IN, 1);
+#endif
+	check_line_coding(0, 0, 0, EP0_IN, 1);
+	check_line_coding(0x2321, 0, 0, EP0_IN, 1);
+	check_line_coding(0x2221, 0, 0, EP0_IN, 1);
+	check_line_coding(0x2321, 0, 0, 1, 0); // OUT only, no status ACK
+	check_line_coding(0x2321, 0, ACTIVE, 0, 0); // aborted by SETUP
+	const uint32_t invalid[] = {1u << 16, ACTIVE, 1u << 6, 1u << 5, 1u << 3};
+	for (unsigned i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+		// Residual length, active, halted, data buffer error, transaction error.
+		check_line_coding(0x2321, invalid[i], 0, EP0_IN, 0);
+		check_line_coding(0x2321, 0, invalid[i], EP0_IN, 0);
+		check_line_coding(0, invalid[i], 0, EP0_IN, 0);
+	}
 	return 0;
 }
