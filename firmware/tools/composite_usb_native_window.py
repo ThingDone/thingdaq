@@ -262,9 +262,7 @@ def capture_native(req, raw):
                 "host_queue_high_water_blocks": reader.block_queue_high_water,
             }
 
-        def consume(seconds):
-            nonlocal sequence_errors, transition_pairs, changed_pairs
-            nonlocal all_pairs, all_changes, source_cycles, capacity_frames, last_gpio
+        def timed_items(seconds):
             deadline = time.monotonic() + seconds
             next_poll = (
                 time.monotonic()
@@ -277,9 +275,14 @@ def capture_native(req, raw):
                 if simulated and usb:
                     link.grant_burst(1)
                 try:
-                    item = daq.read_block(timeout=min(remaining, 0.1))
+                    yield daq.read_block(timeout=min(remaining, 0.1))
                 except BlockTimeoutError:
                     continue
+
+        def consume(items):
+            nonlocal sequence_errors, transition_pairs, changed_pairs
+            nonlocal all_pairs, all_changes, source_cycles, capacity_frames, last_gpio
+            for item in items:
                 if isinstance(item, (GPIOBlock, ADCBlock)):
                     adc = isinstance(item, ADCBlock)
                     stream = "adc" if adc else "gpio"
@@ -363,14 +366,19 @@ def capture_native(req, raw):
         ):
             raise ValueError("START reused the interrupted run ID")
         raw["started_ns"] = time.monotonic_ns()
-        consume(req["warmup_seconds"])
+        consume(timed_items(req["warmup_seconds"]))
         raw["begin"] = snapshot()
         latency = soak.BoundedLatency()
-        consume(req["duration"])
+        consume(timed_items(req["duration"]))
         raw["end"] = snapshot()
         if endurance:
             record_health()
         raw["status_latency"] = latency.summary()
+        # The final STATUS can fill most of the host queue. Check exactly
+        # that backlog before blocking on STOP, without chasing new arrivals
+        # or extending the measured window. Gap events still fail the run.
+        raw["pre_stop_queued_blocks"] = daq.reader_counters.queued_blocks
+        consume(daq.blocks(raw["pre_stop_queued_blocks"]))
         start = time.perf_counter()
         state = daq.stop()
         raw["stop_latency_seconds"] = time.perf_counter() - start

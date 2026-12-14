@@ -92,6 +92,45 @@ def test_window_capture_and_offline_resume(capture, condition, monkeypatch):
         collector.load_run(path)
 
 
+def test_snapshot_backlog_is_checked_before_stop(capture, monkeypatch):
+    from thingdone_daq import HostQueueLoss, ThingDAQ
+    from thingdone_daq._generated.protocol_constants import FrameKind, Source
+
+    calls = []
+    blocks = ThingDAQ.blocks
+
+    def tail(daq, count):
+        calls.append(("drain", count))
+        yield from blocks(daq, count)
+        yield HostQueueLoss(
+            kind=FrameKind.GPIO_DATA,
+            source=Source.HARDWARE,
+            run_id=1,
+            first_sequence=0,
+            last_sequence=0,
+            first_sample_ticks=0,
+            end_sample_ticks=16128,
+            dropped_blocks=1,
+            dropped_items=2016,
+            period_ticks=8,
+            frame_item_count=2016,
+        )
+
+    stop = ThingDAQ.stop
+
+    def record_stop(daq):
+        calls.append(("stop", None))
+        return stop(daq)
+
+    monkeypatch.setattr(ThingDAQ, "blocks", tail)
+    monkeypatch.setattr(ThingDAQ, "stop", record_stop)
+    _, path = capture()
+    _, raw, _ = collector.load_run(path)
+    assert calls[:2] == [("drain", raw["pre_stop_queued_blocks"]), ("stop", None)]
+    assert raw["gaps"]["HostQueueLoss"]["events"] == 1
+    assert "parser, sequence or host queue loss" in raw["errors"]
+
+
 def test_repetition_summary_keeps_failure_and_missing_coverage(capture):
     _, path = capture()
     run = collector.load_run(path)
