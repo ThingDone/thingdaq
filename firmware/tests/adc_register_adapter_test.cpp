@@ -452,7 +452,8 @@ void testCombinedRegisterResourcesCoexistWithPriorityIsolation() {
   const std::uint32_t trigger_enable_mask =
       (std::uint32_t{1U} << v1::kAdcTriggerQueues[0]) |
       (std::uint32_t{1U} << v1::kAdcTriggerQueues[1]);
-  expect(board::countOf(board::kPinAllocations) == 18U &&
+  expect(board::countOf(board::kPinAllocations) ==
+                 (THINGDAQ_CARRIER_REV_C ? 20U : 18U) &&
              board::countOf(board::kPitAllocations) == 2U &&
              board::countOf(board::kXbarRoutes) == 4U &&
              board::countOf(board::kAdcEtcAllocations) == 2U &&

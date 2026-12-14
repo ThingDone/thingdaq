@@ -522,9 +522,12 @@ class BuildConfigurationTests(unittest.TestCase):
         self.assertEqual(first_hash, repeated_hash)
         self.assertNotEqual(first_hash, second_hash)
 
-    def test_optional_carrier_has_a_distinct_build_identity(self) -> None:
-        self.assertEqual(build_firmware.parse_args([]).carrier, "bare")
+    def test_standard_build_selects_auto_and_overrides_have_distinct_ids(self) -> None:
+        self.assertEqual(build_firmware.parse_args([]).carrier, "auto")
         with patch.object(build_firmware, "build") as build:
+            self.assertEqual(build_firmware.main([]), 0)
+            build.assert_called_once_with("arduino-cli", carrier="auto")
+            build.reset_mock()
             self.assertEqual(build_firmware.main(["--carrier", "rev-c"]), 0)
             build.assert_called_once_with("arduino-cli", carrier="rev-c")
         for platform_hash in (None, "aa" * 32):
@@ -535,10 +538,12 @@ class BuildConfigurationTests(unittest.TestCase):
                 platform_hash=platform_hash,
             )
 
-            self.assertEqual(identity(), identity(carrier="bare"))
-            self.assertNotEqual(identity().build_id, identity(carrier="rev-c").build_id)
+            self.assertEqual(identity(), identity(carrier="auto"))
+            self.assertEqual(
+                len({identity(carrier=c).build_id for c in build_firmware.CARRIERS}), 3
+            )
             with self.assertRaisesRegex(build_firmware.BuildError, "unknown carrier"):
-                identity(carrier="auto")
+                identity(carrier="unknown")
 
     def test_source_date_epoch_is_validated_and_formatted_in_utc(self) -> None:
         epoch = build_firmware.resolve_build_epoch({"SOURCE_DATE_EPOCH": "0"})

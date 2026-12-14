@@ -138,7 +138,7 @@ def test_serial_profile_uses_pristine_core(tmp_path, installation):
 
 
 @pytest.mark.parametrize("name", ["serial", "composite"])
-@pytest.mark.parametrize("carrier", ["bare", "rev-c"])
+@pytest.mark.parametrize("carrier", ["auto", "bare", "rev-c"])
 def test_build_entry_selects_profile(
     tmp_path, installation, monkeypatch, name, carrier
 ):
@@ -152,7 +152,7 @@ def test_build_entry_selects_profile(
     ]
     if name == "composite":
         args.extend(["--profile", name])
-    if carrier != "bare":
+    if carrier != "auto":
         args.extend(["--carrier", carrier])
     monkeypatch.setattr(sys, "argv", args)
     builds = []

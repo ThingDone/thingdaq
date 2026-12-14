@@ -15,11 +15,14 @@ CPP_TEST = REPOSITORY_ROOT / "firmware/tests/gpio_register_configuration_test.cp
 
 
 class GpioRegisterConfigurationTests(unittest.TestCase):
-    def test_reserved_gpio_pit_xbar_and_edma_registers_are_isolated(self) -> None:
+    def test_standard_image_handles_bare_and_rev_c_inputs(self) -> None:
         self.check_registers([])
 
-    def test_rev_c_buffer_control_and_capture_pin_isolation(self) -> None:
-        self.check_registers(["-DTHINGDAQ_CARRIER_REV_C=1"])
+    def test_strict_rev_c_requires_the_board_pulls(self) -> None:
+        self.check_registers(["-DTHINGDAQ_REQUIRE_REV_C=1"])
+
+    def test_bare_override_never_probes_the_control_pins(self) -> None:
+        self.check_registers(["-DTHINGDAQ_CARRIER_REV_C=0"])
 
     def check_registers(self, flags: list[str]) -> None:
         compiler = shutil.which("g++")

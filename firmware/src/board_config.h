@@ -17,8 +17,13 @@
 #include "generated/protocol_v2_constants.h"
 #include "protocol.h"
 
+// Standard firmware probes Rev C and falls back to direct Teensy inputs.
+// An explicitly bare build leaves both control pins entirely untouched.
 #ifndef THINGDAQ_CARRIER_REV_C
-#define THINGDAQ_CARRIER_REV_C 0
+#define THINGDAQ_CARRIER_REV_C 1
+#endif
+#ifndef THINGDAQ_REQUIRE_REV_C
+#define THINGDAQ_REQUIRE_REV_C 0
 #endif
 
 namespace thingdaq::board {

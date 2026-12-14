@@ -76,33 +76,28 @@ remote package publication is separate.
 
 ## Optional Thing Done DAQ Rev C carrier
 
-In 1.3.0 development, both builders default to `--carrier bare`. That image
-leaves D4 and D5 alone. Like the 1.2.0 release, it leaves the Rev C digital
-buffers off. Use the following Serial build for a Teensy 4.0 installed on Rev C.
+Use the standard 1.3.0 Serial or [composite USB](composite-usb-native-guide.md)
+build on either a bare Teensy 4.0 or Rev C. Both default to `--carrier auto`.
+Firmware 1.2.0 leaves the carrier's digital buffers disabled.
 
-```bash
-.venv/bin/python firmware/tools/build_firmware.py --carrier rev-c
-```
+Leave D4 and D5 free on a bare Teensy. The boot check looks for D4 high and
+D5 low against weak opposing pulls. On a match, D4 enables both buffers
+during GPIO capture. Otherwise the firmware restores the original pad settings
+and captures directly. Other wiring can mimic the carrier's pull resistors.
 
-The Serial output directory ends in `.rev-c`. For high-rate RAW GPIO8, build
-the composite USB image in a separate workspace.
+Both build tools accept two explicit overrides.
 
-```bash
-.venv/bin/python firmware/tools/build_composite_usb.py --profile composite \
-  --carrier rev-c --experimental-rates --buffer-profile frame-tail \
-  --working benchmark-scratch/rev-c
-```
+- Use `--carrier bare` if other circuitry uses D4 or D5. It skips the probe
+  and leaves both pins untouched.
+- Use `--carrier rev-c` for bench diagnosis. It refuses GPIO START if the
+  pull check fails. A control fault after detection blocks further GPIO
+  starts until reset in both `auto` and `rev-c`.
 
-Before flashing, check `target.carrier` in the printed `build-manifest.json`.
-After flashing, match the INFO build ID to that manifest. The carrier selection
-changes the build ID. The board ID, wire protocol and SDK pin order stay the
-same. The 8 MS/s page still requires RAW GPIO8 with the ADCs off and auxiliary
-disabled. See the [native guide](composite-usb-native-guide.md).
-
-Use the Rev C image only on the matching PCB. Other circuits can mimic its
-pull resistors. If the boot check fails, physical GPIO START fails until reset.
-Check [J4 and the buffer controls](../reference/hardware-safety.md#rev-c-carrier-j4)
-before retrying. The Rev C images await bench qualification.
+`target.carrier` in `build-manifest.json` records the build option. Each
+override has its own build ID and Serial output suffix (`.bare` or `.rev-c`).
+The INFO board ID and SDK pin order stay the same. See
+[J4 and the buffer controls](../reference/hardware-safety.md#rev-c-carrier-j4)
+for the remaining Rev C bench checks.
 
 ## Explicit v2 RAW operation
 

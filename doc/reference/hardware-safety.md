@@ -69,15 +69,21 @@ J4 by **pad number**. GPIO bit `n` connects to pad `20 - n`.
 | 2 | ADC1 | A1 / D15 |
 | 1 and 3 | Ground | GND |
 
-Use the [Rev C build](../guides/firmware-builds.md#optional-thing-done-daq-rev-c-carrier).
+Use the [standard 1.3.0 build](../guides/firmware-builds.md#optional-thing-done-daq-rev-c-carrier).
 R8 (1 kΩ) holds the shared active-low enable high at reset. R7 (10 kΩ)
 holds D5 low for input direction on the upper bank. The firmware keeps D5
 as an input. At boot it checks both pulls with weak opposing pulls and both
-drivers off. A match permits D4 to drive high while idle. Before GPIO capture,
+drivers off. D4 must read high and D5 low for all 48 samples. A match
+permits D4 to drive high while idle. Before GPIO capture,
 both banks must be inputs, even in GPIO8 mode. D4 then goes low to enable both
 [SN74LVC245A buffers](https://www.ti.com/lit/ds/symlink/sn74lvc245a.pdf#page=9).
 STOP drives D4 high. A control readback mismatch releases D4 to R8 and
 blocks further GPIO starts until reset.
+
+On a bare Teensy, leave D4 and D5 unconnected. When the check finds no match,
+the standard firmware restores the pads and uses direct GPIO capture. Use
+`--carrier bare` if external wiring uses either pin, since another circuit
+could also hold D4 high and D5 low.
 
 The TLV9062 unity-gain followers feed A0 and A1 independently of D4. Retain
 the nominal 0–3.3 V ADC range and raw codes. Connect USB power before applying

@@ -41,20 +41,38 @@ void testCarrierControl() {
   gpio9_dr = unrelated;
   for (const auto pins : {0U, CORE_PIN5_BITMASK, carrier::kControlMask,
                           CORE_PIN4_BITMASK}) {
+    clearRegisterWrites();
+    pin4_config.reset(5U);
+    pin5_config.reset(5U);
+    pin4_padconfig.reset(0x10B0U);
+    pin5_padconfig.reset(0x10B0U);
     gpio9_gdir.reset(unrelated | carrier::kControlMask);
     gpio9_reads = 0U;
     gpio9_unstable_at = (pins == CORE_PIN4_BITMASK) ? 48U : 0U;
     gpio9_inputs = pins;
-    carrier::initializeControls();
-    expect(GPIO9_GDIR == unrelated && !carrier::enableInputs() &&
-               CORE_PIN4_PADCONFIG == IOMUXC_PAD_HYS &&
-               CORE_PIN5_PADCONFIG == IOMUXC_PAD_HYS,
-           "absent, mixed or unstable carrier signature leaves both controls passive");
+    expect(!carrier::initializeControls() && GPIO9_GDIR == unrelated &&
+               CORE_PIN4_CONFIG == 5U && CORE_PIN5_CONFIG == 5U &&
+               CORE_PIN4_PADCONFIG == 0x10B0U && CORE_PIN5_PADCONFIG == 0x10B0U,
+           "absent, mixed or unstable pulls restore the original passive pads");
+    for (unsigned i = 0U; i < register_write_count; ++i) {
+      const auto &write = register_writes[i];
+      expect(write.address != &gpio9_gdir ||
+                 (write.value & carrier::kControlMask) == 0U,
+             "unmatched probe never drives D4 or D5");
+    }
+    clearRegisterWrites();
+    const unsigned reads = gpio9_reads;
+    expect(carrier::enableInputs() == !THINGDAQ_REQUIRE_REV_C &&
+               carrier::inputsEnabled() == !THINGDAQ_REQUIRE_REV_C,
+           "only the strict override blocks direct GPIO when Rev C is absent");
+    carrier::disableInputs();
+    expect(register_write_count == 0U && gpio9_reads == reads,
+           "direct capture and teardown leave both control pins untouched");
   }
   gpio9_unstable_at = 0U;
   gpio9_reads = 0U;
   clearRegisterWrites();
-  carrier::initializeControls();
+  expect(carrier::initializeControls(), "stable Rev C pulls select buffered inputs");
   expect(gpio9_reads == 48U && register_writes[0].address == &gpio9_gdir &&
              register_writes[0].value == unrelated &&
              register_writes[1].value == 0x13000U &&
@@ -113,6 +131,13 @@ void testCarrierControl() {
   expect(!carrier::inputsEnabled() && GPIO9_GDIR == unrelated &&
              !carrier::enableInputs(), "unexpected OE high locks out the driver");
   gpio9_stuck_high = 0U;
+  carrier::initializeControls();
+  expect(carrier::enableInputs(), "start before direction fault");
+  gpio9_stuck_high = CORE_PIN5_BITMASK;
+  expect(!carrier::inputsEnabled() && GPIO9_GDIR == unrelated,
+         "unexpected DIR high releases OE");
+  gpio9_stuck_high = 0U;
+  expect(!carrier::enableInputs(), "direction fault cannot fall back to bare inputs");
   ARM_DWT_CTRL = 0U;
   carrier::initializeControls();
   expect(GPIO9_GDIR == unrelated && !carrier::enableInputs(),

@@ -930,9 +930,8 @@ HardwareSnapshot hardwareSnapshot() {
 #if THINGDAQ_CARRIER_REV_C
 THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(".flashmem.gpio_dual.carrier")
 void initializeCarrier() {
-  carrier::initializeControls();
   // Both banks share OE, including when only GPIO8 is sampled.
-  forceSafeInputs();
+  if (carrier::initializeControls()) forceSafeInputs();
 }
 #endif
 

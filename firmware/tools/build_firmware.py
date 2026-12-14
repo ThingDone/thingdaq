@@ -36,7 +36,8 @@ RELEASE_BUILD = True
 CORE_ID = "teensy:avr"
 CORE_VERSION = "1.62.0"
 COMPILER_VERSION = "15.2.1"
-CARRIERS = ("bare", "rev-c")
+DEFAULT_CARRIER = "auto"
+CARRIERS = (DEFAULT_CARRIER, "bare", "rev-c")
 EXPECTED_BUILD_PROPERTIES = {
     "build.board": "TEENSY40",
     "build.fcpu": str(DEFAULT_CPU_HZ),
@@ -397,7 +398,7 @@ def build_identity(
     *,
     inputs: Sequence[Path] = SOURCE_INPUTS,
     platform_hash: str | None = None,
-    carrier: str = "bare",
+    carrier: str = DEFAULT_CARRIER,
 ) -> BuildIdentity:
     """Create deterministic metadata for the current firmware source snapshot."""
 
@@ -408,7 +409,7 @@ def build_identity(
         ).hexdigest()
     if carrier not in CARRIERS:
         raise BuildError(f"unknown carrier: {carrier}")
-    if carrier != "bare":
+    if carrier != DEFAULT_CARRIER:
         source_id = hashlib.sha256(
             bytes.fromhex(source_id) + f"carrier:{carrier}".encode()
         ).hexdigest()
@@ -1785,7 +1786,7 @@ def build(
     *,
     workspace: Path | None = None,
     profile: StagedUsbProfile | None = None,
-    carrier: str = "bare",
+    carrier: str = DEFAULT_CARRIER,
 ) -> Path:
     """Validate tool identities, compile the exact target, and write a manifest."""
 
@@ -1805,8 +1806,10 @@ def build(
     compile_paths = []
     environment = dict(os.environ)
     output_directory = OUTPUT_DIRECTORY
-    if carrier == "rev-c":
-        output_directory = OUTPUT_DIRECTORY.with_name(OUTPUT_DIRECTORY.name + ".rev-c")
+    if carrier != DEFAULT_CARRIER:
+        output_directory = OUTPUT_DIRECTORY.with_name(
+            f"{OUTPUT_DIRECTORY.name}.{carrier}"
+        )
     if workspace is not None:
         workspace = workspace.resolve()
         cli.extend(["--config-file", str(workspace / "arduino-cli.yaml")])
@@ -1897,7 +1900,7 @@ def build(
         identity = build_identity(
             inputs=inputs, platform_hash=fingerprint, carrier=carrier
         )
-    elif carrier != "bare":
+    elif carrier != DEFAULT_CARRIER:
         identity = build_identity(carrier=carrier)
     else:
         # Legacy experiment builders install a zero-argument identity factory.
@@ -1906,8 +1909,10 @@ def build(
     output_directory.mkdir(parents=True, exist_ok=True)
     (output_directory / LINKER_MAP_NAME).unlink(missing_ok=True)
     compiler_flags = properties["build.flags.defs"]
-    if carrier == "rev-c":
-        compiler_flags += " -DTHINGDAQ_CARRIER_REV_C=1"
+    if carrier == "bare":
+        compiler_flags += " -DTHINGDAQ_CARRIER_REV_C=0"
+    elif carrier == "rev-c":
+        compiler_flags += " -DTHINGDAQ_REQUIRE_REV_C=1"
     if profile and profile.experimental_rates:
         compiler_flags += " -DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1"
     if buffer_settings:
@@ -2145,8 +2150,8 @@ def add_carrier_argument(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--carrier",
         choices=CARRIERS,
-        default="bare",
-        help="rev-c reserves D4 and D5 for the Thing Done DAQ input buffers",
+        default=DEFAULT_CARRIER,
+        help="auto checks D4/D5 for Rev C, bare skips the check, rev-c requires a match",
     )
 
 
