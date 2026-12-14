@@ -21,6 +21,10 @@ struct RuntimeAdc final : adc_capture::HardwareCapture {
   std::uint32_t epoch = 0U;
   std::uint32_t generation = 0U;
   std::uint32_t partial = 0U;
+  bool triggers_live = false;
+  bool refuse_stop = false;
+  unsigned stop_calls = 0U;
+  unsigned live_stop_calls = 0U;
 
   Status inspectStart(std::uint32_t, std::uint32_t count) override {
     return count == stream_layout::kV3AdcPairs && ring.quiescent()
@@ -42,6 +46,10 @@ struct RuntimeAdc final : adc_capture::HardwareCapture {
   }
   bool stopAtBoundaryBeforeTriggers() override { return true; }
   adc_capture::StopReport stopAfterTriggers() override {
+    ++stop_calls;
+    if (triggers_live) ++live_stop_calls;
+    if (triggers_live || refuse_stop)
+      return {adc_capture::OperationStatus::kInvalidStopProgress};
     const auto slot = ring.reserveGeneration(epoch, generation);
     assert(slot.ok());
     const adc_capture::ChannelStopState state{generation, partial, slot.destination};
@@ -63,13 +71,19 @@ struct RuntimeGpio8 final : gpio_capture::HardwareCapture {
   gpio_capture::RawOverflowSink sink{};
   gpio_capture::RawCaptureRing ring{storage, sink, cache, critical};
   std::uint32_t partial = 0U;
+  unsigned stop_calls = 0U;
 
   Status inspectStart() override { return Status::kHardwareError; }
   Status prepare() override { return Status::kHardwareError; }
   Status start() override { return Status::kHardwareError; }
   Status inspectStart(protocol_v2::RateProfile profile) override {
-    return static_cast<protocol_v3::RateProfile>(profile) ==
-                   protocol_v3::RateProfile::kAdc1mhzGpio8mhz && ring.quiescent()
+    return (static_cast<protocol_v3::RateProfile>(profile) ==
+                   protocol_v3::RateProfile::kAdc1mhzGpio8mhz ||
+            profile == protocol_v2::RateProfile::kAdc1mhzGpio1mhz) && ring.quiescent()
+               ? Status::kOk : Status::kHardwareError;
+  }
+  Status prepare(protocol_v2::RateProfile profile) override {
+    return inspectStart(profile) == Status::kOk && ring.prime().ok()
                ? Status::kOk : Status::kHardwareError;
   }
   Status start(protocol_v2::RateProfile profile) override {
@@ -78,7 +92,10 @@ struct RuntimeGpio8 final : gpio_capture::HardwareCapture {
                ? Status::kOk : Status::kHardwareError;
   }
   void complete() { assert(ring.onMajorLoopComplete().ok()); }
-  gpio_capture::StopReport stopAfterTriggers() override { return stop(); }
+  gpio_capture::StopReport stopAfterTriggers() override {
+    ++stop_calls;
+    return stop();
+  }
   gpio_capture::StopReport stop() override { return ring.stop(partial); }
   gpio_capture::Snapshot rawSnapshot() override { return ring.snapshot(); }
   gpio_capture::AcquireResult acquireReady() override { return ring.acquireReady(); }
@@ -93,6 +110,7 @@ struct RuntimeGpio16 final : gpio_join::HardwareCapture, JoinFixture {
   std::uint32_t epoch = 0U;
   std::uint32_t generation = 0U;
   std::uint32_t partial = 0U;
+  unsigned stop_calls = 0U;
 
   Status inspectStart(std::uint32_t, Rate) override { return Status::kUnsupportedProfile; }
   Status prepare(std::uint32_t, Rate) override { return Status::kUnsupportedProfile; }
@@ -101,6 +119,9 @@ struct RuntimeGpio16 final : gpio_join::HardwareCapture, JoinFixture {
     return profile == Rate::kAdc1mhzGpio1mhz &&
                    count == stream_layout::kV3Gpio16Samples && ring.quiescent()
                ? Status::kOk : Status::kUnsupportedProfile;
+  }
+  Status prepare(std::uint32_t id, Rate profile, std::uint32_t count) override {
+    return start(id, profile, count);
   }
   Status start(std::uint32_t id, Rate, std::uint32_t count) override {
     epoch = id;
@@ -116,6 +137,7 @@ struct RuntimeGpio16 final : gpio_join::HardwareCapture, JoinFixture {
     ++generation;
   }
   join::StopReport stopAfterTriggers(join::StopReason reason) override {
+    ++stop_calls;
     return stop(reason);
   }
   join::StopReport stop(join::StopReason reason) override {

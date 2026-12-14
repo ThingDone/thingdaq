@@ -112,7 +112,28 @@ void runFault(unsigned channel, bool wide) {
   send(Kind::kStop);
   assert(DMA_ERR == 0U && DMA_ERQ == 0U);
   verifyStopped(true);
-  if (!analog) return;
+  if (!analog) {
+    // Reject after PIT enable. OE must go high even if STOP cannot yet
+    // quiesce the common source and all DMA channels remain assigned.
+    trigger.arm_ok = trigger.stop_ok = false;
+    stream.appendInput(v3Request(Kind::kStart, ++id));
+    const auto failed = firmware.service();
+    assert(failed.internal_error && firmware.physicalDrainPending());
+    assert(IMXRT_PIT_CHANNELS[board::kGpioPitChannel].TCTRL == PIT_TCTRL_TEN);
+    assert(capture.rawSnapshot().hardware_prepared &&
+           (wide ? gpio16.rawSnapshot().hardware_prepared
+                 : gpio8.rawSnapshot().hardware_prepared));
+    assert((GPIO9_PSR & thingdaq::carrier::kControlMask) == CORE_PIN4_BITMASK);
+    trigger.stop_ok = true;
+    assert(firmware.service().packet_production_stopped);
+    assert(!firmware.physicalDrainPending() && DMA_ERQ == 0U);
+    assert((GPIO9_PSR & thingdaq::carrier::kControlMask) == CORE_PIN4_BITMASK);
+    trigger.arm_ok = true;
+    send(Kind::kStart);
+    assert(firmware.state() == constants::DeviceState::kRunning);
+    send(Kind::kStop);
+    return;
+  }
 
   // Direct teardown with neither an ISR nor an intervening poll.
   DMA_ERR = 1U << 7U;

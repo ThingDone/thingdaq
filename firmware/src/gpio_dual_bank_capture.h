@@ -257,6 +257,8 @@ class HardwareCapture : public PairedRawSource {
                             std::uint32_t samples) {
     return samples == kSamplesPerBlock ? start(epoch, profile) : StartStatus::kUnsupportedProfile;
   }
+  // Isolate the carrier even if the shared clock cannot stop yet.
+  virtual void disableInputs() {}
   // Combined-mode callers stop the common trigger before invoking this path.
   virtual StopReport stopAfterTriggers(
       StopReason reason = StopReason::kStop) = 0;

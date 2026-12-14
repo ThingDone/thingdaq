@@ -206,6 +206,8 @@ class HardwareCapture : public RawWordSource {
                ? start()
                : StartStatus::kHardwareError;
   }
+  // Isolate the carrier even if the shared clock cannot stop yet.
+  virtual void disableInputs() {}
   // Combined STOP calls this only after the common PIT/ADC_ETC source has
   // stopped. Complete raw buffers remain drainable and partial work is
   // accounted exactly.

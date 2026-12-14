@@ -735,6 +735,8 @@ StartStatus TeensyRawCapture::start(protocol_v2::RateProfile profile) {
   return startHardware(profile);
 }
 
+void TeensyRawCapture::disableInputs() { carrier::disableInputs(); }
+
 StopReport TeensyRawCapture::stopAfterTriggers() {
   return stopHardwareAfterTriggers();
 }

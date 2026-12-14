@@ -976,6 +976,8 @@ StartStatus TeensyDualBankCapture::start(
   return startHardware(epoch, profile);
 }
 
+void TeensyDualBankCapture::disableInputs() { carrier::disableInputs(); }
+
 THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(
     ".flashmem.gpio_dual.facade_stop_after_triggers")
 StopReport TeensyDualBankCapture::stopAfterTriggers(StopReason reason) {

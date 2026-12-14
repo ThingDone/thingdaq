@@ -35,7 +35,6 @@ def runtime_binary(request, tmp_path_factory):
             *flags,
             f"-I{FIRMWARE_SOURCE}",
             str(REPOSITORY_ROOT / "firmware/tests/v3_layout_runtime_test.cpp"),
-            str(FIRMWARE_SOURCE / "adc_dma_capture.cpp"),
             *(str(path) for path in COMPILE_SOURCES),
             "-o",
             str(output),

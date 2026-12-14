@@ -37,6 +37,7 @@ class TeensyRawCapture final : public HardwareCapture {
   StartStatus prepare(protocol_v2::RateProfile profile) override;
   StartStatus start() override;
   StartStatus start(protocol_v2::RateProfile profile) override;
+  void disableInputs() override;
   StopReport stopAfterTriggers() override;
   StopReport stop() override;
   AcquireResult acquireReady() override;

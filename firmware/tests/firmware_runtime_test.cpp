@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iostream>
 #include <limits>
 #include <string>
@@ -10,6 +11,8 @@
 
 #include "firmware_identity.h"
 #include "firmware_runtime.h"
+#include "raw_run_settings.h"
+#include "v3_ring_capture.h"
 
 namespace {
 
@@ -383,7 +386,7 @@ class LifecycleTriggerPlatform final : public adc_trigger::Platform {
   bool armFromStopped(bool completion_diagnostic) override {
     operations_.push_back(completion_diagnostic ? "diagnostic_arm"
                                                 : "trigger_arm");
-    if (arm_ok && trigger_hook) trigger_hook(true);
+    if (trigger_hook) trigger_hook(true);
     return arm_ok;
   }
   std::array<std::uint32_t, 2U> completionCounts() override {
@@ -402,7 +405,7 @@ class LifecycleTriggerPlatform final : public adc_trigger::Platform {
   }
   adc_trigger::HardwareEvidence evidence() override { return {}; }
 
-  void (*trigger_hook)(bool) = nullptr;
+  std::function<void(bool)> trigger_hook{};
   bool arm_ok = true;
   bool stop_ok = true;
 
@@ -600,6 +603,7 @@ class LifecycleGpioCapture final : public gpio_capture::HardwareCapture {
 
   gpio_capture::StopReport stopAfterTriggers() override {
     operations_.push_back("gpio_dma_stop");
+    if (refuse_stop) return {};
     return finishStop();
   }
 
@@ -673,6 +677,7 @@ class LifecycleGpioCapture final : public gpio_capture::HardwareCapture {
 
   gpio_capture::StartStatus prepare_status =
       gpio_capture::StartStatus::kOk;
+  bool refuse_stop = false;
   gpio_capture::StartStatus inspect_status =
       gpio_capture::StartStatus::kOk;
   InspectHook inspect_hook = nullptr;
@@ -1962,6 +1967,39 @@ void testCombinedStartRollbackMatrixCoversEveryAdmissionPoint() {
   }
 }
 
+void testRollbackRetainsControllerReservation() {
+  CombinedControllerFixture fixture{};
+  auto &owner = fixture.controller;
+  const auto config = combinedPhysicalConfiguration();
+  expect(owner.initialize().trigger.error_flags == 0U &&
+             fixture.packet_pipeline.startRun(73U, config.data_checksum_algorithm,
+                                              config.stream_mask) == packet::OperationStatus::kOk,
+         "prepare a packet reservation for the rejected epoch");
+  fixture.operations.clear();
+  fixture.trigger_platform.arm_ok = fixture.trigger_platform.stop_ok = false;
+  acquisition::Report failed{}, duplicate{}, retry{}, recovered{};
+  expect(!owner.start(config, 73U, 1234U, failed) && !owner.active() &&
+             owner.drainPending() && !owner.quiescent() &&
+             !owner.start(config, 74U, 5678U, duplicate) &&
+             owner.activeRunId() == 73U && owner.epochTicks() == 1234U &&
+             fixture.packet_pipeline.acceptingFrames() && !duplicate.packet_production_stopped,
+         "direct duplicate START preserves ownership despite no active run");
+  fixture.trigger_platform.stop_ok = true;
+  fixture.gpio_capture.refuse_stop = true;
+  expect(!owner.stop(retry) && retry.adc_trigger_stopped &&
+             !retry.gpio_capture_stopped && !retry.adc_capture_stopped &&
+             owner.rollbackPending() && !owner.readyForStart(config, 74U),
+         "a not-running result cannot override a still-prepared GPIO snapshot");
+  fixture.gpio_capture.refuse_stop = false;
+  expect(owner.stop(recovered) && recovered.gpio_capture_stopped &&
+             recovered.adc_capture_stopped && owner.quiescent() &&
+             fixture.packet_pipeline.readyForStart() && owner.readyForStart(config, 74U) &&
+             fixture.operations == std::vector<std::string>{
+                 "dma_prepare", "gpio_dma_prepare", "trigger_arm", "trigger_stop",
+                 "trigger_stop", "gpio_dma_stop", "gpio_dma_stop", "dma_stop"},
+         "STOP resumes at the refused owner and retires each remaining resource in order");
+}
+
 void testPhysicalAdcLifecycleOrdersHardwareAndDrainsCompletePairs() {
   FakeCdcStream stream{};
   stream.max_read_size = 128U;
@@ -2334,6 +2372,166 @@ wire::CommandFrame v3Request(thingdaq::protocol_v3::CommandKind kind, std::uint3
   return frame;
 }
 
+void exerciseRejectedEpoch(unsigned gpio_width) {
+  using Kind = thingdaq::protocol_v3::CommandKind;
+  using Rate = thingdaq::protocol_v2::RateProfile;
+  FakeCdcStream stream;
+  stream.max_read_size = 128U;
+  stream.max_write_size = constants::kDataFrameBytes;
+  packet::OwnedPacketBufferStorage storage;
+  FakeTickClock clock;
+  std::vector<std::string> operations;
+  ReadyAdcPlatform converters;
+  adc::Initializer initializer{converters};
+  LifecycleTriggerPlatform trigger{operations};
+  adc_trigger::Scheduler triggers{trigger};
+  thingdaq::test::FakeSchedulePlatform platform;
+  thingdaq::variable_rate::Scheduler rates{platform};
+  thingdaq::test::RuntimeAdc capture;
+  thingdaq::test::RuntimeGpio8 gpio8;
+  thingdaq::test::RuntimeGpio16 gpio16;
+  adc_packer::AdcFramePacker adc_frames{capture};
+  gpio_packer::PackedBufferStorage packed{};
+  gpio_packer::GpioBatchPacker gpio_frames{gpio8, packed};
+  thingdaq::gpio_aux_packer::AuxiliaryBatchPacker paired_frames{gpio16};
+  app::FirmwareRuntime firmware{
+      stream, storage, clock, synthetic::Mode::kRealtime, nullptr, nullptr,
+      &gpio8, &gpio_frames, nullptr, &initializer, &triggers, &capture,
+      &adc_frames, &rates, &gpio16, &paired_frames};
+  constexpr auto previous = Rate::kAdc500khzGpio2mhz;
+  expect(firmware.begin(12345678U) && rates.configure(previous).ok(),
+         "rollback starts with a distinct verified schedule");
+  const auto settings = thingdaq::test::rawRunSettings(
+      gpio_width ? packet::kAllStreamMask : packet::kAdcStreamMask,
+      gpio_width == 16U ? 16U : 8U);
+  stream.appendInput(v3Request(Kind::kConfigure, 1U, {settings.data(), settings.size()}));
+  expect(drain(firmware, stream).quiescent, "configure hardware rollback case");
+  stream.output.clear();
+  operations.clear();
+  auto complete = [&]() {
+    capture.complete();
+    if (gpio_width == 8U) gpio8.complete();
+    if (gpio_width == 16U) gpio16.complete();
+  };
+  trigger.arm_ok = trigger.stop_ok = false;
+  trigger.trigger_hook = [&](bool enabled) {
+    capture.triggers_live = enabled;
+    if (enabled && !trigger.arm_ok) complete();  // Before the final readback.
+  };
+  stream.appendInput(v3Request(Kind::kStart, 2U));
+  const auto failed = firmware.service();
+  expect(failed.internal_error && failed.recovered_to_idle &&
+             firmware.state() == constants::DeviceState::kIdle &&
+             firmware.physicalDrainPending() && !failed.packet_production_stopped &&
+             !firmware.packetSnapshot().ready_for_start && !adc_frames.readyForStart() &&
+             capture.rawSnapshot().ready_depth == 1U && capture.triggers_live &&
+             capture.stop_calls == 0U && gpio8.stop_calls == 0U && gpio16.stop_calls == 0U &&
+             rates.selected().profile == Rate::kAdc1mhzGpio1mhz,
+         "rejected START retains the packet epoch and DMA until trigger shutdown");
+  const auto before = operations.size();
+  const auto retry = firmware.service();
+  expect(retry.physical_drain_pending && operations.size() == before + 1U &&
+             operations.back() == "trigger_stop" &&
+             capture.stop_calls == 0U && firmware.packetSnapshot().pending_frames == 0U,
+         "empty foreground loop retries trigger STOP exactly once");
+  trigger.arm_ok = true;
+  stream.appendInput(v3Request(Kind::kStart, 3U));
+  firmware.service();
+  const auto rejected = decodeOutput(stream.output);
+  expect(rejected.size() == 2U && rejected[0].header.request_id == 2U &&
+             responseError(rejected[0]) == constants::ErrorCode::kInternalError &&
+             rejected[1].header.request_id == 3U &&
+             responseError(rejected[1]) == constants::ErrorCode::kBusy &&
+             firmware.runId() == 1U &&
+             std::count(operations.begin(), operations.end(), "trigger_arm") == 1,
+         "USB sees failed START then BUSY and no data from the rejected epoch");
+
+  stream.appendInput(v3Request(Kind::kStop, 4U));
+  const auto explicit_stop = firmware.service();
+  const auto responses = decodeOutput(stream.output);
+  expect(explicit_stop.internal_error && explicit_stop.physical_drain_pending &&
+             operations.size() == before + 3U && capture.stop_calls == 0U &&
+             responses.size() == 3U && responses.back().header.request_id == 4U &&
+             responseError(responses.back()) == constants::ErrorCode::kInternalError,
+         "explicit STOP retries once and cannot claim stopped while PIT is live");
+  trigger.stop_ok = true;
+  capture.refuse_stop = true;
+  const auto refused = firmware.service();
+  expect(!capture.triggers_live && capture.live_stop_calls == 0U &&
+             capture.stop_calls == 1U &&
+             !refused.adc_capture_stopped && firmware.physicalDrainPending() &&
+             gpio8.stop_calls == unsigned(gpio_width == 8U) &&
+             gpio16.stop_calls == unsigned(gpio_width == 16U) &&
+             rates.selected().profile != previous && !firmware.packetSnapshot().ready_for_start,
+         "DMA refusal retains ownership after stopping the common clock and selected GPIO");
+  capture.refuse_stop = false;
+  platform.corrupt_readback = true;
+  const auto restore = firmware.service();
+  expect(restore.adc_capture_stopped && !restore.rate_restored &&
+             firmware.physicalDrainPending() && platform.rollback_calls == 1U &&
+             !firmware.packetSnapshot().ready_for_start &&
+             capture.rawSnapshot().quiescent && gpio8.rawSnapshot().quiescent &&
+             gpio16.rawSnapshot().quiescent &&
+             capture.rawSnapshot().progress.buffers_released == 1U &&
+             gpio8.rawSnapshot().progress.buffers_released == unsigned(gpio_width == 8U) &&
+             gpio16.rawSnapshot().progress.buffers_released == unsigned(gpio_width == 16U),
+         "discard ready leases without packetization and retain failed rate restoration");
+  const auto stops = capture.stop_calls;
+  stream.appendInput(v3Request(Kind::kStart, 5U));
+  firmware.service();
+  const auto busy = decodeOutput(stream.output);
+  expect(busy.size() == 4U && responseError(busy.back()) == constants::ErrorCode::kBusy &&
+             firmware.runId() == 1U && platform.rollback_calls == 2U,
+         "rate restoration alone keeps START busy after both rings are free");
+  platform.corrupt_readback = false;
+  const auto recovered = firmware.service();
+  expect(recovered.rate_restored && rates.selected().profile == previous &&
+             recovered.packet_production_stopped && !firmware.physicalDrainPending() &&
+             firmware.packetSnapshot().ready_for_start && capture.stop_calls == stops &&
+             gpio8.stop_calls == unsigned(gpio_width == 8U) &&
+             gpio16.stop_calls == unsigned(gpio_width == 16U) &&
+             decodeOutput(stream.output).size() == 4U,
+         "verified rate restoration releases the epoch without repeated DMA stops");
+
+  stream.output.clear();
+  stream.appendInput(v3Request(Kind::kStart, 6U));
+  expect(drain(firmware, stream).quiescent && firmware.runId() == 2U &&
+             firmware.state() == constants::DeviceState::kRunning &&
+             decodeOutput(stream.output).size() == 1U,
+         "next START succeeds with no stale data");
+  if (firmware.state() != constants::DeviceState::kRunning) return;
+  // The rejected DMA buffers contained zeroes. Mark the new samples so a
+  // stale buffer reframed under the next run ID also fails the test.
+  stream.output.clear();
+  for (auto &buffer : capture.storage.buffers) buffer.pairs[0].adc0 = 0x34U;
+  for (auto &buffer : gpio8.storage.buffers) buffer.words[0] = 0xFFFFFFFFU;
+  for (auto &buffer : gpio16.storage.primary) buffer.words[0] = 0xFFFFFFFFU;
+  complete();
+  namespace v3 = thingdaq::protocol_v3;
+  constexpr auto size = thingdaq::settings::kRawFrameBytes;
+  expect(drain(firmware, stream).quiescent &&
+             stream.output.size() == size * (gpio_width ? 2U : 1U) &&
+             firmware.packetSnapshot().sources[0].frames_transmitted == 1U &&
+             firmware.packetSnapshot().sources[1].frames_transmitted == unsigned(gpio_width != 0U),
+         "USB receives one fresh frame per enabled source");
+  for (std::size_t offset = 0U; offset + size <= stream.output.size(); offset += size) {
+    const wire::ByteView frame{stream.output.data() + offset, size};
+    std::uint32_t run = 0U, sequence = 0U;
+    const auto kind = static_cast<v3::FrameKind>(frame.data[v3::kHeaderKindOffset]);
+    expect(wire::validV3DataView(frame) &&
+               wire::loadU32(frame, v3::kHeaderRunIdOffset, run) && run == 2U &&
+               wire::loadU32(frame, v3::kHeaderSequenceOffset, sequence) && sequence == 0U &&
+               frame.data[v3::kHeaderSize + v3::kDataPrefixBytes] ==
+                   (kind == v3::FrameKind::kAdcData ? 0x34U : 0xFFU),
+           "only new samples appear under the accepted run ID at sequence zero");
+  }
+  stream.output.clear();
+  stream.appendInput(v3Request(Kind::kStop, 7U));
+  expect(drain(firmware, stream).quiescent && firmware.packetSnapshot().ready_for_start &&
+             decodeOutput(stream.output).size() == 1U,
+         "normal STOP remains reusable");
+}
+
 void testIndependentSerialQueries() {
   namespace v3 = thingdaq::protocol_v3;
   using Kind = v3::CommandKind;
@@ -2537,6 +2735,8 @@ int main() {
   testCombinedControllerUsesOneEpochAndDeterministicLifecycle();
   testCombinedStartRollsBackEveryPreparedOwner();
   testCombinedStartRollbackMatrixCoversEveryAdmissionPoint();
+  testRollbackRetainsControllerReservation();
+  for (unsigned width : {0U, 8U, 16U}) exerciseRejectedEpoch(width);
   testPhysicalAdcLifecycleOrdersHardwareAndDrainsCompletePairs();
   testChecksumBenchmarkRoundTripPreservesIdleAcquisitionState();
   testGpioClockRoundTripPreservesIdleAcquisitionState();

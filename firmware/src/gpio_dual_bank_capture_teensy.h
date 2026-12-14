@@ -63,6 +63,7 @@ class TeensyDualBankCapture final : public HardwareCapture {
                     protocol_v2::RateProfile profile) override;
   StartStatus start(std::uint32_t epoch, protocol_v2::RateProfile profile,
                     std::uint32_t samples) override;
+  void disableInputs() override;
   StopReport stopAfterTriggers(
       StopReason reason = StopReason::kStop) override;
   StopReport stop(StopReason reason = StopReason::kStop) override;

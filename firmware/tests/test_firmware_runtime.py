@@ -49,6 +49,7 @@ COMPILE_SOURCES = tuple(
         "firmware_runtime.cpp",
         "adc_initializer.cpp",
         "adc_trigger.cpp",
+        "adc_dma_capture.cpp",
         "adc_frame_packer.cpp",
         "packet_buffer_pipeline.cpp",
         "rle_encoder.cpp",
@@ -78,7 +79,6 @@ class FirmwareRuntimeTests(unittest.TestCase):
         self.check_runtime(
             CPP_TEST.with_name("dma_fault_runtime_test.cpp"),
             f"-I{CPP_TEST.parent / 'fakes/teensy40'}",
-            str(FIRMWARE_SOURCE / "adc_dma_capture.cpp"),
         )
 
     def check_runtime(self, source: Path, *extra: str) -> None:

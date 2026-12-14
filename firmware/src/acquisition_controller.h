@@ -181,6 +181,9 @@ class Controller {
 
   constexpr bool active() const { return physical_run_active_; }
   constexpr bool drainPending() const { return physical_drain_pending_; }
+  constexpr bool rollbackPending() const {
+    return physical_start_pending_ && physical_drain_pending_;
+  }
   constexpr std::uint8_t activeStreamMask() const {
     return physical_stream_mask_;
   }
@@ -229,7 +232,8 @@ class Controller {
  private:
   bool stopAdcPath(Report &report);
   bool stopCombinedPaths(Report &report);
-  void rollbackStart(Profile profile, Report &report);
+  void rollbackStart(Report &report);
+  bool serviceRollback(Report &report);
   void serviceAdcPath(Report &report, bool draining);
   void serviceGpioPath(Report &report, bool draining);
   bool adcPathDrained(Report &report);
@@ -260,7 +264,17 @@ class Controller {
       protocol_v2::kDefaultRateProfile;
   protocol_v2::RateProfile previous_rate_profile_ =
       protocol_v2::kDefaultRateProfile;
-  bool restore_rate_on_rollback_ = false;
+  // A rejected START can outlive its LoopReport. Only release resources
+  // acquired by this attempt, including when a later admission raced.
+  enum class CaptureOwner : std::uint8_t { kNone, kPrepared, kStopped };
+  struct StartOwnership {
+    bool rate = false;
+    bool adc_packer = false;
+    bool gpio_packer = false;
+    CaptureOwner adc = CaptureOwner::kNone;
+    CaptureOwner gpio = CaptureOwner::kNone;
+    bool trigger = false;
+  } start_ownership_{};
   bool physical_run_active_ = false;
   bool physical_drain_pending_ = false;
   bool physical_start_pending_ = false;

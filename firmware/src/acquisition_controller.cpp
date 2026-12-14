@@ -52,6 +52,29 @@ void addConflict(Audit &audit, Conflict conflict) {
   audit.conflict_flags |= conflictBit(conflict);
 }
 
+// The rejected epoch never enters a packer. Release completed leases through
+// the normal cache/ownership boundary, with at most one ring per visit.
+template <typename Capture>
+bool discardRejected(Capture &capture, std::size_t limit) {
+  for (std::size_t i = 0U; i < limit; ++i) {
+    const auto ready = capture.acquireReady();
+    if (!ready.ok()) break;
+    if (capture.release(ready.handle) != decltype(ready.status)::kOk) {
+      return false;
+    }
+  }
+  return capture.rawSnapshot().quiescent;
+}
+
+template <typename Capture, typename Stop>
+bool verifiedStop(Capture &capture, const Stop &stop) {
+  if (!stop.ok() && stop.status != decltype(stop.status)::kNotRunning) {
+    return false;
+  }
+  const auto state = capture.rawSnapshot();
+  return !state.running && !state.hardware_prepared;
+}
+
 }  // namespace
 
 THINGDAQ_ACQUISITION_COLD_CODE(".flashmem.acquisition.layout")
@@ -271,7 +294,8 @@ bool Controller::quiescent() const {
     return false;
   }
   if (adc_trigger_scheduler_ != nullptr &&
-      adc_trigger_scheduler_->running()) {
+      (adc_trigger_scheduler_->running() ||
+       adc_trigger_scheduler_->cleanupPending())) {
     return false;
   }
   if (adc_packer_ != nullptr && !adc_packer_->readyForStart()) {
@@ -287,6 +311,12 @@ bool Controller::start(const protocol::Configuration &configuration,
   const Profile profile = profileFor(configuration);
   report.run_id = run_id;
   report.epoch_ticks = epoch_ticks;
+  if (physical_start_pending_) {
+    // A duplicate admission must not close the retained packet reservation.
+    report.internal_error = true;
+    report.physical_drain_pending = physical_drain_pending_;
+    return false;
+  }
   if (!readyForStart(configuration, run_id)) {
     report.internal_error = true;
     report.packet_stop = packet_pipeline_.stopProduction();
@@ -326,9 +356,9 @@ bool Controller::start(const protocol::Configuration &configuration,
         rate_scheduler_->configure(configuration.rate_profile);
     report.rate_configure_status = configured.status;
     report.rate_configured = configured.ok();
-    restore_rate_on_rollback_ = configured.ok();
+    start_ownership_.rate = configured.ok() || rate_scheduler_->faulted();
     if (!configured.ok()) {
-      rollbackStart(profile, report);
+      rollbackStart(report);
       return false;
     }
   }
@@ -341,9 +371,10 @@ bool Controller::start(const protocol::Configuration &configuration,
         report.adc_packer_start_status == adc_packer::OperationStatus::kOk;
     if (!report.adc_packer_started) {
       statistics_.recordAdcStartError();
-      rollbackStart(profile, report);
+      rollbackStart(report);
       return false;
     }
+    start_ownership_.adc_packer = true;
   }
 
   if (includesGpio(profile)) {
@@ -366,9 +397,10 @@ bool Controller::start(const protocol::Configuration &configuration,
         (usesAuxInput(configuration) &&
          !report.aux_gpio_packer_started)) {
       statistics_.recordGpioStartError();
-      rollbackStart(profile, report);
+      rollbackStart(report);
       return false;
     }
+    start_ownership_.gpio_packer = true;
   }
 
   if (includesAdc(profile)) {
@@ -387,9 +419,10 @@ bool Controller::start(const protocol::Configuration &configuration,
       } else {
         statistics_.recordAdcStartError();
       }
-      rollbackStart(profile, report);
+      rollbackStart(report);
       return false;
     }
+    start_ownership_.adc = CaptureOwner::kPrepared;
   }
 
   if (includesGpio(profile)) {
@@ -432,9 +465,10 @@ bool Controller::start(const protocol::Configuration &configuration,
       } else {
         statistics_.recordGpioStartError();
       }
-      rollbackStart(profile, report);
+      rollbackStart(report);
       return false;
     }
+    start_ownership_.gpio = CaptureOwner::kPrepared;
   }
 
   // The ADC scheduler is the sole common-clock owner in combined mode. GPIO
@@ -442,8 +476,9 @@ bool Controller::start(const protocol::Configuration &configuration,
   if (includesAdc(profile)) {
     report.adc_trigger_armed = adc_trigger_scheduler_->arm();
     if (!report.adc_trigger_armed) {
+      start_ownership_.trigger = adc_trigger_scheduler_->cleanupPending();
       statistics_.recordAdcStartError();
-      rollbackStart(profile, report);
+      rollbackStart(report);
       return false;
     }
     if (profile == Profile::kCombined) {
@@ -455,6 +490,7 @@ bool Controller::start(const protocol::Configuration &configuration,
     }
   }
 
+  start_ownership_ = {};
   physical_start_pending_ = false;
   physical_run_active_ = true;
   physical_drain_pending_ = false;
@@ -462,51 +498,95 @@ bool Controller::start(const protocol::Configuration &configuration,
 }
 
 THINGDAQ_ACQUISITION_COLD_CODE(".flashmem.acquisition.rollback")
-void Controller::rollbackStart(Profile profile, Report &report) {
-  // arm() already invokes target cleanup when its final readback fails. If it
-  // did commit, stop the one common source before either DMA path is touched.
-  if (includesAdc(profile) && adc_trigger_scheduler_->running()) {
+void Controller::rollbackStart(Report &report) {
+  report.internal_error = true;
+  physical_drain_pending_ = true;
+  report.physical_drain_pending = true;
+  if (start_ownership_.gpio == CaptureOwner::kPrepared) {
+    if (physical_aux_bank_mode_ == protocol_v2::AuxBankMode::kInput) {
+      aux_gpio_capture_->disableInputs();
+    } else {
+      gpio_capture_->disableInputs();
+    }
+  }
+  // arm() already made one bounded STOP attempt. Leave further attempts to
+  // foreground service, keeping DMA and the packet reservation intact.
+  if (!start_ownership_.trigger) {
+    (void)serviceRollback(report);
+  }
+}
+
+THINGDAQ_ACQUISITION_COLD_CODE(".flashmem.acquisition.rollback_service")
+bool Controller::serviceRollback(Report &report) {
+  auto &owned = start_ownership_;
+  report.physical_drain_pending = true;
+  if (owned.trigger) {
     report.adc_trigger_stopped = adc_trigger_scheduler_->stop();
+    if (!report.adc_trigger_stopped) return false;
+    owned.trigger = false;
   }
-  if (includesGpio(profile) && report.gpio_capture_prepared) {
-    report.gpio_capture_stop =
-        profile == Profile::kCombined ? gpio_capture_->stopAfterTriggers()
-                                      : gpio_capture_->stop();
-    report.gpio_capture_stopped = true;
+
+  const bool auxiliary = physical_aux_bank_mode_ == protocol_v2::AuxBankMode::kInput;
+  if (owned.gpio == CaptureOwner::kPrepared) {
+    if (auxiliary) {
+      report.aux_gpio_capture_stop = aux_gpio_capture_->stopAfterTriggers(
+          gpio_join::StopReason::kRollback);
+      if (!verifiedStop(*aux_gpio_capture_, report.aux_gpio_capture_stop)) return false;
+      report.aux_gpio_capture_stopped = true;
+    } else {
+      report.gpio_capture_stop = gpio_capture_->stopAfterTriggers();
+      if (!verifiedStop(*gpio_capture_, report.gpio_capture_stop)) return false;
+      report.gpio_capture_stopped = true;
+    }
+    owned.gpio = CaptureOwner::kStopped;
   }
-  if (includesGpio(profile) && report.aux_gpio_capture_prepared) {
-    report.aux_gpio_capture_stop = aux_gpio_capture_->stopAfterTriggers(
-        gpio_join::StopReason::kRollback);
-    report.aux_gpio_capture_stopped = true;
-  }
-  if (includesAdc(profile) && report.adc_capture_prepared) {
+  if (owned.adc == CaptureOwner::kPrepared) {
     report.adc_capture_stop = adc_capture_->stopAfterTriggers();
+    if (!verifiedStop(*adc_capture_, report.adc_capture_stop)) return false;
     report.adc_capture_stopped = true;
+    owned.adc = CaptureOwner::kStopped;
   }
-  if (report.gpio_packer_started) {
-    report.gpio_packer_stop = gpio_packer_->stopProduction();
-    report.gpio_packer_stopped = true;
+
+  if (owned.gpio == CaptureOwner::kStopped) {
+    if (auxiliary) {
+      (void)aux_gpio_capture_->serviceOwnership();
+      if (!discardRejected(*aux_gpio_capture_, gpio_join::kRingDepth)) return false;
+    } else if (!discardRejected(*gpio_capture_, board::kGpioRawDmaRingDepth)) {
+      return false;
+    }
+    owned.gpio = CaptureOwner::kNone;
   }
-  if (report.aux_gpio_packer_started) {
-    aux_gpio_packer_->stopProduction();
-    report.aux_gpio_packer_stopped = true;
+  if (owned.adc == CaptureOwner::kStopped) {
+    (void)adc_capture_->serviceOwnership();
+    if (!discardRejected(*adc_capture_, board::kAdcDmaRingDepth)) return false;
+    owned.adc = CaptureOwner::kNone;
   }
-  if (report.adc_packer_started) {
+  if (owned.gpio_packer) {
+    if (auxiliary) {
+      aux_gpio_packer_->stopProduction();
+      report.aux_gpio_packer_stopped = true;
+    } else {
+      report.gpio_packer_stop = gpio_packer_->stopProduction();
+      report.gpio_packer_stopped = true;
+    }
+    owned.gpio_packer = false;
+  }
+  if (owned.adc_packer) {
     report.adc_packer_stop = adc_packer_->stopProduction();
     report.adc_packer_stopped = true;
+    owned.adc_packer = false;
   }
-  if (restore_rate_on_rollback_ && rate_scheduler_ != nullptr) {
-    const variable_rate::ConfigureResult restored =
-        rate_scheduler_->configure(previous_rate_profile_);
-    report.rate_restored = restored.ok();
-    if (!restored.ok()) {
-      report.internal_error = true;
-    }
+  if (owned.rate) {
+    report.rate_restored = rate_scheduler_->configure(previous_rate_profile_).ok();
+    if (!report.rate_restored) return false;
+    owned.rate = false;
   }
   report.packet_stop = packet_pipeline_.stopProduction();
   report.packet_production_stopped = true;
-  report.internal_error = true;
+  if (!packet_pipeline_.readyForStart()) return false;
   clearRunState();
+  report.physical_drain_pending = false;
+  return true;
 }
 
 THINGDAQ_ACQUISITION_COLD_CODE(".flashmem.acquisition.adc_stop")
@@ -588,6 +668,9 @@ THINGDAQ_ACQUISITION_COLD_CODE(".flashmem.acquisition.stop")
 bool Controller::stop(Report &report) {
   report.run_id = physical_run_id_;
   report.epoch_ticks = physical_epoch_ticks_;
+  if (rollbackPending()) {
+    return serviceRollback(report);
+  }
   if (!physical_run_active_) {
     report.physical_drain_pending = physical_drain_pending_;
     return true;
@@ -747,7 +830,7 @@ void Controller::clearRunState() {
   physical_aux_bank_mode_ = protocol_v2::kDefaultAuxBankMode;
   physical_rate_profile_ = protocol_v2::kDefaultRateProfile;
   previous_rate_profile_ = protocol_v2::kDefaultRateProfile;
-  restore_rate_on_rollback_ = false;
+  start_ownership_ = {};
   physical_run_active_ = false;
   physical_drain_pending_ = false;
   physical_start_pending_ = false;
@@ -757,6 +840,10 @@ THINGDAQ_ACQUISITION_COLD_CODE(".flashmem.acquisition.service")
 void Controller::service(Report &report) {
   report.run_id = physical_run_id_;
   report.epoch_ticks = physical_epoch_ticks_;
+  if (rollbackPending()) {
+    (void)serviceRollback(report);
+    return;
+  }
   if (!physical_run_active_ && !physical_drain_pending_) {
     report.physical_drain_pending = false;
     return;

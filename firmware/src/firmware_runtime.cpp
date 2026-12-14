@@ -267,6 +267,14 @@ LoopReport FirmwareRuntime::service() {
       }
       const control::DispatchResult dispatched =
           control_.dispatch(command.request, response, readiness);
+      // A rejected START already returned control to IDLE, so an explicit
+      // STOP emits no event. Only acknowledge it after verified teardown.
+      if (dispatched.commandAccepted() &&
+          command.request.kind == protocol_v1::CommandKind::kStop &&
+          acquisition_controller_.rollbackPending() &&
+          !acquisition_controller_.stop(report)) {
+        report.internal_error = true;
+      }
       if (dispatched.commandAccepted() &&
           command.request.kind ==
               protocol_v1::CommandKind::kResetStats) {
@@ -324,7 +332,11 @@ LoopReport FirmwareRuntime::service() {
   // pacing ISR is installed.
   packet_pipeline_.setDeferredClock(clock_.nowTicks());
   report.synthetic = synthetic_source_.service(now_ticks, packet_pipeline_);
-  acquisition_controller_.service(report);
+  // Spend at most one rollback attempt per loop, including START's initial
+  // cleanup or an explicit STOP above. Active runs keep both service visits.
+  if (!report.physical_drain_pending || !acquisition_controller_.rollbackPending()) {
+    acquisition_controller_.service(report);
+  }
   if (report.physical_fault_detected &&
       control_.state() != protocol_v1::DeviceState::kIdle) {
     recoverPhysicalFault(now_ticks, report);
@@ -336,7 +348,9 @@ LoopReport FirmwareRuntime::service() {
       packet_pipeline_.serviceReadyFrames();
   report.transmit_before_second_acquisition = transport_.serviceTransmit();
 
-  acquisition_controller_.service(report);
+  if (!acquisition_controller_.rollbackPending()) {
+    acquisition_controller_.service(report);
+  }
   if (report.physical_fault_detected &&
       control_.state() != protocol_v1::DeviceState::kIdle) {
     recoverPhysicalFault(now_ticks, report);
