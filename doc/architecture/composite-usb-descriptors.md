@@ -5,6 +5,8 @@ created: 2026-12-02
 tags: [usb, teensy, webusb, winusb]
 related:
   - '[[composite-usb-experiment]]'
+  - '[[firmware-builds]]'
+  - '[[composite-bootloader-review-20261205]]'
 ---
 
 # Composite USB descriptor contract
@@ -51,15 +53,57 @@ PJRC's `teensy:avr@1.62.0` package has archive SHA-256 `472d0a66708e366bf447c787
 
 ## Building and inspecting a profile
 
-From the experiment checkout, pass a writable staging directory to the build helper. Each invocation creates a private core, build cache and artifact directory. The default profile uses the pristine Serial core. The composite profile verifies the patch series and the complete staged Teensy 4 core before compilation.
+Follow [[firmware-builds]] for the current commands. Both CLIs copy the pinned
+installation to a fresh workspace, verify the pristine fingerprint, apply
+the selected series once and check the resulting fingerprint. The release
+record for v1.3.0 predates these corrections.
+
+| Profile | Patches under `firmware/patches/teensy-1.62.0/` in order | Staged platform SHA-256 |
+|---|---|---|
+| `upstream` (Serial comparison) | None | `36a34f2bc489ed39eafee2e760191ada53fc69e522b28dff8a6eb1aa2008d29e` |
+| `serial` (default) | `common/0001` | `6319a53f6918bc71d55f5fcc44509748e682b9b6c7cf46762d64ba330cf4fd1c` |
+| `composite` | `composite-usb/0001` through `0007`, then `common/0001` | `30c0f6571fc8460a895ec5b8159cf5c3093742d483622f310725109e7f2bd474` |
+
+The manifest records the patch hashes, staged core and sketch compile definitions,
+linked descriptors and EP0 allocation. Serial retains the upstream descriptor
+bytes. Both builds require 32 KiB free in RAM1. The Serial RAM2 heap floor is
+4,096 bytes. Composite reserves another 128 aligned bytes for EP0 and requires
+3,968 bytes free. To keep ITCM within one 32 KiB bank, the build places three
+functions in flash for decoding and validating checksum benchmark requests
+and validating v3 settings.
+
+## Control completion and offline verification
+
+On a USB interrupt the ISR samples SETUP status, then consumes only the
+pending EP0 completion bits before flushing or priming a new request.
+SET_LINE_CODING requires seven OUT bytes and the IN status completion.
+Both dTDs must be inactive, error-free and have zero bytes remaining.
+The ISR consumes the notification once. A new SETUP cancels any unfinished
+request. A completed 134-baud request arms bootloader entry after 80 SOFs,
+including when SEND_BREAK, a DTR change or composite KEEPALIVE follows.
+
+Composite limits the SETUP tripwire to 32 attempts and the EP0 flush to
+4,096 polls. Failure stalls EP0. The ISR still handles non-control completions
+and the acknowledged reset, port change, timer and SOF events. DTR changes
+retire only CDC queues. EP5 ownership stays with the vendor session.
+
+Set `serial` and `composite` to the two printed manifest paths. The descriptor
+dump verifies the linked ELF hash against its manifest. Replay requires
+`pyelftools` and `unicorn`.
 
 ```bash
-python3 firmware/tools/build_composite_usb.py --working "$working" --profile serial
-python3 firmware/tools/build_composite_usb.py --working "$working" --profile composite
-python3 firmware/tools/dump_usb_descriptors.py "$manifest"
+.venv/bin/python firmware/tools/dump_usb_descriptors.py "$serial"
+.venv/bin/python firmware/tools/dump_usb_descriptors.py "$composite"
+.venv/bin/python firmware/tools/replay_usb_bootloader.py --corrected \
+  --elf "$(dirname "$serial")/firmware.ino.elf"
+.venv/bin/python firmware/tools/replay_usb_bootloader.py --corrected --composite \
+  --elf "$(dirname "$composite")/firmware.ino.elf"
 ```
 
-Set `manifest` to the printed build-manifest path. The dump verifies the ELF hash and reads its device, qualifier, speed configurations and composite discovery descriptors. The manifest records core and patch hashes, the compile definitions used for the sketch and core, and the linked EP0 allocation. Each profile requires 32 KiB free in RAM1. The Serial RAM2 heap floor is 4,096 bytes. Composite reserves another 128 aligned bytes for EP0 and requires 3,968 bytes free.
+Without `--corrected`, replay expects the historical defects documented in
+[[composite-bootloader-review-20261205]]. The emulator runs the ELF's ISR with
+modeled registers and stops at `_reboot_Teensyduino_`. Physical timing,
+HalfKay enumeration and a successful flash still require hardware verification.
 
 ## Vendor session control (experiment version 1)
 

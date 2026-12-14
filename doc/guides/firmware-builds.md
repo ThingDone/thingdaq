@@ -11,6 +11,7 @@ related:
   - '[[protocol-v3-upgrade]]'
   - '[[protocol-v3]]'
   - '[[release-1.1.0]]'
+  - '[[composite-usb-descriptors]]'
 ---
 
 # Public v3 release builds and legacy RAW compatibility
@@ -22,8 +23,12 @@ and verify the files against `SHA256SUMS`. Choose `firmware.ino.hex` for
 Serial or `firmware-composite.ino.hex` for native USB, WebUSB and high-rate
 GPIO. See [[composite-usb-native-guide]] for the composite build.
 
-For a Serial build from the repository root, with Arduino CLI, Teensy
-core 1.62.0 and Arm GNU 15.2.1 installed:
+The published v1.3.0 files and their checksums remain unchanged. Current
+source builds include subsequent fixes to USB control transfers. Use the
+build ID and ELF hash to distinguish them from the release.
+
+For a Serial build, install Arduino CLI, Teensy core 1.62.0 and Arm GNU
+15.2.1, then run this command from the repository root.
 
 ```bash
 .venv/bin/python firmware/tools/build_firmware.py
@@ -34,6 +39,27 @@ Artifacts and `build-manifest.json` are exported under
 `firmware/build/teensy.avr.teensy40.usb_serial.speed_600.opt_o2std/`.
 The command builds without uploading. No private compression switches or
 experiment environment variables are required.
+
+Both build commands stage a private Teensy platform, tools and cache. The
+standard command stages under `firmware/build/staged-cores/`. Use
+`--arduino-data` to select an installation other than `~/.arduino15`.
+To keep each build and its artifacts together in a new directory, supply
+`--working`. These commands build corrected Serial and the composite
+frame-tail image with optional rates enabled.
+
+```bash
+working=benchmark-scratch/usb-build
+.venv/bin/python firmware/tools/build_firmware.py --working "$working/serial"
+.venv/bin/python firmware/tools/build_composite_usb.py --working "$working/composite" \
+  --profile composite --experimental-rates --buffer-profile frame-tail
+```
+
+Each prints the path to `teensy-core-*/artifacts/build-manifest.json`.
+The HEX and ELF sit beside it. Both tools default to corrected Serial.
+For a pristine Serial control, run
+`.venv/bin/python firmware/tools/build_composite_usb.py --profile upstream --working "$working/control"`.
+See
+[[composite-usb-descriptors]] for the core fingerprints and offline replay.
 
 Public settings come from `protocol/protocol-v3.json`, through generated
 constants and `board_profile.h` / `v3_settings.h`: fixed 600 MHz, 1 MHz ADC
@@ -58,7 +84,10 @@ negotiate the firmware's supported protocol.
 Manifest schema 12 records the canonical defaults, fixed-clock tuple filter,
 firmware version, schema/generated-header/board-policy/recipe hashes and
 public codec selection. The source identity covers all firmware sources,
-v1/v2/v3 schemas, and both normal and experiment build recipes.
+v1/v2/v3 schemas, build recipes, selected patches and the staged platform
+fingerprint. Composite also includes the descriptor configuration and binds
+the selected rate and buffer options. Inspect `usb_profile.platform` for the
+upstream, patch and staged SHA-256 values.
 `SOURCE_DATE_EPOCH`, when supplied, controls the build timestamp; otherwise
 the latest source-input commit supplies it. Existing ELF placement, memory
 headroom and allocation ownership checks remain required.
