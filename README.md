@@ -1,12 +1,13 @@
 # ThingDAQ
 
-**1.3.0 is in development on `main`.** USB Serial is the default. The optional
-composite build adds native bulk USB and WebUSB acquisition. With the high-rate
-pages enabled, it can capture **8 MS/s on D6–D13** as a single RAW byte per
+**[Download ThingDAQ v1.3.0](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.0)**
+for Teensy 4.0. Flash `firmware.ino.hex` for USB Serial (default) or
+`firmware-composite.ino.hex` for native bulk USB and WebUSB acquisition.
+The composite image can capture **8 MS/s on D6–D13** as a single RAW byte per
 sample with the ADCs off. For combined RAW capture, both ADCs run at 1 MS/s
 each. See the [firmware and native SDK instructions](doc/guides/composite-usb-native-guide.md),
 [browser monitor](doc/guides/composite-usb-browser-guide.md) and
-[RAW GPIO8 and ADC bench results](doc/results/raw-usb-20261212.md).
+[v1.3.0 hardware checks and build IDs](doc/results/release-1.3.0.md).
 
 The **standard 1.3.0 firmware** supports a bare Teensy 4.0 and the optional
 Thing Done DAQ Rev C carrier. Leave D4 and D5 free on a bare Teensy.
@@ -15,19 +16,15 @@ See [pin use and overrides](doc/guides/firmware-builds.md#optional-thing-done-da
 and the [J4 pinout](doc/reference/hardware-safety.md#rev-c-carrier-j4).
 Rev C bench qualification is pending.
 
-The [supported 1.2.0 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.2.0)
-uses [public protocol v3](doc/protocol/protocol-v3.md) with
+Both images default to [public protocol v3](doc/protocol/protocol-v3.md) with
 **fixed 600 MHz**, **1 MHz ADC pairs/GPIO**, **12-bit ADC PACK12**, **GPIO RLE_AUTO**,
 and **auxiliary DISABLED** (8 inputs; INPUT selects 16). Query capabilities and
 configure an exact advertised tuple while STOPPED. Runtime CPU switching is
-unavailable. Exact-artifact physical qualification is **PASS (62/62 cells)**,
-plus identity, metadata/reset, old-SDK and mixed-version checks. See the
-[release notes and artifact hashes](doc/results/release-1.2.0.md),
-[hardware evidence](doc/results/protocol-v3-hardware.md), and
-[migration guide](doc/guides/protocol-v3-migration.md). Download the qualified
-firmware and matching SDK wheel from the GitHub release.
+unavailable. See the [migration guide](doc/guides/protocol-v3-migration.md).
 
-Install the development SDK from the checkout with `python -m pip install ./daq_api`.
+Verify downloads against `SHA256SUMS` and install the downloaded SDK wheel with
+`python -m pip install ./thingdone_daq-1.3.0-py3-none-any.whl`. For native USB,
+install `python -m pip install "./thingdone_daq-1.3.0-py3-none-any.whl[usb]"`.
 The installed package provides these hardware-free checks:
 
 ```bash
@@ -43,6 +40,11 @@ invocation creates a fresh device; the upgrade demo retains one session across
 compressed/RAW/default changes and checks v1/v2 compatibility too.
 
 ## Historical releases and physical evidence
+
+The [1.2.0 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.2.0)
+passed the [62-cell hardware matrix](doc/results/protocol-v3-hardware.md)
+and five supplemental checks. That result applies to the
+[frozen 1.2.0 artifacts](doc/results/release-1.2.0.md).
 
 Release **1.1.0** uses **protocol v2**, a **450 MHz** core and fixed **1 MHz**
 rates on both ADCs and GPIO. Select 8 or 16 GPIO inputs; other acquisition
@@ -99,7 +101,7 @@ developed without hardware.
 | --- | --- | --- |
 | ADC0 on A0/D14 | 1 MS/s, nominal ticks `0, 8, 16, ...` | unchanged 12-bit raw codes |
 | ADC1 on A1/D15 | 1 MS/s, nominally 500 ns after ADC0 | unchanged 12-bit raw codes |
-| GPIO D6-D13, optionally D16-D23 | 1 MS/s packed snapshots | 8-bit or little-endian 16-bit samples |
+| GPIO D6-D13, optionally D16-D23 | 1 MS/s by default. Composite adds 2 and 4 MS/s, plus 8 MS/s for RAW GPIO8 alone | 8-bit or little-endian 16-bit samples |
 
 The timestamp domain is an unsigned, START-relative 8 MHz clock. Explicit ADC
 interleaving yields the nominal order `ADC0[0], ADC1[0], ADC0[1], ADC1[1], ...`.
@@ -285,7 +287,7 @@ capability/settings queries and explicit RAW/RLE/PACK12 framing. Its generated
 constants, codecs and opt-in Python simulator sessions are available offline.
 The Python API, serial negotiation and CLI support v3 plus historical v1 and
 release v2 peers. Supported firmware runs v3 at fixed 600 MHz; see the
-[exact-artifact hardware qualification](doc/results/protocol-v3-hardware.md) and
+[1.2.0 hardware qualification](doc/results/protocol-v3-hardware.md) and
 [host compatibility gate](doc/results/protocol-v3-python.md).
 
 ```python

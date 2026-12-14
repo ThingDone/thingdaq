@@ -11,7 +11,9 @@ related:
 
 # Browser composite USB acquisition
 
-From the experiment checkout, run the following with Python 3.10+ and Node.js 20+ available.
+For physical capture, flash `firmware-composite.ino.hex` from the
+[v1.3.0 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.0).
+Run the monitor from the repository checkout with Python 3.10+ and Node.js 20+.
 
 ```bash
 cd webusb

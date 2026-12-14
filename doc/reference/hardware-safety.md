@@ -23,7 +23,7 @@ related:
 
 > [!IMPORTANT]
 > The 1.2.0 release uses protocol v3 at 600 MHz, with ADC pairs and GPIO at
-> 1 MHz. The 1.3.0 development builds add optional higher GPIO rates and
+> 1 MHz. The 1.3.0 images add optional higher GPIO rates and
 > Rev C support. Check live capabilities and use block sample timestamps.
 > Phase-numbered results and legacy v1 examples below are historical.
 

@@ -15,13 +15,12 @@ related:
 
 # Public v3 release builds and legacy RAW compatibility
 
-## Supported artifact and standard build
+## Release images and standard build
 
-The supported artifact is the unchanged frozen HEX named in [[release-1.2.0]]
-and `firmware/soak/protocol-v3-release.json`; use its recorded hash when flashing.
-Download the [v1.2.0 firmware and SDK](https://github.com/ThingDone/thingdaq/releases/tag/v1.2.0)
-for that release. The development checkout builds **1.3.0**. See
-[[composite-usb-native-guide]] for the optional high-rate USB image.
+Download the [v1.3.0 firmware and SDK](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.0)
+and verify the files against `SHA256SUMS`. Choose `firmware.ino.hex` for
+Serial or `firmware-composite.ino.hex` for native USB, WebUSB and high-rate
+GPIO. See [[composite-usb-native-guide]] for the composite build.
 
 For a Serial build from the repository root, with Arduino CLI, Teensy
 core 1.62.0 and Arm GNU 15.2.1 installed:
@@ -67,12 +66,9 @@ headroom and allocation ownership checks remain required.
 `binary_inspection.legacy_v2_packet_retention` describes only legacy layouts.
 It is not a public-v3 retention estimate: public frames include a prefix and
 use different logical item counts. V3 STATUS exposes the selected layout's
-retention. The exact frozen release passed all 62 required hardware cells and
-supplemental checks; see [[protocol-v3-hardware]].
-
-Firmware **1.2.0**, wire protocol **3**, and SDK **1.2.0** are independently
-versioned. The supported release manifest binds their exact tested hashes;
-remote package publication is separate.
+retention. Firmware **1.3.0**, wire protocol **3**, and SDK **1.3.0** are
+independently versioned. The 62-cell [[protocol-v3-hardware]] results and
+`firmware/soak/protocol-v3-release.json` apply to [[release-1.2.0]].
 
 ## Optional Thing Done DAQ Rev C carrier
 

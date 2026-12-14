@@ -10,7 +10,10 @@ related:
 
 # Native composite USB acquisition
 
-Use Python 3.10–3.14 and the 1.3.0 development checkout. Run these commands from the repository root in an activated virtual environment.
+Use Python 3.10–3.14. For the [v1.3.0 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.0),
+flash `firmware-composite.ino.hex` and install the wheel with
+`python -m pip install "./thingdone_daq-1.3.0-py3-none-any.whl[usb]"`.
+For source builds, run these commands from the repository root in an activated virtual environment.
 
 ## Build and capture RAW data
 
@@ -44,7 +47,7 @@ python -m thingdone_daq.usb_example --fake-libusb
 
 The diagnostic checks the descriptors, briefly claims interface 2, opens a generation with EP0, then closes and releases it. Its JSON reports the backend, speed (null if unknown), packet size, interface, generation and session state at inspection. Failures return a nonzero exit code and JSON on stderr. The example prints INFO identity, configures the advertised defaults, reads four blocks with strict health checks, drains STOP and closes. Simulated results carry `evidence_kind=simulation`. [Example source](../../daq_api/src/thingdone_daq/usb_example.py)
 
-To replay the seeded Phase 01 matrix through the SDK's asynchronous USB engine, run from the experiment checkout. The JSON records decoded hashes, transfer counters and declared losses. The one-block consumer intentionally evicts two GPIO blocks in each chunk policy.
+To replay the seeded Phase 01 matrix through the SDK's asynchronous USB engine, run from the repository checkout. The JSON records decoded hashes, transfer counters and declared losses. The one-block consumer intentionally evicts two GPIO blocks in each chunk policy.
 
 ```bash
 python firmware/tools/composite_usb_probe.py --simulate --fake-libusb --seed 0 --frame-count 32 --queue-capacity 65536 --output benchmark-scratch/fake-usb
@@ -84,7 +87,7 @@ thingdone-daq capture --simulate --simulator-version 3 --simulate-experimental-r
   --streams gpio --gpio-sample-rate-hz 8000000 --duration 0.1 --strict-loss --json
 ```
 
-From the experiment checkout, generate the cell list or execute one series with the matching build manifest and a new output directory.
+From the repository checkout, generate the cell list or execute one series with the matching build manifest and a new output directory.
 
 ```bash
 python -m firmware.tools.composite_usb_rate_sweep --output rate-plan.json

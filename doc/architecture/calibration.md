@@ -19,7 +19,7 @@ related:
 # Host-side ADC calibration
 
 > [!IMPORTANT]
-> Release 1.2.0 and the 1.3.0 development builds use protocol v3. Verify
+> Releases 1.2.0 and 1.3.0 use protocol v3. Verify
 > ADC resolution and range against live metadata before applying a record.
 
 ThingDAQ preserves the received ADC0/A0 and ADC1/A1 codes exactly. Host

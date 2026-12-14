@@ -17,7 +17,7 @@ related:
 # Public protocol v3 contract
 
 The [canonical schema](../../protocol/protocol-v3.json) defines public wire
-version **3**. The 1.3.0 development firmware and SDK implement negotiation,
+version **3**. The 1.3.0 firmware and SDK implement negotiation,
 metadata, atomic stopped configuration, acquisition and CLI support. Normal
 builds use fixed **600 MHz**, **1 MHz** ADC pairs/GPIO, **12-bit ADC PACK12**,
 **GPIO RLE_AUTO** and auxiliary **DISABLED**. Runtime CPU switching is unavailable.
