@@ -1,20 +1,22 @@
 # ThingDAQ
 
 **[Download ThingDAQ v1.3.0](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.0)**
-for Teensy 4.0. Flash `firmware.ino.hex` for USB Serial (default) or
+for Teensy 4.0. Choose `firmware.ino.hex` for USB Serial (default) or
 `firmware-composite.ino.hex` for native bulk USB and WebUSB acquisition.
+[Return from composite USB to Serial](doc/guides/firmware-builds.md#return-from-composite-usb-to-serial).
+
+**Before flashing**, check D4 and D5. Both 1.3.0 images default to
+`--carrier auto` and probe these pins at boot. Leave them free on a bare
+Teensy. If existing circuitry uses either pin, [build from source with
+`--carrier bare`](doc/guides/firmware-builds.md#optional-thing-done-daq-rev-c-carrier).
+Bench qualification of the optional [Rev C carrier](doc/reference/hardware-safety.md#rev-c-carrier-j4)
+is pending.
+
 The composite image can capture **8 MS/s on D6–D13** as a single RAW byte per
 sample with the ADCs off. For combined RAW capture, both ADCs run at 1 MS/s
 each. See the [firmware and native SDK instructions](doc/guides/composite-usb-native-guide.md),
 [browser monitor](doc/guides/composite-usb-browser-guide.md) and
 [v1.3.0 hardware checks and build IDs](doc/results/release-1.3.0.md).
-
-The **standard 1.3.0 firmware** supports a bare Teensy 4.0 and the optional
-Thing Done DAQ Rev C carrier. Leave D4 and D5 free on a bare Teensy.
-At boot the firmware checks those pins for the carrier's pull resistors.
-See [pin use and overrides](doc/guides/firmware-builds.md#optional-thing-done-daq-rev-c-carrier)
-and the [J4 pinout](doc/reference/hardware-safety.md#rev-c-carrier-j4).
-Rev C bench qualification is pending.
 
 Both images default to [public protocol v3](doc/protocol/protocol-v3.md) with
 **fixed 600 MHz**, **1 MHz ADC pairs/GPIO**, **12-bit ADC PACK12**, **GPIO RLE_AUTO**,

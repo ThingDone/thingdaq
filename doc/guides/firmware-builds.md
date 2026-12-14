@@ -99,6 +99,38 @@ retention. Firmware **1.3.0**, wire protocol **3**, and SDK **1.3.0** are
 independently versioned. The 62-cell [[protocol-v3-hardware]] results and
 `firmware/soak/protocol-v3-release.json` apply to [[release-1.2.0]].
 
+## Return from composite USB to Serial
+
+On Linux, [Teensy Loader CLI 2.2 soft reboot](https://github.com/PaulStoffregen/teensy_loader_cli/blob/2.2/teensy_loader_cli.c#L311-L322)
+targets Serial `16c0:0483`. Composite uses `16c0:04f2` even when a CDC port
+is visible. Use the board's PROGRAM button to enter the bootloader directly.
+
+1. Record the intended Teensy 4.0's hardware serial. Stop capture and wait
+   for the stream to drain. In the browser, **Stop** releases interface 2.
+   In Python, close the session after STOP. Close any serial monitors and
+   disconnect other Teensy boards.
+2. For [v1.3.0](../results/release-1.3.0.md), select the Serial download
+   `firmware.ino.hex` and verify its SHA-256 against `SHA256SUMS`.
+   `firmware-composite.ino.hex` would reinstall composite. If other wiring
+   uses D4 or D5, [build Serial with `--carrier bare`](#optional-thing-done-daq-rev-c-carrier)
+   instead. Local builds of either image use the name `firmware.ino.hex`.
+   Check that `target.fqbn` in the adjacent `build-manifest.json` contains
+   `usb=serial`.
+3. Start [Teensy Loader CLI in wait mode](https://www.pjrc.com/teensy/loader_cli.html)
+   (`-w`) with the Teensy 4.0 target and the verified HEX. While it waits
+   for HalfKay, press and release **PROGRAM** once on the intended board.
+   Wait for programming and reboot to finish.
+4. Confirm the board re-enumerates as USB Serial `16c0:0483`. The port name
+   may change. Use the SDK to verify that INFO reports the same hardware
+   serial and the expected Serial build ID before resuming capture.
+
+For the published v1.3.0 Serial image, replace `123456` with the recorded
+serial. For a source build, also substitute the build ID from its manifest.
+
+```bash
+thingdone-daq probe --transport serial --hardware-serial 123456 --expect-build-id thingdaq-348edd4a7c6291bd
+```
+
 ## Optional Thing Done DAQ Rev C carrier
 
 Use the standard 1.3.0 Serial or [composite USB](composite-usb-native-guide.md)

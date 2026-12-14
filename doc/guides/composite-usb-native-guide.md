@@ -10,8 +10,16 @@ related:
 
 # Native composite USB acquisition
 
-Use Python 3.10–3.14. For the [v1.3.0 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.0),
-flash `firmware-composite.ino.hex` and install the wheel with
+For native USB, choose `firmware-composite.ino.hex` from the
+[v1.3.0 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.0).
+To switch back, [return from composite USB to Serial](firmware-builds.md#return-from-composite-usb-to-serial).
+
+**Before flashing**, check D4 and D5. Both 1.3.0 images default to
+`--carrier auto` and probe these pins at boot. If existing circuitry on a
+bare Teensy uses either pin, [build from source with `--carrier bare`](firmware-builds.md#optional-thing-done-daq-rev-c-carrier).
+Rev C bench qualification is pending.
+
+Use Python 3.10–3.14 and install the release wheel with
 `python -m pip install "./thingdone_daq-1.3.0-py3-none-any.whl[usb]"`.
 For source builds, run these commands from the repository root in an activated virtual environment.
 

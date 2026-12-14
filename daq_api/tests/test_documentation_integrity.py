@@ -43,8 +43,12 @@ CURRENT_GUIDES = (
 
 def guide_cli_commands(document: Path) -> tuple[tuple[str, ...], ...]:
     """Share exact documented arguments with parser and built-wheel checks."""
+    return _cli_commands(document.read_text(encoding="utf-8"))
+
+
+def _cli_commands(text: str) -> tuple[tuple[str, ...], ...]:
     commands = []
-    text = document.read_text().replace("\\\n", "")
+    text = text.replace("\\\n", "")
     for fence in re.findall(r"^```bash\n(.*?)^```", text, re.MULTILINE | re.DOTALL):
         for line in fence.splitlines():
             args = shlex.split(line, comments=True)
@@ -66,6 +70,38 @@ def _python_fences(path: Path) -> tuple[tuple[int, str], ...]:
 
 
 class DocumentationIntegrityTests(unittest.TestCase):
+    def test_serial_recovery_links_and_procedure(self) -> None:
+        guide = DOC_ROOT / "guides/firmware-builds.md"
+        heading = "Return from composite USB to Serial"
+        marker = f"\n## {heading}\n"
+        contents = guide.read_text(encoding="utf-8")
+        self.assertEqual(contents.count(marker), 1)
+        anchor = heading.lower().replace(" ", "-")
+        for document in (
+            REPOSITORY_ROOT / "README.md",
+            DOC_ROOT / "guides/composite-usb-native-guide.md",
+            DOC_ROOT / "guides/composite-usb-browser-guide.md",
+        ):
+            with self.subTest(document=document):
+                links = MARKDOWN_LINK.findall(document.read_text(encoding="utf-8"))
+                relative = Path(os.path.relpath(guide, document.parent)).as_posix()
+                self.assertIn(f"{relative}#{anchor}", links)
+
+        recovery = contents.partition(marker)[2].partition("\n## ")[0]
+        text = " ".join(recovery.replace("`", "").replace("**", "").split())
+        self.assertIn("Serial download firmware.ino.hex", text)
+        self.assertIn("SHA256SUMS", text)
+        self.assertRegex(text, r"Linux.*CLI 2\.2 soft reboot.*targets Serial 16c0:0483")
+        self.assertIn("Composite uses 16c0:04f2", text)
+        self.assertRegex(text, r"wait mode.*press and release PROGRAM")
+        self.assertRegex(text, r"re-enumerates as USB Serial 16c0:0483.*INFO.*build ID")
+        (probe,) = _cli_commands(recovery)
+        args = build_parser().parse_args(probe)
+        self.assertEqual(args.action, "probe")
+        self.assertEqual(args.transport, "serial")
+        self.assertIsNotNone(args.hardware_serial)
+        self.assertEqual(args.expect_build_id, "thingdaq-348edd4a7c6291bd")
+
     def test_every_relative_markdown_link_targets_an_existing_file(self) -> None:
         for document in MARKDOWN_FILES:
             text = document.read_text(encoding="utf-8")

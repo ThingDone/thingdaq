@@ -11,8 +11,15 @@ related:
 
 # Browser composite USB acquisition
 
-For physical capture, flash `firmware-composite.ino.hex` from the
+For physical capture, choose `firmware-composite.ino.hex` from the
 [v1.3.0 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.0).
+To switch back, [return from composite USB to Serial](firmware-builds.md#return-from-composite-usb-to-serial).
+
+**Before flashing**, check D4 and D5. Both 1.3.0 images default to
+`--carrier auto` and probe these pins at boot. If existing circuitry on a
+bare Teensy uses either pin, [build from source with `--carrier bare`](firmware-builds.md#optional-thing-done-daq-rev-c-carrier).
+Rev C bench qualification is pending.
+
 Run the monitor from the repository checkout with Python 3.10+ and Node.js 20+.
 
 ```bash
