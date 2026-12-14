@@ -32,13 +32,15 @@ def test_images_match_admission_checkpoint():
             == 1_000_000
         )
         assert image["opt_in_gpio_hz"] == indexed["opt_in_gpio_hz"] == rates
+    # Current builders include EP0 fixes made after this qualification freeze.
+    firmware, _ = candidate.historical_result("firmware")
+    profiles = firmware["profiles"]
     rollback = frozen["firmware"][frozen["serial_rollback_image"]]
     assert rollback["patch_sha256"] == {}
-    assert rollback["staged_core_sha256"] == candidate.builder.UPSTREAM_SHA256
-    assert (
-        frozen["firmware"]["rates"]["staged_core_sha256"]
-        == candidate.builder.PATCHED_SHA256
-    )
+    assert rollback["staged_core_sha256"] == profiles["serial"]["platform_sha256"]
+    rates = frozen["firmware"][frozen["control"]["acquisition_image"]]
+    assert rates["patch_sha256"] == firmware["patch_sha256"]
+    assert rates["staged_core_sha256"] == profiles["composite"]["platform_sha256"]
 
 
 def test_qualification_plan_preserves_required_controls():
