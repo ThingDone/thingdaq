@@ -35,6 +35,7 @@ def runtime_binary(request, tmp_path_factory):
             *flags,
             f"-I{FIRMWARE_SOURCE}",
             str(REPOSITORY_ROOT / "firmware/tests/v3_layout_runtime_test.cpp"),
+            str(FIRMWARE_SOURCE / "adc_dma_capture.cpp"),
             *(str(path) for path in COMPILE_SOURCES),
             "-o",
             str(output),
@@ -115,3 +116,54 @@ def check_wire_accounting(binary, width, compressed, ratio):
                     if compressed and kind == 2 and sequence % 2 == 0
                     else 4092
                 )
+
+
+def test_stopped_raw_loss_and_restart(runtime_binary):
+    binary, _, experimental = runtime_binary
+    cases = [("adc", 1008, 8), ("gpio16", 2016, 4)]
+    if experimental:
+        cases.append(("gpio8", 4032, 4))
+    for source, count, retained in cases:
+        result = subprocess.run([str(binary), source], check=False, capture_output=True)
+        assert result.returncode == 0, result.stderr.decode()
+        frames = V3FrameParser().feed(result.stdout)
+        replies = {
+            f.header.request_id: decode_v3_response(f)
+            for f in frames
+            if f.header.kind not in (1, 2)
+        }
+        assert len(replies) == 11
+        assert all(reply.error_code == c.ErrorCode.OK for reply in replies.values())
+        name = "adc" if source == "adc" else "gpio"
+        for run, start_status, end_status in [(1, 3, 5), (2, 8, 10)]:
+            start = replies[start_status].value
+            final = replies[end_status].value
+            assert start.state == c.DeviceState.RUNNING
+            assert final.state == c.DeviceState.STOPPED and final.pending_frames == 0
+            assert final.run_id == start.run_id == run
+            assert replies[end_status + 1].value == final
+            data = [
+                f for f in frames if f.header.kind in (1, 2) and f.header.run_id == run
+            ]
+            assert len(data) == (retained if run == 1 else 200)
+            assert all(f.header.kind == (1 if name == "adc" else 2) for f in data)
+            sent = sum(f.header.item_count for f in data)
+            assert sent == len(data) * count
+            dropped = 2 if run == 1 else retained + 2
+            for stream in ("adc", "gpio"):
+                for unit, scale, sent_count in (
+                    ("frames", 1, len(data)),
+                    ("items", count, sent),
+                ):
+                    produced_key = f"{stream}_{unit}_produced"
+                    dropped_key = f"{stream}_{unit}_dropped"
+                    assert (
+                        getattr(start, produced_key) == getattr(start, dropped_key) == 0
+                    )
+                    loss = getattr(final, dropped_key)
+                    assert loss == (dropped * scale if stream == name else 0)
+                    transmitted = sent_count if stream == name else 0
+                    assert getattr(final, produced_key) == transmitted + loss
+            assert (
+                getattr(final, f"{name}_logical_bytes_transmitted") == len(data) * 4032
+            )

@@ -4,7 +4,94 @@
 #undef main
 #include <cassert>
 
+#include "raw_run_settings.h"
+#include "v3_ring_capture.h"
+
+namespace {
+
+int runStoppedCapture(const std::string &source) {
+  using Kind = thingdaq::protocol_v3::CommandKind;
+  const bool analog = source == "adc";
+  const bool paired = source == "gpio16";
+  const auto settings = thingdaq::test::rawRunSettings(
+      analog ? packet::kAdcStreamMask : packet::kGpioStreamMask,
+      paired ? 16U : 8U, source == "gpio8");
+  assert(thingdaq::settings::boardSupports(settings));
+
+  FakeCdcStream stream;
+  stream.max_read_size = 128U;
+  stream.max_write_size = constants::kDataFrameBytes;
+  packet::OwnedPacketBufferStorage storage;
+  FakeTickClock clock;
+  std::vector<std::string> operations;
+  ReadyAdcPlatform converters;
+  adc::Initializer initializer{converters};
+  LifecycleTriggerPlatform trigger{operations};
+  adc_trigger::Scheduler triggers{trigger};
+  thingdaq::test::FakeSchedulePlatform platform;
+  thingdaq::variable_rate::Scheduler rates{platform};
+  thingdaq::test::RuntimeAdc adc_ring;
+  thingdaq::test::RuntimeGpio8 gpio8;
+  thingdaq::test::RuntimeGpio16 gpio16;
+  adc_packer::AdcFramePacker adc_frames{adc_ring};
+  gpio_packer::PackedBufferStorage packed{};
+  gpio_packer::GpioBatchPacker gpio_frames{gpio8, packed};
+  thingdaq::gpio_aux_packer::AuxiliaryBatchPacker paired_frames{gpio16};
+  app::FirmwareRuntime firmware{
+      stream, storage, clock, synthetic::Mode::kRealtime, nullptr, nullptr,
+      &gpio8, &gpio_frames, nullptr, &initializer, &triggers, &adc_ring,
+      &adc_frames, &rates, &gpio16, &paired_frames};
+  assert(firmware.begin(12345678U));
+
+  std::uint32_t id = 0U;
+  auto send = [&](Kind kind, wire::ByteView payload = {}) {
+    stream.appendInput(v3Request(kind, ++id, payload));
+    assert(drain(firmware, stream).quiescent);
+  };
+  auto complete = [&]() {
+    if (analog) adc_ring.complete();
+    else if (paired) gpio16.complete();
+    else gpio8.complete();
+  };
+  send(Kind::kConfigure, {settings.data(), settings.size()});
+  for (unsigned run : {1U, 2U}) {
+    send(Kind::kStart);
+    assert(firmware.runId() == run && firmware.state() == constants::DeviceState::kRunning);
+    send(Kind::kGetStatus);
+    if (run == 2U) {
+      // Fill the packet pool under USB backpressure before starving the ring.
+      stream.available_write_size = 0U;
+      for (std::size_t i = 0U; i < board::kPacketBufferCount; ++i) {
+        complete();
+        assert(!firmware.service().internal_error);
+      }
+      assert(firmware.packetSnapshot().pending_frames == board::kPacketBufferCount);
+      adc_ring.partial = gpio8.partial = gpio16.partial = 17U;
+    }
+    const auto retained = analog ? board::kAdcDmaRingDepth : board::kGpioRawDmaRingDepth;
+    for (std::size_t i = 0U; i < retained + 2U; ++i) complete();
+    stream.available_write_size = board::kUsbTxMaxWriteBytes;
+    send(Kind::kStop);
+    send(Kind::kGetStatus);
+    send(Kind::kGetStatus);
+
+    const auto packet = firmware.packetSnapshot();
+    const auto &counters = packet.sources[analog ? 0U : 1U];
+    assert(packet.pending_frames == 0U);
+    assert(counters.frames_evicted == (run == 2U ? retained : 0U));
+    const auto legacy = firmware.statistics().wireStatus(firmware.state(), {});
+    assert((analog ? legacy.adc_items_dropped : legacy.gpio_items_dropped) ==
+           counters.items_dropped + (run == 2U ? 17U : 0U));
+  }
+  std::cout.write(reinterpret_cast<const char *>(stream.output.data()),
+                  static_cast<std::streamsize>(stream.output.size()));
+  return failures == 0 ? 0 : 1;
+}
+
+}  // namespace
+
 int main(int argc, char **argv) {
+  if (argc == 2) return runStoppedCapture(argv[1]);
   assert(argc == 4);
   namespace v3 = thingdaq::protocol_v3;
   const bool auxiliary = std::string(argv[1]) == "16";

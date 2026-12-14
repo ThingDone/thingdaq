@@ -330,7 +330,7 @@ class ReadyAdcPlatform final : public adc::Platform {
     return adc::PrepareStatus::kOk;
   }
   bool beginCycleCounter(std::uint32_t &frequency_hz) override {
-    frequency_hz = constants::kAdcCalibrationCycleCounterHz;
+    frequency_hz = thingdaq::input_experiment::kCpuHz;
     return true;
   }
   std::uint32_t readCycles() override {
@@ -372,7 +372,7 @@ class LifecycleTriggerPlatform final : public adc_trigger::Platform {
     return result;
   }
   bool beginCycleCounter(std::uint32_t &frequency_hz) override {
-    frequency_hz = constants::kAdcTriggerDwtClockHz;
+    frequency_hz = thingdaq::input_experiment::kCpuHz;
     return true;
   }
   std::uint32_t readCycles() override {
@@ -389,7 +389,8 @@ class LifecycleTriggerPlatform final : public adc_trigger::Platform {
     return {1U, 1U};
   }
   std::array<std::uint32_t, 2U> firstCompletionCycles() override {
-    return {100U, 400U};
+    return {100U, 100U + thingdaq::input_experiment::scaleDwt(
+                            constants::kAdcCompletionExpectedDwtCycles)};
   }
   std::uint32_t triggerErrorFlags() override { return 0U; }
   std::uint32_t triggerErrorCount() override { return 0U; }
