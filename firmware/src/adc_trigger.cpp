@@ -73,6 +73,9 @@ protocol::AdcTriggerMetadata protocolMetadata(const Snapshot &snapshot) {
 
 THINGDAQ_ADC_TRIGGER_COLD_CODE(".flashmem.adc_trigger.initialize")
 const Snapshot &Scheduler::initialize(bool converters_ready) {
+  if (cleanup_pending_) {
+    return snapshot_;
+  }
   snapshot_ = Snapshot{};
   running_ = false;
   if (!converters_ready) {
@@ -183,7 +186,8 @@ bool Scheduler::arm() {
     // A target can reject the final readback after it has already written
     // one or more enable registers. Always drive the platform back through
     // its bounded stopped-state cleanup before the caller tears down DMA.
-    (void)platform_.stop();
+    cleanup_pending_ = true;
+    (void)stop();
     return false;
   }
   running_ = true;
@@ -192,14 +196,23 @@ bool Scheduler::arm() {
 
 THINGDAQ_ADC_TRIGGER_COLD_CODE(".flashmem.adc_trigger.stop")
 bool Scheduler::stop() {
-  if (!running_) {
+  if (!running_ && !cleanup_pending_) {
     return true;
   }
-  const bool stopped = platform_.stop();
-  if (stopped) {
-    running_ = false;
+  if (!platform_.stop()) {
+    cleanup_pending_ = true;
+    addError(snapshot_, protocol_v1::AdcTriggerError::kCleanupFailed);
+    return false;
   }
-  return stopped;
+  // Target STOP verifies both PITs, ETC enables and idle converters.
+  // Only a production stop can clear a transient production failure.
+  if (cleanup_pending_) {
+    snapshot_.error_flags &=
+        ~triggerError(protocol_v1::AdcTriggerError::kCleanupFailed);
+    cleanup_pending_ = false;
+  }
+  running_ = false;
+  return true;
 }
 
 }  // namespace thingdaq::adc_trigger

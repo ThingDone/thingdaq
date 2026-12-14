@@ -128,11 +128,13 @@ class Scheduler {
   bool stop();
   constexpr const Snapshot &snapshot() const { return snapshot_; }
   constexpr bool running() const { return running_; }
+  constexpr bool cleanupPending() const { return cleanup_pending_; }
 
  private:
   Platform &platform_;
   Snapshot snapshot_{};
   bool running_ = false;
+  bool cleanup_pending_ = false;
 };
 
 protocol::AdcTriggerMetadata protocolMetadata(const Snapshot &snapshot);

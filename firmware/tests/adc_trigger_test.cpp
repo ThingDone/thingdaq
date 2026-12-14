@@ -33,6 +33,7 @@ class FakePlatform final : public adc_trigger::Platform {
   std::uint32_t cycle_step = 100U;
   bool arm_ok = true;
   bool stop_ok = true;
+  bool triggers_enabled = false;
   std::uint32_t completion_after_poll = 2U;
   std::array<std::uint32_t, 2U> completed_counts{1U, 1U};
   std::array<std::uint32_t, 2U> first_cycles{0xFFFFFF00U, 0x0000002CU};
@@ -70,6 +71,7 @@ class FakePlatform final : public adc_trigger::Platform {
   bool armFromStopped(bool completion_diagnostic) override {
     operations.emplace_back("arm");
     diagnostic_arms.push_back(completion_diagnostic);
+    triggers_enabled = true;  // Final readback can fail after the enable.
     return arm_ok;
   }
 
@@ -92,6 +94,9 @@ class FakePlatform final : public adc_trigger::Platform {
 
   bool stop() override {
     operations.emplace_back("stop");
+    if (stop_ok) {
+      triggers_enabled = false;
+    }
     return stop_ok;
   }
 
@@ -241,6 +246,45 @@ void testFailedProductionArmForcesStoppedCleanup() {
   assert(!scheduler.running());
   assert((platform.operations ==
           std::vector<std::string>{"arm", "stop"}));
+  assert(!platform.triggers_enabled && scheduler.snapshot().ready());
+
+  platform.operations.clear();
+  platform.stop_ok = false;
+  assert(!scheduler.arm());
+  assert(platform.triggers_enabled);
+  assert(scheduler.cleanupPending() && !scheduler.running());
+  assert(!scheduler.snapshot().ready());
+  assert(!scheduler.initialize(true).ready());
+  platform.arm_ok = true;
+  assert(!scheduler.arm());
+  assert(!scheduler.stop());
+  assert(platform.triggers_enabled && !scheduler.snapshot().ready());
+  assert(!scheduler.arm());
+  assert((platform.operations ==
+          std::vector<std::string>{"arm", "stop", "stop"}));
+
+  platform.stop_ok = true;
+  assert(scheduler.stop());
+  assert(!platform.triggers_enabled && scheduler.snapshot().ready());
+  assert(!scheduler.cleanupPending());
+  assert(scheduler.stop());
+  assert(scheduler.arm() && scheduler.running());
+  assert(scheduler.stop() && !scheduler.running());
+  assert(scheduler.stop());
+  assert((platform.operations ==
+          std::vector<std::string>{"arm", "stop", "stop", "stop", "arm", "stop"}));
+}
+
+void testBootCleanupFailureRemainsDiagnostic() {
+  FakePlatform platform{};
+  platform.stop_ok = false;
+  adc_trigger::Scheduler scheduler{platform};
+  assert(!scheduler.initialize(true).ready());
+  assert(!scheduler.cleanupPending());
+  platform.stop_ok = true;
+  assert(scheduler.stop());
+  assert(!scheduler.snapshot().ready() && !scheduler.arm());
+  assert(scheduler.initialize(true).ready());
 }
 
 }  // namespace
@@ -252,5 +296,6 @@ int main() {
   testDiagnosticTimeoutIsBoundedAndLeavesStopped();
   testCompletionTimingAndTriggerErrorsStayDistinct();
   testFailedProductionArmForcesStoppedCleanup();
+  testBootCleanupFailureRemainsDiagnostic();
   return 0;
 }
