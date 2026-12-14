@@ -108,9 +108,9 @@ void FirmwareRuntime::populateQueryReadiness(const protocol::Request& request,
   V3_DIAGNOSTIC(PacketTransmitHighWater, health.packet_queue.transmit_high_water);
   V3_DIAGNOSTIC(AdcDmaErrorEvents, health.adc_capture.dma_error_events);
   V3_DIAGNOSTIC(AdcEtcErrorEvents, health.adc_capture.adc_etc_error_events);
-  V3_DIAGNOSTIC(GpioHardwareErrors,
-        static_cast<std::uint64_t>(health.gpio_raw_capture.hardware_errors) +
-        health.auxiliary_gpio_capture.hardware_errors);
+  // Controller::publishStatistics projects the paired bank into the logical
+  // GPIO counters too. The auxiliary copy describes the same fault.
+  V3_DIAGNOSTIC(GpioHardwareErrors, health.gpio_raw_capture.hardware_errors);
   V3_DIAGNOSTIC(AdcRawInvariantErrors, health.adc_capture.invariant_errors);
   V3_DIAGNOSTIC(GpioRawInvariantErrors,
         static_cast<std::uint64_t>(health.gpio_raw_capture.invariant_errors) +

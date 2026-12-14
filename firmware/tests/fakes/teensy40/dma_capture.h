@@ -15,15 +15,19 @@ inline volatile std::uint32_t dma_err{}, dma_int{}, dma_hrs{}, adc_gc[2]{};
 // Model single-channel write commands, including their effect on sticky flags.
 struct ChannelCommand {
   volatile std::uint32_t &bits;
+  volatile std::uint8_t &command;
   bool enable;
   void operator=(std::uint8_t channel) {
+    command = channel;
     const auto mask = std::uint32_t{1} << channel;
     if (enable) bits |= mask;
     else bits &= ~mask;
   }
 };
-inline ChannelCommand set_request{dma_erq, true}, clear_request{dma_erq, false};
-inline ChannelCommand clear_interrupt{dma_int, false}, clear_error{dma_err, false};
+inline ChannelCommand set_request{dma_erq, dma_serq, true};
+inline ChannelCommand clear_request{dma_erq, dma_cerq, false};
+inline ChannelCommand clear_interrupt{dma_int, dma_cint, false};
+inline ChannelCommand clear_error{dma_err, dma_cerr, false};
 }  // namespace fake_imxrt
 
 #undef DMA_SERQ

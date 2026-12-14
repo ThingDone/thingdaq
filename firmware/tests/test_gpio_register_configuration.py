@@ -51,6 +51,10 @@ class GpioRegisterConfigurationTests(unittest.TestCase):
                     f"-I{FAKE_TEENSY_INCLUDE}",
                     f"-I{FIRMWARE_SOURCE}",
                     str(CPP_TEST),
+                    str(FIRMWARE_SOURCE / "gpio_raw_capture.cpp"),
+                    str(FIRMWARE_SOURCE / "gpio_dual_bank_capture.cpp"),
+                    str(FIRMWARE_SOURCE / "variable_rate_scheduler.cpp"),
+                    str(FIRMWARE_SOURCE / "statistics.cpp"),
                     "-o",
                     str(executable),
                 ],
@@ -60,7 +64,11 @@ class GpioRegisterConfigurationTests(unittest.TestCase):
             )
             self.assertEqual(0, compiled.returncode, compiled.stdout + compiled.stderr)
             completed = subprocess.run(
-                [str(executable)], capture_output=True, check=False, text=True
+                [str(executable)],
+                timeout=10,
+                capture_output=True,
+                check=False,
+                text=True,
             )
             self.assertEqual(
                 0, completed.returncode, completed.stdout + completed.stderr

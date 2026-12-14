@@ -409,18 +409,11 @@ void clearChannel(Bank bank) {
   DMA_CDNE = channel(bank);
 }
 
-void disableCommonTriggers() {
-  IMXRT_PIT_CHANNELS[board::kGpioPitChannel].TCTRL = 0U;
-  IMXRT_PIT_CHANNELS[protocol_v1::kAdcTriggerPairPitChannel].TCTRL =
-      PIT_TCTRL_CHN;
-  ADC_ETC_CTRL &= ~ADC_ETC_CTRL_TRIG_ENABLE(kAdcTriggerEnableMask);
-  gpio_dma_route::barrier();
-}
-
-bool commonTriggersStopped() {
-  return (IMXRT_PIT_CHANNELS[board::kGpioPitChannel].TCTRL &
-          PIT_TCTRL_TEN) == 0U &&
-         (IMXRT_PIT_CHANNELS[protocol_v1::kAdcTriggerPairPitChannel]
+bool triggersStopped(bool standalone) {
+  if ((IMXRT_PIT_CHANNELS[board::kGpioPitChannel].TCTRL & PIT_TCTRL_TEN) != 0U)
+    return false;
+  if (standalone) return true;
+  return (IMXRT_PIT_CHANNELS[protocol_v1::kAdcTriggerPairPitChannel]
               .TCTRL & PIT_TCTRL_TEN) == 0U &&
          (ADC_ETC_CTRL & ADC_ETC_CTRL_TRIG_ENABLE(kAdcTriggerEnableMask)) ==
              0U;
@@ -449,6 +442,28 @@ std::uint64_t blockCoverageTicks() {
          g_sample_period_ticks;
 }
 
+#if THINGDAQ_CARRIER_REV_C
+THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(".flashmem.gpio_dual.fault")
+#endif
+void latchCaptureFault() {
+  if (!g_hardware_running || g_ring == nullptr) return;
+  g_faulted = true;
+  g_hardware_running = false;
+  // Leave the common clock to the scheduler until ordered STOP.
+  disableDmaAndRoute();
+  disableInterrupts();
+  g_ring->recordHardwareError(g_epoch);
+  forceSafeInputs();
+}
+
+// Either bank invalidates the join. Observe both even if neither woke the CPU.
+void pollDmaError() {
+  if (g_hardware_running &&
+      (DMA_ERR & gpio_dma_route::kPairedEdmaChannelMask) != 0U) {
+    latchCaptureFault();
+  }
+}
+
 bool publishCompletion(Bank bank) {
   const std::size_t index = bankIndex(bank);
   // Acknowledge first. Everything below is fixed-size ownership publication;
@@ -458,10 +473,8 @@ bool publishCompletion(Bank bank) {
     saturatingIncrement(g_stale_dma_completions);
     return false;
   }
-  if ((DMA_ERR & channelMask(bank)) != 0U) {
-    DMA_CERR = channel(bank);
-    return false;
-  }
+  pollDmaError();
+  if (g_faulted) return false;
   if (bank == Bank::kPrimary && !carrier::inputsEnabled()) {
     return false;
   }
@@ -500,24 +513,9 @@ bool publishCompletion(Bank bank) {
   return true;
 }
 
-#if THINGDAQ_CARRIER_REV_C
-THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(".flashmem.gpio_dual.fault")
-#endif
-void faultFromIsr() {
-  disableCommonTriggers();
-  disableDmaAndRoute();
-  disableInterrupts();
-  if (g_ring != nullptr) {
-    g_ring->recordHardwareError(g_epoch);
-  }
-  forceSafeInputs();
-  g_faulted = true;
-  g_hardware_running = false;
-}
-
 void primaryDmaIsr() {
   if (!publishCompletion(Bank::kPrimary)) {
-    faultFromIsr();
+    latchCaptureFault();
   }
   NVIC_CLEAR_PENDING(IRQ_DMA_CH2);
   __asm__ volatile("dsb" : : : "memory");
@@ -525,7 +523,7 @@ void primaryDmaIsr() {
 
 void auxiliaryDmaIsr() {
   if (!publishCompletion(Bank::kAuxiliary)) {
-    faultFromIsr();
+    latchCaptureFault();
   }
   NVIC_CLEAR_PENDING(IRQ_DMA_CH3);
   __asm__ volatile("dsb" : : : "memory");
@@ -535,7 +533,7 @@ std::uint32_t activeSamples(Bank bank) {
   const IMXRT_DMA_TCD_t &tcd = hardwareTcd(bank);
   if (tcd.BITER_ELINKNO != g_samples_per_block ||
       tcd.CITER_ELINKNO > tcd.BITER_ELINKNO) {
-    if (g_ring != nullptr) {
+    if (!g_faulted && g_ring != nullptr) {
       g_ring->recordHardwareError(g_epoch);
     }
     return 0U;
@@ -553,8 +551,8 @@ bool resourcesBusy() {
 
 THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(
     ".flashmem.gpio_dual.capture_resources_quiescent")
-bool captureResourcesQuiescent() {
-  return commonTriggersStopped() &&
+bool captureResourcesQuiescent(bool standalone) {
+  return triggersStopped(standalone) &&
          !gpio_dma_route::pairedEdmaRequestBusy() &&
          !gpio_dma_route::pairedOutputsBusy();
 }
@@ -623,6 +621,7 @@ THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(
     ".flashmem.gpio_dual.current_snapshot")
 Snapshot currentSnapshot() {
   const interrupts::Guard interrupt_guard;
+  pollDmaError();
   Snapshot value = g_ring == nullptr ? g_cached_snapshot
                                      : g_ring->snapshot();
   cacheHardwareFields(value);
@@ -632,7 +631,6 @@ Snapshot currentSnapshot() {
 THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(
     ".flashmem.gpio_dual.rollback_preparation")
 void rollbackPreparation() {
-  disableCommonTriggers();
   disableDmaAndRoute();
   disableInterrupts();
   clearInterrupts();
@@ -809,7 +807,7 @@ StartStatus startHardware(std::uint32_t epoch,
 }
 
 THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(".flashmem.gpio_dual.stop")
-StopReport stopHardwareAfterTriggers(StopReason reason) {
+StopReport stopHardwareImpl(StopReason reason, bool standalone) {
   StopReport report{};
   report.reason = reason;
   if (g_ring == nullptr || !g_ring->snapshot().running) {
@@ -818,7 +816,11 @@ StopReport stopHardwareAfterTriggers(StopReason reason) {
     report.reading_buffers_to_release = before.reading_depth;
     return report;
   }
-  if (!commonTriggersStopped()) {
+  if (standalone) {
+    IMXRT_PIT_CHANNELS[board::kGpioPitChannel].TCTRL = 0U;
+    gpio_dma_route::barrier();
+  }
+  if (!triggersStopped(standalone)) {
     carrier::disableInputs();
     saturatingIncrement(g_stop_errors);
     report.status = OperationStatus::kInvalidStopProgress;
@@ -828,10 +830,11 @@ StopReport stopHardwareAfterTriggers(StopReason reason) {
   disableDmaAndRoute();
   disableInterrupts();
   interrupts::Guard interrupt_guard;
+  pollDmaError();
   for (Bank bank : {Bank::kPrimary, Bank::kAuxiliary}) {
-    if ((DMA_INT & channelMask(bank)) != 0U && !publishCompletion(bank)) {
-      g_ring->recordHardwareError(g_epoch);
-      g_faulted = true;
+    if (!g_faulted && (DMA_INT & channelMask(bank)) != 0U &&
+        !publishCompletion(bank)) {
+      latchCaptureFault();
     }
   }
 
@@ -854,7 +857,7 @@ StopReport stopHardwareAfterTriggers(StopReason reason) {
   forceSafeInputs();
   g_pins_verified = pinsValid();
   const bool teardown_verified =
-      captureResourcesQuiescent() && g_pins_verified;
+      captureResourcesQuiescent(standalone) && g_pins_verified;
   if (!teardown_verified) {
     g_ring->recordHardwareError(g_epoch);
     g_faulted = true;
@@ -976,13 +979,12 @@ StartStatus TeensyDualBankCapture::start(
 THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(
     ".flashmem.gpio_dual.facade_stop_after_triggers")
 StopReport TeensyDualBankCapture::stopAfterTriggers(StopReason reason) {
-  return stopHardwareAfterTriggers(reason);
+  return stopHardwareImpl(reason, false);
 }
 
 THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(".flashmem.gpio_dual.facade_stop")
 StopReport TeensyDualBankCapture::stop(StopReason reason) {
-  disableCommonTriggers();
-  return stopHardwareAfterTriggers(reason);
+  return stopHardwareImpl(reason, true);
 }
 
 THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(
@@ -990,6 +992,10 @@ THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(
 std::size_t TeensyDualBankCapture::serviceOwnership() {
   if (g_ring == nullptr) {
     return 0U;
+  }
+  {
+    const interrupts::Guard interrupt_guard;
+    pollDmaError();
   }
   const std::size_t serviced = g_ring->serviceDiscarded();
   g_cached_snapshot = g_ring->snapshot();

@@ -52,8 +52,9 @@ void releaseRawStorage(RawStorageOwner) {}
 }
 namespace carrier { bool inputsEnabled() { return enabled; } }
 void forceSafeInputs() { enabled = false; }
-void disableHardware() { requests = 0; }
-void faultFromIsr() { assert(false); }
+void disableDmaAndRoute() { requests = 0; }
+void disableHardware() { disableDmaAndRoute(); }
+void latchCaptureFault() { assert(false); }
 
 void dmaMajorLoopIsr();
 namespace interrupts {

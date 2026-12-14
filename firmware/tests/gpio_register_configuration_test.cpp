@@ -8,7 +8,7 @@
 #define __IMXRT1062__ 1
 #define THINGDAQ_HOST_REGISTER_TEST 1
 
-#include "carrier_teensy.h"
+#include "gpio_capture.h"
 #include "gpio_dma_route_teensy.h"
 #include "gpio_dual_bank_capture.h"
 #include "gpio_raw_capture.h"
@@ -564,7 +564,122 @@ void testInterruptVectorOwnershipAndRollback() {
   fake_imxrt::interrupts_enabled = true;
 }
 
+void testCaptureDmaFaults() {
+  auto &raw = capture::teensyRawCapture();
+  auto &paired = dual::teensyDualBankCapture();
+  auto &pit = IMXRT_PIT_CHANNELS[board::kGpioPitChannel];
+  constexpr auto profile = thingdaq::protocol_v2::kDefaultRateProfile;
+  constexpr auto primary = route::kEdmaChannelMask;
+  constexpr auto auxiliary = route::kAuxEdmaChannelMask;
+  constexpr auto unrelated = 1U << 7U;
+  ARM_DWT_CTRL = ARM_DWT_CTRL_CYCCNTENA;
+  fake_imxrt::gpio9_inputs = CORE_PIN4_BITMASK;
+  dual::initializeCarrier();
+  DMA_ERR = primary | auxiliary;
+  expect(!raw.rawSnapshot().faulted && !paired.rawSnapshot().faulted &&
+             DMA_ERR == (primary | auxiliary), "idle facades ignore channel errors");
+
+  enum class Mode { kDirect, kStandalone, kPoll, kInterrupt, kHealthy };
+  unsigned epoch = 0U;
+  for (const bool wide : {false, true}) {
+    for (const auto bit : {primary, auxiliary}) {
+      if (!wide && bit == auxiliary) continue;
+      const auto foreign = unrelated | (wide ? 1U : auxiliary);
+      for (const auto mode : {Mode::kDirect, Mode::kStandalone, Mode::kPoll,
+                              Mode::kInterrupt, Mode::kHealthy}) {
+        const bool standalone = mode == Mode::kStandalone;
+        const bool healthy = mode == Mode::kHealthy;
+        DMA_ERR = foreign;
+        DMA_INT = unrelated;
+        auto &pair_pit =
+            IMXRT_PIT_CHANNELS[thingdaq::protocol_v1::kAdcTriggerPairPitChannel];
+        if (standalone) {
+          pair_pit.TCTRL = PIT_TCTRL_TEN;
+          ADC_ETC_CTRL = 1U;
+          expect(wide ? paired.start(++epoch, profile) == dual::StartStatus::kOk
+                      : raw.start() == capture::StartStatus::kOk,
+                 "start an independent GPIO epoch");
+        } else {
+          expect(wide ? paired.prepare(++epoch, profile) == dual::StartStatus::kOk
+                      : raw.prepare() == capture::StartStatus::kOk,
+                 "prepare a fresh GPIO epoch");
+          pit.TCTRL = PIT_TCTRL_TEN;  // Armed by the common trigger owner.
+        }
+        expect(thingdaq::carrier::inputsEnabled() &&
+                   !(wide ? paired.rawSnapshot().faulted : raw.rawSnapshot().faulted),
+               "foreign ERR does not fault an active epoch");
+        // Reload the actual queued descriptor before signaling INT. A bad
+        // destination would otherwise hide a missed error on the other bank.
+        auto complete = [&](dual::Bank bank) {
+          const auto channel = dual::channel(bank);
+          const auto irq = bank == dual::Bank::kPrimary ? IRQ_DMA_CH2 : IRQ_DMA_CH3;
+          const auto next = wide ? dual::g_queued_destinations[dual::bankIndex(bank)]
+                                 : capture::g_ring.queuedDestination();
+          IMXRT_DMA_TCD[channel] = dual::descriptorBank(bank)[next];
+          DMA_INT |= 1U << channel;
+          expect(NVIC_IS_ENABLED(irq), "live DMA vector enabled");
+          if (NVIC_IS_ENABLED(irq)) fake_imxrt::interrupt_vectors[irq]();
+        };
+        if (!healthy) DMA_ERR |= bit;
+        if (mode == Mode::kInterrupt) {
+          complete(wide && bit == primary ? dual::Bank::kAuxiliary : dual::Bank::kPrimary);
+        } else if (healthy) {
+          complete(dual::Bank::kPrimary);
+          if (wide) {
+            complete(dual::Bank::kAuxiliary);
+            const auto block = paired.acquireReady();
+            expect(block.ok() && paired.release(block.handle) == dual::OperationStatus::kOk,
+                   "healthy GPIO16 epoch delivers a joined block");
+          } else {
+            const auto block = raw.acquireReady();
+            expect(block.ok() && raw.release(block.handle) == capture::OperationStatus::kOk,
+                   "healthy GPIO8 epoch delivers a block");
+          }
+        }
+        if (mode == Mode::kPoll || mode == Mode::kInterrupt) {
+          expect(wide ? paired.rawSnapshot().faulted : raw.rawSnapshot().faulted,
+                 "owned ERR latches before STOP");
+          expect(pit.TCTRL == PIT_TCTRL_TEN, "GPIO fault leaves shared PIT to its owner");
+        }
+        if (!standalone) pit.TCTRL = 0U;
+        if (wide) {
+          const auto report = standalone ? paired.stop() : paired.stopAfterTriggers();
+          const auto stopped = paired.rawSnapshot();
+          expect(report.ok() && report.reason == (healthy ? dual::StopReason::kStop
+                                                          : dual::StopReason::kFault) &&
+                     stopped.faulted == !healthy && stopped.quiescent &&
+                     stopped.progress.hardware_errors == unsigned(!healthy) &&
+                     stopped.progress.bank_major_loops[0] == unsigned(healthy) &&
+                     stopped.progress.bank_major_loops[1] == unsigned(healthy),
+                 "GPIO16 retains one fault through workspace release");
+        } else {
+          const auto report = standalone ? raw.stop() : raw.stopAfterTriggers();
+          const auto stopped = raw.rawSnapshot();
+          expect(report.ok() && stopped.faulted == !healthy && stopped.quiescent &&
+                     stopped.progress.hardware_errors == unsigned(!healthy) &&
+                     stopped.progress.major_loops_completed == unsigned(healthy),
+                 "GPIO8 retains one fault without a phantom completion");
+        }
+        if (standalone) {
+          expect(pair_pit.TCTRL == PIT_TCTRL_TEN && ADC_ETC_CTRL == 1U,
+                 "GPIO-only STOP preserves ADC triggers");
+          pair_pit.TCTRL = 0U;
+          ADC_ETC_CTRL = 0U;
+        }
+        expect(pit.TCTRL == 0U && DMA_ERR == foreign && DMA_INT == unrelated && DMA_ERQ == 0U &&
+                   fake_imxrt::interrupts_enabled, "only owned channels are cleared");
+#if THINGDAQ_CARRIER_REV_C
+        expect((GPIO9_PSR & thingdaq::carrier::kControlMask) == CORE_PIN4_BITMASK &&
+                   (GPIO9_GDIR & CORE_PIN5_BITMASK) == 0U,
+               "STOP leaves OE high and DIR passive");
+#endif
+      }
+    }
+  }
+}
+
 int main() {
+  testCaptureDmaFaults();
   testCarrierControl();
   testInterruptVectorOwnershipAndRollback();
   testReservedPrioritiesAreUniqueAcrossModeChanges();

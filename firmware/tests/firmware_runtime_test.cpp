@@ -383,6 +383,7 @@ class LifecycleTriggerPlatform final : public adc_trigger::Platform {
   bool armFromStopped(bool completion_diagnostic) override {
     operations_.push_back(completion_diagnostic ? "diagnostic_arm"
                                                 : "trigger_arm");
+    if (arm_ok && trigger_hook) trigger_hook(true);
     return arm_ok;
   }
   std::array<std::uint32_t, 2U> completionCounts() override {
@@ -396,10 +397,12 @@ class LifecycleTriggerPlatform final : public adc_trigger::Platform {
   std::uint32_t triggerErrorCount() override { return 0U; }
   bool stop() override {
     operations_.push_back("trigger_stop");
+    if (stop_ok && trigger_hook) trigger_hook(false);
     return stop_ok;
   }
   adc_trigger::HardwareEvidence evidence() override { return {}; }
 
+  void (*trigger_hook)(bool) = nullptr;
   bool arm_ok = true;
   bool stop_ok = true;
 

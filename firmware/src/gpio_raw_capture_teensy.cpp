@@ -211,24 +211,35 @@ bool hardwareDestinationMatches(std::uint8_t destination) {
                                 destination == kOverflowDestination);
 }
 
-void disableHardware() {
-  IMXRT_PIT_CHANNEL_t &pit =
-      IMXRT_PIT_CHANNELS[board::kGpioPitChannel];
-  pit.TCTRL = 0U;
+void disableDmaAndRoute() {
   gpio_dma_route::disableEdmaRequest();
   gpio_dma_route::disableXbarRequest();
   gpio_dma_route::barrier();
 }
 
+void disableHardware() {
+  IMXRT_PIT_CHANNELS[board::kGpioPitChannel].TCTRL = 0U;
+  disableDmaAndRoute();
+}
+
 #if THINGDAQ_CARRIER_REV_C
 THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.fault")
 #endif
-void faultFromIsr() {
-  g_ring.recordHardwareError();
-  disableHardware();
-  forceSafeInputs();
+void latchCaptureFault() {
+  if (!g_hardware_running) return;
   g_faulted = true;
   g_hardware_running = false;
+  g_ring.recordHardwareError();
+  // The scheduler owns PIT0 in combined mode. Stop only our requests here.
+  disableDmaAndRoute();
+  forceSafeInputs();
+}
+
+// Foreground callers hold interrupts::Guard through observation and latch.
+void pollDmaError() {
+  if (g_hardware_running && (DMA_ERR & gpio_dma_route::kEdmaChannelMask) != 0U) {
+    latchCaptureFault();
+  }
 }
 
 void dmaMajorLoopIsr() {
@@ -237,25 +248,26 @@ void dmaMajorLoopIsr() {
     saturatingIncrement(g_stale_dma_completions);
     return;
   }
-  if ((DMA_ERR & gpio_dma_route::kEdmaChannelMask) != 0U ||
-      !carrier::inputsEnabled()) {
-    faultFromIsr();
+  pollDmaError();
+  if (g_faulted) return;
+  if (!carrier::inputsEnabled()) {
+    latchCaptureFault();
     return;
   }
 
   if (!hardwareDestinationMatches(g_ring.queuedDestination())) {
-    faultFromIsr();
+    latchCaptureFault();
     return;
   }
   const MajorLoopResult completed = g_ring.onMajorLoopComplete();
   if (!completed.ok()) {
-    faultFromIsr();
+    latchCaptureFault();
     return;
   }
   const std::int32_t next =
       descriptorAddress(completed.queued_destination);
   if (next == 0) {
-    faultFromIsr();
+    latchCaptureFault();
     return;
   }
   gpio_dma_route::edmaTcd().DLASTSGA = next;
@@ -267,7 +279,7 @@ std::uint32_t activeSamples() {
   const std::uint16_t biter = tcd.BITER_ELINKNO;
   const std::uint16_t citer = tcd.CITER_ELINKNO;
   if (biter != g_ring.samplesPerBlock() || citer > biter) {
-    g_ring.recordHardwareError();
+    if (!g_faulted) g_ring.recordHardwareError();
     return 0U;
   }
   return static_cast<std::uint32_t>(biter - citer);
@@ -512,22 +524,27 @@ StopReport stopHardwareImpl(bool preserve_complete_boundary) {
   const bool boundary_stop_completed =
       boundary_stop_requested && waitForCompleteStopBoundary();
   interrupts::Guard interrupt_guard;
-  disableHardware();
+  if (preserve_complete_boundary) {
+    disableHardware();
+  } else {
+    disableDmaAndRoute();
+  }
   NVIC_DISABLE_IRQ(IRQ_DMA_CH2);
 
+  pollDmaError();
   Snapshot before = g_ring.snapshot();
-  if (before.running &&
+  if (before.running && !g_faulted &&
       (DMA_INT & gpio_dma_route::kEdmaChannelMask) != 0U) {
     DMA_CINT = board::kGpioEdmaChannel;
     if (!carrier::inputsEnabled() ||
         !hardwareDestinationMatches(g_ring.queuedDestination()) ||
         !g_ring.onMajorLoopComplete().ok()) {
-      g_ring.recordHardwareError();
+      latchCaptureFault();
     }
   }
   const std::uint32_t partial_samples =
       g_ring.snapshot().running ? activeSamples() : 0U;
-  const bool boundary_failed = boundary_stop_requested &&
+  const bool boundary_failed = boundary_stop_requested && !g_faulted &&
       (!boundary_stop_completed || partial_samples != 0U);
   if (boundary_failed) {
     saturatingIncrement(g_stop_errors);
@@ -577,6 +594,7 @@ StopReport stopHardwareAfterTriggers() {
 THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.target_snapshot")
 HardwareSnapshot hardwareSnapshot() {
   const interrupts::Guard interrupt_guard;
+  pollDmaError();
   HardwareSnapshot value{};
   value.ring = g_ring.snapshot();
   value.ring.resource_conflicts = g_resource_conflicts;
@@ -739,6 +757,7 @@ THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(
     ".flashmem.gpio_raw.facade_raw_snapshot")
 Snapshot TeensyRawCapture::rawSnapshot() {
   const interrupts::Guard interrupt_guard;
+  pollDmaError();
   Snapshot value = g_ring.snapshot();
   value.resource_conflicts = g_resource_conflicts;
   value.start_errors = g_start_errors;
