@@ -52,6 +52,28 @@ class Register32 {
   std::uint32_t value_ = 0U;
 };
 
+inline Register32 pin4_config, pin5_config, pin4_padconfig, pin5_padconfig;
+inline Register32 gpio9_gdir;
+inline std::uint32_t gpio9_dr = 0U;
+inline std::uint32_t gpio9_inputs = 0U;
+inline std::uint32_t gpio9_stuck_high = 0U;
+inline unsigned gpio9_reads = 0U, gpio9_unstable_at = 0U;
+inline volatile std::uint32_t gpio1_gdir = 0U, gpio2_gdir = 0U, gpio7_gdir = 0U;
+
+inline std::uint32_t gpio9Psr() {
+  if (++gpio9_reads == gpio9_unstable_at) return 0U;
+  return (gpio9_dr & gpio9_gdir) | (gpio9_inputs & ~gpio9_gdir) | gpio9_stuck_high;
+}
+
+struct Gpio9Write {
+  bool set;
+  void operator=(std::uint32_t mask) {
+    recordRegisterWrite(this, mask);
+    gpio9_dr = set ? gpio9_dr | mask : gpio9_dr & ~mask;
+  }
+};
+inline Gpio9Write gpio9_set{true}, gpio9_clear{false};
+
 class AdcEtcDmaControl : public Register32 {
  public:
   AdcEtcDmaControl &operator=(std::uint32_t value) {
@@ -161,6 +183,11 @@ inline void runAdcTriggerDiagnosticPollHook() {
 }  // namespace fake_imxrt
 
 #define CCM_CSCMR1 fake_imxrt::ccm_cscmr1
+#define GPIO1_GDIR fake_imxrt::gpio1_gdir
+#define GPIO2_GDIR fake_imxrt::gpio2_gdir
+#define GPIO7_GDIR fake_imxrt::gpio7_gdir
+#define GPIO9_GDIR fake_imxrt::gpio9_gdir
+#define GPIO9_PSR fake_imxrt::gpio9Psr()
 #define CCM_CCGR1 fake_imxrt::ccm_ccgr1
 #define CCM_CCGR2 fake_imxrt::ccm_ccgr2
 #define CCM_CCGR5 fake_imxrt::ccm_ccgr5
@@ -237,6 +264,9 @@ inline void runAdcTriggerDiagnosticPollHook() {
 #define IOMUXC_PAD_DSE(value) \
   ((static_cast<std::uint32_t>(value) & 0x07U) << 3U)
 #define IOMUXC_PAD_HYS (std::uint32_t{1U} << 16U)
+#define IOMUXC_PAD_PKE (std::uint32_t{1U} << 12U)
+#define IOMUXC_PAD_PUE (std::uint32_t{1U} << 13U)
+#define IOMUXC_PAD_PUS(value) (std::uint32_t{value} << 14U)
 
 #define ADC_HC_ADCH(value) \
   (static_cast<std::uint32_t>(value) & 0x1FU)

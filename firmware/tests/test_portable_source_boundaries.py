@@ -37,6 +37,7 @@ HARDWARE_API_HEADERS = {
 EXPECTED_HARDWARE_INCLUDE_OWNERS = {
     FIRMWARE_SOURCE / "interrupt_guard_teensy.h": {"core_pins.h"},
     FIRMWARE_SOURCE / "board_config.h": {"core_pins.h", "imxrt.h"},
+    FIRMWARE_SOURCE / "carrier_teensy.h": {"core_pins.h"},
     FIRMWARE_SOURCE / "adc_initializer_teensy.cpp": {
         "core_pins.h",
         "imxrt.h",

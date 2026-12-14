@@ -8,6 +8,7 @@
 #define __IMXRT1062__ 1
 #define THINGDAQ_HOST_REGISTER_TEST 1
 
+#include "carrier_teensy.h"
 #include "gpio_dma_route_teensy.h"
 #include "gpio_dual_bank_capture.h"
 #include "gpio_raw_capture.h"
@@ -27,6 +28,101 @@ void expect(bool condition, const std::string &message) {
     std::cerr << "FAIL: " << message << '\n';
     ++failures;
   }
+}
+
+void testCarrierControl() {
+  namespace carrier = thingdaq::carrier;
+  using namespace fake_imxrt;
+  clearRegisterWrites();
+#if THINGDAQ_CARRIER_REV_C
+  static_assert(board::countOf(board::kPinAllocations) == 20U);
+  constexpr std::uint32_t unrelated = 1U << 31U;
+  ARM_DWT_CTRL = ARM_DWT_CTRL_CYCCNTENA;
+  gpio9_dr = unrelated;
+  for (const auto pins : {0U, CORE_PIN5_BITMASK, carrier::kControlMask,
+                          CORE_PIN4_BITMASK}) {
+    gpio9_gdir.reset(unrelated | carrier::kControlMask);
+    gpio9_reads = 0U;
+    gpio9_unstable_at = (pins == CORE_PIN4_BITMASK) ? 48U : 0U;
+    gpio9_inputs = pins;
+    carrier::initializeControls();
+    expect(GPIO9_GDIR == unrelated && !carrier::enableInputs() &&
+               CORE_PIN4_PADCONFIG == IOMUXC_PAD_HYS &&
+               CORE_PIN5_PADCONFIG == IOMUXC_PAD_HYS,
+           "absent, mixed or unstable carrier signature leaves both controls passive");
+  }
+  gpio9_unstable_at = 0U;
+  gpio9_reads = 0U;
+  clearRegisterWrites();
+  carrier::initializeControls();
+  expect(gpio9_reads == 48U && register_writes[0].address == &gpio9_gdir &&
+             register_writes[0].value == unrelated &&
+             register_writes[1].value == 0x13000U &&
+             register_writes[2].value == 0x1B000U &&
+             register_writes[7].address == &gpio9_set &&
+             register_writes[7].value == CORE_PIN4_BITMASK &&
+             register_writes[9].address == &gpio9_gdir,
+         "sample against weak pulls with drivers off and preload OE high");
+  expect(GPIO9_GDIR == (unrelated | CORE_PIN4_BITMASK) &&
+             GPIO9_PSR == (unrelated | CORE_PIN4_BITMASK) &&
+             CORE_PIN4_CONFIG == 0x15U && CORE_PIN5_CONFIG == 0x15U &&
+             CORE_PIN4_PADCONFIG == 0x10010U &&
+             CORE_PIN5_PADCONFIG == IOMUXC_PAD_HYS,
+         "boot disables the buffers and preserves unrelated GPIO9 bits");
+  for (auto *reg : {&GPIO1_GDIR, &GPIO2_GDIR, &GPIO6_GDIR, &GPIO7_GDIR}) {
+    const auto mask = (reg == &GPIO1_GDIR || reg == &GPIO6_GDIR)
+                          ? board::kGpio1PsrCaptureMask
+                          : board::kGpio2PsrCaptureMask;
+    *reg = mask;
+    clearRegisterWrites();
+    expect(!carrier::enableInputs() && register_write_count == 1U &&
+               register_writes[0].address == &gpio9_set,
+           "refuse OE with either capture bank driving on either alias");
+    *reg = 0U;
+  }
+  gpio9_stuck_high = CORE_PIN5_BITMASK;
+  expect(!carrier::enableInputs() && GPIO9_GDIR == unrelated,
+         "refuse capture and release OE with DIR high");
+  gpio9_stuck_high = 0U;
+  carrier::initializeControls();
+  gpio9_unstable_at = gpio9_reads + 1U;
+  expect(!carrier::enableInputs() && GPIO9_GDIR == unrelated,
+         "release OE when it reads low before START");
+  gpio9_unstable_at = 0U;
+  carrier::initializeControls();
+  gpio9_stuck_high = CORE_PIN4_BITMASK;
+  expect(!carrier::enableInputs() && GPIO9_GDIR == unrelated,
+         "failed OE readback releases the driver");
+  gpio9_stuck_high = 0U;
+  expect(!carrier::enableInputs(), "no retry after a failed drive until reset");
+  carrier::initializeControls();
+  for (unsigned run = 0; run < 2U; ++run) {
+    clearRegisterWrites();
+    expect(carrier::enableInputs() && GPIO9_PSR == unrelated &&
+               register_writes[0].value == 0x10008U &&
+               register_writes[1].address == &gpio9_clear &&
+               register_writes[1].value == CORE_PIN4_BITMASK &&
+               register_writes[2].value == 0x10010U,
+           "capture asserts OE with DIR low");
+    carrier::disableInputs();
+    expect(GPIO9_PSR == (unrelated | CORE_PIN4_BITMASK),
+           "teardown drives OE high and leaves DIR low");
+  }
+  expect(carrier::enableInputs(), "start before mid-capture fault");
+  gpio9_stuck_high = CORE_PIN4_BITMASK;
+  expect(!carrier::inputsEnabled() && GPIO9_GDIR == unrelated &&
+             !carrier::enableInputs(), "unexpected OE high locks out the driver");
+  gpio9_stuck_high = 0U;
+  ARM_DWT_CTRL = 0U;
+  carrier::initializeControls();
+  expect(GPIO9_GDIR == unrelated && !carrier::enableInputs(),
+         "refuse GPIO capture without the probe delay clock");
+#else
+  static_assert(board::countOf(board::kPinAllocations) == 18U);
+  expect(carrier::enableInputs(), "bare Teensy needs no carrier");
+  carrier::disableInputs();
+  expect(register_write_count == 0U, "bare capture leaves D4 and D5 alone");
+#endif
 }
 
 void resetFakeRegisters() {
@@ -444,6 +540,7 @@ void testInterruptVectorOwnershipAndRollback() {
 }
 
 int main() {
+  testCarrierControl();
   testInterruptVectorOwnershipAndRollback();
   testReservedPrioritiesAreUniqueAcrossModeChanges();
   testGpioAliasAndDirectionIsolation();

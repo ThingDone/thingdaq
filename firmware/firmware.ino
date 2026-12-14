@@ -1,6 +1,4 @@
-/* ThingDAQ synchronized GPIO and dual-ADC runtime.
- * The pinned core initializes USB before construction; service() is bounded.
- */
+// The pinned core initializes USB before construction. service() is bounded.
 #include "src/firmware_runtime.h"
 #include "src/adc_dma_capture_teensy.h"
 #include "src/adc_initializer_teensy.h"
@@ -49,6 +47,7 @@ thingdaq::runtime::FirmwareRuntime firmware_runtime{
 }  // namespace
 
 void setup() {
+  thingdaq::gpio_join::initializeCarrier();
   // Both ADCs calibrate under a DWT deadline before BOOT completes.
   // Temporarily leave the watchdog uninitialized while the intermittent ADC
   // fault remains unresolved; see doc/results/watchdog-disabled-20260927.md.

@@ -17,6 +17,10 @@
 #include "generated/protocol_v2_constants.h"
 #include "protocol.h"
 
+#ifndef THINGDAQ_CARRIER_REV_C
+#define THINGDAQ_CARRIER_REV_C 0
+#endif
+
 namespace thingdaq::board {
 
 enum class ResourceOwner : std::uint8_t {
@@ -33,6 +37,7 @@ enum class ResourceOwner : std::uint8_t {
   kPacketizer,
   kUsbTransport,
   kChecksumBenchmark,
+  kCarrierControl,
 };
 
 enum class MemoryRegion : std::uint8_t {
@@ -331,6 +336,11 @@ inline constexpr InterruptAllocation kInterruptAllocations[] = {
      kAuxGpioEdmaIrqPriority, ResourceOwner::kAuxGpioCapture},
 };
 
+#if THINGDAQ_CARRIER_REV_C
+inline constexpr std::uint8_t kCarrierOutputEnablePin = 4U;
+inline constexpr std::uint8_t kCarrierDirectionPin = 5U;
+#endif
+
 inline constexpr PinAllocation kPinAllocations[] = {
     {kAdc0Pin, ResourceOwner::kAdc0Capture},
     {kAdc1Pin, ResourceOwner::kAdc1Capture},
@@ -350,6 +360,10 @@ inline constexpr PinAllocation kPinAllocations[] = {
     {kAuxGpioPinsByBit[5], ResourceOwner::kAuxGpioCapture},
     {kAuxGpioPinsByBit[6], ResourceOwner::kAuxGpioCapture},
     {kAuxGpioPinsByBit[7], ResourceOwner::kAuxGpioCapture},
+#if THINGDAQ_CARRIER_REV_C
+    {kCarrierOutputEnablePin, ResourceOwner::kCarrierControl},
+    {kCarrierDirectionPin, ResourceOwner::kCarrierControl},
+#endif
 };
 
 // PIT0 is the exact 4 MHz GPIO master. PIT1 is chained down to the proposed

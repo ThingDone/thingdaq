@@ -14,6 +14,7 @@
 #include <imxrt.h>
 
 #include "board_config.h"
+#include "carrier_teensy.h"
 #include "gpio_dma_route_teensy.h"
 #include "interrupt_guard_teensy.h"
 #include "interrupt_vectors_teensy.h"
@@ -131,6 +132,7 @@ std::int32_t descriptorAddress(std::uint8_t destination) {
 }
 
 void forceSafeInputs() {
+  carrier::disableInputs();
   selectStandardGpioInputs(IOMUXC_GPR_GPR27, GPIO2_GDIR);
   gpio_dma_route::barrier();
 }
@@ -218,6 +220,9 @@ void disableHardware() {
   gpio_dma_route::barrier();
 }
 
+#if THINGDAQ_CARRIER_REV_C
+THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.fault")
+#endif
 void faultFromIsr() {
   g_ring.recordHardwareError();
   disableHardware();
@@ -232,7 +237,8 @@ void dmaMajorLoopIsr() {
     saturatingIncrement(g_stale_dma_completions);
     return;
   }
-  if ((DMA_ERR & gpio_dma_route::kEdmaChannelMask) != 0U) {
+  if ((DMA_ERR & gpio_dma_route::kEdmaChannelMask) != 0U ||
+      !carrier::inputsEnabled()) {
     faultFromIsr();
     return;
   }
@@ -392,7 +398,7 @@ StartStatus prepareHardware(protocol_v2::RateProfile profile) {
   g_hardware_running = true;
   gpio_dma_route::barrier();
 
-  if (!preparedHardwareValid()) {
+  if (!preparedHardwareValid() || !carrier::enableInputs()) {
     disableHardware();
     NVIC_DISABLE_IRQ(IRQ_DMA_CH2);
     DMA_CINT = board::kGpioEdmaChannel;
@@ -468,7 +474,8 @@ StopReport stopHardwareImpl(bool preserve_complete_boundary) {
   if (before.running &&
       (DMA_INT & gpio_dma_route::kEdmaChannelMask) != 0U) {
     DMA_CINT = board::kGpioEdmaChannel;
-    if (!hardwareDestinationMatches(g_ring.queuedDestination()) ||
+    if (!carrier::inputsEnabled() ||
+        !hardwareDestinationMatches(g_ring.queuedDestination()) ||
         !g_ring.onMajorLoopComplete().ok()) {
       g_ring.recordHardwareError();
     }

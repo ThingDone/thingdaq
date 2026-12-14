@@ -16,6 +16,12 @@ CPP_TEST = REPOSITORY_ROOT / "firmware/tests/gpio_register_configuration_test.cp
 
 class GpioRegisterConfigurationTests(unittest.TestCase):
     def test_reserved_gpio_pit_xbar_and_edma_registers_are_isolated(self) -> None:
+        self.check_registers([])
+
+    def test_rev_c_buffer_control_and_capture_pin_isolation(self) -> None:
+        self.check_registers(["-DTHINGDAQ_CARRIER_REV_C=1"])
+
+    def check_registers(self, flags: list[str]) -> None:
         compiler = shutil.which("g++")
         if compiler is None:
             self.skipTest("g++ is required for target-register adapter tests")
@@ -27,6 +33,7 @@ class GpioRegisterConfigurationTests(unittest.TestCase):
             compiled = subprocess.run(
                 [
                     compiler,
+                    *flags,
                     "-std=c++17",
                     "-O3",
                     "-flto",

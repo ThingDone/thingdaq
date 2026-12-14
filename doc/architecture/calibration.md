@@ -19,18 +19,22 @@ related:
 # Host-side ADC calibration
 
 > [!IMPORTANT]
-> Release 1.1.0 uses [[Protocol-V2]]: 450 MHz core, both ADCs and GPIO at
-> 1 MHz, with 8 or 16 GPIO inputs. Phase-numbered results and legacy v1
-> examples below are historical; their 600 MHz / 4 MHz claims are not current
-> release settings. Use live INFO metadata. `TimestampAligner` does not support
-> the new unequal-duration ADC/GPIO frames; use block sample timestamps.
+> Release 1.2.0 and the 1.3.0 development builds use protocol v3. Verify
+> ADC resolution and range against live metadata before applying a record.
 
 ThingDAQ preserves the received ADC0/A0 and ADC1/A1 codes exactly. Host
 calibration is a separate, explicit view that converts each converter's raw
-codes to estimated volts at its Teensy input pin. It never rewrites a frame,
+codes to estimated volts at the calibration reference point. It never rewrites a frame,
 replaces `ADCBlock.adc0` or `ADCBlock.adc1`, clamps an out-of-range result, or
 changes firmware data and loss accounting. See [[Python-API]] for the public
 model boundary and [[Hardware-Safety]] before attaching a source.
+
+On a bare Teensy, calibrate at A0 and A1. For the optional
+[Rev C carrier](../reference/hardware-safety.md#rev-c-carrier-j4), apply
+references at J4 pads 4 and 2 and use a separate `analog_front_end_profile`
+such as `thingdone-daq-c`. Record the specific carrier and reference point
+in the provenance. Recalibrate after swapping carriers, even when the Teensy
+serial stays the same. The firmware applies no carrier-specific gain.
 
 This is distinct from the firmware's bounded boot calibration. Firmware
 calibration verifies that each i.MX RT1062 ADC initialized successfully; its
@@ -69,7 +73,7 @@ repository.
 
 For one converter, let \(L\) and \(H\) be the arithmetic means of the supplied
 stable low and high raw-code captures. Let \(V_L\) and \(V_H\) be the measured
-reference voltages at that same Teensy input pin, with \(H > L\) and
+reference voltages at the same point on the selected input, with \(H > L\) and
 \(V_H > V_L\). `estimate_offset_gain()` fits:
 
 $$
@@ -94,10 +98,10 @@ evidence.
 
 ## Workflow
 
-Use a high-impedance, traceable measurement at the actual A0/A1 pins and keep
-each source level stable for both channel captures. Estimate each converter
-independently, construct the immutable record, and save it to a user-selected
-path outside the repository:
+Use a high-impedance, traceable measurement at the selected reference point
+(A0/A1 or J4) and keep each source level stable for both channel captures.
+Estimate each converter independently, construct the immutable record, and
+save it to a user-selected path outside the repository.
 
 ```python
 from datetime import datetime, timezone

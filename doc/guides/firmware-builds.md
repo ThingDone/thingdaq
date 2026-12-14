@@ -74,6 +74,36 @@ Firmware **1.2.0**, wire protocol **3**, and SDK **1.2.0** are independently
 versioned. The supported release manifest binds their exact tested hashes;
 remote package publication is separate.
 
+## Optional Thing Done DAQ Rev C carrier
+
+In 1.3.0 development, both builders default to `--carrier bare`. That image
+leaves D4 and D5 alone. Like the 1.2.0 release, it leaves the Rev C digital
+buffers off. Use the following Serial build for a Teensy 4.0 installed on Rev C.
+
+```bash
+.venv/bin/python firmware/tools/build_firmware.py --carrier rev-c
+```
+
+The Serial output directory ends in `.rev-c`. For high-rate RAW GPIO8, build
+the composite USB image in a separate workspace.
+
+```bash
+.venv/bin/python firmware/tools/build_composite_usb.py --profile composite \
+  --carrier rev-c --experimental-rates --buffer-profile frame-tail \
+  --working benchmark-scratch/rev-c
+```
+
+Before flashing, check `target.carrier` in the printed `build-manifest.json`.
+After flashing, match the INFO build ID to that manifest. The carrier selection
+changes the build ID. The board ID, wire protocol and SDK pin order stay the
+same. The 8 MS/s page still requires RAW GPIO8 with the ADCs off and auxiliary
+disabled. See the [native guide](composite-usb-native-guide.md).
+
+Use the Rev C image only on the matching PCB. Other circuits can mimic its
+pull resistors. If the boot check fails, physical GPIO START fails until reset.
+Check [J4 and the buffer controls](../reference/hardware-safety.md#rev-c-carrier-j4)
+before retrying. The Rev C images await bench qualification.
+
 ## Explicit v2 RAW operation
 
 New firmware retains v2 CONFIGURE/START and RAW data for older v2 clients.

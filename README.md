@@ -8,6 +8,11 @@ each. See the [firmware and native SDK instructions](doc/guides/composite-usb-na
 [browser monitor](doc/guides/composite-usb-browser-guide.md) and
 [RAW GPIO8 and ADC bench results](doc/results/raw-usb-20261212.md).
 
+The **Thing Done DAQ Rev C carrier is optional**. Use the default build for a
+bare Teensy 4.0. For Rev C, [build with `--carrier rev-c`](doc/guides/firmware-builds.md#optional-thing-done-daq-rev-c-carrier)
+to enable the digital input buffers. [J4 mapping and bench checks](doc/reference/hardware-safety.md#rev-c-carrier-j4)
+cover the new board. Physical qualification is pending.
+
 The [supported 1.2.0 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.2.0)
 uses [public protocol v3](doc/protocol/protocol-v3.md) with
 **fixed 600 MHz**, **1 MHz ADC pairs/GPIO**, **12-bit ADC PACK12**, **GPIO RLE_AUTO**,

@@ -12,6 +12,7 @@
 #include <imxrt.h>
 
 #include "board_config.h"
+#include "carrier_teensy.h"
 #include "checksum_benchmark_teensy.h"
 #include "gpio_dma_route_teensy.h"
 #include "interrupt_guard_teensy.h"
@@ -169,6 +170,7 @@ volatile std::uint32_t *padRegister(std::size_t index) {
 
 THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(".flashmem.gpio_dual.safe_inputs")
 void forceSafeInputs() {
+  carrier::disableInputs();
   // Clear both fast aliases before changing mux/select state, then clear the
   // DMA-visible directions before selecting GPIO2/GPIO1. These pads are on
   // the Teensy 4.0 3.3 V digital domain; DSE(7), ALT5, and SION match the
@@ -460,6 +462,9 @@ bool publishCompletion(Bank bank) {
     DMA_CERR = channel(bank);
     return false;
   }
+  if (bank == Bank::kPrimary && !carrier::inputsEnabled()) {
+    return false;
+  }
   const std::uint8_t active_after_completion =
       g_queued_destinations[index];
   if (!hardwareDestinationMatches(bank, active_after_completion)) {
@@ -495,6 +500,9 @@ bool publishCompletion(Bank bank) {
   return true;
 }
 
+#if THINGDAQ_CARRIER_REV_C
+THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(".flashmem.gpio_dual.fault")
+#endif
 void faultFromIsr() {
   disableCommonTriggers();
   disableDmaAndRoute();
@@ -766,7 +774,7 @@ StartStatus prepareHardware(std::uint32_t epoch,
   g_route_verified = routeValid(derived.schedule);
   if (!g_pins_verified || !g_route_verified ||
       (IMXRT_PIT_CHANNELS[board::kGpioPitChannel].TCTRL &
-       PIT_TCTRL_TEN) != 0U) {
+       PIT_TCTRL_TEN) != 0U || !carrier::enableInputs()) {
     g_faulted = true;
     saturatingIncrement(g_start_errors);
     rollbackPreparation();
@@ -811,6 +819,7 @@ StopReport stopHardwareAfterTriggers(StopReason reason) {
     return report;
   }
   if (!commonTriggersStopped()) {
+    carrier::disableInputs();
     saturatingIncrement(g_stop_errors);
     report.status = OperationStatus::kInvalidStopProgress;
     return report;
@@ -917,6 +926,15 @@ HardwareSnapshot hardwareSnapshot() {
 }
 
 }  // namespace
+
+#if THINGDAQ_CARRIER_REV_C
+THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(".flashmem.gpio_dual.carrier")
+void initializeCarrier() {
+  carrier::initializeControls();
+  // Both banks share OE, including when only GPIO8 is sampled.
+  forceSafeInputs();
+}
+#endif
 
 THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(
     ".flashmem.gpio_dual.facade_inspect")

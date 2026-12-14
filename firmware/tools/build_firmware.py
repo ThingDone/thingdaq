@@ -36,6 +36,7 @@ RELEASE_BUILD = True
 CORE_ID = "teensy:avr"
 CORE_VERSION = "1.62.0"
 COMPILER_VERSION = "15.2.1"
+CARRIERS = ("bare", "rev-c")
 EXPECTED_BUILD_PROPERTIES = {
     "build.board": "TEENSY40",
     "build.fcpu": str(DEFAULT_CPU_HZ),
@@ -396,6 +397,7 @@ def build_identity(
     *,
     inputs: Sequence[Path] = SOURCE_INPUTS,
     platform_hash: str | None = None,
+    carrier: str = "bare",
 ) -> BuildIdentity:
     """Create deterministic metadata for the current firmware source snapshot."""
 
@@ -403,6 +405,12 @@ def build_identity(
     if platform_hash is not None:
         source_id = hashlib.sha256(
             bytes.fromhex(source_id) + bytes.fromhex(platform_hash)
+        ).hexdigest()
+    if carrier not in CARRIERS:
+        raise BuildError(f"unknown carrier: {carrier}")
+    if carrier != "bare":
+        source_id = hashlib.sha256(
+            bytes.fromhex(source_id) + f"carrier:{carrier}".encode()
         ).hexdigest()
     epoch = resolve_build_epoch(environment, inputs=inputs)
     timestamp = datetime.fromtimestamp(epoch, tz=timezone.utc).strftime(
@@ -1777,6 +1785,7 @@ def build(
     *,
     workspace: Path | None = None,
     profile: StagedUsbProfile | None = None,
+    carrier: str = "bare",
 ) -> Path:
     """Validate tool identities, compile the exact target, and write a manifest."""
 
@@ -1796,6 +1805,8 @@ def build(
     compile_paths = []
     environment = dict(os.environ)
     output_directory = OUTPUT_DIRECTORY
+    if carrier == "rev-c":
+        output_directory = OUTPUT_DIRECTORY.with_name(OUTPUT_DIRECTORY.name + ".rev-c")
     if workspace is not None:
         workspace = workspace.resolve()
         cli.extend(["--config-file", str(workspace / "arduino-cli.yaml")])
@@ -1883,13 +1894,20 @@ def build(
                 bytes.fromhex(fingerprint)
                 + json.dumps(buffer_settings, sort_keys=True).encode()
             ).hexdigest()
-        identity = build_identity(inputs=inputs, platform_hash=fingerprint)
+        identity = build_identity(
+            inputs=inputs, platform_hash=fingerprint, carrier=carrier
+        )
+    elif carrier != "bare":
+        identity = build_identity(carrier=carrier)
     else:
+        # Legacy experiment builders install a zero-argument identity factory.
         identity = build_identity()
 
     output_directory.mkdir(parents=True, exist_ok=True)
     (output_directory / LINKER_MAP_NAME).unlink(missing_ok=True)
     compiler_flags = properties["build.flags.defs"]
+    if carrier == "rev-c":
+        compiler_flags += " -DTHINGDAQ_CARRIER_REV_C=1"
     if profile and profile.experimental_rates:
         compiler_flags += " -DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1"
     if buffer_settings:
@@ -1983,6 +2001,7 @@ def build(
         "public_protocol": public_policy,
         "target": {
             "fqbn": fqbn,
+            "carrier": carrier,
             "core_id": CORE_ID,
             "core_version": installed_version,
             "warnings": "all",
@@ -2122,10 +2141,20 @@ def build(
     return manifest_path
 
 
+def add_carrier_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--carrier",
+        choices=CARRIERS,
+        default="bare",
+        help="rev-c reserves D4 and D5 for the Thing Done DAQ input buffers",
+    )
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    """Parse the one host-specific override without weakening target pins."""
+    """Select the toolchain executable and optional carrier."""
 
     parser = argparse.ArgumentParser(description=__doc__)
+    add_carrier_argument(parser)
     parser.add_argument(
         "--arduino-cli",
         default="arduino-cli",
@@ -2139,7 +2168,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     arguments = parse_args(argv)
     try:
-        build(arguments.arduino_cli)
+        build(arguments.arduino_cli, carrier=arguments.carrier)
     except BuildError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

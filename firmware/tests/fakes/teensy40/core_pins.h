@@ -8,6 +8,15 @@
 #define A0 14U
 #define A1 15U
 
+#define CORE_PIN4_BITMASK (1U << 6U)
+#define CORE_PIN5_BITMASK (1U << 8U)
+#define CORE_PIN4_PORTSET fake_imxrt::gpio9_set
+#define CORE_PIN4_PORTCLEAR fake_imxrt::gpio9_clear
+#define CORE_PIN4_CONFIG fake_imxrt::pin4_config
+#define CORE_PIN5_CONFIG fake_imxrt::pin5_config
+#define CORE_PIN4_PADCONFIG fake_imxrt::pin4_padconfig
+#define CORE_PIN5_PADCONFIG fake_imxrt::pin5_padconfig
+
 #define CORE_PIN6_BIT 10U
 #define CORE_PIN7_BIT 17U
 #define CORE_PIN8_BIT 16U
@@ -75,3 +84,4 @@ inline bool interrupts_enabled = true;
 
 inline void __disable_irq() { fake_imxrt::interrupts_enabled = false; }
 inline void __enable_irq() { fake_imxrt::interrupts_enabled = true; }
+inline void delayMicroseconds(std::uint32_t) {}

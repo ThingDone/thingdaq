@@ -7,6 +7,12 @@
 
 namespace thingdaq::gpio_join {
 
+#if THINGDAQ_CARRIER_REV_C
+void initializeCarrier();
+#else
+inline void initializeCarrier() {}
+#endif
+
 struct HardwareBankSnapshot {
   std::uint32_t gdir = 0U;
   std::uint32_t psr = 0U;

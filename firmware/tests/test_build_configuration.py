@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -520,6 +521,24 @@ class BuildConfigurationTests(unittest.TestCase):
 
         self.assertEqual(first_hash, repeated_hash)
         self.assertNotEqual(first_hash, second_hash)
+
+    def test_optional_carrier_has_a_distinct_build_identity(self) -> None:
+        self.assertEqual(build_firmware.parse_args([]).carrier, "bare")
+        with patch.object(build_firmware, "build") as build:
+            self.assertEqual(build_firmware.main(["--carrier", "rev-c"]), 0)
+            build.assert_called_once_with("arduino-cli", carrier="rev-c")
+        for platform_hash in (None, "aa" * 32):
+            identity = partial(
+                build_firmware.build_identity,
+                {"SOURCE_DATE_EPOCH": "0"},
+                inputs=(BUILD_HELPER_PATH,),
+                platform_hash=platform_hash,
+            )
+
+            self.assertEqual(identity(), identity(carrier="bare"))
+            self.assertNotEqual(identity().build_id, identity(carrier="rev-c").build_id)
+            with self.assertRaisesRegex(build_firmware.BuildError, "unknown carrier"):
+                identity(carrier="auto")
 
     def test_source_date_epoch_is_validated_and_formatted_in_utc(self) -> None:
         epoch = build_firmware.resolve_build_epoch({"SOURCE_DATE_EPOCH": "0"})

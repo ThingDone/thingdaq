@@ -206,6 +206,7 @@ def build_profile(workspace: Path, installed: Path, name: str) -> base.StagedUsb
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    base.add_carrier_argument(parser)
     parser.add_argument(
         "--working", type=Path, required=True, help="Phase 01 Working directory"
     )
@@ -249,7 +250,12 @@ def main() -> int:
                 capacity=True,
                 extra_inputs=profile.extra_inputs or (Path(__file__).resolve(),),
             )
-        base.build(args.arduino_cli, workspace=workspace, profile=profile)
+        base.build(
+            args.arduino_cli,
+            workspace=workspace,
+            profile=profile,
+            carrier=args.carrier,
+        )
     except (OSError, base.BuildError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

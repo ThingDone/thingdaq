@@ -138,7 +138,10 @@ def test_serial_profile_uses_pristine_core(tmp_path, installation):
 
 
 @pytest.mark.parametrize("name", ["serial", "composite"])
-def test_build_entry_selects_profile(tmp_path, installation, monkeypatch, name):
+@pytest.mark.parametrize("carrier", ["bare", "rev-c"])
+def test_build_entry_selects_profile(
+    tmp_path, installation, monkeypatch, name, carrier
+):
     working = tmp_path / "Working"
     args = [
         "build_composite_usb",
@@ -149,15 +152,18 @@ def test_build_entry_selects_profile(tmp_path, installation, monkeypatch, name):
     ]
     if name == "composite":
         args.extend(["--profile", name])
+    if carrier != "bare":
+        args.extend(["--carrier", carrier])
     monkeypatch.setattr(sys, "argv", args)
     builds = []
 
-    def capture_build(cli, *, workspace, profile):
-        builds.append((workspace, profile))
+    def capture_build(cli, *, workspace, profile, carrier):
+        builds.append((workspace, profile, carrier))
 
     monkeypatch.setattr(builder.base, "build", capture_build)
     assert builder.main() == 0
-    [(workspace, profile)] = builds
+    [(workspace, profile, selected_carrier)] = builds
+    assert selected_carrier == carrier
     assert workspace.parent == working
     assert profile.name == name
     composite = name == "composite"
