@@ -99,6 +99,8 @@ class AuxiliaryBatchPacker final {
       const packet::PacketBufferPipeline &pipeline,
       std::uint64_t start_epoch_ticks = 0U);
   void stopProduction();
+  bool stopProduction(packet::PacketBufferPipeline &pipeline,
+                      std::uint64_t paired_major_loops);
   ServiceReport service(packet::PacketBufferPipeline &pipeline,
                         std::size_t buffer_limit = 2U);
   Snapshot snapshot(const packet::PacketBufferPipeline &pipeline) const;

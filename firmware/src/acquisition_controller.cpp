@@ -693,7 +693,12 @@ bool Controller::gpioPathDrained(Report &report) {
         aux_gpio_packer_->snapshot(packet_pipeline_);
     if (capture.ready_depth == 0U && capture.reading_depth == 0U &&
         capture.discard_depth == 0U && packer.running) {
-      aux_gpio_packer_->stopProduction();
+      if (!aux_gpio_packer_->stopProduction(
+              packet_pipeline_, capture.progress.paired_major_loops)) {
+        report.aux_gpio_packer.pipeline_error = true;
+        report.internal_error = true;
+        return false;
+      }
       report.aux_gpio_packer_stopped = true;
       packer = aux_gpio_packer_->snapshot(packet_pipeline_);
     }

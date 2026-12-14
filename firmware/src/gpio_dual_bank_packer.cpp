@@ -125,6 +125,25 @@ OperationStatus AuxiliaryBatchPacker::startRun(
 THINGDAQ_GPIO_AUX_PACKER_COLD_CODE(".flashmem.gpio_aux_packer.stop")
 void AuxiliaryBatchPacker::stopProduction() { running_ = false; }
 
+THINGDAQ_GPIO_AUX_PACKER_COLD_CODE(".flashmem.gpio_aux_packer.drain")
+bool AuxiliaryBatchPacker::stopProduction(
+    packet::PacketBufferPipeline &pipeline, std::uint64_t paired_major_loops) {
+  // One paired completion spans one logical frame. The packer position
+  // includes earlier gaps and packet pressure. Canceled slots and a leading
+  // bank at STOP never cross the join barrier.
+  if (running_ && paired_major_loops > progress_.frames_produced) {
+    const auto missing = paired_major_loops - progress_.frames_produced;
+    if (!pipelineMatches(pipeline) || !projectRawGap(missing, pipeline)) {
+      saturatingIncrement(pipeline_errors_);
+      return false;
+    }
+    next_sample_ticks_ += missing * layout_.streams[1].coverage_ticks;
+    packet_gap_pending_ = true;
+  }
+  stopProduction();
+  return true;
+}
+
 THINGDAQ_GPIO_AUX_PACKER_COLD_CODE(".flashmem.gpio_aux_packer.service")
 ServiceReport AuxiliaryBatchPacker::service(
     packet::PacketBufferPipeline &pipeline, std::size_t buffer_limit) {

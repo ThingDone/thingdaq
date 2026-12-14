@@ -10,6 +10,7 @@
 #include "gpio_dual_bank_packer.h"
 #include "packet_buffer_pipeline.h"
 #include "protocol.h"
+#include "raw_run_settings.h"
 #include "stream_layout.h"
 #include "variable_rate_scheduler.h"
 
@@ -655,6 +656,68 @@ void testAuxiliaryPackerUsesDynamicPacketShapesAndCounters() {
 
 }  // namespace
 
+void testStoppedPairedLoss(std::uint32_t generations, join::Bank first,
+                           bool cancel_leading_bank = false) {
+  JoinFixture fixture{};
+  constexpr std::uint32_t count = 2016U;
+  constexpr auto checksum = protocol_v1::ChecksumAlgorithm::kAdler32;
+  const auto selected = layout::publicV3(
+      thingdaq::test::rawRunSettings(packet::kGpioStreamMask, 16U));
+  packet::OwnedPacketBufferStorage storage{};
+  packet::PacketBufferPipeline pipeline{storage};
+  packer::AuxiliaryBatchPacker gpio{fixture.ring};
+  expect(selected.ok() && selected.layout.streams[1].item_period_ticks == 8U &&
+             fixture.ring.prime(1U, 8U, 0U, 0U, count).ok() &&
+             pipeline.startRun(1U, checksum, packet::kGpioStreamMask,
+                               selected.layout) == packet::OperationStatus::kOk &&
+             gpio.startRun(1U, checksum, selected.layout.rate_profile, pipeline) ==
+                 packer::OperationStatus::kOk,
+         "start GPIO16 RAW at 1 MS/s");
+  for (std::uint32_t i = 0U; i < generations; ++i) {
+    if (i == 4U && generations == 7U) {
+      expect(gpio.service(pipeline, 4U).frames_framed == 4U,
+             "release paired pages before a surviving successor");
+    }
+    const auto slot = fixture.ring.reserveGeneration(1U, i);
+    expect(slot.ok() && completeGeneration(fixture, 1U, i, slot.destination,
+                                          slot.first_sample_ticks, first, count).ok(),
+           "both GPIO banks finish their generation");
+  }
+  std::array<join::BankStopState, 2U> banks{};
+  for (auto &bank : banks) bank.generation = generations;
+  if (cancel_leading_bank) {
+    const auto next = fixture.ring.reserveGeneration(1U, generations);
+    expect(next.ok() && fixture.ring.onMajorLoopComplete(
+               first, 1U, generations, next.destination, next.first_sample_ticks,
+               count).ok(), "one completed bank cannot publish a pair");
+    expect(fixture.ring.cancel(1U, join::StopReason::kFault).ok(),
+           "cancel a skewed generation");
+  } else {
+    expect(fixture.ring.stop(banks).ok(), "stop GPIO16 with zero partial progress");
+  }
+  const auto drained = gpio.service(pipeline, join::kRingDepth);
+  const auto raw = fixture.ring.snapshot();
+  const auto lost = generations == 4U ? 0U : 2U;
+  const auto canceled = cancel_leading_bank ? count : 0U;
+  expect(raw.quiescent && !drained.source_error && !drained.pipeline_error &&
+             raw.progress.cancellation_samples == canceled &&
+             raw.progress.sample_instants_captured == generations * count + canceled &&
+             raw.progress.sample_instants_lost == lost * count + canceled &&
+             raw.progress.stop_tail_samples == 0U, "paired raw loss counts instants");
+  expect(gpio.stopProduction(pipeline, raw.progress.paired_major_loops) &&
+             gpio.stopProduction(pipeline, raw.progress.paired_major_loops) &&
+             gpio.quiescent(), "paired finalization is idempotent");
+  pipeline.stopProduction();
+  const auto wire = pipeline.sourceCounters(packet::Stream::kGpio);
+  const auto packed = gpio.snapshot(pipeline);
+  expect(wire.items_produced == generations * count &&
+             wire.items_dropped == lost * count && wire.frames_dropped == lost &&
+             wire.next_sequence == generations &&
+             packed.next_sample_ticks == generations * count * 8U &&
+             packed.progress.raw_drop_samples_projected == lost * count,
+         "GPIO16 projects missing generations once for both banks");
+}
+
 void testPublicLayoutCountsAndPairedStopTail(thingdaq::settings::Record settings) {
   JoinFixture fixture{};
   constexpr std::uint32_t count = 2016U;
@@ -726,6 +789,9 @@ void testPublicLayoutCountsAndPairedStopTail(thingdaq::settings::Record settings
   const auto snapshot = fixture.ring.snapshot();
   expect(snapshot.progress.conserved() && snapshot.progress.stop_tail_samples == 7U,
       "partial STOP tail counts logical samples, not bytes");
+  expect(gpio.stopProduction(pipeline, snapshot.progress.paired_major_loops) &&
+             pipeline.sourceCounters(packet::Stream::kGpio).items_dropped == count,
+         "only the earlier gap is projected, excluding the partial STOP");
   expect(fixture.ring.prime(72U, 8U).ok(), "legacy count restored in next epoch");
   fixture.ring.cancel(72U);
 }
@@ -799,6 +865,10 @@ void testV2InfoPublishesActiveLayoutAndPriorities() {
 }
 
 int main() {
+  for (auto first : {join::Bank::kPrimary, join::Bank::kAuxiliary}) {
+    for (auto count : {4U, 6U, 7U}) testStoppedPairedLoss(count, first);
+    testStoppedPairedLoss(4U, first, true);
+  }
   testPublicLayoutCountsAndPairedStopTail(thingdaq::settings::kBoardDefaults);
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
   testDelayedPairedServiceAtPublicRates();
