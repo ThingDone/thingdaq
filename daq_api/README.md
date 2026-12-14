@@ -1,17 +1,19 @@
 # thingdone-daq: ThingDAQ Python API
 
-The **1.3.0 development SDK** adds optional native USB acquisition to public
+The **1.3.0 SDK** adds optional native USB acquisition to public
 protocol **v3**. The default Serial configuration uses fixed
 **600 MHz**, **1 MHz ADC pairs/GPIO**, **12-bit ADC PACK12**, **GPIO RLE_AUTO**,
 and auxiliary **DISABLED** (8 inputs). INPUT selects 16 inputs. Firmware,
 Python and wire versions are independent. The
-[qualified 1.2.0 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.2.0)
-includes the Serial firmware and matching Python wheel.
+[v1.3.0 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.0)
+includes the Serial and composite firmware images and matching Python wheel.
 
-Install the development SDK from a repository checkout with
-`python -m pip install ./daq_api` (repository root), or install its locally
-built wheel. The PyPI commands below select the published package, which need
-not include this development version. Once installed, no checkout is needed:
+Install the downloaded wheel with
+`python -m pip install ./thingdone_daq-1.3.0-py3-none-any.whl`. For native
+USB use `python -m pip install "./thingdone_daq-1.3.0-py3-none-any.whl[usb]"`
+and the composite firmware. From the repository root you can also install
+with `python -m pip install ./daq_api`. The PyPI version may differ from the
+GitHub release. Run these checks without hardware.
 
 ```bash
 python -m thingdone_daq.protocol_upgrade
@@ -122,7 +124,7 @@ with ThingDAQ.simulated(protocol_version=3, strict=True) as daq:
 
 Run `python -m thingdone_daq.protocol_upgrade` from the installed package for
 stopped compressed/RAW/default changes and lossless captures at fixed 600 MHz.
-Simulator clocks describe the configured rates. The 1.3.0 builds are under development.
+Simulator clocks describe the configured rates.
 See the [v3 protocol guide](https://github.com/ThingDone/thingdaq/blob/main/doc/protocol/protocol-v3.md)
 and [API reference](https://github.com/ThingDone/thingdaq/blob/main/doc/reference/api-reference.md).
 

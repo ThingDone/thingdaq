@@ -1,6 +1,6 @@
 # Python SDK changelog
 
-## 1.3.0 — unreleased
+## 1.3.0 — [GitHub release](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.0)
 
 - Add optional libusb acquisition, USB discovery and diagnostics, and a
   simulated USB backend. Serial remains the default transport.
