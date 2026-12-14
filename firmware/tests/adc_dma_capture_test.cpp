@@ -5,6 +5,9 @@
 #include <string>
 
 #include "adc_dma_capture.h"
+#include "adc_frame_packer.h"
+
+#include "raw_run_settings.h"
 
 namespace {
 
@@ -604,9 +607,75 @@ void testReleaseLookaheadRetainsForegroundHeadroom() {
   }
 }
 
+void testStoppedAdcLoss(std::uint32_t generations) {
+  namespace packet = thingdaq::packet;
+  namespace packer = thingdaq::adc_packer;
+  Fixture fixture{};
+  packet::OwnedPacketBufferStorage storage{};
+  packet::PacketBufferPipeline pipeline{storage};
+  packer::AdcFramePacker adc{fixture.ring};
+  const auto layout = thingdaq::stream_layout::publicV3(
+      thingdaq::test::rawRunSettings(packet::kAdcStreamMask));
+  constexpr auto checksum = constants::ChecksumAlgorithm::kAdler32;
+  expect(layout.ok() && layout.layout.streams[0].item_count == 1008U &&
+             pipeline.startRun(1U, checksum, packet::kAdcStreamMask,
+                               layout.layout) == packet::OperationStatus::kOk &&
+             adc.startRun(1U, checksum, pipeline) == packer::OperationStatus::kOk,
+         "start ADC RAW with one DMA page per frame");
+  const auto prime = fixture.ring.prime(1U, 0U, 0U, 1008U);
+  expect(prime.ok(), "prime ADC ring");
+  auto active = prime.active_destination;
+  auto queued = prime.queued_destination;
+  for (std::uint32_t i = 0U; i < generations; ++i) {
+    // The next two destinations already point at the sink. Free pages for
+    // a surviving successor only in the eleven-generation case.
+    if (i == 8U && generations == 11U) {
+      expect(adc.service(pipeline, 8U).frames_framed == 8U, "free ADC pages");
+    }
+    const auto result = complete(fixture, 1U, i, active, 0U);
+    expect(result.ok(), "complete paired ADC generation");
+    active = queued;
+    queued = result.future_destination;
+  }
+  std::array<capture::ChannelStopState, 2> channels{};
+  for (auto &channel : channels) {
+    channel.generation = generations;
+    channel.destination = active;
+  }
+  expect(fixture.ring.stop(channels).ok(), "stop ADC without partial pairs");
+  const auto drain = adc.service(pipeline, board::kAdcDmaRingDepth);
+  const auto raw = fixture.ring.snapshot();
+  const auto lost = generations == 8U ? 0U : 2U;
+  expect(raw.quiescent && !drain.source_error && !drain.pipeline_error &&
+             raw.progress.pairs_captured == generations * 1008U &&
+             raw.progress.pairs_lost == lost * 1008U &&
+             raw.progress.stop_discarded_pairs == 0U, "ADC ring loss");
+  if (generations == 10U) {
+    packet::OwnedPacketBufferStorage idle_storage{};
+    packet::PacketBufferPipeline idle{idle_storage};
+    expect(adc.stopProduction(idle, raw.progress).pipeline_error &&
+               adc.snapshot(pipeline).running,
+           "failed ADC projection is visible and retryable");
+  }
+  expect(!adc.stopProduction(pipeline, raw.progress).pipeline_error &&
+             !adc.stopProduction(pipeline, raw.progress).pipeline_error &&
+             adc.quiescent(), "ADC finalization is idempotent");
+  pipeline.stopProduction();
+  const auto snapshot = pipeline.snapshot();
+  const auto &wire = snapshot.sources[0];
+  expect(wire.items_produced == generations * 1008U &&
+             wire.items_dropped == lost * 1008U && wire.frames_dropped == lost &&
+             wire.next_sequence == generations &&
+             snapshot.source_bytes[0].payload_bytes_dropped == lost * 4032U &&
+             adc.snapshot(pipeline).progress.raw_drop_pairs_projected ==
+                 lost * 1008U,
+         "ADC STOP projects each missing complete generation exactly once");
+}
+
 }  // namespace
 
 int main() {
+  for (auto count : {8U, 10U, 11U}) testStoppedAdcLoss(count);
   testDirectPairLayoutDualBarrierAndCacheOwnership();
   testExplicitLookaheadReservationsRemainGenerationOrdered();
   testDeterministicRotationAndExactPressureLoss();

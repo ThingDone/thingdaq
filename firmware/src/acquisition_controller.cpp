@@ -670,7 +670,13 @@ bool Controller::adcPathDrained(Report &report) {
   adc_packer::Snapshot packer = adc_packer_->snapshot(packet_pipeline_);
   if (capture.ready_depth == 0U && capture.reading_depth == 0U &&
       capture.discard_depth == 0U && packer.running) {
-    report.adc_packer_stop = adc_packer_->stopProduction();
+    report.adc_packer_stop =
+        adc_packer_->stopProduction(packet_pipeline_, capture.progress);
+    if (report.adc_packer_stop.pipeline_error) {
+      report.adc_packer.pipeline_error = true;
+      report.internal_error = true;
+      return false;
+    }
     report.adc_packer_stopped = true;
     packer = adc_packer_->snapshot(packet_pipeline_);
   }

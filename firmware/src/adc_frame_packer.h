@@ -34,6 +34,7 @@ struct ServiceReport {
 
 struct StopReport {
   bool packet_gap_unreported = false;
+  bool pipeline_error = false;
 };
 
 struct Snapshot {
@@ -67,6 +68,9 @@ class AdcFramePacker final {
       const packet::PacketBufferPipeline &pipeline,
       std::uint64_t start_epoch_ticks = 0U);
   StopReport stopProduction();
+  // Call after draining the stopped ring and before closing packet production.
+  StopReport stopProduction(packet::PacketBufferPipeline &pipeline,
+                            const adc_capture::Progress &capture);
   ServiceReport service(
       packet::PacketBufferPipeline &pipeline,
       std::size_t buffer_limit = board::kAdcFramesPerLoop);

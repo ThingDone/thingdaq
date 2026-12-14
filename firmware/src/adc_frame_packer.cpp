@@ -81,6 +81,25 @@ StopReport AdcFramePacker::stopProduction() {
   return report;
 }
 
+THINGDAQ_ADC_PACKER_COLD_CODE(".flashmem.adc_packer.drain")
+StopReport AdcFramePacker::stopProduction(
+    packet::PacketBufferPipeline &pipeline,
+    const adc_capture::Progress &capture) {
+  // STOP also charges partially written or unpaired conversions to captured.
+  const std::uint64_t end = capture.pairs_captured - capture.stop_discarded_pairs;
+  if (running_ && end > next_source_pair_) {
+    if (!pipelineMatches(pipeline) ||
+        !projectRawGap(end - next_source_pair_, pipeline)) {
+      saturatingIncrement(pipeline_errors_);
+      StopReport report{};
+      report.pipeline_error = true;
+      return report;
+    }
+    next_source_pair_ = end;
+  }
+  return stopProduction();
+}
+
 THINGDAQ_ADC_PACKER_COLD_CODE(".flashmem.adc_packer.service")
 ServiceReport AdcFramePacker::service(
     packet::PacketBufferPipeline &pipeline, std::size_t buffer_limit) {
@@ -173,8 +192,6 @@ bool AdcFramePacker::consume(
 
   const std::uint64_t raw_gap = handle.first_pair - next_source_pair_;
   if (raw_gap != 0U) {
-    saturatingAdd(progress_.raw_gap_pairs, raw_gap);
-    packet_gap_pending_ = true;
     if (!projectRawGap(raw_gap, pipeline)) {
       saturatingIncrement(pipeline_errors_);
       report.pipeline_error = true;
@@ -260,14 +277,13 @@ bool AdcFramePacker::projectRawGap(
     // impossible partial chronology visible without fabricating a sequence.
     saturatingIncrement(chronology_errors_);
   }
-  if (complete_frames == 0U) {
-    return true;
-  }
-  if (pipeline.recordSourceFrameDrops(packet::Stream::kAdc,
-                                      complete_frames) !=
-      packet::OperationStatus::kOk) {
+  if (complete_frames != 0U &&
+      pipeline.recordSourceFrameDrops(packet::Stream::kAdc, complete_frames) !=
+          packet::OperationStatus::kOk) {
     return false;
   }
+  packet_gap_pending_ = true;
+  saturatingAdd(progress_.raw_gap_pairs, pair_count);
   saturatingAdd(progress_.raw_drop_pairs_projected, projected_pairs);
   return true;
 }
