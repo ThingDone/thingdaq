@@ -528,15 +528,38 @@ the synchronized identity check before its operation. `configure` and `start`
 release the port without undoing their new device state so the next invocation
 can continue the lifecycle; normal Python context-manager cleanup still STOPs
 by default. `monitor` and its `capture` alias own one bounded
-CONFIGURE→START→capture→STOP session. They print live ADC/GPIO payload rates,
-gap counts, device/host queue high-water marks, and STATUS command latency, and
-always attempt STOP and close from a finalizer. `--streams` accepts `adc`,
+CONFIGURE→START→capture→STOP session (five seconds by default). Help and the
+JSON `command` field use the spelling you invoked. Both print live ADC/GPIO
+payload rates, gap counts, device/host queue high-water marks, and STATUS
+command latency, and always attempt STOP and close from a finalizer. `--streams` accepts `adc`,
 `gpio`, `both`, or the legacy control-only `none`; `--source` accepts `hardware`
 or `synthetic`, and omission selects an advertised exact profile. Diagnostics
 are typed and machine-visible: no device (exit 3),
 timeout (4), busy/denied port (5), wrong identity (6), unsupported capability
 (7), disconnect (8), invalid state (9), other device errors (10), and a
 counter inconsistency or saturation that prevents an exact proof (11).
+
+`configure`, `monitor` and `capture` accept the same `--rate-profile` names.
+The device must advertise the exact combination of rates, streams and policies.
+
+| Profile | Availability |
+| --- | --- |
+| `adc_1mhz_gpio_1mhz` | Standard v3 and release v2 |
+| `adc_1mhz_gpio_2mhz` | Optional v3 page |
+| `adc_1mhz_gpio_4mhz` | Optional v3 page (ID 0) and historical v2 |
+| `adc_1mhz_gpio_8mhz` | Optional v3 page for RAW GPIO8 alone (`--streams gpio`, auxiliary bank disabled) |
+| `adc_500khz_gpio_2mhz`, `adc_250khz_gpio_1mhz`, `adc_125khz_gpio_500khz` | Historical v2 only |
+
+An unknown name is a usage error (exit 2). On v3, a v2-only profile, missing
+page or unsupported combination fails before CONFIGURE (exit 7). Use
+`--simulate-experimental-rates` to enable optional pages on the v3 simulator.
+See the [experimental rate examples](https://github.com/ThingDone/thingdaq/blob/main/doc/guides/composite-usb-native-guide.md#experimental-rate-sweeps)
+for v3. To exercise a historical profile, select the v2 simulator explicitly.
+
+```bash
+thingdone-daq configure --simulate --simulator-version 2 \
+  --streams gpio --rate-profile adc_500khz_gpio_2mhz --json
+```
 
 Every command accepts `--json` after its command name. One-shot operations
 emit one JSON document containing typed INFO, STATUS, applied configuration,

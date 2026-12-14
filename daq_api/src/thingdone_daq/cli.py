@@ -276,13 +276,29 @@ def _add_acquisition_arguments(parser: argparse.ArgumentParser) -> None:
         choices=("disabled", "input"),
         help="whole auxiliary GPIO bank mode (default: advertised v3 default; disabled on legacy)",
     )
+    v2_only = ", ".join(
+        rate.name.lower()
+        for rate in RateProfile
+        if rate.name not in v3.RateProfile.__members__
+    )
+    standard = v3.RateProfile.ADC_1MHZ_GPIO_1MHZ
+    optional = ", ".join(
+        rate.name.lower() for rate in v3.RateProfile if rate != standard
+    )
     parser.add_argument(
         "--rate-profile",
+        metavar="PROFILE",
         choices=tuple(
             name.lower()
             for name in (RateProfile.__members__ | v3.RateProfile.__members__)
         ),
-        help="generated exact ADC/GPIO rate profile",
+        help=(
+            f"Standard v3 uses {standard.name.lower()}. "
+            f"Optional v3 pages are {optional}. "
+            "Select an exact advertised tuple (8 MS/s requires RAW GPIO8 alone). "
+            f"Historical v2-only profiles are {v2_only}. "
+            "The 1 and 4 MS/s GPIO profiles with 1 MHz ADC also exist on v2."
+        ),
     )
 
     for flag, enum_type in (
@@ -388,34 +404,35 @@ def build_parser() -> argparse.ArgumentParser:
         _add_output_arguments(command_parser)
         command_parser.set_defaults(action=name)
 
-    monitor_parser = commands.add_parser(
-        "monitor",
-        aliases=("capture",),
-        help="run a bounded capture with live rates and health telemetry",
-    )
-    _add_connection_arguments(monitor_parser)
-    _add_acquisition_arguments(monitor_parser)
-    _add_capture_output_arguments(monitor_parser)
-    _add_output_arguments(monitor_parser)
-    monitor_parser.add_argument(
-        "--duration",
-        type=float,
-        default=5.0,
-        help="bounded capture duration in seconds (default: 5.0)",
-    )
-    monitor_parser.add_argument(
-        "--status-interval",
-        type=float,
-        default=1.0,
-        help="live STATUS cadence in seconds (default: 1.0)",
-    )
-    monitor_parser.add_argument(
-        "--block-timeout",
-        type=float,
-        default=0.25,
-        help="maximum wait per decoded block in seconds (default: 0.25)",
-    )
-    monitor_parser.set_defaults(action="monitor")
+    # argparse aliases would show "monitor" in capture usage and errors.
+    for name, help_text in (
+        ("monitor", "run a bounded capture with live rates and health telemetry"),
+        ("capture", "alias for monitor"),
+    ):
+        monitor_parser = commands.add_parser(name, help=help_text)
+        _add_connection_arguments(monitor_parser)
+        _add_acquisition_arguments(monitor_parser)
+        _add_capture_output_arguments(monitor_parser)
+        _add_output_arguments(monitor_parser)
+        monitor_parser.add_argument(
+            "--duration",
+            type=float,
+            default=5.0,
+            help="bounded capture duration in seconds (default: 5.0)",
+        )
+        monitor_parser.add_argument(
+            "--status-interval",
+            type=float,
+            default=1.0,
+            help="live STATUS cadence in seconds (default: 1.0)",
+        )
+        monitor_parser.add_argument(
+            "--block-timeout",
+            type=float,
+            default=0.25,
+            help="maximum wait per decoded block in seconds (default: 0.25)",
+        )
+        monitor_parser.set_defaults(action="monitor")
     return parser
 
 

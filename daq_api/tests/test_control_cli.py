@@ -263,6 +263,34 @@ class SynchronizationAndIdentityTests(unittest.TestCase):
 
 
 class ControlCliTests(unittest.TestCase):
+    def test_acquisition_help_uses_invoked_name_and_groups_rates(self) -> None:
+        for command in ("capture", "monitor", "configure"):
+            with self.subTest(command=command):
+                stdout = io.StringIO()
+                with redirect_stdout(stdout), self.assertRaises(SystemExit) as result:
+                    main([command, "--help"])
+                self.assertEqual(0, result.exception.code)
+                help_text = " ".join(stdout.getvalue().lower().split())
+                self.assertTrue(
+                    help_text.startswith(f"usage: thingdone-daq {command} ")
+                )
+                self.assertIn("v2-only profiles are adc_500khz_gpio_2mhz", help_text)
+                self.assertIn("standard v3 uses adc_1mhz_gpio_1mhz", help_text)
+                self.assertIn(
+                    "optional v3 pages are adc_1mhz_gpio_2mhz, adc_1mhz_gpio_4mhz, "
+                    "adc_1mhz_gpio_8mhz",
+                    help_text,
+                )
+                self.assertIn("gpio8", help_text)
+
+    def test_capture_and_monitor_share_defaults_and_action(self) -> None:
+        parser = build_parser()
+        for command in ("capture", "monitor"):
+            args = parser.parse_args([command])
+            self.assertEqual(command, args.command)
+            self.assertEqual("monitor", args.action)
+            self.assertEqual(5.0, args.duration)
+
     def test_list_probe_status_and_configure_have_machine_readable_output(self) -> None:
         candidate = SerialPortCandidate(
             port="COM9",

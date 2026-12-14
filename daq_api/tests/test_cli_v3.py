@@ -164,6 +164,53 @@ def test_cli_can_select_every_advertised_tuple(capsys, sessions, record):
     assert clocks["cpu_profile"] == settings.cpu_profile.name
 
 
+def test_historical_v2_rate_still_selects_exact_gpio_profile(capsys, sessions):
+    report = run_cli(
+        capsys,
+        "configure",
+        "--streams",
+        "gpio",
+        "--rate-profile",
+        "adc_500khz_gpio_2mhz",
+        version=2,
+    )
+    applied = report["applied_configuration"]
+    assert applied["rate_profile"] == "ADC_500KHZ_GPIO_2MHZ"
+    assert applied["gpio_sample_rate_hz"] == 2_000_000
+    assert sessions[-1].configuration.adc_pair_rate_hz == 500_000
+
+
+@pytest.mark.parametrize("mhz,ticks", [(4, 2), (8, 1)])
+def test_optional_v3_gpio_pages_preserve_timing(capsys, sessions, mhz, ticks):
+    profile = f"adc_1mhz_gpio_{mhz}mhz"
+    report = run_cli(
+        capsys,
+        "configure",
+        "--simulate-experimental-rates",
+        "--streams",
+        "gpio",
+        "--rate-profile",
+        profile,
+    )
+    assert report["requested_timing"]["rate_profile"] == profile
+    applied = report["applied_configuration"]
+    assert applied["settings"]["rate_profile"] == profile.upper()
+    assert applied["settings"]["gpio_width_bits"] == 8
+    assert applied["settings"]["stream_mask"] == "GPIO"
+    assert applied["applied_timing"]["gpio_sample_rate_hz"] == mhz * 1_000_000
+    assert applied["applied_timing"]["gpio_sample_period_ticks"] == ticks
+    if mhz == 4:
+        assert sessions[-1].configuration.rate_profile == 0
+
+
+def test_malformed_rate_is_a_usage_error_before_open(capsys, sessions):
+    with pytest.raises(SystemExit) as error:
+        main(["capture", "--simulate", "--rate-profile", "typo"])
+    assert error.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
+    assert not sessions
+
+
 @pytest.mark.parametrize(
     "options",
     [
@@ -173,6 +220,24 @@ def test_cli_can_select_every_advertised_tuple(capsys, sessions, record):
         ["--adc-pair-rate-hz", "500000"],
         ["--adc-resolution-bits", "10"],
         ["--rate-profile", "adc_1mhz_gpio_4mhz"],
+        ["--streams", "gpio", "--rate-profile", "adc_500khz_gpio_2mhz"],
+        ["--streams", "gpio", "--rate-profile", "adc_1mhz_gpio_8mhz"],
+        [
+            "--simulate-experimental-rates",
+            "--rate-profile",
+            "adc_1mhz_gpio_8mhz",
+            "--streams",
+            "both",
+        ],
+        [
+            "--simulate-experimental-rates",
+            "--rate-profile",
+            "adc_1mhz_gpio_8mhz",
+            "--streams",
+            "gpio",
+            "--aux-bank-mode",
+            "input",
+        ],
         ["--checksum", "crc32c"],
         ["--checksum", "crc32-iso-hdlc"],
         ["--streams", "none"],
@@ -244,13 +309,14 @@ def test_v3_lifecycle_output(capsys, sessions, command, json_output):
         assert "STOPPED" in (json.dumps(output) if json_output else output)
 
 
+@pytest.mark.parametrize("command", ["capture", "monitor"])
 @pytest.mark.parametrize("json_output", [False, True])
 def test_compressed_capture_reports_readback_wire_bytes_and_missing_telemetry(
-    capsys, sessions, json_output
+    capsys, sessions, command, json_output
 ):
     output = run_cli(
         capsys,
-        "capture",
+        command,
         "--duration",
         "0.04",
         "--aux-bank-mode",
@@ -262,6 +328,7 @@ def test_compressed_capture_reports_readback_wire_bytes_and_missing_telemetry(
     )
     assert sessions[-1].state == c.DeviceState.STOPPED
     if json_output:
+        assert output["command"] == command
         assert output["final_state"] == "STOPPED"
         assert output["configuration"]["settings"]["gpio_width_bits"] == 16
         summary = output["summary"]
