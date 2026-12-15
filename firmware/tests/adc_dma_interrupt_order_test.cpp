@@ -18,6 +18,7 @@ constexpr std::array<Converter, 2> kAdcConverterConfigurations{{{0}, {1}}};
 }
 bool g_hardware_prepared = true;
 bool g_faulted = false;
+std::uint32_t g_observed_dma_errors = 0U;
 unsigned g_stale_interrupts = 0;
 unsigned g_epoch = 1;
 std::uint32_t DMA_INT = 2;
@@ -104,6 +105,32 @@ bool processInferredPairCompletion() {
 int main(int argc, char **argv) {
   assert(argc == 2);
   const std::string scenario = argv[1];
+  if (scenario.rfind("sticky-", 0) == 0) {
+    TeensyAdcDmaCapture capture;
+    const unsigned first = scenario.back() - '0';
+    const bool irq_first = scenario.find("irq") != std::string::npos;
+    auto observe = [&](bool irq) {
+      if (irq) {
+        DMA_INT = 2U;
+        assert(!servicePendingDmaPair() && DMA_INT == 0U);
+      } else {
+        capture.serviceOwnership();
+      }
+    };
+    DMA_INT = 0U;
+    DMA_ERR = 8U | first;
+    observe(irq_first);
+    observe(irq_first);
+    assert(g_faulted && g_ring.errors == (first == 3U ? 2U : 1U));
+    assert(g_ring.error_channels == first && DMA_ERR == (8U | first));
+    DMA_ERR |= 3U;
+    observe(!irq_first);
+    assert(g_ring.errors == 2U && g_ring.error_channels == 3U);
+    observe(irq_first);
+    observe(!irq_first);
+    assert(g_ring.errors == 2U && DMA_ERR == 11U && completions == 0U);
+    return 0;
+  }
   if (scenario.rfind("error-", 0) == 0) {
     TeensyAdcDmaCapture capture;
     const bool idle = scenario == "error-idle";

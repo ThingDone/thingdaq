@@ -313,7 +313,6 @@ bool waitForCompleteStopBoundary() {
   const std::uint32_t started = ARM_DWT_CYCCNT;
   std::uint32_t polls = 0U;
   bool armed = false;
-  bool pending = false;
   while (ARM_DWT_CYCCNT - started < timeout &&
          polls < protocol_v1::kAdcTriggerDiagnosticPollLimit) {
     ++polls;
@@ -324,15 +323,14 @@ bool waitForCompleteStopBoundary() {
         tcd.BITER_ELINKNO != samples) {
       return false;
     }
+    // A reload during the CITER read must still pass the pending check.
     const std::uint16_t remaining = tcd.CITER_ELINKNO;
     if ((DMA_INT & gpio_dma_route::kEdmaChannelMask) != 0U) {
-      // Give the ISR a chance to install the next link. If the caller
-      // keeps IRQs masked, leave this completion for stopHardwareImpl.
-      if (pending) return false;
-      pending = true;
+      // With PRIMASK set by the caller only teardown can drain this loop.
+      // Otherwise restore interrupts between polls until the ISR relinks.
+      if (interrupt_guard.previouslyMasked()) return false;
       continue;
     }
-    pending = false;
     if (remaining > samples || remaining * period <= arm_ticks) {
       continue;
     }

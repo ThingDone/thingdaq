@@ -152,6 +152,7 @@ std::uint32_t g_epoch = 0U;
 std::uint16_t g_pairs_per_buffer = static_cast<std::uint16_t>(
     protocol_v1::kAdcPairsPerFrame);
 std::uint32_t g_adc_etc_error_flags = 0U;
+std::uint32_t g_observed_dma_errors = 0U;
 std::uint32_t g_adc_etc_error_interrupts = 0U;
 std::uint32_t g_resource_conflicts = 0U;
 std::uint32_t g_start_errors = 0U;
@@ -581,15 +582,18 @@ void recordFaultTrace(std::uint32_t reason, std::uint32_t adc0 = 0U,
 #endif
 }
 
-// Called at the capture IRQ priority or under interrupts::Guard. Keep ERR
-// sticky until STOP so a second observer cannot lose the original evidence.
+// Serialized at the capture IRQ priority or under interrupts::Guard. ERR
+// stays sticky until STOP, but the peer can still fault after the latch.
 bool dmaFaulted() {
-  if (g_faulted) return true;
-  if (!g_hardware_prepared) return false;
-  const std::uint32_t errors = DMA_ERR & kAdcDmaChannelMask;
-  if (errors == 0U) return false;
-  g_faulted = true;
-  recordFaultTrace(2U);
+  if (!g_hardware_prepared) return g_faulted;
+  const std::uint32_t errors =
+      DMA_ERR & kAdcDmaChannelMask & ~g_observed_dma_errors;
+  if (errors == 0U) return g_faulted;
+  g_observed_dma_errors |= errors;
+  if (!g_faulted) {
+    g_faulted = true;
+    recordFaultTrace(2U);
+  }
   for (std::uint8_t converter = 0U; converter < kConverterCount; ++converter) {
     if ((errors & channelMask(converter)) != 0U) {
       g_ring.recordDmaError(g_epoch, converter);
@@ -935,6 +939,7 @@ StartStatus prepareHardware(std::uint32_t epoch,
   configurePriorities();
 
   g_epoch = epoch;
+  g_observed_dma_errors = 0U;
   g_adc_etc_error_flags = 0U;
   g_adc_etc_error_interrupts = 0U;
   g_stale_interrupts = 0U;
@@ -1029,6 +1034,8 @@ StopReport stopHardwareAfterTriggers() {
     fault_trace::stop_phase = 5U;
 #endif
     stopped[converter].minor_pairs = activeMinorPairs(converter);
+    // Sample again before each owned CERR, including between channels.
+    (void)dmaFaulted();
     clearChannelState(converter);
   }
 #if defined(THINGDAQ_ADC_DMA_FAULT_DIAGNOSTIC)

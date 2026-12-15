@@ -120,9 +120,7 @@ void FirmwareRuntime::populateQueryReadiness(const protocol::Request& request,
   // GPIO counters too. The auxiliary copy describes the same fault.
   V3_DIAGNOSTIC(GpioHardwareErrors, health.gpio_raw_capture.hardware_errors);
   V3_DIAGNOSTIC(AdcRawInvariantErrors, health.adc_capture.invariant_errors);
-  V3_DIAGNOSTIC(GpioRawInvariantErrors,
-        static_cast<std::uint64_t>(health.gpio_raw_capture.invariant_errors) +
-        health.auxiliary_gpio_capture.invariant_errors);
+  V3_DIAGNOSTIC(GpioRawInvariantErrors, health.gpio_raw_capture.invariant_errors);
   V3_DIAGNOSTIC(PacketInvalidOperations, health.packet_queue.invalid_operations);
   V3_DIAGNOSTIC(PacketEncodingRejections, health.packet_queue.encoding_rejections);
 #undef V3_DIAGNOSTIC

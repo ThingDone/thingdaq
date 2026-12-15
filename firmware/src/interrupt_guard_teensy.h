@@ -48,6 +48,8 @@ class Guard final {
   Guard(Guard &&) = delete;
   Guard &operator=(Guard &&) = delete;
 
+  bool previouslyMasked() const { return (previous_ & 1U) != 0U; }
+
   // End a hardware window before cache maintenance or cooperative processing.
   void release() {
     if (active_) {

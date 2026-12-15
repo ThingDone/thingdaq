@@ -2,7 +2,19 @@
 #define ARDUINO_TEENSY40 1
 #define __IMXRT1062__ 1
 #define THINGDAQ_HOST_REGISTER_TEST 1
+#define THINGDAQ_ADC_DMA_FAULT_DIAGNOSTIC 1
 #include "gpio_capture.h"
+constexpr unsigned DMA_ES = 0U;
+// A peer can fault during teardown, after the last pair service.
+static bool inject_peer_on_clear;
+struct AdcClearError {
+  void operator=(std::uint8_t channel) {
+    DMA_CERR = channel;
+    if (inject_peer_on_clear && channel == 0U) DMA_ERR |= 2U;
+  }
+} adc_clear_error;
+#undef DMA_CERR
+#define DMA_CERR adc_clear_error
 // The register fake has no advancing PIT. Model the paired request disable
 // when standalone ADC STOP arms both descriptors with DREQ.
 static std::uint32_t adcRequests() {
@@ -15,6 +27,8 @@ static std::uint32_t adcRequests() {
 #include "../src/adc_dma_capture_teensy.cpp"
 #undef DMA_ERQ
 #define DMA_ERQ fake_imxrt::dma_erq
+#undef DMA_CERR
+#define DMA_CERR fake_imxrt::clear_error
 #undef ARDUINO_TEENSY40
 #undef __IMXRT1062__
 #define main existing_runtime_tests
@@ -73,6 +87,40 @@ struct DmaRuntime {
   }
 
   void runFault(unsigned channel);
+
+  void invariantStatus() {
+    configureCombined();
+    send(Kind::kStart);
+    assert(firmware.state() == constants::DeviceState::kRunning);
+    if (wide) {
+      const auto error = dual::g_ring->onMajorLoopComplete(
+          static_cast<dual::Bank>(2), firmware.runId(), 0U, 0U, 0U, 2016U);
+      assert(error.status == dual::OperationStatus::kInvalidBank);
+      assert(gpio16.rawSnapshot().progress.invariant_errors == 1U);
+    } else {
+      auto &ring = gpio_capture::g_ring;
+      assert(ring.stop(ring.samplesPerBlock() + 1U).ok());
+      assert(gpio8.rawSnapshot().invariant_errors == 1U);
+    }
+    WireVisit visit{firmware, stream, id};
+    auto check = [&](unsigned expected) {
+      const auto status = visit.send(Kind::kGetStatus, firmware.runId()).payload;
+      constexpr auto offset = v3::kStatusResponseGpioRawInvariantErrorsOffset;
+      constexpr auto bit = (offset - v3::kStatusResponseAdcCodecCompletedOffset) / 8U;
+      std::uint64_t count{}, valid{};
+      assert(wire::loadU64(status, offset, count) &&
+             wire::loadU64(status, v3::kStatusResponseDiagnosticValidityOffset, valid) &&
+             (valid & (std::uint64_t{1} << bit)));
+      expect(count == expected, std::string(wide ? "GPIO16" : "GPIO8") +
+             " invariant STATUS " + std::to_string(id) + " reported " +
+             std::to_string(count) + ", expected " + std::to_string(expected));
+    };
+    check(1U);
+    check(1U);
+    send(Kind::kStop);
+    restart();
+    check(0U);
+  }
 
   bool prepared() {
     return wide ? gpio16.rawSnapshot().hardware_prepared
@@ -462,6 +510,48 @@ void DmaRuntime::runFault(unsigned channel) {
   }
 }
 
+void testStickyAdcErrors() {
+  auto &capture = adc_capture::teensyAdcDmaCapture();
+  namespace trace = adc_capture::fault_trace;
+  constexpr unsigned peer = 1U << 7U;
+  DMA_ERR = peer;
+  unsigned epoch = 0U;
+  for (unsigned first : {1U, 2U, 3U}) {
+    assert(capture.prepare(++epoch) == adc_capture::StartStatus::kOk);
+    assert(!capture.rawSnapshot().faulted && trace::words[0] == 0U);
+    DMA_ERR |= first;
+    capture.serviceOwnership();
+    const auto initial = capture.rawSnapshot().progress.dma_error_events;
+    assert(initial == (first == 3U ? 2U : 1U));
+    // STOP is the first observer of the second sticky bit.
+    DMA_ERR |= 3U;
+    assert(capture.stopAfterTriggers().ok());
+    const auto stopped = capture.rawSnapshot();
+    assert(stopped.faulted && stopped.quiescent && DMA_ERR == peer);
+    assert(trace::words[0] == 2U && trace::detail[11] == (peer | first));
+    expect(stopped.progress.dma_error_events == 2U,
+           "ADC ERR " + std::to_string(first) + " -> 3, STOP reported " +
+           std::to_string(stopped.progress.dma_error_events));
+  }
+  assert(capture.prepare(++epoch) == adc_capture::StartStatus::kOk);
+  DMA_ERR |= 1U;
+  DMA_INT = 2U;
+  adc_capture::adcPairDmaIsr();
+  assert(DMA_INT == 0U && capture.rawSnapshot().progress.dma_error_events == 1U);
+  inject_peer_on_clear = true;
+  assert(capture.stopAfterTriggers().ok());
+  inject_peer_on_clear = false;
+  expect(capture.rawSnapshot().progress.dma_error_events == 2U,
+         "ADC STOP accounts for a late peer error before clearing its channel");
+  assert(DMA_ERR == peer && trace::detail[11] == (peer | 1U));
+  assert(capture.prepare(++epoch) == adc_capture::StartStatus::kOk);
+  assert(capture.stopAfterTriggers().ok());
+  const auto clean = capture.rawSnapshot();
+  assert(!clean.faulted && clean.quiescent && clean.progress.dma_error_events == 0U);
+  assert(DMA_ERR == peer && trace::words[0] == 0U);
+  DMA_ERR = 0U;
+}
+
 void testIdleSnapshotCannotVerifyStop() {
   CombinedControllerFixture fixture;
   const auto config = combinedPhysicalConfiguration();
@@ -485,6 +575,9 @@ int main() {
   fake_imxrt::gpio9_inputs = CORE_PIN4_BITMASK;
   dual::initializeCarrier();
   testIdleSnapshotCannotVerifyStop();
+  testStickyAdcErrors();
+  DmaRuntime(true).invariantStatus();
+  DmaRuntime(false).invariantStatus();
   DmaRuntime(false).runFault(1U);
   for (const bool wide : {false, true}) {
     DmaRuntime(wide).runFault(board::kGpioEdmaChannel);
