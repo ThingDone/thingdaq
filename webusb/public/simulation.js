@@ -80,6 +80,7 @@ class FixtureDevice {
     // CONFIGURE may change the next layout while STATUS retains the last run.
     this.runFrames = this.batchFrames;
     this.batch = this.dropped = 0;
+    this.parserErrors = 0n;
     this.gap = false;
   }
 
@@ -256,6 +257,7 @@ class FixtureDevice {
       }
       case v.CommandKind.GET_CARRIER:
         if (this.scenario === 'carrier-legacy') {
+          if (this.parserErrors < 0xffffffffn) this.parserErrors++;
           reply = this.fixtures.get('get_carrier-unsupported.bin').slice();
         } else if (this.scenario === 'carrier-unavailable') {
           fields = {path: v.CarrierPath.UNAVAILABLE, probe: v.CarrierProbe.CLOCK_UNAVAILABLE, fault: v.CarrierFault.NONE};
@@ -290,6 +292,10 @@ class FixtureDevice {
         break;
       case v.CommandKind.GET_STATUS:
         fields = {run_id: this.runId, state: this.started ? v.DeviceState.RUNNING : stoppedState, pending_frames};
+        if (this.scenario === 'carrier-legacy') {
+          fields.diagnostic_validity = 1n << 26n; // parser_errors
+          fields.parser_errors = this.parserErrors;
+        }
         for (const stream of ['gpio', 'adc']) {
           const first = this.runFrames.find(f => f.stream === stream);
           const frames = BigInt(first?.frames ?? 0);

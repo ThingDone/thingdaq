@@ -109,13 +109,13 @@ for (const [problem, message] of [
   });
 }
 
-async function mockDevice(page) {
+async function mockDevice(page, scenario = 'healthy') {
   await switchToUSB(page);
-  await page.evaluate(async () => {
+  await page.evaluate(async scenario => {
     const {SimulatedUSB} = await import('/simulation.js');
     const json = async path => (await fetch(path)).json();
     const usb = navigator.usb;
-    const {device} = new SimulatedUSB(await json('/experiment.json'), await json('/fixtures-v3.json'));
+    const {device} = new SimulatedUSB(await json('/experiment.json'), await json('/fixtures-v3.json'), scenario);
     usb.device = device;
     usb.interfaces = [];
     for (const method of ['claimInterface', 'releaseInterface']) {
@@ -126,13 +126,29 @@ async function mockDevice(page) {
       };
     }
     const {record, sealFrame, writeFields} = await import('/protocol.js');
-    const {layouts, FrameKind} = await import('/generated-v3.js');
+    const {layouts, FrameKind, ErrorCode, CommandKind} = await import('/generated-v3.js');
+    usb.carrierReads = [];
+    const write = device.transferOut.bind(device);
+    device.transferOut = (ep, bytes) => {
+      const {kind} = record('header', bytes);
+      if (kind === CommandKind.GET_CARRIER) usb.carrierReads.push([device.generation, device.started]);
+      return write(ep, bytes);
+    };
     const read = device.transferIn.bind(device);
     device.transferIn = async (...args) => {
       const result = await read(...args);
       if (usb.stallNextRead) {
         usb.stallNextRead = false;
         return {status: 'stall'};
+      }
+      if (usb.rejectCarrier && result.data) {
+        const {kind, request_id, run_id} = record('header', new Uint8Array(result.data.buffer));
+        if (kind === FrameKind.GET_CARRIER_RESPONSE) {
+          const bytes = device.fixtures.get('get_carrier-unsupported.bin').slice();
+          writeFields(bytes, 'header', 0, {request_id, run_id});
+          writeFields(bytes, 'error_response', layouts.header.size, {error_code: ErrorCode.BUSY});
+          result.data = new DataView(sealFrame(bytes).buffer);
+        }
       }
       if (usb.finalMutation && result.data && !device.started) {
         const bytes = new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength);
@@ -146,7 +162,7 @@ async function mockDevice(page) {
     };
     const close = device.close.bind(device);
     device.close = () => { usb.pendingAtClose = device.reads.length; return close(); };
-  });
+  }, scenario);
   await page.locator('#connect').click();
   await expect(page.locator('#state')).toHaveText('Connected');
 }
@@ -355,21 +371,47 @@ for (const [scenario, message] of [
   ['carrier-buffered', /Build AUTO.*Path BUFFERED.*MATCH.*NONE/],
   ['carrier-legacy', /unavailable/i],
 ]) {
-  test('read carrier during capture and clear on reconnect: ' + scenario, async ({page}) => {
-    await page.goto('/?simulate=' + scenario);
-    await expect(page.locator('#state')).toContainText('Capturing');
+  test('carrier discovery expires on reconnect: ' + scenario, async ({page}) => {
+    await mockDevice(page, scenario);
     const result = page.locator('#carrierResult');
-    await expect(result).toHaveText('—');
+    const reads = scenario === 'carrier-legacy' ? [[1, false]] : [[1, false], [1, true]];
     await page.locator('#carrier').click();
     await expect(result).toHaveText(message);
-    await expect(page.locator('#state')).toContainText('Capturing');
-    await stop(page);
-    expect((await exportRun(page)).passed).toBe(true);
-    await page.locator('#connect').click();
-    await expect(page.locator('#state')).toHaveText('Connected');
-    await expect(result).toHaveText('—');
+    for (const run of [1, 2]) {
+      if (run === 2) {
+        await page.locator('#connect').click();
+        await expect(result).toHaveText('—');
+      }
+      await page.locator('#start').click();
+      await expect(page.locator('#items')).toHaveText(/^[1-9]\d*$/);
+      const before = Number(await page.locator('#items').innerText());
+      await page.locator('#carrier').click();
+      await expect(result).toHaveText(run === 1 ? message : /before START/i);
+      expect(await page.evaluate(() => navigator.usb.carrierReads)).toEqual(reads);
+      await expect.poll(async () => Number(await page.locator('#items').innerText())).toBeGreaterThan(before);
+      await stop(page);
+      const report = await exportRun(page, undefined, 'physical');
+      expect(report.passed).toBe(true);
+      expect(report.cases[0].firmware_status.run_id).toBe(run);
+    }
   });
 }
+
+test('matched carrier rejection is local to the readout', async ({page}) => {
+  await mockDevice(page);
+  await page.locator('#carrier').click();
+  await expect(page.locator('#carrierResult')).toContainText('DIRECT');
+  await page.locator('#start').click();
+  await page.evaluate(() => { navigator.usb.rejectCarrier = true; });
+  await page.locator('#carrier').click();
+  await expect(page.locator('#carrierResult')).toHaveText(/rejected.*BUSY/i);
+  await expect(page.locator('#state')).toContainText('Capturing');
+  await page.locator('#status').click();
+  await expect(page.locator('#snapshot')).toContainText('"run_id": 1');
+  await stop(page);
+  expect((await exportRun(page, undefined, 'physical')).passed).toBe(true);
+  expect(await page.evaluate(() => navigator.usb.carrierReads)).toEqual([[1, false], [1, true]]);
+});
 
 test('a latched DIR fault survives reconnect and explains the reset', async ({page}) => {
   await page.goto('/?simulate=carrier-fault');

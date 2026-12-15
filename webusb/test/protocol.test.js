@@ -378,69 +378,72 @@ test('final assessment distinguishes v3 faults from activity and unconfirmed cle
 });
 
 const large = (1n << 53n) + 1n;
-for (const [name, fields, reason, loss] of [
-  ['healthy', {}, null, 0n],
-  ['offsetting stream totals', {adc_items_produced: 3n, gpio_items_produced: 3n}, /GPIO.*items/i, null],
-  ['DMA fault', {diagnostic_validity: 1n << 30n, adc_dma_error_events: 1n}, /adc_dma_error_events/, 0n],
-  ['impossible drops', {gpio_frames_dropped: 1n, gpio_items_dropped: 4n}, /GPIO.*drop/i, null],
-  ['frame undercount', {adc_frames_produced: 0n}, /ADC.*frames/i, null],
-  ['frame drop exceeds deficit', {gpio_frames_dropped: 1n}, /GPIO.*drop/i, null],
-  ['item drop exceeds deficit', {adc_items_dropped: 1n}, /ADC.*drop/i, null],
-  ['missing tail', {gpio_frames_produced: 2n, gpio_items_produced: 8n,
-    gpio_frames_dropped: 1n, gpio_items_dropped: 4n}, /gpio/i, 4n],
-  ['large deficit', {adc_frames_produced: large + 1n, adc_items_produced: large + 2n}, /adc/i, large],
-  ['throughput and peaks', {diagnostic_validity: (1n << 14n) | (1n << 28n),
-    adc_wire_bytes_transmitted: large, packet_ready_high_water: 1n}, null, 0n],
-]) {
-  test('final STATUS with display off: ' + name, async t => {
-    const {device} = new SimulatedUSB(experiment, manifest);
-    // Deliver exactly one batch regardless of worker scheduling.
-    const produce = device.produce.bind(device);
-    device.produce = () => { if (!device.batch) produce(); };
-    const read = device.transferIn.bind(device);
-    let injected = false, interruption;
-    device.transferIn = async (...args) => {
-      const result = await read(...args);
-      if (!result.data) return result;
-      const bytes = new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength);
-      if (record('header', bytes).kind === v.FrameKind.GET_STATUS_RESPONSE && !device.started) {
-        writeFields(bytes, 'status_response', v.layouts.header.size, fields);
-        sealFrame(bytes);
-        injected = true;
+for (const display of [false, true]) {
+  for (const [name, fields, reason, loss] of [
+    ['healthy', {}, null, 0n],
+    ['offsetting stream totals', {adc_items_produced: 3n, gpio_items_produced: 3n}, /GPIO.*items/i, null],
+    ['DMA fault', {diagnostic_validity: 1n << 30n, adc_dma_error_events: 1n}, /adc_dma_error_events/, 0n],
+    ['impossible drops', {gpio_frames_dropped: 1n, gpio_items_dropped: 4n}, /GPIO.*drop/i, null],
+    ['parser fault', {diagnostic_validity: 1n << 26n, parser_errors: 1n}, /parser_errors=1/, 0n],
+    ['frame undercount', {adc_frames_produced: 0n}, /ADC.*frames/i, null],
+    ['frame drop exceeds deficit', {gpio_frames_dropped: 1n}, /GPIO.*drop/i, null],
+    ['item drop exceeds deficit', {adc_items_dropped: 1n}, /ADC.*drop/i, null],
+    ['missing tail', {gpio_frames_produced: 2n, gpio_items_produced: 8n,
+      gpio_frames_dropped: 1n, gpio_items_dropped: 4n}, /gpio/i, 4n],
+    ['large deficit', {adc_frames_produced: large + 1n, adc_items_produced: large + 2n}, /adc/i, large],
+    ['throughput and peaks', {diagnostic_validity: (1n << 14n) | (1n << 28n),
+      adc_wire_bytes_transmitted: large, packet_ready_high_water: 1n}, null, 0n],
+  ]) {
+    test('final STATUS with display ' + display + ': ' + name, async t => {
+      const {device} = new SimulatedUSB(experiment, manifest);
+      // Deliver exactly one batch regardless of worker scheduling.
+      const produce = device.produce.bind(device);
+      device.produce = () => { if (!device.batch) produce(); };
+      const read = device.transferIn.bind(device);
+      let injected = false, interruption;
+      device.transferIn = async (...args) => {
+        const result = await read(...args);
+        if (!result.data) return result;
+        const bytes = new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength);
+        if (record('header', bytes).kind === v.FrameKind.GET_STATUS_RESPONSE && !device.started) {
+          writeFields(bytes, 'status_response', v.layouts.header.size, fields);
+          sealFrame(bytes);
+          injected = true;
+        }
+        return result;
+      };
+      const interrupt = error => { interruption = error; };
+      const session = new VendorSession(device, experiment, interrupt);
+      await session.open();
+      const capture = new Acquisition(session, interrupt, {}, makeWorker);
+      t.after(() => capture.close());
+      await capture.identify();
+      const report = beginEvidence(capture, 0, display, {backend: 'fixture-webusb'}, {}, experiment, {});
+      await capture.start(0, display);
+      const final = await capture.stop().catch(error => {
+        assert.equal(error, interruption);
+        return error.snapshot;
+      });
+      await capture.close();
+      assert.ok(injected);
+      assert.equal(session.pending.size, 0);
+      finishEvidence(report, capture, final, capture.finalStatus, !interruption, interruption?.message, true);
+      const c = JSON.parse(exactJSON(report)).cases[0];
+      assert.equal(report.passed, !reason);
+      assert.equal(c.passed, report.passed);
+      assert.equal(c.received_items, '6');
+      assert.equal(c.checksum_errors, 0);
+      assert.equal(c.final_state, loss === null ? 'INTERRUPTED' : 'STOPPED');
+      assert.equal(c.missing_items, loss?.toString() ?? null);
+      if (reason) assert.match(c.error, reason);
+      else assert.equal(c.error, null);
+      if (loss === null) assert.equal(c.observed_missing_items, '0');
+      else {
+        assert.equal(c.firmware_status.adc_codec_work_ticks, null);
+        for (const [key, value] of Object.entries(fields)) assert.equal(c.firmware_status[key], String(value));
       }
-      return result;
-    };
-    const interrupt = error => { interruption = error; };
-    const session = new VendorSession(device, experiment, interrupt);
-    await session.open();
-    const capture = new Acquisition(session, interrupt, {}, makeWorker);
-    t.after(() => capture.close());
-    await capture.identify();
-    const report = beginEvidence(capture, 0, false, {backend: 'fixture-webusb'}, {}, experiment, {});
-    await capture.start(0, false);
-    const final = await capture.stop().catch(error => {
-      assert.equal(error, interruption);
-      return error.snapshot;
     });
-    await capture.close();
-    assert.ok(injected);
-    assert.equal(session.pending.size, 0);
-    finishEvidence(report, capture, final, capture.finalStatus, !interruption, interruption?.message, true);
-    const c = JSON.parse(exactJSON(report)).cases[0];
-    assert.equal(report.passed, !reason);
-    assert.equal(c.passed, report.passed);
-    assert.equal(c.received_items, '6');
-    assert.equal(c.checksum_errors, 0);
-    assert.equal(c.final_state, loss === null ? 'INTERRUPTED' : 'STOPPED');
-    assert.equal(c.missing_items, loss?.toString() ?? null);
-    if (reason) assert.match(c.error, reason);
-    else assert.equal(c.error, null);
-    if (loss === null) assert.equal(c.observed_missing_items, '0');
-    else {
-      assert.equal(c.firmware_status.adc_codec_work_ticks, null);
-      for (const [key, value] of Object.entries(fields)) assert.equal(c.firmware_status[key], String(value));
-    }
-  });
+  }
 }
 
 for (const scenario of ['healthy', 'full-speed', 'malformed', 'slow-consumer', 'lease-loss', 'disconnect']) {
@@ -515,34 +518,78 @@ for (const scenario of ['healthy', 'full-speed', 'malformed', 'slow-consumer', '
   });
 }
 
-for (const [scenario, expected] of [
-  ['healthy', {mode: 'AUTO', path: 'DIRECT', probe: 'NO_MATCH', fault: 'NONE'}],
-  ['carrier-buffered', {mode: 'AUTO', path: 'BUFFERED', probe: 'MATCH', fault: 'NONE'}],
-  ['carrier-legacy', null],
+for (const [scenario, path] of [
+  ['healthy', 'DIRECT'], ['carrier-buffered', 'BUFFERED'], ['carrier-legacy', null],
 ]) {
-  test('explicit carrier read preserves a live run: ' + scenario, async t => {
-    const {device} = new SimulatedUSB(experiment, manifest, scenario);
+  for (const preflight of [true, false]) {
+    test(`carrier ${scenario}, idle discovery ${preflight}`, async t => {
+      const {device} = new SimulatedUSB(experiment, manifest, scenario);
+      const requests = [];
+      const write = device.transferOut.bind(device);
+      device.transferOut = (ep, bytes) => {
+        const {kind} = decode(bytes).header;
+        if (kind === v.CommandKind.GET_CARRIER) requests.push(device.started);
+        return write(ep, bytes);
+      };
+      const session = new VendorSession(device, experiment, assert.fail);
+      await session.open();
+      const capture = new Acquisition(session, assert.fail, {}, makeWorker);
+      t.after(() => capture.close());
+      await capture.identify();
+      const expected = path && {mode: 'AUTO', path, probe: path === 'DIRECT' ? 'NO_MATCH' : 'MATCH', fault: 'NONE'};
+      if (preflight) assert.deepEqual(await capture.carrier(), expected);
+      const report = beginEvidence(capture, 0, false, {backend: 'fixture-webusb'}, {}, experiment, {});
+      await capture.start(0, false);
+      const before = await capture.snapshot();
+      const reading = capture.carrier();
+      await assert.rejects(capture.status(), /Command pending/);
+      assert.deepEqual(await reading, preflight ? expected : undefined);
+      assert.deepEqual(requests, preflight ? (path ? [false, true] : [false]) : []);
+      device.produce();
+      assert.equal((await capture.status()).run_id, before.runId);
+      const after = await capture.stop();
+      assert.ok(after.items > before.items);
+      assert.equal(after.runId, before.runId);
+      await capture.close();
+      finishEvidence(report, capture, after, capture.finalStatus, true, '', true);
+      assert.equal(report.passed, true, report.cases[0].error);
+    });
+  }
+}
+
+// Force the original live request despite discovery. An exact legacy reply
+// is understood, but its firmware parser error must still fail the export.
+for (const display of [false, true]) {
+  test('legacy live wire request fails export with display ' + display, async t => {
+    const {device} = new SimulatedUSB(experiment, manifest);
     const session = new VendorSession(device, experiment, assert.fail);
     await session.open();
     const capture = new Acquisition(session, assert.fail, {}, makeWorker);
     t.after(() => capture.close());
     await capture.identify();
-    await capture.start(0, false);
-    const before = await capture.snapshot();
-    const reading = capture.carrier();
-    await assert.rejects(capture.status(), /Command pending/);
-    assert.deepEqual(await reading, expected);
-    assert.equal((await capture.status()).run_id, before.runId);
-    const after = await capture.stop();
-    assert.ok(after.items >= before.items && after.items > 0n);
-    assert.equal(after.loss, 0n);
-    assert.equal(after.errors, 0);
+    assert.equal((await capture.carrier()).path, 'DIRECT');
+    const report = beginEvidence(capture, 0, display, {backend: 'fixture-webusb'}, {}, experiment, {});
+    await capture.start(0, display);
+    device.scenario = 'carrier-legacy';
+    assert.equal(await capture.carrier(), null);
+    assert.equal((await capture.status()).parser_errors, 1n);
+    assert.equal(await capture.carrier(), null);
+    const final = await capture.stop();
+    await capture.close();
+    finishEvidence(report, capture, final, capture.finalStatus, true, '', true);
+    assert.equal(final.runId, 1);
+    assert.equal(final.errors, 0);
+    assert.equal(report.passed, false);
+    assert.equal(report.cases[0].error, 'parser_errors=1');
   });
 }
 
 for (const [name, source, header, fields, pattern] of [
   ['stale ID', 'get_carrier-unsupported', {request_id: 55}, {}, /Uncorrelated/],
   ['wrong rejection', 'get_carrier-unsupported', {}, {rejected_kind: v.CommandKind.INFO}, /Uncorrelated/],
+  ['stale BUSY', 'get_carrier-unsupported', {run_id: 2}, {error_code: v.ErrorCode.BUSY}, /run mismatch/],
+  ['invalid error code', 'get_carrier-unsupported', {}, {error_code: 65535}, /invalid carrier error/i],
+  ['invalid flags', 'get_carrier-unsupported', {flags: 0}, {}, /Invalid control header/],
   ['generic BUSY', 'get_carrier-unsupported', {}, {error_code: v.ErrorCode.BUSY}, /BUSY/],
   ['typed unknown', 'get_settings-error', {kind: v.FrameKind.GET_CARRIER_RESPONSE}, {error_code: v.ErrorCode.UNKNOWN_FRAME_KIND}, /UNKNOWN_FRAME_KIND/],
   ['stale run', 'get_carrier-response', {run_id: 9}, {}, /run mismatch/],
@@ -555,7 +602,12 @@ for (const [name, source, header, fields, pattern] of [
   ['strict direct', 'get_carrier-response', {}, {mode: 1, path: 1, probe: 2, fault: 0}, /carrier/i],
 ]) {
   test('reject carrier reply with ' + name, async t => {
+    let preflight = true;
     const {session} = replay({carrierReply(request_id) {
+      if (preflight) {
+        preflight = false;
+        return edit('get_carrier-response', d => d.setUint32(v.layouts.header.fields.request_id[1], request_id, true));
+      }
       const bytes = fixture(source);
       writeFields(bytes, 'header', 0, {request_id, run_id: 1, ...header});
       const layout = source === 'get_carrier-unsupported' ? 'error_response' : 'carrier_response';
@@ -565,10 +617,45 @@ for (const [name, source, header, fields, pattern] of [
     const capture = new Acquisition(session, () => {}, {}, makeWorker);
     t.after(() => capture.close());
     await capture.identify();
+    await capture.carrier();
     await capture.start(0, false);
     await assert.rejects(capture.carrier(), pattern);
+    if (name === 'generic BUSY' || name === 'typed unknown') {
+      assert.equal((await capture.snapshot()).runId, 1);
+      assert.equal((await capture.stop()).items, 10n);
+    } else assert.equal(capture.closed, true);
   });
 }
+
+function busyCarrier(request_id) {
+  const bytes = fixture('get_carrier-unsupported');
+  writeFields(bytes, 'header', 0, {request_id});
+  writeFields(bytes, 'error_response', v.layouts.header.size, {error_code: v.ErrorCode.BUSY});
+  return sealFrame(bytes);
+}
+
+test('a rejected idle query does not establish live support', async t => {
+  const {session, requests} = replay({carrierReply: busyCarrier});
+  const capture = new Acquisition(session, assert.fail, {}, makeWorker);
+  t.after(() => capture.close());
+  await capture.identify();
+  await assert.rejects(capture.carrier(), /BUSY/);
+  await capture.start(0, true);
+  assert.equal(await capture.carrier(), undefined);
+  assert.equal(requests.filter(name => name === 'GET_CARRIER').length, 1);
+  await capture.stop();
+});
+
+test('matched rejection cannot hide a short carrier OUT', async t => {
+  const {session} = replay({carrierReply: busyCarrier});
+  const capture = new Acquisition(session, () => {}, {}, makeWorker);
+  t.after(() => capture.close());
+  await capture.identify();
+  const write = session.device.transferOut;
+  session.device.transferOut = async (...args) => ({...await write(...args), bytesWritten: 0});
+  await assert.rejects(capture.carrier(), /Incomplete bulk OUT/);
+  assert.equal(capture.closed, true);
+});
 
 test('carrier prefix, reserved bytes, flags and size must match the generated layout', () => {
   for (const bytes of [

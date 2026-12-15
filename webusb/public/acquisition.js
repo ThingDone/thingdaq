@@ -1,3 +1,4 @@
+import { CarrierRejected } from './capture.js';
 import { deadline } from './usb.js';
 import { requireWire } from './protocol.js';
 
@@ -32,7 +33,7 @@ export class Acquisition {
       this.worker.postMessage({method, args});
       return await deadline(reply, 12000, 'Acquisition worker deadline exceeded');
     } catch (error) {
-      this.fail(error);
+      if (method !== 'carrier' || !(error instanceof CarrierRejected)) this.fail(error);
       throw error;
     } finally {
       this.calls.delete(method);
@@ -42,6 +43,12 @@ export class Acquisition {
   async message(data) {
     if (this.closed) return;
     this.session.checkLease();
+    if (data.type === 'carrier-rejected') {
+      const pending = this.calls.get('carrier');
+      requireWire(pending, 'Unexpected carrier rejection');
+      pending.reject(new CarrierRejected(data.message));
+      return;
+    }
     if (data.type === 'error') {
       const error = new Error(data.message);
       if (data.snapshot) error.snapshot = this.metrics(data.snapshot);

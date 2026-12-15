@@ -1,5 +1,6 @@
 import { availableUSB, chooseDevice, matches, VendorSession } from './usb.js';
 import { RateProfile } from './generated-v3.js';
+import { CarrierRejected } from './capture.js';
 import { Acquisition } from './acquisition.js';
 import { exactJSON } from './protocol.js';
 import { SimulatedUSB, scenarios } from './simulation.js';
@@ -217,9 +218,20 @@ el.start.onclick = () => action(start);
 el.carrier.onclick = () => action(async () => {
   const current = generation;
   el.carrierResult.textContent = 'Reading…';
-  const result = await client.carrier();
+  let result;
+  try {
+    result = await client.carrier();
+  } catch (error) {
+    if (!(error instanceof CarrierRejected)) throw error;
+    if (current === generation) el.carrierResult.textContent = error.message;
+    return;
+  }
   if (current !== generation) return;
-  if (!result) {
+  if (result === undefined) {
+    el.carrierResult.textContent = 'Support unknown. Stop, reconnect and choose Read carrier before START.';
+    return;
+  }
+  if (result === null) {
     el.carrierResult.textContent = 'Diagnostics unavailable on this firmware';
     return;
   }

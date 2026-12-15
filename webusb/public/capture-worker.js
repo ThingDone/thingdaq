@@ -1,6 +1,6 @@
 // The page owns the USBDevice. Each read promise here reserves one physical
 // transfer on the page until the worker consumes that slot in stream order.
-import { Capture } from './capture.js';
+import { Capture, CarrierRejected } from './capture.js';
 import { hex } from './protocol.js';
 import { StreamMask } from './generated-v3.js';
 
@@ -57,6 +57,8 @@ self.onmessage = async ({data}) => {
     const words = method === 'stop' ? value.snapshot.words : value?.words;
     self.postMessage({type: 'reply', method, value}, words ? [words.buffer] : []);
   } catch (error) {
-    interrupt(error);
+    if (data.method === 'carrier' && error instanceof CarrierRejected) {
+      self.postMessage({type: 'carrier-rejected', message: error.message});
+    } else interrupt(error);
   }
 };

@@ -104,10 +104,16 @@ function reconcile(streams, status) {
   return missing;
 }
 
+const errorName = code => Object.keys(v.ErrorCode).find(key => v.ErrorCode[key] === code);
+
+export class CarrierRejected extends Error {}
+
 export class Capture {
   parser = new FrameParser();
   nextId = 1;
   configurations = [];
+  // A new worker owns each lease. Only an explicit read establishes support.
+  carrierSupported;
 
   constructor(transport, interrupted) {
     this.transport = transport;
@@ -140,7 +146,10 @@ export class Capture {
       const bytes = await slots.shift();
       this.transport.consumed?.(bytes);
       const before = this.run?.received;
-      this.parser.push(bytes, frame => this.receive(frame), error => { this.warning = error.message; });
+      this.parser.push(bytes, frame => this.receive(frame), error => {
+        if (this.pending?.kind === v.CommandKind.GET_CARRIER) throw error;
+        this.warning = error.message;
+      });
       if (this.run && this.run.received !== before) this.lastData = performance.now();
       slots.push(this.transport.read());
     }
@@ -175,13 +184,13 @@ export class Capture {
     p.received = true;
     if (p.kind === v.CommandKind.GET_CARRIER) {
       requireWire(!this.run || h.run_id === this.run.id, 'Carrier run mismatch');
-      if (h.kind === v.FrameKind.ERROR_RESPONSE && fields.error_code === v.ErrorCode.UNKNOWN_FRAME_KIND) {
-        p.resolve(null);
-        return;
-      }
+      // Wait for a complete OUT as well as this correlated reply before
+      // deciding whether a carrier failure can stay local to the readout.
+      p.resolve(frame);
+      return;
     }
     if (h.flags & v.FrameFlag.RESPONSE_ERROR) {
-      const code = Object.keys(v.ErrorCode).find(k => v.ErrorCode[k] === fields.error_code);
+      const code = errorName(fields.error_code);
       p.reject(new Error('Device rejected command: ' + (code ?? fields.error_code)));
       return;
     }
@@ -298,8 +307,22 @@ export class Capture {
   }
 
   async carrier() {
-    const reply = await this.request(v.CommandKind.GET_CARRIER);
-    return reply === null ? null : carrierObservation(reply.fields);
+    // v1.3.0 counts unknown commands as parser errors in the current epoch.
+    if (this.run && this.carrierSupported === undefined) return undefined;
+    if (this.run && !this.carrierSupported) return null;
+    const {header, fields} = await this.request(v.CommandKind.GET_CARRIER);
+    if (header.kind === v.FrameKind.ERROR_RESPONSE && fields.error_code === v.ErrorCode.UNKNOWN_FRAME_KIND) {
+      this.carrierSupported = false;
+      return null;
+    }
+    if (header.flags & v.FrameFlag.RESPONSE_ERROR) {
+      const code = errorName(fields.error_code);
+      requireWire(code, 'Invalid carrier error code');
+      throw new CarrierRejected('Device rejected carrier read: ' + code);
+    }
+    const result = carrierObservation(fields);
+    this.carrierSupported = true;
+    return result;
   }
 
   async status() {
