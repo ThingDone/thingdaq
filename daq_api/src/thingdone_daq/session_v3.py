@@ -21,9 +21,13 @@ from .reader import BackgroundReader
 class V3Session:
     """Control-only adapter; transport, parsing, queues and loss stay shared."""
 
-    def __init__(self, reader: BackgroundReader, timeout: float) -> None:
+    def __init__(
+        self, reader: BackgroundReader, timeout: float, *, composite_cdc: bool = False
+    ) -> None:
         self.reader = reader
         self.timeout = timeout
+        self._composite_cdc = composite_cdc
+        self._carrier_supported: bool | None = None
         self.capabilities: V3Capabilities | None = None
         self._pages: dict[c.RateProfile, V3Capabilities] = {}
         self.applied: V3AppliedSettings | None = None
@@ -121,7 +125,18 @@ class V3Session:
         return self.capabilities
 
     def get_carrier(self) -> V3Carrier | None:
-        from .client import CommandTimeoutError, UnexpectedMessageError
+        from .client import CommandTimeoutError, ThingDAQError, UnexpectedMessageError
+
+        # v1.3.0 charges unknown commands to this epoch's parser counter.
+        # Independent CDC queries never enter the acquisition parser.
+        if not self._composite_cdc and self.state != c.DeviceState.STOPPED:
+            if self._carrier_supported is None:
+                raise ThingDAQError(
+                    "Carrier support unknown. Call get_carrier() before START "
+                    "on this connection."
+                )
+            if not self._carrier_supported:
+                return None
 
         before = self.reader.parser_counters.corruption_events
         try:
@@ -132,15 +147,18 @@ class V3Session:
                     "GET_CARRIER timed out after malformed wire data"
                 ) from exc
             raise
-        # Only a local START establishes a stream here. A CDC observer may
-        # follow a new vendor run since its last STATUS.
+        # The reader tracks locally started and adopted runs. A CDC observer
+        # may follow a new vendor run since its last STATUS.
         run_id = self.reader.active_run_id
         if run_id and response.run_id != run_id:
             raise UnexpectedMessageError("GET_CARRIER run mismatch")
         if not response.ok:
+            # command() permits only the matching generic UNKNOWN_FRAME_KIND.
+            self._carrier_supported = False
             return None
         if not isinstance(response.value, V3Carrier):
             raise UnexpectedMessageError("invalid GET_CARRIER response")
+        self._carrier_supported = True
         return response.value
 
     def get_settings(self) -> V3AppliedSettings:

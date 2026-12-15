@@ -1046,7 +1046,11 @@ class ThingDAQ:
             return self._v3.get_capabilities()
 
     def get_carrier(self) -> V3Carrier | None:
-        """Read the boot path and latched fault, or None on unsupported firmware."""
+        """Read the boot path and latched fault, or None on unsupported firmware.
+
+        On acquisition channels call once while stopped before reading live.
+        Unknown live support raises ThingDAQError without sending a command.
+        """
         with self._lock:
             self._ensure_open()
             return self._v3.get_carrier() if self._v3 is not None else None
@@ -2067,7 +2071,9 @@ class ThingDAQ:
             )
         if isinstance(response.value, V3Info):
             identity = self._validate_info_identity(response.value)
-            self._v3 = V3Session(self._reader, self._command_timeout)
+            self._v3 = V3Session(
+                self._reader, self._command_timeout, composite_cdc=self._composite_cdc
+            )
             self._v3.identity = response.value
             self._wire_protocol_version = 3
             return response.value, identity

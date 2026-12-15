@@ -4,6 +4,7 @@ from dataclasses import replace
 from time import monotonic, sleep
 
 import pytest
+from test_usb_bulk import streaming_bus as streaming_bus  # noqa: PLC0414
 from thingdone_daq import (
     ADCBlock,
     DeviceCommandError,
@@ -505,11 +506,11 @@ def test_legacy_carrier_unavailable_without_request(version):
 @pytest.mark.parametrize("extended", [True, False])
 def test_carrier_is_opt_in_and_does_not_disturb_capture(extended):
     from test_version_negotiation import RecordingTransport
-    from thingdone_daq import V3Carrier, V3CarrierPath
+    from thingdone_daq import ThingDAQError, V3Carrier, V3CarrierPath
 
     device = SimulatedV3Device() if extended else SimulatedV3Device(carrier=None)
-    peer = RecordingTransport(device)
     k = c.CommandKind
+    peer = RecordingTransport(device)
     with ThingDAQ.open(peer) as daq:
         assert [r.header.kind for r in peer.requests] == [
             k.INFO,
@@ -519,57 +520,176 @@ def test_carrier_is_opt_in_and_does_not_disturb_capture(extended):
             k.GET_STATUS,
         ]
         peer.requests.clear()
-        run = daq.start()
-        result = daq.get_carrier()
+        discovery = daq.get_carrier()
         if extended:
-            assert isinstance(result, V3Carrier)
-            assert result.path is V3CarrierPath.DIRECT
+            assert isinstance(discovery, V3Carrier)
+            assert discovery.path is V3CarrierPath.DIRECT
         else:
-            assert result is None
+            assert discovery is None
+        assert [r.header.kind for r in peer.requests] == [k.GET_CARRIER]
+        for epoch in (1, 2):
+            peer.requests.clear()
+            assert daq.start() == epoch
+            assert daq.get_carrier() == discovery
+            assert daq.read_block().run_id == epoch
+            daq.stop()
+            assert [r.header.kind for r in peer.requests] == [
+                k.GET_SETTINGS,
+                k.INFO,
+                k.START,
+                *([k.GET_CARRIER] if extended else []),
+                k.STOP,
+            ]
+            daq.validate_stream_health(daq.status())
+
+    peer = RecordingTransport(device)
+    with ThingDAQ.open(peer) as daq:
+        assert daq.start() == 3
+        with pytest.raises(ThingDAQError, match="before START"):
+            daq.get_carrier()
+        assert k.GET_CARRIER not in [r.header.kind for r in peer.requests]
+        assert daq.read_block().run_id == 3
+        daq.stop()
+        assert daq.get_carrier() == discovery
+
+
+def test_reopening_an_active_serial_run_requires_fresh_carrier_discovery():
+    from test_version_negotiation import RecordingTransport
+    from thingdone_daq import ThingDAQError
+
+    device = SimulatedV3Device(carrier=None)
+    with ThingDAQ.open(RecordingTransport(device)) as first:
+        assert first.get_carrier() is None
+        run = first.start()
+        first.close(stop=False)
+
+    peer = RecordingTransport(device)
+    with ThingDAQ.open(peer, session_policy="adopt") as reopened:
+        with pytest.raises(ThingDAQError, match="before START"):
+            reopened.get_carrier()
+        assert c.CommandKind.GET_CARRIER not in [r.header.kind for r in peer.requests]
+        assert reopened.read_block().run_id == run
+        assert reopened.status().parser_errors == 0
+
+
+def test_rejected_carrier_discovery_does_not_enable_live_reads():
+    from test_version_negotiation import RecordingTransport
+    from thingdone_daq import ThingDAQError
+
+    class Busy(SimulatedV3Device):
+        def _reply(self, kind, request_id, value=None, error=c.ErrorCode.OK):
+            if kind == c.CommandKind.GET_CARRIER:
+                return super()._reply(kind, request_id, error=c.ErrorCode.BUSY)
+            return super()._reply(kind, request_id, value, error)
+
+    peer = RecordingTransport(Busy())
+    with ThingDAQ.open(peer) as daq:
+        with pytest.raises(DeviceCommandError, match="BUSY"):
+            daq.get_carrier()
+        run = daq.start()
+        with pytest.raises(ThingDAQError, match="before START"):
+            daq.get_carrier()
+        assert (
+            sum(r.header.kind == c.CommandKind.GET_CARRIER for r in peer.requests) == 1
+        )
+        assert daq.read_block().run_id == run
+
+
+@pytest.mark.parametrize("streaming_bus", [{}, {"carrier": None}], indirect=True)
+@pytest.mark.parametrize("preflight", [False, True])
+def test_vendor_carrier_requires_discovery(streaming_bus, preflight):
+    from thingdone_daq import ThingDAQError
+
+    peer = streaming_bus.peer
+    with ThingDAQ.open(
+        transport="usb",
+        usb_backend=streaming_bus.backend,
+        hardware_serial=123456,
+        usb_in_transfers=2,
+        usb_transfer_bytes=1024,
+    ) as daq:
+        discovery = daq.get_carrier() if preflight else None
+        daq.configure()
+        run = daq.start()
+        if preflight:
+            assert daq.get_carrier() == discovery
+        else:
+            with pytest.raises(ThingDAQError, match="before START"):
+                daq.get_carrier()
+        count = sum(r.header.kind == c.CommandKind.GET_CARRIER for r in peer.requests)
+        assert count == int(preflight) + int(discovery is not None)
         assert daq.read_block().run_id == run
         daq.stop()
-        assert [r.header.kind for r in peer.requests] == [
-            k.GET_SETTINGS,
-            k.INFO,
-            k.START,
-            k.GET_CARRIER,
-            k.STOP,
-        ]
+        daq.validate_stream_health(daq.status())
 
 
-def test_carrier_composite_cdc_does_not_stop_owner():
+@pytest.mark.parametrize("extended", [True, False])
+def test_carrier_composite_cdc_does_not_stop_owner(extended):
     from test_version_negotiation import PhysicalV3Device, RecordingTransport
     from thingdone_daq import SerialPortCandidate, _usb_contract
 
-    device = PhysicalV3Device()
-    peer = RecordingTransport(device)
+    options = {} if extended else {"carrier": None}
+    device = PhysicalV3Device(**options)
+
+    # CDC has its own parser, reply IDs and counters. It observes owner STATUS.
+    class Observer(PhysicalV3Device):
+        def status(self):
+            return device.status()
+
+        def _reply(self, *args, **kwargs):
+            self._run_id = device.run_id
+            return super()._reply(*args, **kwargs)
+
+    peer = RecordingTransport(Observer(**options))
     port = SerialPortCandidate("COM8", _usb_contract.VID, _usb_contract.PID, "123456")
     with ThingDAQ.open(RecordingTransport(device)) as owner:
-        run = owner.start()
+        assert owner.start() == 1
         with ThingDAQ.open(port, serial_transport_factory=lambda _: peer) as observer:
+            assert observer.status().run_id == 1
             peer.requests.clear()
-            assert observer.get_carrier().probe == c.CarrierProbe.NO_MATCH
-        assert [r.header.kind for r in peer.requests] == [c.CommandKind.GET_CARRIER]
-        assert owner.status().run_id == run
+            for run in (1, 2):
+                if run == 2:
+                    owner.stop()
+                    assert owner.start() == run
+                observation = observer.get_carrier()
+                if extended:
+                    assert observation.probe == c.CarrierProbe.NO_MATCH
+                else:
+                    assert observation is None
+                assert owner.read_block().run_id == run
+                owner.validate_stream_health(owner.status())
+        assert [r.header.kind for r in peer.requests] == [c.CommandKind.GET_CARRIER] * 2
         assert owner.state == c.DeviceState.RUNNING
 
 
-@pytest.mark.parametrize("bad", ["id", "rejected", "error", "typed", "payload", "run"])
+@pytest.mark.parametrize(
+    "bad", ["id", "rejected", "error", "typed", "payload", "flags", "timeout", "run"]
+)
 def test_carrier_only_correlated_generic_unknown_is_unavailable(bad):
     from thingdone_daq import CommandTimeoutError, InMemoryTransport
     from thingdone_daq.models_v3 import V3Response
 
     class Broken(SimulatedV3Device):
         def _reply(self, kind, request_id, value=None, error=c.ErrorCode.OK):
-            if kind != c.CommandKind.GET_CARRIER:
+            if kind != c.CommandKind.GET_CARRIER or not self.run_id:
                 return super()._reply(kind, request_id, value, error)
             if bad == "typed":
                 return super()._reply(
                     kind, request_id, error=c.ErrorCode.UNKNOWN_FRAME_KIND
                 )
-            if bad == "payload":
+            if bad == "timeout":
+                return b""
+            if bad in ("payload", "flags"):
                 from test_simulator_v3 import raw_request
 
+                if bad == "flags":
+                    return raw_request(
+                        c.FrameKind.ERROR_RESPONSE,
+                        request_id,
+                        bytes.fromhex("010002001e000000"),
+                        run=self.run_id,
+                        flags=0,
+                    )
                 return raw_request(
                     c.FrameKind.GET_CARRIER_RESPONSE, request_id, bytes(8)
                 )
@@ -583,15 +703,19 @@ def test_carrier_only_correlated_generic_unknown_is_unavailable(bad):
             ).to_bytes()
 
     with ThingDAQ.open(InMemoryTransport(Broken()), command_timeout=0.2) as daq:
-        if bad == "run":
-            daq.start()
+        assert daq.get_carrier() is not None
+        run = daq.start()
         expected = {
             "run": (UnexpectedMessageError, "run mismatch"),
             "payload": (UnexpectedMessageError, "malformed"),
+            "flags": (UnexpectedMessageError, "malformed"),
+            "timeout": (CommandTimeoutError, "GET_CARRIER"),
             "id": (CommandTimeoutError, "GET_CARRIER"),
             "error": (DeviceCommandError, "BUSY"),
         }.get(bad, (DeviceCommandError, "UNKNOWN_FRAME_KIND"))
         with pytest.raises(expected[0], match=expected[1]):
             daq.get_carrier()
+        if bad in ("typed", "error"):
+            assert daq.read_block().run_id == run
         if bad == "id":
             assert daq.reader_counters.late_responses == 1

@@ -560,6 +560,25 @@ def test_invalid_carrier_reply(payload, flags):
         decode_v3_frame(raw_request(kind=kind, payload=payload, flags=flags))
 
 
+def test_legacy_unsupported_carrier_counts_against_current_epoch():
+    device = SimulatedV3Device(carrier=None)
+    k = c.CommandKind
+    assert (
+        command(device, k.GET_CARRIER, 1).error_code == c.ErrorCode.UNKNOWN_FRAME_KIND
+    )
+    assert command(device, k.START, 2).run_id == 1
+    assert command(device, k.GET_STATUS, 3).value.parser_errors == 0
+    reply = command(device, k.GET_CARRIER, 9)
+    assert reply.run_id == 1 and reply.kind == c.FrameKind.ERROR_RESPONSE
+    assert reply.rejected_kind == k.GET_CARRIER
+    assert reply.error_code == c.ErrorCode.UNKNOWN_FRAME_KIND
+    assert command(device, k.GET_STATUS, 10).value.parser_errors == 1
+    command(device, k.STOP, 13)
+    assert command(device, k.GET_STATUS, 14).value.parser_errors == 1
+    assert command(device, k.START, 15).run_id == 2
+    assert command(device, k.GET_STATUS, 16).value.parser_errors == 0
+
+
 def test_old_carrier_rejection_requires_correlation():
     from thingdone_daq.protocol_v3 import V3FrameValidationError
 

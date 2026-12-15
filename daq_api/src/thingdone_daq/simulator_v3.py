@@ -171,6 +171,19 @@ class SimulatedV3Device:
             return self._capabilities
         return self._experimental_pages.get(profile)
 
+    def _reset_epoch(self) -> None:
+        self._parser_errors = 0
+        self._frames = [0, 0]
+        self._items = [0, 0]
+        self._frames_dropped = [0, 0]
+        self._items_dropped = [0, 0]
+        self._gap_before = [False, False]
+        self._epoch_start = [True, True]
+        self._last_epoch_start = False
+        self._next_stream_index = 0
+        self._last_stream_index = 0
+        self._last_item_count = 0
+
     def reboot(self) -> None:
         """Reset board settings, counters and replay state (use while detached)."""
         if self._carrier is not None:
@@ -244,6 +257,7 @@ class SimulatedV3Device:
             self._frames_dropped[1],
             self._items[1],
             self._items_dropped[1],
+            parser_errors=self._parser_errors if self._carrier is None else None,
         )
 
     def receive(self, data: BytesLike) -> tuple[bytes, ...]:
@@ -294,6 +308,8 @@ class SimulatedV3Device:
             count,
         ) = _HEADER.unpack_from(wire)
         if kind not in self._request_kinds:
+            # v1.3.0 counted a rejected candidate even when it sent a reply.
+            self._parser_errors = min(self._parser_errors + 1, 0xFFFFFFFF)
             # Unknown kinds precede replay validation; zero IDs are the sole
             # correlation exception and must report INVALID_REQUEST_ID.
             if request_id and request_id not in self._recent_request_ids:
@@ -402,18 +418,6 @@ class SimulatedV3Device:
                 self._settings, V3Clocks.for_profile(self._settings.cpu_profile)
             )
         return self._reply(kind, request_id, value)
-
-    def _reset_epoch(self) -> None:
-        self._frames = [0, 0]
-        self._items = [0, 0]
-        self._frames_dropped = [0, 0]
-        self._items_dropped = [0, 0]
-        self._gap_before = [False, False]
-        self._epoch_start = [True, True]
-        self._last_epoch_start = False
-        self._next_stream_index = 0
-        self._last_stream_index = 0
-        self._last_item_count = 0
 
     def _gpio_payload(self, first: int, count: int, sequence: int) -> bytes:
         """Supply logical samples before applying the negotiated wire encoding."""

@@ -504,13 +504,16 @@ def test_firmware_diagnostics_checked_separately_from_transfer_stats(generation)
 
 
 @pytest.fixture
-def streaming_bus():
+def streaming_bus(request):
     from test_version_negotiation import PhysicalV3Device, RecordingTransport
 
     peer = RecordingTransport(
-        PhysicalV3Device(), demand_driven=False, stream_interval=0.02
+        PhysicalV3Device(**getattr(request, "param", {})),
+        demand_driven=False,
+        stream_interval=0.02,
     )
     bus = Bus()
+    bus.peer = peer
     # Match the physical persona's INFO to both USB descriptor reads.
     (device,) = bus.context.getDeviceIterator.return_value
     probe, handle = list(device.open.side_effect)

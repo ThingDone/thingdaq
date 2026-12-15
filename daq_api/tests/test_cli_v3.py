@@ -489,6 +489,27 @@ def test_probe_carrier_is_explicit(capsys, sessions, version):
         }
 
 
+@pytest.mark.parametrize("extended", [True, False])
+def test_probe_only_sends_requested_carrier_query(capsys, monkeypatch, extended):
+    from test_version_negotiation import RecordingTransport
+
+    device = SimulatedV3Device() if extended else SimulatedV3Device(carrier=None)
+    peers = []
+
+    def simulated(**kwargs):
+        peer = RecordingTransport(device)
+        peers.append(peer)
+        return ThingDAQ.open(peer)
+
+    monkeypatch.setattr(ThingDAQ, "simulated", simulated)
+    assert "carrier" not in run_cli(capsys, "probe")
+    assert (run_cli(capsys, "probe", "--carrier")["carrier"] is not None) == extended
+    assert [
+        sum(r.header.kind == c.CommandKind.GET_CARRIER for r in peer.requests)
+        for peer in peers
+    ] == [0, 1]
+
+
 def test_probe_carrier_unsupported_and_latched(capsys, monkeypatch):
     from thingdone_daq import (
         V3Carrier,

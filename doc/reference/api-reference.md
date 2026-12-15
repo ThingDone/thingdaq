@@ -434,10 +434,24 @@ Legacy human INFO output retains its existing field names.
 Use `thingdone-daq probe --carrier` or `thingdone-daq probe --carrier --json`
 to add one read-only observation on v3. Try it offline with
 `thingdone-daq probe --simulate --simulator-version 3 --carrier --json`.
-Python's `daq.get_carrier()` returns a `V3Carrier` even when the selected
-`path` is `UNAVAILABLE`. Legacy protocols and v1.3.0 return `None` (JSON
-`"carrier": null`). Other errors propagate. Opening a session and starting
-capture issue no carrier queries. Composite CDC can read during vendor capture.
+
+On Serial and vendor USB, call `daq.get_carrier()` while stopped **before
+START** if you want to read it during capture. Opening and starting send no
+carrier queries. Support belongs to that connection across runs. Reconnect
+clears it, so a separate CLI probe cannot authorize reads in a Python session.
+
+- A valid `V3Carrier` enables fresh live reads, even when `path` is
+  `UNAVAILABLE`. Only support is remembered. The fault latch can change.
+- v1 and v2 return `None` locally. On v3, only a matching generic
+  `UNKNOWN_FRAME_KIND` for `GET_CARRIER` establishes lack of support
+  (v1.3.0). The result is `None` (JSON `"carrier": null`), and subsequent
+  live reads return it without transmitting. Typed rejections still raise
+  `DeviceCommandError`. Timeouts and malformed replies remain errors.
+- With unknown support, a first read while running or draining raises
+  `ThingDAQError` locally. Stop and read before the next START. An unsupported
+  command on the acquisition channel increments v1.3.0's parser error count.
+- Independent composite CDC can query during vendor capture without
+  preflight. Its parser and support information are separate from the owner’s.
 
 `carrier.mode` is the build policy (AUTO, STRICT or BARE). `carrier.path`
 reports the selected input path, and `carrier.probe` records the boot
