@@ -76,6 +76,17 @@ OperationStatus PacketBufferPipeline::startRun(
     protocol_v1::ChecksumAlgorithm checksum_algorithm,
     std::uint8_t enabled_stream_mask,
     const stream_layout::RunLayout &layout) {
+  const auto status = reserveRun(run_id, checksum_algorithm, enabled_stream_mask, layout);
+  if (status == OperationStatus::kOk) commitRun();
+  return status;
+}
+
+THINGDAQ_PACKET_COLD_CODE(".flashmem.packet.reserve_run")
+OperationStatus PacketBufferPipeline::reserveRun(
+    std::uint32_t run_id,
+    protocol_v1::ChecksumAlgorithm checksum_algorithm,
+    std::uint8_t enabled_stream_mask,
+    const stream_layout::RunLayout &layout) {
   if (run_id == 0U || run_id == run_id_) {
     saturatingIncrement(run_start_rejections_);
     return OperationStatus::kInvalidRunId;
@@ -103,6 +114,16 @@ OperationStatus PacketBufferPipeline::startRun(
     return OperationStatus::kInvalidLayout;
   }
 
+  run_id_ = run_id;
+  enabled_stream_mask_ = enabled_stream_mask;
+  checksum_algorithm_ = checksum_algorithm;
+  layout_ = layout;
+  accepting_frames_ = true;
+  return OperationStatus::kOk;
+}
+
+THINGDAQ_PACKET_COLD_CODE(".flashmem.packet.commit_run")
+void PacketBufferPipeline::commitRun() {
   for (ReadyQueue &queue : ready_queues_) {
     queue.clear();
   }
@@ -114,10 +135,6 @@ OperationStatus PacketBufferPipeline::startRun(
   deferred_codec::counters = {};
   next_codec_source_ = 0U;
   transmit_depth_by_source_ = {};
-  run_id_ = run_id;
-  enabled_stream_mask_ = enabled_stream_mask;
-  checksum_algorithm_ = checksum_algorithm;
-  layout_ = layout;
   next_free_search_ = 0U;
   next_ready_source_ = 0U;
   ready_queue_high_water_ = 0U;
@@ -134,9 +151,7 @@ OperationStatus PacketBufferPipeline::startRun(
   capacity_drops_without_evictable_frame_ = 0U;
   next_eviction_source_ = 0U;
   gap_before_next_frame_ = {};
-  accepting_frames_ = true;
   saturatingIncrement(run_starts_);
-  return OperationStatus::kOk;
 }
 
 THINGDAQ_PACKET_COLD_CODE(".flashmem.packet.stop")

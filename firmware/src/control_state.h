@@ -9,6 +9,10 @@
 #include "protocol.h"
 #include "statistics.h"
 
+namespace thingdaq::runtime {
+class FirmwareRuntime;
+}
+
 namespace thingdaq::control {
 
 inline constexpr std::size_t kRecentRequestIdWindow = 16U;
@@ -97,6 +101,9 @@ struct DispatchResult {
 // run ID, or mutating control state until every prior-run frame is gone.
 struct DispatchReadiness {
   bool start_ready = true;
+  bool rollback_pending = false;
+  // Runtime defers publication until it has armed every producer.
+  bool defer_v3_start = false;
   bool configuration_ready = true;
   bool statistics_reset_ready = true;
   const protocol::ChecksumBenchmarkResponse *checksum_benchmark_response =
@@ -222,6 +229,8 @@ class ControlState {
       const protocol::Configuration &configuration);
 
  private:
+  friend class runtime::FirmwareRuntime;
+  void commitV3Start();
   DispatchResult dispatchV3(const protocol::Request& request,
                             protocol::ControlFrame& response,
                             const DispatchReadiness& readiness);

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -2372,7 +2373,71 @@ wire::CommandFrame v3Request(thingdaq::protocol_v3::CommandKind kind, std::uint3
   return frame;
 }
 
-void exerciseRejectedEpoch(unsigned gpio_width) {
+namespace v3 = thingdaq::protocol_v3;
+
+void checkReply(const wire::DecodedFrame &reply, v3::CommandKind kind, std::uint32_t id,
+                std::uint32_t run, constants::ErrorCode error) {
+  const auto label = "v3 reply " + std::to_string(id);
+  expect(reply.header.version == 3U && reply.header.request_id == id &&
+             static_cast<unsigned>(reply.header.kind) == (static_cast<unsigned>(kind) | 0x80U) &&
+             reply.header.run_id == run, label + " identifies request and accepted epoch");
+  expect(responseError(reply) == error &&
+             (error == constants::ErrorCode::kOk ||
+              (reply.payload.size == v3::kResponsePrefixPayloadSize &&
+               reply.header.flags == static_cast<unsigned>(v3::FrameFlag::kResponseError))),
+         label + " has expected result");
+}
+
+// One visit per request, including failures. No extra data or abandoned reservation.
+struct WireVisit {
+  app::FirmwareRuntime &firmware;
+  FakeCdcStream &stream;
+  std::uint32_t &id;
+  app::LoopReport report{};
+
+  wire::DecodedFrame send(v3::CommandKind kind, std::uint32_t run,
+                          constants::ErrorCode error = constants::ErrorCode::kOk,
+                          wire::ByteView payload = {}) {
+    stream.output.clear();
+    stream.appendInput(v3Request(kind, ++id, payload));
+    report = firmware.service();
+    const auto frames = decodeOutput(stream.output);
+    assert(report.command_dispatched && report.response_queued &&
+           !report.response_reservation_abandoned && frames.size() == 1U);
+    checkReply(frames.front(), kind, id, run, error);
+    return frames.front();
+  }
+
+  std::vector<std::uint8_t> stopped(std::uint32_t run) {
+    const auto status = send(v3::CommandKind::kGetStatus, run).payload;
+    std::uint32_t pending{}, epoch{};
+    assert(status.size == v3::kStatusResponsePayloadSize);
+    expect(status.data[v3::kStatusResponseStateOffset] ==
+               static_cast<unsigned>(v3::DeviceState::kStopped) &&
+               wire::loadU32(status, v3::kStatusResponseRunIdOffset, epoch) && epoch == run &&
+               wire::loadU32(status, v3::kStatusResponsePendingFramesOffset, pending) && !pending,
+           "verified STOPPED/0 preserves the accepted run");
+    return {status.data, status.data + status.size};
+  }
+
+  void blocked(std::uint32_t run, const thingdaq::settings::Record &settings) {
+    using Kind = v3::CommandKind;
+    using Error = constants::ErrorCode;
+    send(Kind::kGetStatus, run, Error::kInternalError);
+    send(Kind::kStop, run, Error::kInternalError);
+    send(Kind::kStart, run, Error::kBusy);
+    const auto other = thingdaq::test::rawRunSettings(packet::kGpioStreamMask);
+    send(Kind::kConfigure, run, Error::kBusy, {other.data(), other.size()});
+    const auto echo = send(Kind::kGetSettings, run).payload;
+    expect(echo.size == v3::kSettingsResponsePayloadSize &&
+               std::equal(settings.begin(), settings.end(), echo.data + v3::kSettingsResponseSettingsOffset),
+           "pending rollback preserves applied settings");
+    expect(firmware.physicalDrainPending() && !firmware.packetSnapshot().ready_for_start &&
+               firmware.packetSnapshot().pending_frames == 0U, "no rejected data to drain");
+  }
+};
+
+void exerciseRejectedEpoch(unsigned gpio_width, bool permanent = false) {
   using Kind = thingdaq::protocol_v3::CommandKind;
   using Rate = thingdaq::protocol_v2::RateProfile;
   FakeCdcStream stream;
@@ -2413,6 +2478,32 @@ void exerciseRejectedEpoch(unsigned gpio_width) {
     if (gpio_width == 8U) gpio8.complete();
     if (gpio_width == 16U) gpio16.complete();
   };
+  std::uint32_t id = 100U;
+  WireVisit wire_visit{firmware, stream, id};
+  wire_visit.send(Kind::kStart, 1U);
+  complete();
+  stream.output.clear();
+  stream.appendInput(v3Request(Kind::kStop, ++id));
+  expect(drain(firmware, stream).quiescent, "drain completed seed buffers");
+  constexpr auto stop_bytes = v3::kHeaderSize + v3::kStopResponsePayloadSize + 4U;
+  wire::DecodedFrame draining{};
+  assert(stream.output.size() > stop_bytes &&
+         wire::decodeFrame({stream.output.data(), stop_bytes}, draining).ok());
+  checkReply(draining, Kind::kStop, id, 1U, constants::ErrorCode::kOk);
+  std::uint32_t pending{};
+  expect(draining.payload.data[v3::kStatusResponseStateOffset] ==
+             static_cast<unsigned>(v3::DeviceState::kDraining) &&
+             wire::loadU32(draining.payload, v3::kStatusResponsePendingFramesOffset, pending) &&
+             pending > 0U, "ordinary STOP reports positive-frame DRAINING");
+  const auto prior = wire_visit.stopped(1U);
+  std::uint64_t produced{};
+  assert(wire::loadU64({prior.data(), prior.size()}, v3::kStatusResponseAdcFramesProducedOffset,
+                       produced) && produced == 1U);
+  const auto generation = firmware.statistics().generation();
+  assert(rates.configure(previous).ok());
+  stream.output.clear();
+  operations.clear();
+  capture.stop_calls = gpio8.stop_calls = gpio16.stop_calls = 0U;
   trigger.arm_ok = trigger.stop_ok = false;
   trigger.trigger_hook = [&](bool enabled) {
     capture.triggers_live = enabled;
@@ -2438,9 +2529,9 @@ void exerciseRejectedEpoch(unsigned gpio_width) {
   stream.appendInput(v3Request(Kind::kStart, 3U));
   firmware.service();
   const auto rejected = decodeOutput(stream.output);
-  expect(rejected.size() == 2U && rejected[0].header.request_id == 2U &&
-             responseError(rejected[0]) == constants::ErrorCode::kInternalError &&
-             rejected[1].header.request_id == 3U &&
+  assert(rejected.size() == 2U);
+  checkReply(rejected.front(), Kind::kStart, 2U, 1U, constants::ErrorCode::kInternalError);
+  expect(rejected[1].header.request_id == 3U &&
              responseError(rejected[1]) == constants::ErrorCode::kBusy &&
              firmware.runId() == 1U &&
              std::count(operations.begin(), operations.end(), "trigger_arm") == 1,
@@ -2454,6 +2545,17 @@ void exerciseRejectedEpoch(unsigned gpio_width) {
              responses.size() == 3U && responses.back().header.request_id == 4U &&
              responseError(responses.back()) == constants::ErrorCode::kInternalError,
          "explicit STOP retries once and cannot claim stopped while PIT is live");
+  wire_visit.blocked(1U, settings);
+  expect(firmware.statistics().generation() == generation, "PIT wait preserves generation");
+  app::SerialQueryBuffers buffers{};
+  app::SerialQueryPort serial{buffers};
+  FakeCdcStream observer;
+  observer.max_read_size = observer.max_write_size = 128U;
+  observer.appendInput(v3Request(Kind::kGetStatus, 1U));
+  for (unsigned i = 0; i < 8U; ++i) serial.service(firmware, observer, 1U);
+  const auto observed = decodeOutput(observer.output);
+  assert(observed.size() == 1U);
+  checkReply(observed.front(), Kind::kGetStatus, 1U, 1U, constants::ErrorCode::kInternalError);
   trigger.stop_ok = true;
   capture.refuse_stop = true;
   const auto refused = firmware.service();
@@ -2464,7 +2566,18 @@ void exerciseRejectedEpoch(unsigned gpio_width) {
              gpio16.stop_calls == unsigned(gpio_width == 16U) &&
              rates.selected().profile != previous && !firmware.packetSnapshot().ready_for_start,
          "DMA refusal retains ownership after stopping the common clock and selected GPIO");
+  wire_visit.blocked(1U, settings);
+  stream.output.clear();
   capture.refuse_stop = false;
+  platform.rollback_ok = !permanent;
+  const auto attempts = platform.begin_calls;
+  const auto checkAttempts = [&](unsigned failed, unsigned committed) {
+    expect(platform.begin_calls == attempts + failed + committed &&
+               platform.apply_calls == platform.begin_calls &&
+               platform.readback_calls == platform.begin_calls &&
+               platform.rollback_calls == failed && platform.commit_calls == attempts + committed,
+           "count only actual scheduler platform transactions");
+  };
   platform.corrupt_readback = true;
   const auto restore = firmware.service();
   expect(restore.adc_capture_stopped && !restore.rate_restored &&
@@ -2477,25 +2590,44 @@ void exerciseRejectedEpoch(unsigned gpio_width) {
              gpio16.rawSnapshot().progress.buffers_released == unsigned(gpio_width == 16U),
          "discard ready leases without packetization and retain failed rate restoration");
   const auto stops = capture.stop_calls;
-  stream.appendInput(v3Request(Kind::kStart, 5U));
-  firmware.service();
-  const auto busy = decodeOutput(stream.output);
-  expect(busy.size() == 4U && responseError(busy.back()) == constants::ErrorCode::kBusy &&
-             firmware.runId() == 1U && platform.rollback_calls == 2U,
-         "rate restoration alone keeps START busy after both rings are free");
+  checkAttempts(1U, 0U);
+  expect(rates.faulted() == permanent && platform.active == permanent &&
+             restore.internal_error == permanent, "failed rollback reports terminal scheduler fault");
+  for (unsigned i = 0; i < 3U; ++i) {
+    const auto visit = firmware.service();
+    expect(visit.internal_error == permanent && visit.physical_drain_pending &&
+               !visit.packet_production_stopped && capture.stop_calls == stops,
+           "bounded retry or stable terminal fault without double release");
+    checkAttempts(permanent ? 1U : 2U + i, 0U);
+  }
+  wire_visit.blocked(1U, settings);
+  checkAttempts(permanent ? 1U : 9U, 0U);
   platform.corrupt_readback = false;
+  platform.rollback_ok = true;
+  if (permanent) {
+    wire_visit.blocked(1U, settings);
+    checkAttempts(1U, 0U);
+    expect(rates.faulted() && platform.active && firmware.service().internal_error &&
+               firmware.statistics().generation() == generation && capture.stop_calls == stops &&
+               !firmware.packetSnapshot().ready_for_start, "permanent fault requires reset");
+    return;
+  }
   const auto recovered = firmware.service();
+  checkAttempts(9U, 1U);
   expect(recovered.rate_restored && rates.selected().profile == previous &&
              recovered.packet_production_stopped && !firmware.physicalDrainPending() &&
              firmware.packetSnapshot().ready_for_start && capture.stop_calls == stops &&
              gpio8.stop_calls == unsigned(gpio_width == 8U) &&
              gpio16.stop_calls == unsigned(gpio_width == 16U) &&
-             decodeOutput(stream.output).size() == 4U,
+             decodeOutput(stream.output).size() == 1U,
          "verified rate restoration releases the epoch without repeated DMA stops");
 
+  expect(wire_visit.stopped(1U) == prior && firmware.statistics().generation() == generation,
+         "rejection preserves all STATUS counters and diagnostics");
   stream.output.clear();
   stream.appendInput(v3Request(Kind::kStart, 6U));
   expect(drain(firmware, stream).quiescent && firmware.runId() == 2U &&
+             firmware.statistics().generation() == generation + 1U &&
              firmware.state() == constants::DeviceState::kRunning &&
              decodeOutput(stream.output).size() == 1U,
          "next START succeeds with no stale data");
@@ -2781,6 +2913,7 @@ int main() {
   testCombinedStartRollbackMatrixCoversEveryAdmissionPoint();
   testRollbackRetainsControllerReservation();
   for (unsigned width : {0U, 8U, 16U}) exerciseRejectedEpoch(width);
+  exerciseRejectedEpoch(16U, true);
   testPhysicalAdcLifecycleOrdersHardwareAndDrainsCompletePairs();
   testChecksumBenchmarkRoundTripPreservesIdleAcquisitionState();
   testGpioClockRoundTripPreservesIdleAcquisitionState();

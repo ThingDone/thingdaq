@@ -101,6 +101,11 @@ class AuxiliaryBatchPacker final {
   void stopProduction();
   bool stopProduction(packet::PacketBufferPipeline &pipeline,
                       std::uint64_t paired_major_loops);
+  // An unarmed v3 candidate may be offered again after verified rollback.
+  void cancelStart() {
+    if (layout_.protocol_version == protocol_v3::kProtocolVersion) run_id_ = 0U;
+    return stopProduction();
+  }
   ServiceReport service(packet::PacketBufferPipeline &pipeline,
                         std::size_t buffer_limit = 2U);
   Snapshot snapshot(const packet::PacketBufferPipeline &pipeline) const;

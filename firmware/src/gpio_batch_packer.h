@@ -138,6 +138,11 @@ class GpioBatchPacker final {
   // Supply the stopped ring position after consuming all ready raw buffers.
   StopReport stopProduction(std::uint64_t completed_samples = 0U);
 
+  // An unarmed v3 candidate may be offered again after verified rollback.
+  StopReport cancelStart() {
+    if (layout_.protocol_version == protocol_v3::kProtocolVersion) run_id_ = 0U;
+    return stopProduction();
+  }
   ServiceReport service(
       packet::PacketBufferPipeline &pipeline,
       std::size_t raw_buffer_limit = board::kGpioRawBuffersPerLoop,

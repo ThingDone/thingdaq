@@ -106,7 +106,7 @@ class FirmwareRuntime {
                           std::uint64_t now_ticks, LoopReport &report);
   void recoverResponsePath(const protocol::Request &request,
                            protocol::ControlFrame &response,
-                           bool transport_already_recorded,
+                           bool skip_transport_error,
                            LoopReport &report);
   void recoverPhysicalFault(std::uint64_t now_ticks, LoopReport &report);
   void resetTransportStatisticsEpoch();
@@ -128,7 +128,6 @@ class FirmwareRuntime {
   gpio_diagnostic::Runner *gpio_capture_diagnostic_ = nullptr;
   temperature::Reader temperature_reader_ = nullptr;
   health::Reader health_reader_ = nullptr;
-  carrier::Reader carrier_reader_ = nullptr;
   std::uint32_t packet_stats_generation_ = 0U;
   usb::TransportSnapshot transport_stats_baseline_{};
   std::size_t transport_command_queue_high_water_ = 0U;

@@ -9,6 +9,10 @@
 #include "stream_layout.h"
 #include "usb_transport.h"
 
+namespace thingdaq::runtime {
+class FirmwareRuntime;
+}
+
 namespace thingdaq::packet {
 
 #if defined(THINGDAQ_TESTING)
@@ -407,6 +411,20 @@ class PacketBufferPipeline final : public usb::LowerPriorityFrameSource {
   PipelineSnapshot snapshot() const;
 
  private:
+  friend class runtime::FirmwareRuntime;
+  // The runtime arms hardware between reservation and commit. No producer
+  // may submit a frame in this window. A failed arm keeps the reservation
+  // until stopProduction(), but never starts a new counter epoch.
+  OperationStatus reserveRun(std::uint32_t run_id,
+                             protocol_v1::ChecksumAlgorithm checksum_algorithm,
+                             std::uint8_t enabled_stream_mask,
+                             const stream_layout::RunLayout &layout);
+  void commitRun();
+  void cancelReservation(const stream_layout::RunLayout &previous_layout) {
+    run_id_ = 0U;
+    layout_ = previous_layout;
+  }
+
 #if defined(THINGDAQ_TESTING)
   friend struct PacketBufferPipelineTestAccess;
 #endif

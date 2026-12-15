@@ -55,21 +55,23 @@ FirmwareRuntime::FirmwareRuntime(usb::ByteStream &stream,
 THINGDAQ_RUNTIME_COLD_CODE(".flashmem.runtime.begin")
 bool FirmwareRuntime::begin(std::uint32_t hardware_serial,
                             carrier::Reader carrier_reader) {
-  carrier_reader_ = carrier_reader;
   return control_.completeBoot(hardware_serial,
-                               acquisition_controller_.initialize());
+                               acquisition_controller_.initialize(carrier_reader));
 }
 
 THINGDAQ_RUNTIME_COLD_CODE(".flashmem.runtime.query_readiness")
 void FirmwareRuntime::populateQueryReadiness(const protocol::Request& request,
                                             control::DispatchReadiness& readiness) {
   if (protocol::isV3CarrierQuery(request)) {
-    readiness.carrier_reader = carrier_reader_;
+    readiness.carrier_reader = acquisition_controller_.carrierReader();
     return;
   }
   if (request.protocol_version == protocol_v3::kProtocolVersion)
     readiness.pending_frames = static_cast<std::uint32_t>(packet_pipeline_.snapshot().pending_frames);
   if (request.kind != protocol_v1::CommandKind::kGetStatus) return;
+  readiness.rollback_pending = acquisition_controller_.rollbackPending();
+  if (readiness.rollback_pending && request.protocol_version == protocol_v3::kProtocolVersion)
+    return;
   publishPacketStatistics();
   if (request.protocol_version != protocol_v3::kProtocolVersion) return;
   const auto diagnostic = [&readiness](std::size_t offset, std::uint64_t value) {
@@ -196,6 +198,7 @@ LoopReport FirmwareRuntime::service() {
                   control::ControlState::nextRunId(control_.runId()));
         }
       } else if (command.request.kind == protocol_v1::CommandKind::kStart) {
+        readiness.defer_v3_start = true;
         readiness.start_ready = dataPathQuiescent();
         if (readiness.start_ready &&
             acquisition::Controller::isExecutableConfiguration(
@@ -300,7 +303,12 @@ LoopReport FirmwareRuntime::service() {
   // have accepted the new epoch.
   applyPendingEvents(control_.takePendingEvents(), now_ticks, report);
   if (report.internal_error && response_ready) {
-    recoverResponsePath(command.request, response, false, report);
+    // Hardware rejection is not a USB transport failure.
+    const bool rejected_arm = command.request.protocol_version == protocol_v3::kProtocolVersion &&
+        (report.events.has(control::Event::kStartEpoch) || acquisition_controller_.rollbackPending());
+    if (rejected_arm && report.events.has(control::Event::kStartEpoch))
+      control_.statistics().recordCommandRejected(protocol_v1::ErrorCode::kInternalError);
+    recoverResponsePath(command.request, response, rejected_arm, report);
     response_ready = false;
   }
   if (response_ready && command.request.protocol_version == protocol_v3::kProtocolVersion &&
@@ -505,48 +513,52 @@ void FirmwareRuntime::applyPendingEvents(
     }
   }
   if (events.has(control::Event::kStartEpoch)) {
-    const stream_layout::Result layout =
-        acquisition::Controller::runLayout(
-            control_.appliedConfiguration());
+    const auto config = control_.appliedConfiguration();
+    const auto layout = acquisition::Controller::runLayout(config);
     if (!layout.ok()) {
       report.internal_error = true;
       return;
     }
-    report.packet_start_status =
-        packet_pipeline_.startRun(
-            events.run_id,
-            control_.appliedConfiguration().data_checksum_algorithm,
-            control_.appliedConfiguration().stream_mask, layout.layout);
-    report.packet_run_started =
-        report.packet_start_status == packet::OperationStatus::kOk;
+    const bool v3 = config.protocol_version == protocol_v3::kProtocolVersion;
+    // Publish the last drained bytes even if the host skipped a final STATUS.
+    if (v3) publishPacketStatistics();
+    const auto previous_layout = packet_pipeline_.layout();
+    report.packet_start_status = packet_pipeline_.reserveRun(
+        events.run_id, config.data_checksum_algorithm, config.stream_mask, layout.layout);
+    report.packet_run_started = report.packet_start_status == packet::OperationStatus::kOk;
     if (!report.packet_run_started) {
       report.internal_error = true;
       return;
     }
-    resetTransportStatisticsEpoch();
-    if (acquisition::Controller::isExecutableConfiguration(
-            control_.appliedConfiguration())) {
-      if (!acquisition_controller_.start(control_.appliedConfiguration(),
-                                         events.run_id, now_ticks, report)) {
+    if (!v3) {
+      packet_pipeline_.commitRun();
+      resetTransportStatisticsEpoch();
+    }
+    if (acquisition::Controller::isExecutableConfiguration(config)) {
+      if (!acquisition_controller_.start(config, events.run_id, now_ticks, report)) {
         report.internal_error = true;
-        return;
       }
-      packet_stats_generation_ = events.stats_generation;
+    } else {
+      report.synthetic_start_status = synthetic_source_.startRun(
+          events.run_id, config, now_ticks, packet_pipeline_);
+      report.synthetic_run_started =
+          report.synthetic_start_status == synthetic::OperationStatus::kOk;
+      if (!report.synthetic_run_started) {
+        report.packet_stop = packet_pipeline_.stopProduction();
+        report.packet_production_stopped = true;
+        report.internal_error = true;
+      }
+    }
+    if (report.internal_error) {
+      if (v3) packet_pipeline_.cancelReservation(previous_layout);
       return;
     }
-
-    report.synthetic_start_status = synthetic_source_.startRun(
-        events.run_id, control_.appliedConfiguration(), now_ticks,
-        packet_pipeline_);
-    report.synthetic_run_started =
-        report.synthetic_start_status == synthetic::OperationStatus::kOk;
-    if (report.synthetic_run_started) {
-      packet_stats_generation_ = events.stats_generation;
-      return;
+    if (v3) {
+      packet_pipeline_.commitRun();
+      control_.commitV3Start();
+      resetTransportStatisticsEpoch();
     }
-    report.packet_stop = packet_pipeline_.stopProduction();
-    report.packet_production_stopped = true;
-    report.internal_error = true;
+    packet_stats_generation_ = events.stats_generation;
   }
 }
 
@@ -554,7 +566,8 @@ THINGDAQ_RUNTIME_COLD_CODE(".flashmem.runtime.publish_statistics")
 void FirmwareRuntime::publishPacketStatistics() {
   const bool data_generation_active =
       packet_stats_generation_ != 0U &&
-      packet_stats_generation_ == control_.statistics().generation();
+      packet_stats_generation_ == control_.statistics().generation() &&
+      packet_pipeline_.runId() == control_.runId();
   if (data_generation_active) {
     const packet::PipelineSnapshot pipeline = packet_pipeline_.snapshot();
     stats::DataPathProgress progress{};
@@ -831,9 +844,9 @@ FirmwareRuntime::gpioDiagnosticResponse(
 THINGDAQ_RUNTIME_COLD_CODE(".flashmem.runtime.response_recovery")
 void FirmwareRuntime::recoverResponsePath(
     const protocol::Request &request, protocol::ControlFrame &response,
-    bool transport_already_recorded, LoopReport &report) {
+    bool skip_transport_error, LoopReport &report) {
   report.internal_error = true;
-  if (!transport_already_recorded) {
+  if (!skip_transport_error) {
     control_.statistics().recordTransportError();
   }
   report.recovered_to_idle = control_.recoverToIdle();

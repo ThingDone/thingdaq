@@ -396,8 +396,21 @@ PendingEvents ControlState::takePendingEvents() {
   events.mask = pending_event_mask_;
   events.run_id = run_id_;
   events.stats_generation = statistics_.generation();
+  if (events.has(Event::kStartEpoch) && state_ == protocol_v1::DeviceState::kConfigured) {
+    events.run_id = nextRunId(run_id_);
+    events.stats_generation = statistics_.generationAfterReset();
+  }
   pending_event_mask_ = 0U;
   return events;
+}
+
+THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.commit_v3_start")
+void ControlState::commitV3Start() {
+  transitionTo(protocol_v1::DeviceState::kRunning);
+  negotiated_version_ = protocol_v3::kProtocolVersion;
+  run_id_ = nextRunId(run_id_);
+  statistics_.resetForNewGeneration();
+  statistics_.recordCommandAccepted();
 }
 
 THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.dispatch_v3")
@@ -463,12 +476,9 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
       configuration_ = candidate;
       has_configuration_ = true;
       transitionTo(protocol_v1::DeviceState::kConfigured);
-      transitionTo(protocol_v1::DeviceState::kRunning);
-      negotiated_version_ = protocol_v3::kProtocolVersion;
-      run_id_ = next_run;
-      statistics_.resetForNewGeneration();
       pending_event_mask_ |= eventBit(Event::kStartEpoch);
-      break;
+      if (!readiness.defer_v3_start) commitV3Start();
+      return {DispatchStatus::kResponseReady, ErrorCode::kOk, result};
     }
     case CommandKind::kStop: {
       if (negotiated_version_ != 0U && negotiated_version_ != protocol_v3::kProtocolVersion)
@@ -528,6 +538,7 @@ protocol::Result ControlState::encodeQuery(const protocol::Request& request,
         return reject_query(ErrorCode::kUnsupportedConfiguration);
       return protocol::encodeV3SettingsResponse(request, run_id_, active_settings_, response);
     case CommandKind::kGetStatus:
+      if (readiness.rollback_pending) return reject_query(ErrorCode::kInternalError);
       return encodeV3Status(request, readiness, response);
     default:
       return reject_query(ErrorCode::kUnsupportedConfiguration);

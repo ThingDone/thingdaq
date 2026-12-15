@@ -71,6 +71,11 @@ class AdcFramePacker final {
   // Call after draining the stopped ring and before closing packet production.
   StopReport stopProduction(packet::PacketBufferPipeline &pipeline,
                             const adc_capture::Progress &capture);
+  // An unarmed v3 candidate may be offered again after verified rollback.
+  StopReport cancelStart() {
+    if (layout_.protocol_version == protocol_v3::kProtocolVersion) run_id_ = 0U;
+    return stopProduction();
+  }
   ServiceReport service(
       packet::PacketBufferPipeline &pipeline,
       std::size_t buffer_limit = board::kAdcFramesPerLoop);

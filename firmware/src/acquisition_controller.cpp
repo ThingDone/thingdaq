@@ -94,7 +94,8 @@ stream_layout::Result Controller::runLayout(
 }
 
 THINGDAQ_ACQUISITION_COLD_CODE(".flashmem.acquisition.initialize")
-protocol::AdcInitializationMetadata Controller::initialize() {
+protocol::AdcInitializationMetadata Controller::initialize(carrier::Reader reader) {
+  carrier_reader_ = reader;
   protocol::AdcInitializationMetadata metadata{};
   bool converters_ready = false;
   if (adc_initializer_ != nullptr) {
@@ -187,6 +188,17 @@ Audit Controller::inspect(const protocol::Configuration &configuration,
     addConflict(audit, Conflict::kControllerBusy);
   }
 
+  // No carrier reader means observation is unsupported. A known lockout
+  // applies to both hardware GPIO widths, including combined ADC + GPIO.
+  if (includesGpio(audit.profile) && carrier_reader_ != nullptr &&
+      configuration.protocol_version == protocol_v3::kProtocolVersion) {
+    const auto carrier = carrier_reader_();
+    if (carrier.path == protocol_v3::CarrierPath::kUnavailable ||
+        carrier.fault != protocol_v3::CarrierFault::kNone) {
+      addConflict(audit, Conflict::kCarrierUnavailable);
+      return audit;
+    }
+  }
   const bool auxiliary = usesAuxInput(configuration);
   if ((!usesLegacySchedule(configuration) && rate_scheduler_ == nullptr) ||
       (rate_scheduler_ != nullptr &&
@@ -570,22 +582,28 @@ bool Controller::serviceRollback(Report &report) {
   }
   if (owned.gpio_packer) {
     if (auxiliary) {
-      aux_gpio_packer_->stopProduction();
+      aux_gpio_packer_->cancelStart();
       report.aux_gpio_packer_stopped = true;
     } else {
-      report.gpio_packer_stop = gpio_packer_->stopProduction();
+      report.gpio_packer_stop = gpio_packer_->cancelStart();
       report.gpio_packer_stopped = true;
     }
     owned.gpio_packer = false;
   }
   if (owned.adc_packer) {
-    report.adc_packer_stop = adc_packer_->stopProduction();
+    report.adc_packer_stop = adc_packer_->cancelStart();
     report.adc_packer_stopped = true;
     owned.adc_packer = false;
   }
   if (owned.rate) {
-    report.rate_restored = rate_scheduler_->configure(previous_rate_profile_).ok();
-    if (!report.rate_restored) return false;
+    // A failed transaction rollback invalidated the selected schedule.
+    // Keep the packet reservation until reset, without re-entering configure.
+    report.rate_restored = !rate_scheduler_->faulted() &&
+                           rate_scheduler_->configure(previous_rate_profile_).ok();
+    if (!report.rate_restored) {
+      if (rate_scheduler_->faulted()) report.internal_error = true;
+      return false;
+    }
     owned.rate = false;
   }
   report.packet_stop = packet_pipeline_.stopProduction();

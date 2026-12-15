@@ -7,6 +7,7 @@
 #include "adc_frame_packer.h"
 #include "adc_initializer.h"
 #include "adc_trigger.h"
+#include "carrier.h"
 #include "gpio_batch_packer.h"
 #include "gpio_dual_bank_capture.h"
 #include "gpio_dual_bank_packer.h"
@@ -51,6 +52,7 @@ enum class Conflict : std::uint32_t {
   kAuxGpioPackerBusy = 1U << 21U,
   kAuxGpioCaptureUnavailable = 1U << 22U,
   kRateSchedulerUnavailable = 1U << 23U,
+  kCarrierUnavailable = 1U << 24U,
 };
 
 constexpr std::uint32_t conflictBit(Conflict conflict) {
@@ -166,7 +168,8 @@ class Controller {
         aux_gpio_capture_(aux_gpio_capture),
         aux_gpio_packer_(aux_gpio_packer) {}
 
-  protocol::AdcInitializationMetadata initialize();
+  protocol::AdcInitializationMetadata initialize(carrier::Reader reader = nullptr);
+  constexpr carrier::Reader carrierReader() const { return carrier_reader_; }
   Audit inspect(const protocol::Configuration &configuration,
                 std::uint32_t epoch);
   bool readyForStart(const protocol::Configuration &configuration,
@@ -256,6 +259,7 @@ class Controller {
   variable_rate::Scheduler *rate_scheduler_ = nullptr;
   gpio_join::HardwareCapture *aux_gpio_capture_ = nullptr;
   gpio_aux_packer::AuxiliaryBatchPacker *aux_gpio_packer_ = nullptr;
+  carrier::Reader carrier_reader_ = nullptr;
   std::uint8_t physical_stream_mask_ = 0U;
   std::uint32_t physical_run_id_ = 0U;
   std::uint64_t physical_epoch_ticks_ = 0U;

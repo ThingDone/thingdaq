@@ -3,7 +3,18 @@
 #define __IMXRT1062__ 1
 #define THINGDAQ_HOST_REGISTER_TEST 1
 #include "gpio_capture.h"
+// The register fake has no advancing PIT. Model the paired request disable
+// when standalone ADC STOP arms both descriptors with DREQ.
+static std::uint32_t adcRequests() {
+  if ((IMXRT_DMA_TCD[0].CSR & IMXRT_DMA_TCD[1].CSR & DMA_TCD_CSR_DREQ) != 0U)
+    DMA_ERQ &= ~3U;
+  return DMA_ERQ;
+}
+#undef DMA_ERQ
+#define DMA_ERQ adcRequests()
 #include "../src/adc_dma_capture_teensy.cpp"
+#undef DMA_ERQ
+#define DMA_ERQ fake_imxrt::dma_erq
 #undef ARDUINO_TEENSY40
 #undef __IMXRT1062__
 #define main existing_runtime_tests
@@ -53,7 +64,7 @@ struct DmaRuntime {
       auto &pit = IMXRT_PIT_CHANNELS[board::kGpioPitChannel];
       pit.TCTRL = armed ? PIT_TCTRL_TEN : 0U;
     };
-    assert(firmware.begin(12345678U));
+    assert(firmware.begin(12345678U, &carrier::snapshot));
   }
 
   void send(Kind kind, wire::ByteView payload = {}) {
@@ -105,6 +116,16 @@ struct DmaRuntime {
   void stuckRequest(unsigned channel) {
     const auto owner = wide ? Owner::kPaired : Owner::kLegacy;
     // Ignore only the selected channel's CERQ after common-trigger shutdown.
+    configureCombined();
+    send(Kind::kStart);
+    completeGpio(false);
+    send(Kind::kStop);
+    WireVisit visit{firmware, stream, id};
+    const auto prior = visit.stopped(1U);
+    std::uint64_t produced{};
+    assert(wire::loadU64({prior.data(), prior.size()}, v3::kStatusResponseGpioFramesProducedOffset,
+                         produced) && produced != 0U);
+    const auto generation = firmware.statistics().generation();
     rejectStart();
     trigger.stop_ok = true;
     completeGpio(true);  // Remains pending across the failed readbacks.
@@ -154,6 +175,10 @@ struct DmaRuntime {
                step + " refuses explicit STOP");
       }
     }
+    const auto blocked_writes = cerq.writes[channel];
+    visit.blocked(1U, thingdaq::test::rawRunSettings(packet::kAllStreamMask, wide ? 16U : 8U));
+    expect(cerq.writes[channel] == blocked_writes + 5U && prepared(),
+           "one owned CERQ per blocked command");
     cerq.ignored_mask = 0U;
     const auto writes = cerq.writes[channel];
     const auto cleaned = firmware.service();
@@ -167,10 +192,68 @@ struct DmaRuntime {
            !firmware.physicalDrainPending() && firmware.packetSnapshot().ready_for_start &&
            !prepared() && !gpio_capture::rawStorageOwned(owner) &&
            !dual::g_workspace_claimed && gpio_capture::g_dma_vector.available() &&
-           dual::g_auxiliary_vector.available() && decodeOutput(stream.output).size() == 2U);
+           dual::g_auxiliary_vector.available() && decodeOutput(stream.output).size() == 1U);
+    expect(visit.stopped(1U) == prior && firmware.statistics().generation() == generation,
+           "register retry preserves the completed GPIO epoch");
     assert(!firmware.service().packet_production_stopped);
     send(Kind::kStop);
     assert(platform.commit_calls == commits + 1U && cerq.writes[channel] == writes + 1U);
+    restart();
+  }
+
+  void lockout(bool unavailable) {
+    if (unavailable) {
+      ARM_DWT_CTRL = 0U;
+      dual::initializeCarrier();
+      ARM_DWT_CTRL = ARM_DWT_CTRL_CYCCNTENA;
+    } else {
+      fake_imxrt::gpio9_stuck_high = CORE_PIN5_BITMASK;
+      assert(!carrier::enableInputs());
+      fake_imxrt::gpio9_stuck_high = 0U;
+    }
+    const auto path = unavailable ? carrier::Path::kUnavailable : carrier::Path::kBuffered;
+    const auto fault = unavailable ? carrier::Fault::kNone : carrier::Fault::kDir;
+    WireVisit visit{firmware, stream, id};
+    const auto configure = [&](std::uint8_t streams) {
+      const auto settings = thingdaq::test::rawRunSettings(streams, wide ? 16U : 8U);
+      visit.send(Kind::kConfigure, firmware.runId(), constants::ErrorCode::kOk,
+                 {settings.data(), settings.size()});
+    };
+    configure(packet::kAdcStreamMask);
+    visit.send(Kind::kStart, 1U);
+    for (unsigned i = 0; i < 2U; ++i)
+      adc_capture::hardwareTcd(i) = adc_capture::g_adc_dma_descriptors.descriptors[i][1];
+    DMA_INT |= 3U;
+    fake_imxrt::interrupt_vectors[IRQ_DMA_CH1]();
+    assert(drain(firmware, stream).quiescent);
+    visit.send(Kind::kStop, 1U);
+    const auto prior = visit.stopped(1U);
+    std::uint64_t count{};
+    assert(wire::loadU64({prior.data(), prior.size()}, v3::kStatusResponseAdcFramesProducedOffset,
+                         count) && count == 1U);
+    const auto generation = firmware.statistics().generation();
+    const auto attempts = platform.begin_calls;
+    for (auto streams : {packet::kGpioStreamMask, packet::kAllStreamMask}) {
+      configure(streams);
+      visit.send(Kind::kStart, 1U, constants::ErrorCode::kBusy);
+      expect(!visit.report.packet_run_started && !prepared() && DMA_ERQ == 0U &&
+                 platform.begin_calls == attempts && firmware.statistics().generation() == generation,
+             "known GPIO lockout rejects before packet, schedule or DMA admission");
+      visit.send(Kind::kStop, 1U);
+      const auto state = visit.send(Kind::kGetCarrier, 1U).payload;
+      expect(state.size == v3::kCarrierResponsePayloadSize &&
+                 state.data[v3::kCarrierResponsePathOffset] == static_cast<unsigned>(path) &&
+                 state.data[v3::kCarrierResponseFaultOffset] == static_cast<unsigned>(fault),
+             "STOP preserves carrier lockout");
+      expect(visit.stopped(1U) == prior, "GPIO lockout preserves ADC counters");
+    }
+    configure(packet::kAdcStreamMask);
+    visit.send(Kind::kStart, 2U);
+    visit.send(Kind::kStop, 2U);
+    // A fresh boot with a matching probe restores GPIO eligibility.
+    dual::initializeCarrier();
+    assert(carrier::snapshot().fault == carrier::Fault::kNone);
+    configureCombined();
     restart();
   }
 
@@ -408,6 +491,7 @@ int main() {
     DmaRuntime(wide).stuckRequest(board::kGpioEdmaChannel);
     DmaRuntime(wide).stoppedRing(board::kGpioEdmaChannel);
     DmaRuntime(wide).liveStopRetry();
+    for (bool unavailable : {true, false}) DmaRuntime(wide).lockout(unavailable);
     DmaRuntime(wide).rollbackDmaError(board::kGpioEdmaChannel);
     for (const bool pending : {false, true}) {
       DmaRuntime(wide).rejectedCompletion(pending);
