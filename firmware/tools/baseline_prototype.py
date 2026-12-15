@@ -278,13 +278,12 @@ def validate_build_manifest(path: Path) -> BuildEvidence:
         raise BaselinePrototypeError("firmware build inputs were not clean")
     if source.get("firmware_input_changes") != []:
         raise BaselinePrototypeError("firmware manifest contains input changes")
-    current_source_id = build_firmware.source_fingerprint(
-        build_firmware.collect_source_files()
-    )
-    if source_id != current_source_id:
-        raise BaselinePrototypeError(
-            "build manifest does not match current firmware inputs"
-        )
+    try:
+        build_firmware.serial_source_id(raw)
+    except build_firmware.BuildError as error:
+        raise BaselinePrototypeError(str(error)) from error
+    if source_commit != build_firmware.current_commit():
+        raise BaselinePrototypeError("build manifest commit does not match HEAD")
 
     output_directory = _text(raw, "output_directory", "manifest")
     expected_output = build_firmware.OUTPUT_DIRECTORY.relative_to(
@@ -440,7 +439,9 @@ def build_or_load_manifest(
     """Run the pinned helper unless an explicit existing manifest is supplied."""
 
     selected = (
-        build_firmware.build(arduino_cli) if manifest_path is None else manifest_path
+        build_firmware.build_serial(arduino_cli)
+        if manifest_path is None
+        else manifest_path
     )
     return validate_build_manifest(selected)
 

@@ -168,30 +168,15 @@ def stage_workspace(
     return workspace
 
 
-def build_profile(workspace: Path, installed: Path, name: str) -> base.StagedUsbProfile:
-    platform = workspace / "data" / PLATFORM
-    composite = name == "composite"
-    staged_hash = platform_hash(platform)
+def pinned_profile(name: str) -> base.StagedUsbProfile:
+    """Derive the expected build inputs without requiring an installed toolchain."""
     expected, patches = patch_series(name)
-    if staged_hash != expected:
-        raise base.BuildError(
-            f"{name} staged platform SHA-256: {staged_hash}, expected {expected}"
-        )
-    upstream = installed / PLATFORM
-    require_upstream(platform_hash(upstream))
-    staged_files = list(PLATFORM_FILES)
-    if composite:
-        staged_files.append("cores/teensy4/usb_thingdaq_discovery.inc")
     provenance = {
         "upstream_sha256": UPSTREAM_SHA256,
-        "upstream_files": {
-            path: base.sha256(upstream / path) for path in PLATFORM_FILES
-        },
-        "staged_sha256": staged_hash,
-        "staged_files": {path: base.sha256(platform / path) for path in staged_files},
+        "staged_sha256": expected,
         "patches": {path.name: digest for path, digest in patches.items()},
     }
-    if composite:
+    if name == "composite":
         config = json.loads(DESCRIPTOR_CONFIG.read_text())
         session = config["vendor_session"]
         keepalive, lease = session["host_keepalive_ms"], session["lease_ms"]
@@ -223,6 +208,34 @@ def build_profile(workspace: Path, installed: Path, name: str) -> base.StagedUsb
         extra_inputs=(Path(__file__).resolve(), *patches),
         minimum_heap_bytes=base.MINIMUM_RAM2_FREE_FOR_HEAP_BYTES,
         descriptor_buffer_bytes=98,
+    )
+
+
+def build_profile(workspace: Path, installed: Path, name: str) -> base.StagedUsbProfile:
+    profile = pinned_profile(name)
+    platform = workspace / "data" / PLATFORM
+    staged_hash = platform_hash(platform)
+    expected = profile.platform["staged_sha256"]
+    if staged_hash != expected:
+        raise base.BuildError(
+            f"{name} staged platform SHA-256: {staged_hash}, expected {expected}"
+        )
+    upstream = installed / PLATFORM
+    require_upstream(platform_hash(upstream))
+    staged_files = list(PLATFORM_FILES)
+    if name == "composite":
+        staged_files.append("cores/teensy4/usb_thingdaq_discovery.inc")
+    return replace(
+        profile,
+        platform={
+            **profile.platform,
+            "upstream_files": {
+                path: base.sha256(upstream / path) for path in PLATFORM_FILES
+            },
+            "staged_files": {
+                path: base.sha256(platform / path) for path in staged_files
+            },
+        },
     )
 
 

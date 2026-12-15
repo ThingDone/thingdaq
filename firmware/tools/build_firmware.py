@@ -393,16 +393,10 @@ def resolve_build_epoch(
     return epoch
 
 
-def build_identity(
-    environment: Mapping[str, str] | None = None,
-    *,
-    inputs: Sequence[Path] = SOURCE_INPUTS,
-    platform_hash: str | None = None,
-    carrier: str = DEFAULT_CARRIER,
-) -> BuildIdentity:
-    """Create deterministic metadata for the current firmware source snapshot."""
-
-    source_id = source_fingerprint(collect_source_files(inputs))
+def _source_id(
+    files: Sequence[Path], platform_hash: str | None, carrier: str, *, root: Path
+) -> str:
+    source_id = source_fingerprint(files, root=root)
     if platform_hash is not None:
         source_id = hashlib.sha256(
             bytes.fromhex(source_id) + bytes.fromhex(platform_hash)
@@ -413,6 +407,21 @@ def build_identity(
         source_id = hashlib.sha256(
             bytes.fromhex(source_id) + f"carrier:{carrier}".encode()
         ).hexdigest()
+    return source_id
+
+
+def build_identity(
+    environment: Mapping[str, str] | None = None,
+    *,
+    inputs: Sequence[Path] = SOURCE_INPUTS,
+    platform_hash: str | None = None,
+    carrier: str = DEFAULT_CARRIER,
+) -> BuildIdentity:
+    """Create deterministic metadata for the current firmware source snapshot."""
+
+    source_id = _source_id(
+        collect_source_files(inputs), platform_hash, carrier, root=REPOSITORY_ROOT
+    )
     epoch = resolve_build_epoch(environment, inputs=inputs)
     timestamp = datetime.fromtimestamp(epoch, tz=timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
@@ -1628,9 +1637,8 @@ def public_build_policy() -> dict[str, Any]:
     }
 
 
-def git_source_state(inputs: Sequence[Path] = SOURCE_INPUTS) -> dict[str, Any]:
-    """Record the Git commit and dirtiness of the exact firmware inputs."""
-
+def current_commit() -> str:
+    """Return the full commit for build and reuse checks."""
     commit = run_command(
         ["git", "-C", str(REPOSITORY_ROOT), "rev-parse", "HEAD"]
     ).stdout.strip()
@@ -1638,7 +1646,13 @@ def git_source_state(inputs: Sequence[Path] = SOURCE_INPUTS) -> dict[str, Any]:
         character not in "0123456789abcdef" for character in commit
     ):
         raise BuildError("Git did not report a full lowercase commit identity")
+    return commit
 
+
+def git_source_state(inputs: Sequence[Path] = SOURCE_INPUTS) -> dict[str, Any]:
+    """Record the Git commit and dirtiness of the exact firmware inputs."""
+
+    commit = current_commit()
     relative_inputs = [str(path.relative_to(REPOSITORY_ROOT)) for path in inputs]
     status = run_command(
         [
@@ -1801,16 +1815,82 @@ def profile_fingerprint(profile: StagedUsbProfile) -> str:
     return fingerprint
 
 
+def serial_source_id(
+    manifest: Mapping[str, Any] | None = None, *, root: Path = REPOSITORY_ROOT
+) -> str:
+    """Recompute the default Serial ID from pinned inputs, never from reported hashes."""
+    if __package__:
+        from . import build_composite_usb as usb
+    else:
+        import build_composite_usb as usb
+
+    root = root.resolve()
+    profile = usb.pinned_profile("serial")
+    files = collect_source_files(
+        tuple(
+            root / path.relative_to(REPOSITORY_ROOT)
+            for path in (*SOURCE_INPUTS, *profile.extra_inputs)
+        )
+    )
+    expected = _source_id(
+        files, profile_fingerprint(profile), DEFAULT_CARRIER, root=root
+    )
+    if manifest is None:
+        return expected
+    target = manifest.get("target")
+    if not isinstance(target, dict) or target.get("carrier") != DEFAULT_CARRIER:
+        raise BuildError("expected the default carrier")
+    recorded = manifest.get("usb_profile")
+    if (
+        not isinstance(recorded, dict)
+        or recorded.get("name") != profile.name
+        or target.get("fqbn") != profile.fqbn
+        or any(
+            key in recorded
+            for key in ("capacity_source", "experimental_rate_pages", "buffer_profile")
+        )
+    ):
+        raise BuildError("expected the corrected Serial profile")
+    platform = recorded.get("platform")
+    for key, value in profile.platform.items():
+        if not isinstance(platform, dict) or platform.get(key) != value:
+            raise BuildError(f"Serial platform {key} differs from pinned inputs")
+    source = manifest.get("source")
+    if (
+        not isinstance(source, dict)
+        or source.get("inputs") != [p.relative_to(root).as_posix() for p in files]
+        or source.get("source_id") != expected
+        or source.get("build_id") != f"thingdaq-{expected[:16]}"
+    ):
+        raise BuildError("build manifest does not match current firmware inputs")
+    return expected
+
+
 def build(
     arduino_cli_name: str,
     *,
     workspace: Path | None = None,
     profile: StagedUsbProfile | None = None,
     standard_export: bool = False,
+    legacy_output: Path | None = None,
     carrier: str = DEFAULT_CARRIER,
 ) -> Path:
     """Validate tool identities, compile the exact target, and write a manifest."""
 
+    # Only historical experiment builders may compile without a staged core.
+    if legacy_output is not None:
+        if (
+            workspace
+            or profile
+            or standard_export
+            or carrier != DEFAULT_CARRIER
+            or legacy_output.resolve() == OUTPUT_DIRECTORY.resolve()
+        ):
+            raise BuildError("legacy experiments require a separate output directory")
+    elif profile is None:
+        raise BuildError("public builds require a staged USB profile")
+    elif standard_export and (profile.name != "serial" or profile.capacity):
+        raise BuildError("standard export requires corrected Serial")
     if profile and workspace is None:
         raise BuildError("USB profile builds require an isolated workspace")
     fqbn = profile.fqbn if profile else FQBN
@@ -1826,7 +1906,7 @@ def build(
     cli = [str(arduino_cli)]
     compile_paths = []
     environment = dict(os.environ)
-    output_directory = OUTPUT_DIRECTORY
+    output_directory = legacy_output or OUTPUT_DIRECTORY
     if carrier != DEFAULT_CARRIER:
         output_directory = OUTPUT_DIRECTORY.with_name(
             f"{OUTPUT_DIRECTORY.name}.{carrier}"
@@ -1908,8 +1988,6 @@ def build(
         identity = build_identity(
             inputs=inputs, platform_hash=profile_fingerprint(profile), carrier=carrier
         )
-    elif carrier != DEFAULT_CARRIER:
-        identity = build_identity(carrier=carrier)
     else:
         # Legacy experiment builders install a zero-argument identity factory.
         identity = build_identity()
@@ -2180,33 +2258,51 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Command-line entry point."""
-
+def build_serial(
+    arduino_cli: str,
+    *,
+    working: Path | None = None,
+    arduino_data: Path | None = None,
+    carrier: str = DEFAULT_CARRIER,
+) -> Path:
+    """Stage corrected Serial for both the CLI and the offline baseline."""
     if __package__:
         from . import build_composite_usb as usb
     else:
         import build_composite_usb as usb
 
+    workspace, profile = usb.stage_profile(
+        working or OUTPUT_DIRECTORY.parent / "staged-cores",
+        arduino_data or Path.home() / ".arduino15",
+        "serial",
+    )
+    return build(
+        arduino_cli,
+        workspace=workspace,
+        profile=profile,
+        standard_export=working is None,
+        carrier=carrier,
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Command-line entry point."""
+
     arguments = parse_args(argv)
     try:
-        workspace, profile = usb.stage_profile(
-            arguments.working or OUTPUT_DIRECTORY.parent / "staged-cores",
-            arguments.arduino_data,
-            "serial",
-        )
-        usb.base.build(
+        build_serial(
             arguments.arduino_cli,
-            workspace=workspace,
-            profile=profile,
-            standard_export=arguments.working is None,
+            working=arguments.working,
+            arduino_data=arguments.arduino_data,
             carrier=arguments.carrier,
         )
-    except (OSError, usb.base.BuildError) as error:
+    except (OSError, BuildError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0
 
 
 if __name__ == "__main__":
+    # The USB staging helper imports this module by name when run as a script.
+    sys.modules["build_firmware"] = sys.modules[__name__]
     raise SystemExit(main())

@@ -270,7 +270,6 @@ def variant(cli: str, opt: str, kernel: str) -> bool:
     name = f"{opt}-{kernel}"
     directory = OUT / name
     directory.mkdir(parents=True, exist_ok=True)
-    base.OUTPUT_DIRECTORY = directory
     base.FQBN = f"teensy:avr:teensy40:usb=serial,speed=450,opt={OPTIONS[opt]}"
     base.EXPECTED_BUILD_PROPERTIES = {
         **base.EXPECTED_BUILD_PROPERTIES,
@@ -346,7 +345,7 @@ def variant(cli: str, opt: str, kernel: str) -> bool:
     (directory / base.MANIFEST_NAME).unlink(missing_ok=True)
     try:
         with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
-            manifest_path = base.build(cli)
+            manifest_path = base.build(cli, legacy_output=directory)
         manifest = json.loads(manifest_path.read_text())
         manifest["m7_experiment"] = {"selection": selection, "release_qualified": False}
         write_json(manifest_path, manifest)

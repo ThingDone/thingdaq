@@ -134,13 +134,24 @@ Run the complete deterministic demo or a bounded CLI capture:
   --gpio-channel D6 --gpio-channel D13
 ```
 
-Run the autonomous experiment baseline from a clean checkout. This exercises
-the historical simulator profile and invokes the firmware builder
-without uploading it, and writes validated JSON and structured Markdown:
+Run the offline experiment baseline from a clean checkout. It exercises the
+historical protocol-v1 simulator and builds current corrected USB Serial
+firmware without uploading. Write JSON and Markdown to scratch space to
+preserve the [frozen experiment](doc/results/experiments/baseline.md).
 
 ```bash
 .venv/bin/python firmware/tools/baseline_prototype.py \
-  --output-dir doc/results/experiments
+  --output-dir benchmark-scratch/baseline
+```
+
+To reuse the [standard Serial export](doc/guides/firmware-builds.md) from
+the same commit without recompiling, run
+
+```bash
+export_dir=firmware/build/teensy.avr.teensy40.usb_serial.speed_600.opt_o2std
+.venv/bin/python firmware/tools/baseline_prototype.py \
+  --build-manifest "$export_dir/build-manifest.json" \
+  --output-dir benchmark-scratch/baseline-reuse
 ```
 
 The baseline's simulator command-latency fields use a deterministic logical

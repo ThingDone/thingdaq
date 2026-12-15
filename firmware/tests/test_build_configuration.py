@@ -444,6 +444,45 @@ class BuildConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(build_firmware.BuildError, "missing"):
             build_firmware.gpio_packed_buffer_usage("")
 
+    def test_unstaged_build_cannot_replace_corrected_export(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            export = Path(directory)
+            files = {
+                path: b"corrected Serial"
+                for path in (
+                    export / build_firmware.MANIFEST_NAME,
+                    export / "firmware.ino.hex",
+                    export / build_firmware.LINKER_MAP_NAME,
+                )
+            }
+            for path, content in files.items():
+                path.write_bytes(content)
+            with (
+                patch.object(build_firmware, "OUTPUT_DIRECTORY", export),
+                patch.object(
+                    build_firmware.shutil, "which", return_value="/tools/arduino-cli"
+                ),
+                patch.object(
+                    build_firmware,
+                    "run_command",
+                    side_effect=AssertionError("unstaged tool invocation"),
+                ),
+            ):
+                with self.assertRaisesRegex(build_firmware.BuildError, "staged"):
+                    build_firmware.build("arduino-cli")
+                with self.assertRaisesRegex(build_firmware.BuildError, "separate"):
+                    build_firmware.build("arduino-cli", legacy_output=export)
+                with self.assertRaisesRegex(
+                    build_firmware.BuildError, "corrected Serial"
+                ):
+                    build_firmware.build(
+                        "arduino-cli",
+                        workspace=export / "private",
+                        standard_export=True,
+                        profile=build_composite_usb.pinned_profile("upstream"),
+                    )
+            self.assertEqual(files, {path: path.read_bytes() for path in files})
+
     def test_core_mismatch_stops_before_compile_or_upload(self) -> None:
         responses = [
             subprocess.CompletedProcess(
@@ -479,7 +518,11 @@ class BuildConfigurationTests(unittest.TestCase):
                 "requires teensy:avr 1.62.0",
             ),
         ):
-            build_firmware.build("arduino-cli")
+            build_firmware.build(
+                "arduino-cli",
+                workspace=Path("/private"),
+                profile=build_composite_usb.pinned_profile("serial"),
+            )
 
         commands = [call.args[0] for call in run_command.call_args_list]
         self.assertEqual(2, len(commands))

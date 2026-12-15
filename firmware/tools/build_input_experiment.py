@@ -118,7 +118,7 @@ def main() -> int:
         mode += "-preempt-probe"
     if args.adc_etc_probe:
         mode += "-etc-probe"
-    base.OUTPUT_DIRECTORY = (
+    output_directory = (
         base.SKETCH_DIRECTORY / "build" / (f"input-experiment-{mode}-{args.cpu_mhz}")
     )
     original_identity = base.build_identity
@@ -155,7 +155,7 @@ def main() -> int:
         )
         + (" -DTHINGDAQ_EXPERIMENT_ADC_ETC_PROBE=1" if args.adc_etc_probe else "")
     )
-    manifest_path = base.build(args.arduino_cli)
+    manifest_path = base.build(args.arduino_cli, legacy_output=output_directory)
     manifest = json.loads(manifest_path.read_text())
     if args.large_adc_frame:
         inspection = manifest["binary_inspection"]

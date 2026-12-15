@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from firmware.tools import build_composite_usb as usb
+from firmware.tools import build_firmware as fw
 from firmware.tools import experiment_evidence as evidence
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -166,6 +168,53 @@ def _report(matrix: evidence.ExperimentMatrix) -> dict[str, Any]:
             "[[soak-harness]]",
         ],
     }
+
+
+class FirmwareIdentityTests(unittest.TestCase):
+    def test_current_baseline_and_source_only_experiments_are_distinct(self) -> None:
+        matrix = _matrix()
+        staged, patches = usb.patch_series("serial")
+        inputs = (*fw.SOURCE_INPUTS, Path(usb.__file__), *patches)
+        serial = fw.build_identity(
+            {"SOURCE_DATE_EPOCH": "0"}, inputs=inputs, platform_hash=staged
+        )
+        source_only = fw.source_fingerprint(fw.collect_source_files())
+        self.assertNotEqual(serial.source_id, source_only)
+        baseline = evidence.capture_identity(matrix, "baseline")
+        self.assertEqual(serial.source_id, baseline["source_id"])
+        with self.assertRaisesRegex(evidence.ReportValidationError, "manifest"):
+            evidence.verify_report_files(
+                {
+                    "experiment_id": "baseline",
+                    "identity": baseline,
+                    "evidence": [],
+                    "artifacts": [],
+                }
+            )
+
+        identity = evidence.capture_identity(matrix, "aux-input-bank")
+        self.assertEqual(source_only, identity["source_id"])
+        report = {
+            "experiment_id": "aux-input-bank",
+            "identity": identity,
+            "evidence": [],
+            "artifacts": [],
+        }
+        evidence.verify_report_files(report)
+        identity["source_id"] = serial.source_id
+        with self.assertRaisesRegex(evidence.ReportValidationError, "source_id"):
+            evidence.verify_report_files(report)
+
+    def test_frozen_baseline_retains_its_historical_identity(self) -> None:
+        path = ROOT / "doc/results/experiments/baseline.json"
+        report = evidence.prepare_report(
+            _matrix(), evidence.load_json_object(path), tracked_report=True
+        )
+        self.assertEqual(
+            report["identity"]["source_id"],
+            "e27556de5b898f281dfbae8a9a1fefb486a4fa38a885516e2fac5ce6974ba673",
+        )
+        self.assertEqual(evidence.canonical_json_text(report), path.read_text())
 
 
 class ExperimentMatrixValidationTests(unittest.TestCase):

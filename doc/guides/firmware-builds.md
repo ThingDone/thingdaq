@@ -40,8 +40,20 @@ Artifacts and `build-manifest.json` are exported under
 The command builds without uploading. No private compression switches or
 experiment environment variables are required.
 
-Both build commands stage a private Teensy platform, tools and cache. The
-standard command stages under `firmware/build/staged-cores/`. Use
+The standard build and the [offline baseline](../../README.md) both apply
+the shared EP0 completion patch to a private copy of the upstream core.
+Each build has its own platform, tools and cache. The installed core stays
+unchanged. The baseline pairs this firmware with a protocol-v1 simulator
+and writes reports to the directory selected with `--output-dir`.
+
+For baseline reuse, pass the standard export's `build-manifest.json` to
+`baseline_prototype.py --build-manifest` from the same clean commit.
+It verifies the default carrier, Serial profile, patch and platform hashes,
+source inputs and exported artifacts without staging or compiling. A
+`--working` export, carrier override or upstream control has a different
+path or identity and cannot serve as the standard baseline.
+
+The standard command stages under `firmware/build/staged-cores/`. Use
 `--arduino-data` to select an installation other than `~/.arduino15`.
 To keep each build and its artifacts together in a new directory, supply
 `--working`. These commands build corrected Serial and the composite

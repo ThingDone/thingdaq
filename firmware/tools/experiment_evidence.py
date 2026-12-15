@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
-import importlib.util
 import json
 import math
 import os
@@ -20,13 +19,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path, PurePosixPath
-from types import ModuleType
 from typing import Any, NoReturn
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MATRIX_PATH = REPOSITORY_ROOT / "experiments/experiment-matrix.json"
 PROTOCOL_PATH = REPOSITORY_ROOT / "protocol/protocol-v1.json"
-BUILD_HELPER_PATH = REPOSITORY_ROOT / "firmware/tools/build_firmware.py"
 
 REPORT_REQUIRED_FIELDS = {
     "schema_version",
@@ -2552,6 +2549,43 @@ def _verify_declared_file(
         _raise(ReportValidationError, location, f"SHA-256 does not match {relative}")
 
 
+def _baseline_manifest(report: Mapping[str, Any], root: Path) -> dict[str, Any]:
+    """Bind the recorded build to the independently hashed manifest and HEX."""
+    builds = [item for item in report["evidence"] if item["id"] == "firmware-build"]
+    manifests = [
+        item
+        for item in report["artifacts"]
+        if item["kind"] == "firmware-build-manifest"
+    ]
+    if len(builds) != 1 or len(manifests) != 1:
+        raise ReportValidationError("baseline requires one firmware build and manifest")
+    path = _repository_file(root, manifests[0]["path"], "firmware-build-manifest")
+    manifest = load_json_object(path)
+    source = _mapping(manifest, "source", ReportValidationError)
+    identity = report["identity"]
+    if (
+        source.get("git_commit") != identity["source_commit"]
+        or builds[0].get("firmware_source_commit") != identity["source_commit"]
+        or builds[0].get("firmware_source_id") != identity["source_id"]
+        or builds[0].get("firmware_build_id") != source.get("build_id")
+    ):
+        raise ReportValidationError("firmware build identity disagrees with the report")
+    images = [item for item in report["artifacts"] if item["kind"] == "firmware-hex"]
+    if len(images) != 1 or _repository_file(
+        root, images[0]["path"], "firmware-hex"
+    ) != path.with_name("firmware.ino.hex"):
+        raise ReportValidationError(
+            "expected one firmware HEX next to the build manifest"
+        )
+    if {
+        "path": "firmware.ino.hex",
+        "size_bytes": images[0]["size_bytes"],
+        "sha256": images[0]["sha256"],
+    } not in _list(manifest, "artifacts", ReportValidationError):
+        raise ReportValidationError("firmware HEX disagrees with the build manifest")
+    return manifest
+
+
 def verify_report_files(
     report: Mapping[str, Any],
     *,
@@ -2631,8 +2665,12 @@ def verify_report_files(
             "identity.source_tree",
             "does not match source_commit",
         )
+    experiment_id = report["experiment_id"]
+    manifest = _baseline_manifest(report, root) if experiment_id == "baseline" else None
     try:
-        observed_source_id = _firmware_source_fingerprint(root)
+        observed_source_id = _firmware_source_fingerprint(
+            root, experiment_id=experiment_id, manifest=manifest
+        )
     except EvidenceError as error:
         raise ReportValidationError(
             f"identity firmware source verification failed: {error}"
@@ -3025,34 +3063,26 @@ def _run_command(command: Sequence[str]) -> str:
     return completed.stdout.strip()
 
 
-def _load_build_helper() -> ModuleType:
-    specification = importlib.util.spec_from_file_location(
-        "_thingdaq_experiment_build_helper",
-        BUILD_HELPER_PATH,
-    )
-    if specification is None or specification.loader is None:
-        raise EvidenceError(f"could not load build helper: {BUILD_HELPER_PATH}")
-    module = importlib.util.module_from_spec(specification)
-    sys.modules[specification.name] = module
+def _firmware_source_fingerprint(
+    root: Path, *, experiment_id: str, manifest: Mapping[str, Any] | None = None
+) -> str:
+    """The current baseline builds corrected Serial. Other experiments hash sources."""
+    if __package__:
+        from . import build_firmware as helper
+    else:
+        import build_firmware as helper
+
     try:
-        specification.loader.exec_module(module)
-    except BaseException as error:
-        raise EvidenceError(f"could not import build helper: {error}") from error
-    return module
-
-
-def _firmware_source_fingerprint(root: Path) -> str:
-    """Reuse the pinned build helper's exact firmware-source boundary."""
-
-    helper = _load_build_helper()
-    try:
-        source_inputs = tuple(
-            root / source.relative_to(helper.REPOSITORY_ROOT)
-            for source in helper.SOURCE_INPUTS
-        )
-        source_files = helper.collect_source_files(source_inputs)
-        source_id = helper.source_fingerprint(source_files, root=root)
-    except BaseException as error:
+        if experiment_id == "baseline":
+            source_id = helper.serial_source_id(manifest, root=root)
+        else:
+            source_inputs = tuple(
+                root / source.relative_to(helper.REPOSITORY_ROOT)
+                for source in helper.SOURCE_INPUTS
+            )
+            source_files = helper.collect_source_files(source_inputs)
+            source_id = helper.source_fingerprint(source_files, root=root)
+    except (OSError, ValueError, helper.BuildError) as error:
         raise EvidenceError(
             f"could not capture firmware source identity: {error}"
         ) from error
@@ -3121,7 +3151,7 @@ def capture_identity(
     if not isinstance(protocol_version, int) or isinstance(protocol_version, bool):
         raise EvidenceError("protocol contract has no integer protocol_version")
 
-    source_id = _firmware_source_fingerprint(root)
+    source_id = _firmware_source_fingerprint(root, experiment_id=experiment_id)
     selected_toolchains = [dict(record) for record in toolchains]
     if not any(record.get("name") == "python" for record in selected_toolchains):
         selected_toolchains.append(

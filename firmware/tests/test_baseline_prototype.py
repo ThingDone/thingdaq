@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import copy
 import io
 import json
 import socket
@@ -27,11 +28,12 @@ from thingdone_daq import (
 from thingdone_daq._generated import protocol_constants as constants
 
 from firmware.tools import baseline_prototype as baseline
+from firmware.tools import build_composite_usb as usb
+from firmware.tools import build_firmware as fw
 from firmware.tools import experiment_evidence
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE_PATH = ROOT / "firmware/tools/baseline_prototype.py"
-PROTOCOL_PATH = ROOT / "protocol/protocol-v1.json"
 MATRIX_PATH = ROOT / "experiments/experiment-matrix.json"
 
 
@@ -159,61 +161,210 @@ def _artifact(kind: str, path: Path) -> dict[str, Any]:
     }
 
 
-def _fixed_build_and_identity(
-    matrix: experiment_evidence.ExperimentMatrix,
-) -> tuple[baseline.BuildEvidence, dict[str, Any]]:
-    source_id = baseline.build_firmware.source_fingerprint(
-        baseline.build_firmware.collect_source_files()
+def _serial_manifest(directory: Path) -> dict[str, Any]:
+    """Construct the staged export independently of the baseline verifier."""
+    staged, patches = usb.patch_series("serial")
+    inputs = (*fw.SOURCE_INPUTS, Path(usb.__file__), *patches)
+    identity = fw.build_identity(
+        {"SOURCE_DATE_EPOCH": "0"}, inputs=inputs, platform_hash=staged
     )
-    source_commit = _git_output("rev-parse", "HEAD")
-    source_tree = _git_output("rev-parse", "HEAD^{tree}")
-    protocol = json.loads(PROTOCOL_PATH.read_text(encoding="utf-8"))
-    build = baseline.BuildEvidence(
-        manifest_path=MATRIX_PATH,
-        manifest={
-            "source": {
-                "source_id": source_id,
-                "build_id": f"thingdaq-{source_id[:16]}",
-                "git_commit": source_commit,
-            }
+    artifacts = []
+    for suffix in ("hex", "elf", "map"):
+        path = directory / f"firmware.ino.{suffix}"
+        path.write_bytes(suffix.encode())
+        artifacts.append(
+            {"path": path.name, "sha256": fw.sha256(path), "size_bytes": 3}
+        )
+    return {
+        "schema_version": fw.MANIFEST_SCHEMA_VERSION,
+        "target": {
+            "fqbn": fw.FQBN,
+            "carrier": "auto",
+            "core_id": fw.CORE_ID,
+            "core_version": fw.CORE_VERSION,
+            "warnings": "all",
+            "resolved_build_properties": fw.EXPECTED_BUILD_PROPERTIES,
         },
-        artifacts=(
-            _artifact(
-                "firmware-map",
-                ROOT / "doc/architecture/firmware-resource-map.md",
-            ),
+        "source": {
+            "source_id": identity.source_id,
+            "build_id": identity.build_id,
+            "git_commit": _git_output("rev-parse", "HEAD"),
+            "firmware_inputs_clean": True,
+            "firmware_input_changes": [],
+            "inputs": [
+                str(p.relative_to(ROOT)) for p in fw.collect_source_files(inputs)
+            ],
+        },
+        "usb_profile": {
+            "name": "serial",
+            "platform": {
+                "upstream_sha256": usb.UPSTREAM_SHA256,
+                "staged_sha256": staged,
+                "patches": {p.name: digest for p, digest in patches.items()},
+            },
+        },
+        "output_directory": str(directory.relative_to(ROOT)),
+        "artifacts": artifacts,
+        "command": ["arduino-cli", "compile", "--fqbn", fw.FQBN],
+        "arduino_cli": {"identity": "arduino-cli Version: 1.4.1"},
+        "compiler": {"identity": f"Arm GNU {fw.COMPILER_VERSION}"},
+        "binary_inspection": {
+            "checksum_resources": {},
+            "checksum_benchmark_buffers": {},
+            "packet_buffers": {"total_frames": constants.PACKET_BUFFER_COUNT},
+            "gpio_clock_diagnostic_buffer": {},
+            "adc_dma_buffers": {},
+            "gpio_raw_dma_buffers": {},
+            "gpio_packed_buffers": {},
+        },
+        "memory_usage": fw.parse_memory_usage(
+            """Memory Usage on Teensy 4.0:
+  FLASH: code:22368, data:4040, headers:8404   free for files:1996804
+   RAM1: variables:10080, code:20648, padding:12120   free for local variables:481440
+   RAM2: variables:12416  free for malloc/new:511872
+"""
         ),
-        toolchains=(
-            experiment_evidence.toolchain_record(
-                "test-build",
-                "1",
-                "Pinned offline test build",
-            ),
-        ),
-        resource_map={"test_allocation": {"bytes": 1}},
-        flash_used_bytes=1_000,
-        flash_headroom_bytes=2_000,
-        ram1_used_bytes=3_000,
-        ram1_headroom_bytes=4_000,
-        ram2_used_bytes=5_000,
-        ram2_headroom_bytes=6_000,
-        cpu_clock_hz=600_000_000,
-    )
-    identity = {
-        "repository": matrix.report_contract["identity"]["repository"],
-        "branch": "main",
-        "baseline_branch": matrix.data["branches"]["baseline"],
-        "baseline_commit": source_commit,
-        "source_commit": source_commit,
-        "source_tree": source_tree,
-        "source_clean": True,
-        "source_id": source_id,
-        "protocol_contract_path": "protocol/protocol-v1.json",
-        "protocol_version": protocol["protocol_version"],
-        "protocol_sha256": experiment_evidence.sha256_file(PROTOCOL_PATH),
-        "toolchains": [*build.toolchains],
     }
-    return build, identity
+
+
+class SerialExportFixture(unittest.TestCase):
+    def setUp(self) -> None:
+        parent = ROOT / "firmware/build"
+        parent.mkdir(exist_ok=True)
+        self.export = Path(self.enterContext(tempfile.TemporaryDirectory(dir=parent)))
+        self.enterContext(patch.object(fw, "OUTPUT_DIRECTORY", self.export))
+        self.path = self.export / fw.MANIFEST_NAME
+        self.manifest = _serial_manifest(self.export)
+        self.path.write_text(json.dumps(self.manifest))
+
+
+class SerialExportTests(SerialExportFixture):
+    def test_default_stages_serial_before_export(self) -> None:
+        workspace, profile = self.export / "private", object()
+        with (
+            patch.object(
+                usb, "stage_profile", return_value=(workspace, profile)
+            ) as stage,
+            patch.object(fw, "build", return_value=self.path) as build,
+            patch.object(baseline, "validate_build_manifest") as validate,
+        ):
+            baseline.build_or_load_manifest(None, arduino_cli="custom-cli")
+        build.assert_called_once_with(
+            "custom-cli",
+            workspace=workspace,
+            profile=profile,
+            standard_export=True,
+            carrier="auto",
+        )
+        stage.assert_called_once_with(
+            self.export.parent / "staged-cores", Path.home() / ".arduino15", "serial"
+        )
+        validate.assert_called_once_with(self.path)
+
+    def test_reuse_validates_staged_report_without_rebuilding(self) -> None:
+        args = baseline.parse_args(["--build-manifest", str(self.path)])
+        with (
+            patch.object(fw, "build") as build,
+            patch.object(usb, "stage_profile") as stage,
+        ):
+            report = baseline.run_baseline(
+                output_directory=self.export / "reports",
+                build_manifest=args.build_manifest,
+                frame_budget=4,
+                status_frame_interval=2,
+                output=io.StringIO(),
+            )
+        stage.assert_not_called()
+        build.assert_not_called()
+        self.assertEqual(
+            report["identity"]["source_id"], self.manifest["source"]["source_id"]
+        )
+        stale = copy.deepcopy(report)
+        stale["identity"]["source_id"] = fw.source_fingerprint(
+            fw.collect_source_files()
+        )
+        with self.assertRaisesRegex(
+            experiment_evidence.ReportValidationError, "identity"
+        ):
+            experiment_evidence.verify_report_files(stale)
+        image = self.export / "firmware.ino.hex"
+        image.write_bytes(b"bad")
+        swapped = copy.deepcopy(report)
+        for artifact in swapped["artifacts"]:
+            if artifact["kind"] == "firmware-hex":
+                artifact.update(_artifact("firmware-hex", image))
+        with self.assertRaisesRegex(experiment_evidence.ReportValidationError, "HEX"):
+            experiment_evidence.verify_report_files(swapped)
+        image.write_bytes(b"hex")
+
+        # Retarget both declared hashes to a modified manifest. Its profile must
+        # still be checked independently when an existing report is verified.
+        self.manifest["usb_profile"]["platform"]["patches"] = {}
+        self.path.write_text(json.dumps(self.manifest))
+        record = _artifact("firmware-build-manifest", self.path)
+        for artifact in report["artifacts"]:
+            if artifact["kind"] == record["kind"]:
+                artifact.update(record)
+        for item in report["evidence"]:
+            for entry in item["inputs"]:
+                if entry["path"] == record["path"]:
+                    entry["sha256"] = record["sha256"]
+        with self.assertRaisesRegex(experiment_evidence.ReportValidationError, "patch"):
+            experiment_evidence.verify_report_files(report)
+
+    def test_only_corrected_serial_at_the_pinned_path_is_accepted(self) -> None:
+        baseline.validate_build_manifest(self.path)
+        cases = (
+            ("usb_profile", "name", "upstream", "Serial"),
+            ("usb_profile", "name", "composite", "Serial"),
+            ("usb_profile", "capacity_source", "unpaced-xorshift32-v1", "Serial"),
+            ("platform", "patches", {}, "patch"),
+            (
+                "platform",
+                "patches",
+                dict.fromkeys(usb.COMMON_HASHES, "0" * 64),
+                "patch",
+            ),
+            ("platform", "upstream_sha256", usb.SERIAL_SHA256, "upstream"),
+            ("platform", "staged_sha256", usb.UPSTREAM_SHA256, "staged"),
+            ("source", "inputs", self.manifest["source"]["inputs"][:-1], "inputs"),
+            ("source", "git_commit", "0" * 40, "commit"),
+            (
+                "source",
+                "source_id",
+                fw.source_fingerprint(fw.collect_source_files()),
+                "inputs",
+            ),
+            ("source", "source_id", "a" * 64, "inputs"),
+            ("target", "carrier", "bare", "carrier"),
+        )
+        for section, key, value, reason in cases:
+            with self.subTest(section=section, key=key, value=value):
+                changed = copy.deepcopy(self.manifest)
+                owner = (
+                    changed["usb_profile"]["platform"]
+                    if section == "platform"
+                    else changed[section]
+                )
+                owner[key] = value
+                if key == "source_id":
+                    owner["build_id"] = f"thingdaq-{value[:16]}"
+                self.path.write_text(json.dumps(changed))
+                with self.assertRaisesRegex(baseline.BaselinePrototypeError, reason):
+                    baseline.validate_build_manifest(self.path)
+        self.path.write_text(json.dumps(self.manifest))
+        other = self.export / "other" / self.path.name
+        other.parent.mkdir()
+        other.write_bytes(self.path.read_bytes())
+        with self.assertRaisesRegex(
+            baseline.BaselinePrototypeError, "outside the pinned"
+        ):
+            baseline.validate_build_manifest(other)
+        (self.export / "firmware.ino.hex").write_bytes(b"bad")
+        with self.assertRaisesRegex(
+            baseline.BaselinePrototypeError, "artifact hash changed"
+        ):
+            baseline.validate_build_manifest(self.path)
 
 
 class BaselineCaptureTests(unittest.TestCase):
@@ -299,7 +450,7 @@ class BaselineCaptureTests(unittest.TestCase):
                 self.assertFalse((output_directory / "baseline.md").exists())
 
 
-class BaselineOfflineBoundaryTests(unittest.TestCase):
+class BaselineOfflineBoundaryTests(SerialExportFixture):
     def test_source_and_cli_have_no_serial_network_upload_or_prompt_surface(
         self,
     ) -> None:
@@ -348,7 +499,11 @@ class BaselineOfflineBoundaryTests(unittest.TestCase):
 
     def test_default_command_clock_produces_byte_identical_reports(self) -> None:
         matrix = experiment_evidence.load_experiment_matrix(MATRIX_PATH)
-        build, identity = _fixed_build_and_identity(matrix)
+        build = baseline.validate_build_manifest(self.path)
+        identity = experiment_evidence.capture_identity(
+            matrix, "baseline", toolchains=build.toolchains
+        )
+        identity["source_clean"] = True
 
         with tempfile.TemporaryDirectory() as directory:
             parent = Path(directory)
@@ -406,7 +561,11 @@ class BaselineOfflineBoundaryTests(unittest.TestCase):
         self,
     ) -> None:
         matrix = experiment_evidence.load_experiment_matrix(MATRIX_PATH)
-        build, identity = _fixed_build_and_identity(matrix)
+        build = baseline.validate_build_manifest(self.path)
+        identity = experiment_evidence.capture_identity(
+            matrix, "baseline", toolchains=build.toolchains
+        )
+        identity["source_clean"] = True
         real_subprocess_run = subprocess.run
 
         def guarded_subprocess_run(*args: Any, **kwargs: Any) -> Any:
