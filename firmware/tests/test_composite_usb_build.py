@@ -331,6 +331,60 @@ def test_compile_database_proves_staged_selection(tmp_path, installation, name, 
         builder.base.staged_compile_definitions(workspace, profile)
 
 
+# Teensy size summaries from the v1.3.1 frame-tail composite build: ITCM text
+# spilled into a second 32 KiB bank (rejected), then fit in one after repair.
+TWO_BANK_COMPOSITE_SUMMARY = """Memory Usage on Teensy 4.0:
+  FLASH: code:161956, data:29676, headers:9068   free for files:1830916
+   RAM1: variables:458688, code:32840, padding:32696   free for local variables:64
+   RAM2: variables:520160  free for malloc/new:4128
+"""
+ONE_BANK_COMPOSITE_SUMMARY = """Memory Usage on Teensy 4.0:
+  FLASH: code:161892, data:29676, headers:9132   free for files:1830916
+   RAM1: variables:458688, code:32712, padding:56   free for local variables:32832
+   RAM2: variables:520160  free for malloc/new:4128
+"""
+ONE_BANK_SERIAL_SUMMARY = """Memory Usage on Teensy 4.0:
+  FLASH: code:153924, data:28036, headers:8500   free for files:1841156
+   RAM1: variables:458528, code:32632, padding:136   free for local variables:32992
+   RAM2: variables:520192  free for malloc/new:4096
+"""
+
+
+@pytest.mark.parametrize(
+    ("profile", "summary", "banks", "error"),
+    [
+        ("composite", TWO_BANK_COMPOSITE_SUMMARY, 2, "only 64 bytes for locals"),
+        ("composite", ONE_BANK_COMPOSITE_SUMMARY, 1, None),
+        ("serial", ONE_BANK_SERIAL_SUMMARY, 1, None),
+    ],
+    ids=["composite-two-bank", "composite-one-bank", "serial-one-bank"],
+)
+def test_itcm_bank_spill_is_rejected_by_profile_gate(profile, summary, banks, error):
+    memory = builder.base.parse_memory_usage(summary)
+    ram1 = memory["ram1"]
+    # The summary pads ITCM code to whole 32 KiB banks taken from RAM1.
+    assert ram1["code_bytes"] + ram1["padding_bytes"] == banks * 32768
+    floor = builder.pinned_profile(profile).minimum_heap_bytes
+    assert memory["ram2"]["free_for_heap_bytes"] >= floor
+    if error is None:
+        builder.base.validate_memory_headroom(memory, minimum_heap_bytes=floor)
+    else:
+        with pytest.raises(builder.base.BuildError, match=error):
+            builder.base.validate_memory_headroom(memory, minimum_heap_bytes=floor)
+
+
+def test_profile_heap_floors_follow_the_ep0_allocation():
+    serial = builder.pinned_profile("serial").minimum_heap_bytes
+    composite = builder.pinned_profile("composite").minimum_heap_bytes
+    assert serial == builder.base.MINIMUM_RAM2_FREE_FOR_HEAP_BYTES
+    assert composite == serial - 128
+    memory = builder.base.parse_memory_usage(ONE_BANK_COMPOSITE_SUMMARY)
+    memory["ram2"]["free_for_heap_bytes"] = composite
+    builder.base.validate_memory_headroom(memory, minimum_heap_bytes=composite)
+    with pytest.raises(builder.base.BuildError, match=f"requires at least {serial}"):
+        builder.base.validate_memory_headroom(memory, minimum_heap_bytes=serial)
+
+
 def test_composite_heap_budget_is_scoped():
     memory = {
         "ram1": {"free_for_locals_bytes": 32768},

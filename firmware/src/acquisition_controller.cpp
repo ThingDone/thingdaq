@@ -647,7 +647,10 @@ bool Controller::stopAdcPath(Report &report) {
 
 THINGDAQ_ACQUISITION_COLD_CODE(".flashmem.acquisition.gpio_stop")
 bool Controller::stopGpioPath(Report &report, bool standalone) {
-  const auto finish = [&](auto &capture, auto &result, bool &stopped) {
+  // Each lambda instance would get its own COMDAT .text section, which the
+  // Teensy linker places in ITCM. Inline both into this cold flash caller.
+  const auto finish = [&](auto &capture, auto &result,
+                          bool &stopped) __attribute__((always_inline)) {
     result = standalone ? capture.stop() : capture.stopAfterTriggers();
     if (!result.ok() && result.status != decltype(result.status)::kNotRunning) {
       statistics_.recordGpioStopError();

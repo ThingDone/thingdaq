@@ -156,6 +156,10 @@ class BuildConfigurationTests(unittest.TestCase):
         summary["ram1"]["free_for_locals_bytes"] = 32_767
         with self.assertRaisesRegex(build_firmware.BuildError, "locals/stack"):
             build_firmware.validate_memory_headroom(summary)
+        # A second ITCM bank costs 32 KiB of stack: 64 B left must not pass.
+        summary["ram1"]["free_for_locals_bytes"] = 64
+        with self.assertRaisesRegex(build_firmware.BuildError, "only 64 bytes"):
+            build_firmware.validate_memory_headroom(summary)
         summary["ram1"]["free_for_locals_bytes"] = 32_768
         summary["ram2"]["free_for_heap_bytes"] = 4_095
         with self.assertRaisesRegex(build_firmware.BuildError, "RAM2.*heap"):
