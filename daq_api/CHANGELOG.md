@@ -1,5 +1,24 @@
 # Python SDK changelog
 
+## 1.3.1 — corrective release
+
+- Fix firmware 1.3.0 acquisition faults: preserve GPIO8 scatter/gather and
+  the logical STOP tail, count paired ADC/GPIO and trailing GPIO16 losses once,
+  latch ADC and GPIO DMA errors before teardown, and verify final v3 STATUS
+  against real ring losses and USB output.
+- Retain failed START ownership through verified DMA teardown, retry trigger
+  cleanup until stopped readback succeeds, and commit v3 epochs only after arm.
+  The v3 simulator reports unresolved rollback the same way.
+- Add optional, read-only `GET_CARRIER` (`ThingDAQ.get_carrier()`,
+  `thingdone-daq probe --carrier`) reporting carrier mode, boot path, probe and
+  latched OE/DIR fault. Older v3 firmware returns `None`. On an acquisition
+  channel, call it once while stopped before reading it live.
+- CLI help and JSON `command` use the invoked spelling. On v3, `configure`,
+  `monitor` and `capture` reject v2-only or unadvertised rate profiles before
+  CONFIGURE (exit 7).
+- Firmware 1.3.1, wire protocol 3 and SDK 1.3.1 remain independent version
+  axes. No wire-version or default-build change.
+
 ## 1.3.0 — [GitHub release](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.0)
 
 - Add optional libusb acquisition, USB discovery and diagnostics, and a

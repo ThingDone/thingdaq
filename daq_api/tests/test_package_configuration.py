@@ -17,6 +17,7 @@ PACKAGE_README_PATH = PACKAGE_ROOT / "README.md"
 PACKAGE_LICENSE_PATH = PACKAGE_ROOT / "LICENSE"
 REPOSITORY_LICENSE_PATH = PACKAGE_ROOT.parent / "LICENSE"
 TYPED_MARKER_PATH = PACKAGE_ROOT / "src/thingdone_daq/py.typed"
+CHANGELOG_PATH = PACKAGE_ROOT / "CHANGELOG.md"
 
 
 class PackageConfigurationTests(unittest.TestCase):
@@ -59,6 +60,15 @@ class PackageConfigurationTests(unittest.TestCase):
                 __version__,
             )
         )
+
+    def test_changelog_leads_with_the_runtime_version(self) -> None:
+        headings = re.findall(
+            r"^## (\S+)(?: |$)", CHANGELOG_PATH.read_text(), re.MULTILINE
+        )
+
+        self.assertTrue(headings)
+        self.assertEqual(__version__, headings[0])
+        self.assertEqual(len(headings), len(set(headings)))
 
     def test_build_backend_and_supported_python_versions_are_explicit(self) -> None:
         build_system = self.pyproject["build-system"]
