@@ -36,10 +36,23 @@ Open http://localhost:8000/ to start a fixture capture. **Read status** queries 
 
 ## Carrier diagnostics
 
-Choose **Read carrier** while connected or capturing. Each click reads one
-snapshot without probing the pins or interrupting capture. The released
-v1.3.0 firmware reports diagnostics unavailable. A new connection clears
-the previous display.
+For an optional live readout, choose **Connect**, then **Read carrier**
+before **Start**. Connecting and starting never send a carrier query.
+**Stop** releases the session. Each new connection clears the readout and
+requires fresh discovery. Reading the snapshot never probes the pins again.
+
+| Carrier readout | What happens during capture |
+| --- | --- |
+| Build, Path, Probe and Fault | Each click gets a fresh snapshot. A Path of UNAVAILABLE means that GPIO input is unavailable. Diagnostics still work. |
+| Diagnostics unavailable on this firmware | v1.3.0 rejected the idle query as unknown. Further live clicks send nothing. |
+| Support unknown | Discovery was skipped or did not succeed. No live query is sent. Stop, reconnect and choose **Read carrier** before **Start**. |
+| Device rejected carrier read | A matched rejection such as BUSY appears beside Carrier. Capture continues. A malformed or mismatched reply, timeout or transport failure interrupts the session. |
+
+The readout is separate from the JSON verdict. The export records the host
+parser count in `cases[0].parser_errors` and the device count in
+`cases[0].firmware_status.parser_errors` when available. An unsupported
+command during v1.3.0 acquisition increments the device count. Any such
+error fails the run even if all samples arrived and **Live display** was off.
 
 - **Build** shows AUTO, STRICT or BARE. **Path** shows the actual boot
   selection (DIRECT, BUFFERED or UNAVAILABLE).
@@ -59,9 +72,10 @@ Use the Fixture selector while disconnected, or append a test flag such as `?sim
 | Fixture | Observable result |
 | --- | --- |
 | `healthy` | Repeating GPIO and ADC frames with contiguous sequence and sample indices |
-| `carrier-legacy` | A v1.3.0-compatible rejection leaves capture running |
+| `carrier-legacy` | The first live click shows unknown support. After Stop and Connect, an idle read reports unavailable. |
 | `carrier-buffered` | Simulated AUTO match with buffered inputs and no fault |
 | `carrier-fault` | Opens stopped with a simulated latched DIR mismatch. Choose **Read carrier** before attempting capture. |
+| `carrier-unavailable` | Opens stopped with CLOCK_UNAVAILABLE. ADC-only capture remains available. |
 | `experimental-rates` | Select a 2, 4 or 8 MS/s GPIO page before connecting. At 8 MS/s the two choices are hardware and synthetic RAW GPIO8 with ADC off. |
 | `full-speed` | 64-byte bulk endpoint descriptors. The other personas use 512-byte descriptors |
 | `malformed` | One damaged GPIO checksum, a sequence event and four missing GPIO samples |
