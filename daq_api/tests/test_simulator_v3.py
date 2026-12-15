@@ -573,3 +573,89 @@ def test_old_carrier_rejection_requires_correlation():
     ):
         with pytest.raises(V3FrameValidationError):
             reply.validate_for(request)
+
+
+@pytest.mark.parametrize("width", [8, 16])
+@pytest.mark.parametrize("unavailable", [True, False])
+def test_gpio_lockout_preserves_adc_epoch(width, unavailable):
+    from thingdone_daq.models_v3 import V3Carrier
+
+    carrier = V3Carrier(
+        c.CarrierMode.AUTO,
+        c.CarrierPath.UNAVAILABLE if unavailable else c.CarrierPath.BUFFERED,
+        c.CarrierProbe.CLOCK_UNAVAILABLE if unavailable else c.CarrierProbe.MATCH,
+        c.CarrierFault.NONE if unavailable else c.CarrierFault.DIR,
+    )
+    device = SimulatedV3Device(carrier=carrier)
+    kind = c.CommandKind
+    adc = replace(
+        device.settings,
+        stream_mask=c.StreamMask.ADC,
+        gpio_width_bits=width,
+        aux_bank_mode=c.AuxBankMode.INPUT if width == 16 else c.AuxBankMode.DISABLED,
+    )
+    assert command(device, kind.CONFIGURE, 1, adc).ok
+    assert command(device, kind.START, 2).run_id == 1
+    assert device.next_data_frame()
+    assert command(device, kind.STOP, 3).ok
+    prior = command(device, kind.GET_STATUS, 4).value
+    assert prior.adc_frames_produced == 1 and prior.pending_frames == 0
+    for base, mask in [
+        (5, c.StreamMask.GPIO),
+        (10, c.StreamMask.ADC | c.StreamMask.GPIO),
+    ]:
+        gpio = replace(adc, stream_mask=mask)
+        assert command(device, kind.CONFIGURE, base, gpio).ok
+        rejected = command(device, kind.START, base + 1)
+        assert (rejected.error_code, rejected.run_id) == (c.ErrorCode.BUSY, 1)
+        assert device.next_data_frame() is None and device.settings == gpio
+        assert command(device, kind.STOP, base + 2).run_id == 1
+        assert command(device, kind.GET_CARRIER, base + 3).value == carrier
+        assert command(device, kind.GET_STATUS, base + 4).value == prior
+    assert command(device, kind.CONFIGURE, 15, adc).ok
+    assert command(device, kind.START, 16).run_id == 2
+    assert device.status().adc_frames_produced == 0
+    assert command(device, kind.STOP, 17).ok
+    device.reboot()
+    assert command(device, kind.GET_CARRIER, 18).value.fault == c.CarrierFault.NONE
+    assert command(device, kind.CONFIGURE, 19, gpio).ok
+    reply = command(device, kind.START, 20)
+    assert (reply.error_code, reply.run_id) == (
+        (c.ErrorCode.BUSY, 0) if unavailable else (c.ErrorCode.OK, 1)
+    )
+
+
+def test_failed_arm_holds_status_until_verified_recovery():
+    device = SimulatedV3Device()
+    kind = c.CommandKind
+    assert command(device, kind.START, 1).ok
+    assert device.next_data_frame() and device.next_data_frame()
+    device.set_transport_pending_data(True)
+    stop = command(device, kind.STOP, 2).value
+    assert (stop.state, stop.pending_frames) == (c.DeviceState.DRAINING, 1)
+    device.set_transport_pending_data(False)
+    prior = command(device, kind.GET_STATUS, 3).value
+    assert (prior.state, prior.pending_frames) == (c.DeviceState.STOPPED, 0)
+    assert prior.adc_frames_produced == prior.gpio_frames_produced == 1
+
+    device.set_arm_failure(True)
+    for request_id, (operation, error) in enumerate(
+        [
+            (kind.START, c.ErrorCode.INTERNAL_ERROR),
+            (kind.GET_STATUS, c.ErrorCode.INTERNAL_ERROR),
+            (kind.STOP, c.ErrorCode.INTERNAL_ERROR),
+            (kind.START, c.ErrorCode.BUSY),
+            (kind.CONFIGURE, c.ErrorCode.BUSY),
+        ],
+        start=4,
+    ):
+        settings = device.settings if operation == kind.CONFIGURE else None
+        reply = command(device, operation, request_id, settings)
+        assert (reply.error_code, reply.run_id, reply.value) == (error, 1, None)
+        assert device.next_data_frame() is None
+    device.set_arm_failure(False)
+    assert command(device, kind.GET_STATUS, 9).value == prior
+    assert command(device, kind.START, 10).run_id == 2
+    assert (
+        device.status().adc_frames_produced == device.status().gpio_frames_produced == 0
+    )

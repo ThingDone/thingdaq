@@ -582,3 +582,94 @@ test('carrier prefix, reserved bytes, flags and size must match the generated la
     assert.equal(parser.errors, 1);
   }
 });
+
+async function fixtureWire(t, scenario) {
+  const {device} = new SimulatedUSB(experiment, manifest, scenario);
+  const session = await new VendorSession(device, experiment, assert.fail).open();
+  t.after(() => session.close());
+  // Produce exactly one batch on each accepted START.
+  const produce = device.produce.bind(device);
+  device.produce = () => { if (!device.batch) produce(); };
+  const read = async () => {
+    const {data} = await device.transferIn(session.endpoints.in, 8192);
+    return decode(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+  };
+  let id = 0;
+  const send = async (kind, run, error = v.ErrorCode.OK, payload) => {
+    await device.transferOut(session.endpoints.out, command(kind, ++id, payload));
+    const {header, fields} = await read();
+    assert.deepEqual([header.kind, header.request_id, header.run_id, fields.error_code],
+      [kind | 128, id, run, error]);
+    return fields;
+  };
+  return {device, send, read, session};
+}
+
+test('failed arm holds STATUS until verified recovery', async t => {
+  const {device, send, read, session} = await fixtureWire(t, 'healthy');
+  const k = v.CommandKind;
+  await send(k.START, 1);
+  assert.equal((await read()).header.run_id, 1);
+  // The final data frame precedes STOP on the bulk pipe. Its outstanding
+  // bytes count at dispatch even though the host reads them before the reply.
+  await device.transferOut(session.endpoints.out, command(k.STOP, 100));
+  assert.equal((await read()).header.run_id, 1);
+  const stop = await read();
+  assert.deepEqual([stop.header.request_id, stop.fields.state, stop.fields.pending_frames],
+    [100, v.DeviceState.DRAINING, 1]);
+  const prior = await send(k.GET_STATUS, 1);
+  assert.deepEqual([prior.state, prior.pending_frames, prior.adc_frames_produced, prior.gpio_frames_produced],
+    [v.DeviceState.STOPPED, 0, 1n, 1n]);
+  device.setArmFailure(true);
+  for (const kind of [k.START, k.GET_STATUS, k.STOP]) await send(kind, 1, v.ErrorCode.INTERNAL_ERROR);
+  await send(k.START, 1, v.ErrorCode.BUSY);
+  await send(k.CONFIGURE, 1, v.ErrorCode.BUSY, device.bootSettings);
+  device.setArmFailure(false);
+  assert.deepEqual(await send(k.GET_STATUS, 1), prior);
+  await send(k.START, 2);
+  const next = await read();
+  assert.deepEqual([next.header.run_id, next.header.sequence], [2, 0]);
+});
+
+for (const width of [8, 16]) {
+  for (const scenario of ['carrier-fault', 'carrier-unavailable']) {
+    test(`GPIO${width} ${scenario} preserves the ADC epoch`, async t => {
+      const {device, send, read} = await fixtureWire(t, scenario);
+      const unavailable = scenario === 'carrier-unavailable';
+      const k = v.CommandKind;
+      const configure = (mask, run) => {
+        const settings = v.SELECTABLE_CONFIGURATIONS.map(raw => Buffer.from(raw, 'hex')).find(bytes => {
+          const s = record('settings', bytes);
+          return s.gpio_width_bits === width && s.stream_mask === mask && s.source === v.Source.HARDWARE;
+        });
+        return send(k.CONFIGURE, run, v.ErrorCode.OK, settings);
+      };
+      await configure(v.StreamMask.ADC, 0);
+      await send(k.START, 1);
+      assert.equal((await read()).header.run_id, 1);
+      await send(k.STOP, 1);
+      const prior = await send(k.GET_STATUS, 1);
+      assert.deepEqual([prior.state, prior.pending_frames, prior.adc_frames_produced],
+        [v.DeviceState.STOPPED, 0, 1n]);
+      for (const mask of [v.StreamMask.GPIO, v.StreamMask.GPIO | v.StreamMask.ADC]) {
+        await configure(mask, 1);
+        await send(k.START, 1, v.ErrorCode.BUSY);
+        await send(k.STOP, 1);
+        const carrier = await send(k.GET_CARRIER, 1);
+        assert.deepEqual([carrier.path, carrier.fault], unavailable
+          ? [v.CarrierPath.UNAVAILABLE, v.CarrierFault.NONE] : [v.CarrierPath.BUFFERED, v.CarrierFault.DIR]);
+        assert.deepEqual(await send(k.GET_STATUS, 1), prior);
+      }
+      await configure(v.StreamMask.ADC, 1);
+      await send(k.START, 2);
+      const next = await read();
+      assert.deepEqual([next.header.run_id, next.header.sequence], [2, 0]);
+      await send(k.STOP, 2);
+      assert.equal((await send(k.GET_STATUS, 2)).adc_frames_produced, 1n);
+      device.reboot();
+      assert.equal((await send(k.GET_CARRIER, 0)).fault, v.CarrierFault.NONE);
+      await configure(v.StreamMask.GPIO, 0);
+      await send(k.START, unavailable ? 0 : 1, unavailable ? v.ErrorCode.BUSY : v.ErrorCode.OK);
+    });
+  }
+}

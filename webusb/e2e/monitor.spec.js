@@ -382,3 +382,19 @@ test('a latched DIR fault survives reconnect and explains the reset', async ({pa
     if (!i) await page.locator('#connect').click();
   }
 });
+
+test('an unavailable GPIO path still allows ADC capture', async ({page}) => {
+  await page.goto('/?simulate=carrier-unavailable');
+  await expect(page.locator('#state')).toHaveText('Connected');
+  await page.locator('#carrier').click();
+  await expect(page.locator('#carrierResult')).toHaveText(/UNAVAILABLE.*CLOCK_UNAVAILABLE.*NONE/);
+  const adc = page.locator('#config option').filter({hasText: /^ADC · inputs/}).first();
+  await page.locator('#config').selectOption(await adc.getAttribute('value'));
+  await page.locator('#start').click();
+  await expect(page.locator('#state')).toContainText('Capturing');
+  await stop(page);
+  const report = await exportRun(page);
+  expect(report.passed).toBe(true);
+  expect(BigInt(report.cases[0].firmware_status.adc_frames_produced)).toBeGreaterThan(0n);
+  expect(BigInt(report.cases[0].firmware_status.gpio_frames_produced)).toBe(0n);
+});

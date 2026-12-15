@@ -274,5 +274,5 @@ void action(async () => {
   await selectMode();
   await connect();
   // The fault fixture opens stopped so the lockout can be inspected.
-  if (scenario !== 'carrier-fault') await start();
+  if (!['carrier-fault', 'carrier-unavailable'].includes(scenario)) await start();
 });

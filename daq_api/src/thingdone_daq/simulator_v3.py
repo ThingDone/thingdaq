@@ -179,6 +179,8 @@ class SimulatedV3Device:
         self._state = c.DeviceState.STOPPED
         self._run_id = 0
         self._pending_data = False
+        self._arm_failure = False
+        self._rollback_pending = False
         self._transport_errors = 0
         self._reset_epoch()
         self._request_parser.reset()
@@ -191,6 +193,12 @@ class SimulatedV3Device:
 
     def record_transport_error(self) -> None:
         self._transport_errors = min(self._transport_errors + 1, _U64_MAX)
+
+    def set_arm_failure(self, enabled: bool) -> None:
+        """Fail hardware START and hold rollback until the injection clears."""
+        self._arm_failure = enabled
+        if not enabled:
+            self._rollback_pending = False
 
     def set_transport_pending_data(self, pending: bool) -> None:
         """Report the existing transport's single complete-or-partial data frame."""
@@ -324,10 +332,19 @@ class SimulatedV3Device:
                 unsupported = True
         if busy:
             return self._reply(kind, request_id, error=c.ErrorCode.BUSY)
+        if self._rollback_pending and kind in (
+            c.CommandKind.GET_STATUS,
+            c.CommandKind.STOP,
+        ):
+            return self._reply(kind, request_id, error=c.ErrorCode.INTERNAL_ERROR)
         if kind in (c.CommandKind.CONFIGURE, c.CommandKind.START):
             if self._state == c.DeviceState.RUNNING:
                 return self._reply(kind, request_id, error=c.ErrorCode.INVALID_STATE)
-            if self._state == c.DeviceState.DRAINING or self._pending_data:
+            if (
+                self._rollback_pending
+                or self._state == c.DeviceState.DRAINING
+                or self._pending_data
+            ):
                 return self._reply(kind, request_id, error=c.ErrorCode.BUSY)
         if unsupported:
             return self._reply(
@@ -373,6 +390,11 @@ class SimulatedV3Device:
                     )
                 ):
                     return self._reply(kind, request_id, error=c.ErrorCode.BUSY)
+                if self._arm_failure and self._settings.source == c.Source.HARDWARE:
+                    self._rollback_pending = True
+                    return self._reply(
+                        kind, request_id, error=c.ErrorCode.INTERNAL_ERROR
+                    )
                 self._run_id = (self._run_id + 1) & 0xFFFFFFFF or 1
                 self._reset_epoch()
                 self._state = c.DeviceState.RUNNING

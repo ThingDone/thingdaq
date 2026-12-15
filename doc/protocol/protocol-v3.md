@@ -88,10 +88,18 @@ blocks further buffered GPIO capture until reset. STOP and subsequent START
 attempts retain both the fault and the BUFFERED selection. Reject unknown
 values and combinations outside these rules.
 
+When the boot path is UNAVAILABLE or a buffered fault is already latched,
+hardware START with GPIO8 or GPIO16 returns BUSY before arm, including
+combined ADC and GPIO. ADC-only and synthetic runs remain eligible.
+CONFIGURE can select those settings without clearing the fault. Reset clears
+the latch and repeats the probe, which can still select UNAVAILABLE.
+
 Older v3 firmware answers with generic ERROR_RESPONSE (`0x9F`), the same
 request ID, RESPONSE_ERROR, UNKNOWN_FRAME_KIND and rejected kind `0x1E`
 (payload `01 00 02 00 1E 00 00 00`). Only this correlated rejection means
 the optional observation is unsupported. Preserve other errors and timeouts.
+A typed BUSY or INTERNAL_ERROR rejects the command and gives no evidence
+that observation is unsupported.
 
 ### Envelope, checksum and correlation
 
@@ -168,7 +176,7 @@ or acquisition state.
 | INVALID_STATE | 7 | CONFIGURE or START while RUNNING. |
 | UNSUPPORTED_CONFIGURATION | 8 | Well-formed settings absent from advertised exact tuples, including contradictory width/auxiliary mode or 450 MHz compression. |
 | INVALID_REQUEST_ID | 9 | Request ID is zero or duplicated in the last-16 accepted-request window. A zero ID response echoes zero as the sole correlation exception. |
-| BUSY | 10 | CONFIGURE or START during DRAINING or incomplete transport drain. |
+| BUSY | 10 | CONFIGURE or START during drain or unresolved rollback. Hardware GPIO START with a known carrier lockout. |
 | INTERNAL_ERROR | 11 | Device cannot execute an otherwise valid command; any attempted CONFIGURE application is fully rolled back. |
 | CHECKSUM_MISMATCH | 12 | Reserved legacy meaning; corrupt checksums are discarded without response. |
 
@@ -294,13 +302,27 @@ not required device capacities or qualification claims.
 | --- | --- |
 | Boot/reboot | STOPPED (1), defaults applied, run ID 0, empty queues/counters/replay history |
 | STOPPED + CONFIGURE | Atomically replace settings after complete drain; remain STOPPED |
-| STOPPED + START | RUNNING (3); increment u32 run ID, skip zero, reset run counters/sequences/timestamps; respond before data |
+| STOPPED + successful START | RUNNING (3); increment u32 run ID, skip zero, reset run counters/sequences/timestamps; respond before data |
 | RUNNING + CONFIGURE or START | INVALID_STATE; preserve active run/settings |
 | RUNNING + STOP | Stop production; DRAINING (4) if complete frames or a partial transport tail remain, otherwise STOPPED |
 | DRAINING + CONFIGURE or START | BUSY; no mutation |
 | DRAINING + final transmitted byte | Automatically STOPPED, pending_frames=0 |
 | STOPPED/DRAINING + STOP | Idempotent; preserve settings and final counters |
 | Any state + INFO/CAPABILITIES/SETTINGS/STATUS or optional GET_CARRIER | Read-only snapshot |
+
+Only a successful START advances the run ID and resets counters. A failed
+hardware arm returns INTERNAL_ERROR with the original request ID, the typed
+START response kind and the last successful run ID (zero before the first
+run). No samples from that attempt reach the host. The applied settings stay in effect.
+Counters and diagnostics retain the last successful epoch.
+
+While the device cannot verify rollback, GET_STATUS on either interface and
+a STOP that cannot complete cleanup return correlated INTERNAL_ERROR with
+only the four-byte error prefix. START and CONFIGURE return BUSY. The device
+continues bounded cleanup without host traffic. A permanent scheduler fault
+requires reset. Do not infer STOPPED from an error or count pending hardware
+as queued frames. After verified cleanup, GET_STATUS reports STOPPED with
+zero pending frames and the next successful START uses the next run ID.
 
 STOP's response may still report DRAINING. Consume queued old-run data and an
 ordered GET_STATUS reporting STOPPED/pending_frames=0 before restarting or
@@ -440,9 +462,9 @@ RLE_AUTO therefore emits RLE followed by RAW at either GPIO width. ADC uses
 first four pairs replaced by `(0,0)`, `(4095,4095)`, `(0xABC,0x123)` and
 `(0x555,0xAAA)`. This exercises edge values and every packed bit position.
 
-START resets per-stream sequences, timestamps and logical counters; its response
-precedes data. The transport produces one frame per requested credit. STOP
-preserves settings and enters DRAINING while a partially read data frame remains;
+Successful START resets per-stream sequences, timestamps and logical counters.
+Its response precedes data. The transport produces one frame per requested
+credit. STOP preserves settings and enters DRAINING while a partially read data frame remains;
 START/CONFIGURE return BUSY until that tail is consumed. Already queued responses
 retain their original state snapshots: query GET_STATUS again after draining to
 observe STOPPED. Closing a transport discards any pending tail and records its
