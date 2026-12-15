@@ -68,9 +68,9 @@ bool discardRejected(Capture &capture, std::size_t limit) {
 
 template <typename Capture, typename Stop>
 bool verifiedStop(Capture &capture, const Stop &stop) {
-  if (!stop.ok() && stop.status != decltype(stop.status)::kNotRunning) {
-    return false;
-  }
+  // Rollback calls STOP only for an owned preparation. An idle ring alone
+  // cannot prove the previous hardware teardown succeeded.
+  if (!stop.ok()) return false;
   const auto state = capture.rawSnapshot();
   return !state.running && !state.hardware_prepared;
 }
@@ -454,6 +454,13 @@ bool Controller::start(const protocol::Configuration &configuration,
         usesAuxInput(configuration) ? report.aux_gpio_capture_prepared
                                     : report.gpio_capture_prepared;
     if (!gpio_prepared) {
+      // A failed post-enable check can itself need another shutdown attempt.
+      const bool retained = usesAuxInput(configuration)
+          ? report.aux_gpio_capture_start_status == gpio_join::StartStatus::kHardwareError &&
+                aux_gpio_capture_->rawSnapshot().hardware_prepared
+          : report.gpio_capture_start_status == gpio_capture::StartStatus::kHardwareError &&
+                gpio_capture_->rawSnapshot().hardware_prepared;
+      if (retained) start_ownership_.gpio = CaptureOwner::kPrepared;
       const bool resource_busy =
           usesAuxInput(configuration)
               ? report.aux_gpio_capture_start_status ==
@@ -620,6 +627,26 @@ bool Controller::stopAdcPath(Report &report) {
   return true;
 }
 
+THINGDAQ_ACQUISITION_COLD_CODE(".flashmem.acquisition.gpio_stop")
+bool Controller::stopGpioPath(Report &report, bool standalone) {
+  const auto finish = [&](auto &capture, auto &result, bool &stopped) {
+    result = standalone ? capture.stop() : capture.stopAfterTriggers();
+    if (!result.ok() && result.status != decltype(result.status)::kNotRunning) {
+      statistics_.recordGpioStopError();
+      report.internal_error = true;
+      // A missed standalone boundary can still have a verified shutdown.
+      if (capture.rawSnapshot().hardware_prepared) return false;
+    }
+    stopped = true;
+    return true;
+  };
+  if (physical_aux_bank_mode_ == protocol_v2::AuxBankMode::kInput) {
+    return finish(*aux_gpio_capture_, report.aux_gpio_capture_stop,
+                  report.aux_gpio_capture_stopped);
+  }
+  return finish(*gpio_capture_, report.gpio_capture_stop, report.gpio_capture_stopped);
+}
+
 THINGDAQ_ACQUISITION_COLD_CODE(".flashmem.acquisition.combined_stop")
 bool Controller::stopCombinedPaths(Report &report) {
   // PIT0 is the source for GPIO eDMA and chained PIT1. Disable that source and
@@ -631,27 +658,7 @@ bool Controller::stopCombinedPaths(Report &report) {
     return false;
   }
 
-  if (physical_aux_bank_mode_ == protocol_v2::AuxBankMode::kInput) {
-    report.aux_gpio_capture_stop = aux_gpio_capture_->stopAfterTriggers();
-    report.aux_gpio_capture_stopped = true;
-    if (report.aux_gpio_capture_stop.status !=
-            gpio_join::OperationStatus::kOk &&
-        report.aux_gpio_capture_stop.status !=
-            gpio_join::OperationStatus::kNotRunning) {
-      statistics_.recordGpioStopError();
-      report.internal_error = true;
-    }
-  } else {
-    report.gpio_capture_stop = gpio_capture_->stopAfterTriggers();
-    report.gpio_capture_stopped = true;
-    if (report.gpio_capture_stop.status !=
-            gpio_capture::OperationStatus::kOk &&
-        report.gpio_capture_stop.status !=
-            gpio_capture::OperationStatus::kNotRunning) {
-      statistics_.recordGpioStopError();
-      report.internal_error = true;
-    }
-  }
+  if (!stopGpioPath(report, false)) return false;
 
   report.adc_capture_stop = adc_capture_->stopAfterTriggers();
   report.adc_capture_stopped = true;
@@ -690,26 +697,10 @@ bool Controller::stop(Report &report) {
       return false;
     }
   } else if (physical_stream_mask_ == gpio) {
-    if (physical_aux_bank_mode_ == protocol_v2::AuxBankMode::kInput) {
-      report.aux_gpio_capture_stop = aux_gpio_capture_->stop();
-      report.aux_gpio_capture_stopped = true;
-      if (report.aux_gpio_capture_stop.status !=
-              gpio_join::OperationStatus::kOk &&
-          report.aux_gpio_capture_stop.status !=
-              gpio_join::OperationStatus::kNotRunning) {
-        statistics_.recordGpioStopError();
-        report.internal_error = true;
-      }
-    } else {
-      report.gpio_capture_stop = gpio_capture_->stop();
-      report.gpio_capture_stopped = true;
-      if (report.gpio_capture_stop.status !=
-              gpio_capture::OperationStatus::kOk &&
-          report.gpio_capture_stop.status !=
-              gpio_capture::OperationStatus::kNotRunning) {
-        statistics_.recordGpioStopError();
-        report.internal_error = true;
-      }
+    if (!stopGpioPath(report, true)) {
+      physical_drain_pending_ = true;
+      report.physical_drain_pending = true;
+      return false;
     }
   } else {
     report.internal_error = true;

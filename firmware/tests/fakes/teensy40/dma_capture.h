@@ -17,9 +17,13 @@ struct ChannelCommand {
   volatile std::uint32_t &bits;
   volatile std::uint8_t &command;
   bool enable;
+  std::uint32_t ignored_mask{};
+  std::array<unsigned, 32> writes{};
   void operator=(std::uint8_t channel) {
+    ++writes.at(channel);
     command = channel;
     const auto mask = std::uint32_t{1} << channel;
+    if (ignored_mask & mask) return;
     if (enable) bits |= mask;
     else bits &= ~mask;
   }
@@ -46,6 +50,7 @@ inline ChannelCommand clear_error{dma_err, dma_cerr, false};
 #define DMA_TCD_CSR_ESG 16U
 #define DMA_TCD_CSR_INTMAJOR 2U
 #define DMA_TCD_CSR_DREQ 8U
+#define DMA_TCD_CSR_ACTIVE 64U
 #define DMA_TCD_CSR_DONE 128U
 #define DMAMUX_SOURCE_ADC_ETC 23U
 #define ADC1_GC fake_imxrt::adc_gc[0]

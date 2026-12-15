@@ -13,30 +13,30 @@
 #include "raw_run_settings.h"
 #include <cassert>
 
-void runFault(unsigned channel, bool wide) {
-  const bool analog = channel < 2U;
-  namespace v3 = thingdaq::protocol_v3;
-  using Kind = v3::CommandKind;
+namespace dual = thingdaq::gpio_join;
+namespace carrier = thingdaq::carrier;
+namespace v3 = thingdaq::protocol_v3;
+using Owner = gpio_capture::RawStorageOwner;
+using Kind = v3::CommandKind;
+using Rate = thingdaq::protocol_v2::RateProfile;
+
+struct DmaRuntime {
+  const bool wide;
+  static constexpr auto previous = Rate::kAdc500khzGpio2mhz;
   FakeCdcStream stream;
-  stream.max_read_size = 128U;
-  stream.max_write_size = constants::kDataFrameBytes;
   packet::OwnedPacketBufferStorage storage;
   FakeTickClock clock;
   std::vector<std::string> operations;
   ReadyAdcPlatform converters;
   adc::Initializer initializer{converters};
   LifecycleTriggerPlatform trigger{operations};
-  trigger.trigger_hook = [](bool armed) {
-    auto &pit = IMXRT_PIT_CHANNELS[board::kGpioPitChannel];
-    pit.TCTRL = armed ? PIT_TCTRL_TEN : 0U;
-  };
   adc_trigger::Scheduler triggers{trigger};
   thingdaq::test::FakeSchedulePlatform platform;
   thingdaq::variable_rate::Scheduler rates{platform};
-  auto &capture = adc_capture::teensyAdcDmaCapture();
+  adc_capture::TeensyAdcDmaCapture &capture = adc_capture::teensyAdcDmaCapture();
   adc_packer::AdcFramePacker adc_frames{capture};
-  auto &gpio8 = gpio_capture::teensyRawCapture();
-  auto &gpio16 = thingdaq::gpio_join::teensyDualBankCapture();
+  gpio_capture::TeensyRawCapture &gpio8 = gpio_capture::teensyRawCapture();
+  dual::TeensyDualBankCapture &gpio16 = dual::teensyDualBankCapture();
   gpio_packer::PackedBufferStorage packed{};
   gpio_packer::GpioBatchPacker gpio_frames{gpio8, packed};
   thingdaq::gpio_aux_packer::AuxiliaryBatchPacker paired_frames{gpio16};
@@ -44,12 +44,261 @@ void runFault(unsigned channel, bool wide) {
       stream, storage, clock, synthetic::Mode::kRealtime, nullptr, nullptr,
       &gpio8, &gpio_frames, nullptr, &initializer, &triggers, &capture,
       &adc_frames, &rates, &gpio16, &paired_frames};
-  assert(firmware.begin(12345678U));
   std::uint32_t id = 0U;
-  auto send = [&](Kind kind, wire::ByteView payload = {}) {
+
+  explicit DmaRuntime(bool paired) : wide(paired) {
+    stream.max_read_size = 128U;
+    stream.max_write_size = constants::kDataFrameBytes;
+    trigger.trigger_hook = [](bool armed) {
+      auto &pit = IMXRT_PIT_CHANNELS[board::kGpioPitChannel];
+      pit.TCTRL = armed ? PIT_TCTRL_TEN : 0U;
+    };
+    assert(firmware.begin(12345678U));
+  }
+
+  void send(Kind kind, wire::ByteView payload = {}) {
     stream.appendInput(v3Request(kind, ++id, payload));
     assert(drain(firmware, stream).quiescent);
-  };
+  }
+
+  void runFault(unsigned channel);
+
+  bool prepared() {
+    return wide ? gpio16.rawSnapshot().hardware_prepared
+                : gpio8.rawSnapshot().hardware_prepared;
+  }
+
+  void configureCombined() {
+    const auto settings = thingdaq::test::rawRunSettings(packet::kAllStreamMask,
+                                                         wide ? 16U : 8U);
+    send(Kind::kConfigure, {settings.data(), settings.size()});
+  }
+
+  void rejectStart() {
+    configureCombined();
+    assert(rates.configure(previous).ok());
+    stream.output.clear();
+    trigger.arm_ok = trigger.stop_ok = false;
+    stream.appendInput(v3Request(Kind::kStart, ++id));
+    const auto failed = firmware.service();
+    assert(failed.internal_error && firmware.physicalDrainPending());
+    assert(IMXRT_PIT_CHANNELS[board::kGpioPitChannel].TCTRL == PIT_TCTRL_TEN);
+    assert(capture.rawSnapshot().hardware_prepared && prepared());
+    assert((GPIO9_PSR & thingdaq::carrier::kControlMask) == CORE_PIN4_BITMASK);
+    assert(!firmware.packetSnapshot().ready_for_start && stream.inputEmpty());
+    const auto responses = decodeOutput(stream.output);
+    assert(responses.size() == 1U &&
+           responseError(responses.back()) == constants::ErrorCode::kInternalError);
+  }
+
+  void restart() {
+    assert((GPIO9_PSR & carrier::kControlMask) == CORE_PIN4_BITMASK);
+    trigger.arm_ok = true;
+    const auto run = firmware.runId();
+    send(Kind::kStart);
+    assert(firmware.state() == constants::DeviceState::kRunning &&
+           firmware.runId() == run + 1U && !firmware.service().physical_fault_detected);
+    send(Kind::kStop);
+    assert(firmware.packetSnapshot().ready_for_start && DMA_ERQ == 0U);
+  }
+
+  void stuckRequest(unsigned channel) {
+    const auto owner = wide ? Owner::kPaired : Owner::kLegacy;
+    // Ignore only the selected channel's CERQ after common-trigger shutdown.
+    rejectStart();
+    trigger.stop_ok = true;
+    completeGpio(true);  // Remains pending across the failed readbacks.
+    auto &cerq = fake_imxrt::clear_request;
+    const auto stuck = 1U << channel;
+    const unsigned peer = wide ? 7U : board::kAuxGpioEdmaChannel;
+    const auto peer_bit = 1U << peer;
+    const auto peer_writes = cerq.writes[peer];
+    const auto commits = platform.commit_calls;
+    assert((DMA_ERQ & stuck) != 0U);
+    DMA_ERQ |= peer_bit;
+    DMA_ERR |= peer_bit;
+    DMA_INT |= peer_bit;
+    cerq.ignored_mask = stuck;
+    for (unsigned attempt = 1U; attempt <= 3U; ++attempt) {
+      assert(stream.inputEmpty());
+      if (attempt == 3U) stream.appendInput(v3Request(Kind::kStop, ++id));
+      const auto writes = cerq.writes[channel];
+      const auto retry = firmware.service();
+      const auto step = "GPIO" + std::to_string(wide ? 16 : 8) + " channel " +
+                        std::to_string(channel) + " retry " + std::to_string(attempt);
+      assert(IMXRT_PIT_CHANNELS[board::kGpioPitChannel].TCTRL == 0U);
+      assert((DMA_ERQ & stuck) != 0U);
+      expect(cerq.writes[channel] == writes + 1U, step + " issues one CERQ");
+      expect(prepared() && gpio_capture::rawStorageOwned(owner) &&
+                 (wide ? dual::g_workspace_claimed && dual::g_primary_vector.owned() &&
+                             dual::g_auxiliary_vector.owned()
+                       : gpio_capture::g_dma_vector.owned()),
+             step + " retains hardware, vectors and storage");
+      expect(!retry.gpio_capture_stopped && !retry.aux_gpio_capture_stopped &&
+                 !retry.packet_production_stopped && firmware.physicalDrainPending() &&
+                 capture.rawSnapshot().hardware_prepared && !adc_frames.readyForStart() &&
+                 !firmware.packetSnapshot().ready_for_start &&
+                 rates.selected().profile == Rate::kAdc1mhzGpio1mhz &&
+                 platform.commit_calls == commits,
+             step + " retains the rejected epoch");
+      if (wide) {
+        expect(retry.aux_gpio_capture_stop.status == dual::OperationStatus::kInvalidStopProgress,
+               step + " rejects unverified STOP even after the ring stops");
+      }
+      assert(firmware.packetSnapshot().pending_frames == 0U);
+      const auto responses = decodeOutput(stream.output);
+      assert(responses.size() == (attempt == 3U ? 2U : 1U));
+      if (attempt == 3U) {
+        expect(retry.internal_error &&
+                   responseError(responses.back()) == constants::ErrorCode::kInternalError,
+               step + " refuses explicit STOP");
+      }
+    }
+    cerq.ignored_mask = 0U;
+    const auto writes = cerq.writes[channel];
+    const auto cleaned = firmware.service();
+    assert(cerq.writes[channel] == writes + 1U && DMA_ERQ == peer_bit);
+    assert(DMA_ERR == peer_bit && DMA_INT == peer_bit && cerq.writes[peer] == peer_writes);
+    assert(carrier::snapshot().fault == carrier::Fault::kNone);
+    DMA_ERQ = DMA_ERR = DMA_INT = 0U;
+    assert(cleaned.packet_production_stopped && cleaned.adc_capture_stopped &&
+           (wide ? cleaned.aux_gpio_capture_stopped : cleaned.gpio_capture_stopped) &&
+           cleaned.rate_restored && rates.selected().profile == previous &&
+           !firmware.physicalDrainPending() && firmware.packetSnapshot().ready_for_start &&
+           !prepared() && !gpio_capture::rawStorageOwned(owner) &&
+           !dual::g_workspace_claimed && gpio_capture::g_dma_vector.available() &&
+           dual::g_auxiliary_vector.available() && decodeOutput(stream.output).size() == 2U);
+    assert(!firmware.service().packet_production_stopped);
+    send(Kind::kStop);
+    assert(platform.commit_calls == commits + 1U && cerq.writes[channel] == writes + 1U);
+    restart();
+  }
+
+  void liveStopRetry() {
+    configureCombined();
+    send(Kind::kStart);
+    assert(firmware.state() == constants::DeviceState::kRunning);
+    completeGpio(true);
+    fake_imxrt::clear_request.ignored_mask = dual::channelMask(dual::Bank::kPrimary);
+    stream.appendInput(v3Request(Kind::kStop, ++id));
+    assert(firmware.service().internal_error && firmware.physicalDrainPending() && prepared());
+    assert(!firmware.packetSnapshot().ready_for_start && capture.rawSnapshot().hardware_prepared);
+    fake_imxrt::clear_request.ignored_mask = 0U;
+    assert(drain(firmware, stream).quiescent && !prepared() && !firmware.physicalDrainPending());
+    assert(wide ? gpio16.rawSnapshot().progress.paired_major_loops == 1U
+                : gpio8.rawSnapshot().progress.major_loops_completed == 1U);
+  }
+
+  void stoppedRing(unsigned channel) {
+    rejectStart();
+    trigger.stop_ok = true;
+    DMA_HRS = 1U << channel;
+    assert(firmware.service().physical_drain_pending && prepared());
+    // Reproduce the old split state: software has stopped, DMA still owns
+    // its destination. Even an ownership service must leave storage intact.
+    if (wide) {
+      assert(dual::g_ring->cancel(dual::g_epoch, dual::StopReason::kRollback).ok());
+      gpio16.serviceOwnership();
+      assert(dual::g_workspace_claimed);
+    } else {
+      assert(gpio_capture::g_ring.stop(0U).ok());
+    }
+    DMA_HRS = 0U;
+    const auto csr = IMXRT_DMA_TCD[channel].CSR;
+    IMXRT_DMA_TCD[channel].CSR = csr | DMA_TCD_CSR_ACTIVE;
+    assert(firmware.service().physical_drain_pending && prepared());
+    assert(!firmware.packetSnapshot().ready_for_start &&
+           gpio_capture::rawStorageOwned(wide ? Owner::kPaired : Owner::kLegacy));
+    IMXRT_DMA_TCD[channel].CSR = csr;
+    assert(firmware.service().packet_production_stopped && !prepared());
+    restart();
+  }
+
+  void completeGpio(bool pending) {
+    for (auto bank : {dual::Bank::kPrimary, dual::Bank::kAuxiliary}) {
+      if (bank == dual::Bank::kAuxiliary && !wide) break;
+      const auto next = wide ? dual::g_queued_destinations[dual::bankIndex(bank)]
+                             : gpio_capture::g_ring.queuedDestination();
+      dual::hardwareTcd(bank) = dual::descriptorBank(bank)[next];
+      DMA_INT |= dual::channelMask(bank);
+      if (!pending) {
+        const auto irq = bank == dual::Bank::kPrimary ? IRQ_DMA_CH2 : IRQ_DMA_CH3;
+        assert(NVIC_IS_ENABLED(irq));
+        fake_imxrt::interrupt_vectors[irq]();
+        assert((DMA_INT & dual::channelMask(bank)) == 0U);
+        if (carrier::snapshot().fault != carrier::Fault::kNone) break;
+      }
+    }
+  }
+
+  void rejectedCompletion(bool pending) {
+    rejectStart();
+    assert(carrier::snapshot().fault == carrier::Fault::kNone);
+    constexpr auto unrelated = 1U << 7U;
+    DMA_INT |= unrelated;
+    completeGpio(pending);
+    assert(((DMA_INT & dual::channelMask(dual::Bank::kPrimary)) != 0U) == pending);
+    assert(carrier::snapshot().fault == carrier::Fault::kNone);
+    trigger.stop_ok = true;
+    assert(firmware.service().packet_production_stopped);
+    assert(carrier::snapshot().fault == carrier::Fault::kNone);
+    assert(DMA_INT == unrelated && DMA_ERQ == 0U);
+    DMA_INT = 0U;
+    assert(!firmware.physicalDrainPending() && firmware.packetSnapshot().ready_for_start &&
+           firmware.packetSnapshot().pending_frames == 0U && decodeOutput(stream.output).size() == 1U);
+    if (wide) {
+      const auto state = gpio16.rawSnapshot();
+      assert(!state.faulted && state.quiescent && state.progress.hardware_errors == 0U &&
+             state.progress.bank_major_loops[0] == 0U && state.progress.bank_major_loops[1] == 0U);
+    } else {
+      const auto state = gpio8.rawSnapshot();
+      assert(!state.faulted && state.quiescent && state.progress.hardware_errors == 0U &&
+             state.progress.major_loops_completed == 0U);
+    }
+    restart();
+    assert(decodeOutput(stream.output).size() == 3U);
+  }
+
+  void rollbackDmaError(unsigned channel) {
+    rejectStart();
+    DMA_ERR |= 1U << channel;
+    completeGpio(true);
+    trigger.stop_ok = true;
+    assert(firmware.service().packet_production_stopped);
+    assert(wide ? gpio16.rawSnapshot().faulted : gpio8.rawSnapshot().faulted);
+    assert(DMA_ERR == 0U && carrier::snapshot().fault == carrier::Fault::kNone);
+    restart();
+  }
+
+  void liveControls(std::uint32_t mismatch, carrier::Fault expected) {
+    // Use the same descriptor and ISR on a live epoch, then reject the arm
+    // with a genuine fault already latched before rollback disables OE.
+    const auto pit = trigger.trigger_hook;
+    trigger.trigger_hook = [&](bool armed) {
+      pit(armed);
+      if (!armed) return;
+      assert((GPIO9_PSR & carrier::kControlMask) == 0U);
+      fake_imxrt::gpio9_stuck_high = mismatch;
+      completeGpio(false);
+      fake_imxrt::gpio9_stuck_high = 0U;
+      assert(carrier::snapshot().fault == expected);
+    };
+    rejectStart();
+    trigger.stop_ok = true;
+    assert(firmware.service().packet_production_stopped);
+    assert(carrier::snapshot().fault == expected);
+    if (mismatch == 0U) {
+      assert(wide ? gpio16.rawSnapshot().progress.paired_major_loops == 1U
+                  : gpio8.rawSnapshot().progress.major_loops_completed == 1U);
+    } else {
+      assert(!carrier::enableInputs() && (GPIO9_GDIR & CORE_PIN4_BITMASK) == 0U);
+      dual::initializeCarrier();  // Simulate reset only between fault cases.
+    }
+  }
+};
+
+void DmaRuntime::runFault(unsigned channel) {
+  const bool analog = channel < 2U;
   const auto settings = thingdaq::test::rawRunSettings(
       analog ? packet::kAdcStreamMask : packet::kGpioStreamMask, wide ? 16U : 8U);
   send(Kind::kConfigure, {settings.data(), settings.size()});
@@ -112,28 +361,7 @@ void runFault(unsigned channel, bool wide) {
   send(Kind::kStop);
   assert(DMA_ERR == 0U && DMA_ERQ == 0U);
   verifyStopped(true);
-  if (!analog) {
-    // Reject after PIT enable. OE must go high even if STOP cannot yet
-    // quiesce the common source and all DMA channels remain assigned.
-    trigger.arm_ok = trigger.stop_ok = false;
-    stream.appendInput(v3Request(Kind::kStart, ++id));
-    const auto failed = firmware.service();
-    assert(failed.internal_error && firmware.physicalDrainPending());
-    assert(IMXRT_PIT_CHANNELS[board::kGpioPitChannel].TCTRL == PIT_TCTRL_TEN);
-    assert(capture.rawSnapshot().hardware_prepared &&
-           (wide ? gpio16.rawSnapshot().hardware_prepared
-                 : gpio8.rawSnapshot().hardware_prepared));
-    assert((GPIO9_PSR & thingdaq::carrier::kControlMask) == CORE_PIN4_BITMASK);
-    trigger.stop_ok = true;
-    assert(firmware.service().packet_production_stopped);
-    assert(!firmware.physicalDrainPending() && DMA_ERQ == 0U);
-    assert((GPIO9_PSR & thingdaq::carrier::kControlMask) == CORE_PIN4_BITMASK);
-    trigger.arm_ok = true;
-    send(Kind::kStart);
-    assert(firmware.state() == constants::DeviceState::kRunning);
-    send(Kind::kStop);
-    return;
-  }
+  if (!analog) return;
 
   // Direct teardown with neither an ISR nor an intervening poll.
   DMA_ERR = 1U << 7U;
@@ -151,13 +379,47 @@ void runFault(unsigned channel, bool wide) {
   }
 }
 
+void testIdleSnapshotCannotVerifyStop() {
+  CombinedControllerFixture fixture;
+  const auto config = combinedPhysicalConfiguration();
+  auto &controller = fixture.controller;
+  assert(controller.initialize().trigger.error_flags == 0U);
+  assert(fixture.packet_pipeline.startRun(1U, config.data_checksum_algorithm,
+                                          config.stream_mask) == packet::OperationStatus::kOk);
+  fixture.trigger_platform.arm_ok = false;
+  fixture.gpio_capture.refuse_stop = true;
+  acquisition::Report failed{}, retry{};
+  assert(!controller.start(config, 1U, 0U, failed) && controller.rollbackPending());
+  // Model an adapter that dropped its prepared bit after a failed readback.
+  assert(fixture.gpio_capture.stop().ok() && fixture.gpio_capture.rawSnapshot().quiescent);
+  assert(!controller.stop(retry) && controller.rollbackPending() &&
+         retry.gpio_capture_stop.status == gpio_capture::OperationStatus::kNotRunning &&
+         !retry.adc_capture_stopped && !fixture.packet_pipeline.readyForStart());
+}
+
 int main() {
   ARM_DWT_CTRL = ARM_DWT_CTRL_CYCCNTENA;
   fake_imxrt::gpio9_inputs = CORE_PIN4_BITMASK;
-  thingdaq::gpio_join::initializeCarrier();
-  runFault(1U, false);
-  runFault(board::kGpioEdmaChannel, false);
-  runFault(board::kGpioEdmaChannel, true);
-  runFault(board::kAuxGpioEdmaChannel, true);
+  dual::initializeCarrier();
+  testIdleSnapshotCannotVerifyStop();
+  DmaRuntime(false).runFault(1U);
+  for (const bool wide : {false, true}) {
+    DmaRuntime(wide).runFault(board::kGpioEdmaChannel);
+    DmaRuntime(wide).stuckRequest(board::kGpioEdmaChannel);
+    DmaRuntime(wide).stoppedRing(board::kGpioEdmaChannel);
+    DmaRuntime(wide).liveStopRetry();
+    DmaRuntime(wide).rollbackDmaError(board::kGpioEdmaChannel);
+    for (const bool pending : {false, true}) {
+      DmaRuntime(wide).rejectedCompletion(pending);
+    }
+    DmaRuntime(wide).liveControls(0U, carrier::Fault::kNone);
+    DmaRuntime(wide).liveControls(CORE_PIN4_BITMASK, carrier::Fault::kOe);
+    DmaRuntime(wide).liveControls(CORE_PIN5_BITMASK, carrier::Fault::kDir);
+    DmaRuntime(wide).liveControls(carrier::kControlMask, carrier::Fault::kOeAndDir);
+  }
+  DmaRuntime(true).runFault(board::kAuxGpioEdmaChannel);
+  DmaRuntime(true).stuckRequest(board::kAuxGpioEdmaChannel);
+  DmaRuntime(true).stoppedRing(board::kAuxGpioEdmaChannel);
+  DmaRuntime(true).rollbackDmaError(board::kAuxGpioEdmaChannel);
   return failures == 0 ? 0 : 1;
 }

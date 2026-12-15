@@ -106,6 +106,7 @@ bool g_workspace_claimed = false;
 std::uint32_t g_samples_per_block = static_cast<std::uint32_t>(kSamplesPerBlock);
 bool g_hardware_prepared = false;
 volatile bool g_hardware_running = false;
+volatile bool g_rollback = false;
 // Read by main while completion/error ISRs can change it. Multi-field
 // snapshots additionally hold interrupts::Guard for a coherent record.
 volatile bool g_faulted = false;
@@ -400,9 +401,7 @@ bool routeValid(const variable_rate::Schedule &schedule) {
   return true;
 }
 
-void clearChannel(Bank bank) {
-  *dmamuxRegister(bank) = 0U;
-  DMA_CERQ = channel(bank);
+void clearChannelFlags(Bank bank) {
   DMA_CERR = channel(bank);
   DMA_CEEI = channel(bank);
   DMA_CINT = channel(bank);
@@ -475,6 +474,7 @@ bool publishCompletion(Bank bank) {
   }
   pollDmaError();
   if (g_faulted) return false;
+  if (g_rollback) return true;  // Acknowledged without publishing either bank.
   if (bank == Bank::kPrimary && !carrier::inputsEnabled()) {
     return false;
   }
@@ -554,7 +554,10 @@ THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(
 bool captureResourcesQuiescent(bool standalone) {
   return triggersStopped(standalone) &&
          !gpio_dma_route::pairedEdmaRequestBusy() &&
-         !gpio_dma_route::pairedOutputsBusy();
+         !gpio_dma_route::pairedOutputsBusy() &&
+         (DMA_HRS & gpio_dma_route::kPairedEdmaChannelMask) == 0U &&
+         ((hardwareTcd(Bank::kPrimary).CSR | hardwareTcd(Bank::kAuxiliary).CSR) &
+          DMA_TCD_CSR_ACTIVE) == 0U;
 }
 
 std::uint8_t *workspaceBase() {
@@ -593,7 +596,7 @@ bool constructWorkspace() {
 THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(
     ".flashmem.gpio_dual.release_workspace")
 void releaseWorkspaceIfQuiescent() {
-  if (g_ring == nullptr || !g_ring->quiescent()) {
+  if (g_hardware_prepared || g_ring == nullptr || !g_ring->quiescent()) {
     return;
   }
   g_cached_snapshot = g_ring->snapshot();
@@ -626,29 +629,6 @@ Snapshot currentSnapshot() {
                                      : g_ring->snapshot();
   cacheHardwareFields(value);
   return value;
-}
-
-THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(
-    ".flashmem.gpio_dual.rollback_preparation")
-void rollbackPreparation() {
-  disableDmaAndRoute();
-  disableInterrupts();
-  clearInterrupts();
-  g_primary_vector.release();
-  g_auxiliary_vector.release();
-  for (Bank bank : {Bank::kPrimary, Bank::kAuxiliary}) {
-    clearChannel(bank);
-  }
-  forceSafeInputs();
-  g_pins_verified = pinsValid();
-  g_hardware_prepared = false;
-  g_hardware_running = false;
-  if (g_ring != nullptr && g_ring->snapshot().running) {
-    (void)g_ring->cancel(g_epoch, StopReason::kRollback);
-    (void)g_ring->serviceDiscarded();
-  }
-  releaseWorkspaceIfQuiescent();
-  g_epoch = 0U;
 }
 
 THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(".flashmem.gpio_dual.inspect")
@@ -732,7 +712,11 @@ StartStatus prepareHardware(std::uint32_t epoch,
       g_ring->prime(epoch, g_sample_period_ticks, 0U, 0U, samples);
   if (!prime.ok()) {
     saturatingIncrement(g_start_errors);
-    rollbackPreparation();
+    // No DMA or route registers have been programmed yet.
+    g_primary_vector.release();
+    g_auxiliary_vector.release();
+    releaseWorkspaceIfQuiescent();
+    g_epoch = 0U;
     return prime.status == OperationStatus::kInvalidEpoch
                ? StartStatus::kInvalidEpoch
                : StartStatus::kNotQuiescent;
@@ -775,7 +759,8 @@ StartStatus prepareHardware(std::uint32_t epoch,
        PIT_TCTRL_TEN) != 0U || !carrier::enableInputs()) {
     g_faulted = true;
     saturatingIncrement(g_start_errors);
-    rollbackPreparation();
+    forceSafeInputs();
+    (void)g_facade.stop(StopReason::kRollback);
     return StartStatus::kHardwareError;
   }
   g_resource_conflicts = 0U;
@@ -800,7 +785,8 @@ StartStatus startHardware(std::uint32_t epoch,
   if ((pit.TCTRL & PIT_TCTRL_TEN) == 0U) {
     g_faulted = true;
     saturatingIncrement(g_start_errors);
-    rollbackPreparation();
+    forceSafeInputs();
+    (void)g_facade.stop(StopReason::kRollback);
     return StartStatus::kHardwareError;
   }
   return StartStatus::kOk;
@@ -810,7 +796,7 @@ THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(".flashmem.gpio_dual.stop")
 StopReport stopHardwareImpl(StopReason reason, bool standalone) {
   StopReport report{};
   report.reason = reason;
-  if (g_ring == nullptr || !g_ring->snapshot().running) {
+  if (!g_hardware_prepared || g_ring == nullptr) {
     const Snapshot before = currentSnapshot();
     report.ready_buffers_to_drain = before.ready_depth;
     report.reading_buffers_to_release = before.reading_depth;
@@ -827,12 +813,21 @@ StopReport stopHardwareImpl(StopReason reason, bool standalone) {
     return report;
   }
 
+  interrupts::Guard interrupt_guard;
   disableDmaAndRoute();
   disableInterrupts();
-  interrupts::Guard interrupt_guard;
+  // Sample errors after the last transfer retires. Do not consume a
+  // pending completion until both banks are stable.
+  const bool idle = captureResourcesQuiescent(standalone);
   pollDmaError();
+  if (!idle) {
+    saturatingIncrement(g_stop_errors);
+    report.status = OperationStatus::kInvalidStopProgress;
+    return report;
+  }
+  const bool running = g_ring->snapshot().running;
   for (Bank bank : {Bank::kPrimary, Bank::kAuxiliary}) {
-    if (!g_faulted && (DMA_INT & channelMask(bank)) != 0U &&
+    if (running && !g_faulted && (DMA_INT & channelMask(bank)) != 0U &&
         !publishCompletion(bank)) {
       latchCaptureFault();
     }
@@ -846,29 +841,33 @@ StopReport stopHardwareImpl(StopReason reason, bool standalone) {
     states[index].first_sample_ticks = g_current_first_ticks[index];
     states[index].sample_count = activeSamples(bank);
     g_last_incomplete_samples[index] = states[index].sample_count;
-    clearChannel(bank);
+    clearChannelFlags(bank);
   }
   clearInterrupts();
-  g_primary_vector.release();
-  g_auxiliary_vector.release();
-  gpio_dma_route::barrier();
-  g_hardware_prepared = false;
-  g_hardware_running = false;
   forceSafeInputs();
   g_pins_verified = pinsValid();
-  const bool teardown_verified =
-      captureResourcesQuiescent(standalone) && g_pins_verified;
-  if (!teardown_verified) {
-    g_ring->recordHardwareError(g_epoch);
+  if (!g_pins_verified) {
+    if (!g_faulted) g_ring->recordHardwareError(g_epoch);
     g_faulted = true;
+    saturatingIncrement(g_stop_errors);
+    report.status = OperationStatus::kInvalidStopProgress;
+    return report;
   }
+  g_primary_vector.release();
+  g_auxiliary_vector.release();
+  g_hardware_prepared = false;
+  g_rollback = false;
+  g_hardware_running = false;
   interrupt_guard.release();
 
-  const StopReason effective_reason =
-      g_faulted ? StopReason::kFault : reason;
-  report = g_ring->stop(states, effective_reason);
-  if (!teardown_verified && report.status == OperationStatus::kOk) {
-    report.status = OperationStatus::kInvalidStopProgress;
+  if (running) {
+    report = g_ring->stop(states, g_faulted ? StopReason::kFault : reason);
+  } else {
+    // Only a fresh, verified hardware shutdown can finish a stopped ring.
+    report.status = OperationStatus::kOk;
+    const auto before = g_ring->snapshot();
+    report.ready_buffers_to_drain = before.ready_depth;
+    report.reading_buffers_to_release = before.reading_depth;
   }
   (void)g_ring->serviceDiscarded();
   if (report.status != OperationStatus::kOk &&
@@ -976,7 +975,12 @@ StartStatus TeensyDualBankCapture::start(
   return startHardware(epoch, profile);
 }
 
-void TeensyDualBankCapture::disableInputs() { carrier::disableInputs(); }
+void TeensyDualBankCapture::disableInputs() {
+  // Reject the epoch before an ISR can sample the commanded OE transition.
+  const interrupts::Guard guard;
+  if (g_hardware_prepared) g_rollback = true;
+  carrier::disableInputs();
+}
 
 THINGDAQ_DUAL_GPIO_TARGET_COLD_CODE(
     ".flashmem.gpio_dual.facade_stop_after_triggers")

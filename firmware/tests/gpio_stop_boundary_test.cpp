@@ -19,7 +19,7 @@ constexpr std::uint32_t kStopBoundaryTimeoutCycles = input_experiment::kCpuHz / 
 constexpr unsigned ARM_DEMCR_TRCENA = 1, ARM_DWT_CTRL_CYCCNTENA = 1;
 unsigned ARM_DEMCR = 0, ARM_DWT_CTRL = 0;
 std::uint32_t g_pit_load = fast ? 2 : 23;  // 8 and 1 MS/s
-bool g_hardware_running, g_hardware_prepared, g_faulted;
+bool g_hardware_running, g_hardware_prepared, g_faulted, g_rollback;
 unsigned g_stop_errors, g_stale_dma_completions;
 void saturatingIncrement(unsigned &value) { ++value; }
 
@@ -53,7 +53,12 @@ void releaseRawStorage(RawStorageOwner) {}
 namespace thingdaq::carrier { bool inputsEnabled() { return enabled; } }
 void forceSafeInputs() { enabled = false; }
 void disableDmaAndRoute() { requests = 0; }
-void disableHardware() { disableDmaAndRoute(); }
+void disableHardware() {
+  IMXRT_PIT_CHANNELS[0].TCTRL = 0;
+  disableDmaAndRoute();
+}
+bool resourcesBusy() { return requests || IMXRT_PIT_CHANNELS[0].TCTRL; }
+constexpr unsigned DMA_HRS = 0, DMA_TCD_CSR_ACTIVE = 64;
 void latchCaptureFault() { assert(false); }
 
 void dmaMajorLoopIsr();

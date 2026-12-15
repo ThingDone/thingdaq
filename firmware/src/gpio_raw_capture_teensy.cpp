@@ -102,6 +102,7 @@ interrupts::VectorLease g_dma_vector{IRQ_DMA_CH2};
 RawStorageOwner g_raw_storage_owner = RawStorageOwner::kNone;
 RawStorageOwner g_raw_storage_layout = RawStorageOwner::kLegacy;
 volatile bool g_hardware_running = false;
+volatile bool g_rollback = false;
 bool g_hardware_prepared = false;
 // Read by main while completion/error ISRs can change it. Multi-field
 // snapshots additionally hold interrupts::Guard for a coherent record.
@@ -249,7 +250,7 @@ void dmaMajorLoopIsr() {
     return;
   }
   pollDmaError();
-  if (g_faulted) return;
+  if (g_faulted || g_rollback) return;
   if (!carrier::inputsEnabled()) {
     latchCaptureFault();
     return;
@@ -456,18 +457,9 @@ StartStatus prepareHardware(protocol_v2::RateProfile profile) {
   gpio_dma_route::barrier();
 
   if (!preparedHardwareValid() || !carrier::enableInputs()) {
-    disableHardware();
-    NVIC_DISABLE_IRQ(IRQ_DMA_CH2);
-    DMA_CINT = board::kGpioEdmaChannel;
-    DMA_CERR = board::kGpioEdmaChannel;
-    DMA_CDNE = board::kGpioEdmaChannel;
-    forceSafeInputs();
-    g_hardware_running = false;
-    g_hardware_prepared = false;
-    (void)g_ring.stop(0U);
-    g_dma_vector.release();
-    releaseRawStorage(RawStorageOwner::kLegacy);
     g_faulted = true;
+    forceSafeInputs();
+    (void)g_facade.stop();
     saturatingIncrement(g_start_errors);
     return StartStatus::kHardwareError;
   }
@@ -490,15 +482,9 @@ StartStatus startHardware(protocol_v2::RateProfile profile) {
   gpio_dma_route::barrier();
   if ((IMXRT_PIT_CHANNELS[board::kGpioPitChannel].TCTRL & PIT_TCTRL_TEN) ==
       0U) {
-    disableHardware();
-    NVIC_DISABLE_IRQ(IRQ_DMA_CH2);
-    g_hardware_running = false;
-    g_hardware_prepared = false;
-    (void)g_ring.stop(0U);
-    g_dma_vector.release();
-    releaseRawStorage(RawStorageOwner::kLegacy);
-    forceSafeInputs();
     g_faulted = true;
+    forceSafeInputs();
+    (void)g_facade.stop();
     saturatingIncrement(g_start_errors);
     return StartStatus::kHardwareError;
   }
@@ -516,9 +502,6 @@ StopReport stopHardwareImpl(bool preserve_complete_boundary) {
     }
     return report;
   }
-  IMXRT_PIT_CHANNEL_t &pit =
-      IMXRT_PIT_CHANNELS[board::kGpioPitChannel];
-  const bool source_was_stopped = (pit.TCTRL & PIT_TCTRL_TEN) == 0U;
   const bool boundary_stop_requested =
       preserve_complete_boundary && g_hardware_running && !g_faulted;
   const bool boundary_stop_completed =
@@ -531,9 +514,18 @@ StopReport stopHardwareImpl(bool preserve_complete_boundary) {
   }
   NVIC_DISABLE_IRQ(IRQ_DMA_CH2);
 
+  // Masking the vector does not retire an in-flight DMA write. Keep the
+  // lease and the ring intact until the route and channel both read idle.
+  const bool busy = resourcesBusy() ||
+      (DMA_HRS & gpio_dma_route::kEdmaChannelMask) != 0U ||
+      (gpio_dma_route::edmaTcd().CSR & DMA_TCD_CSR_ACTIVE) != 0U;
   pollDmaError();
-  Snapshot before = g_ring.snapshot();
-  if (before.running && !g_faulted &&
+  if (busy) {
+    saturatingIncrement(g_stop_errors);
+    return {OperationStatus::kInvalidCompletion};
+  }
+  const Snapshot before = g_ring.snapshot();
+  if (before.running && !g_faulted && !g_rollback &&
       (DMA_INT & gpio_dma_route::kEdmaChannelMask) != 0U) {
     DMA_CINT = board::kGpioEdmaChannel;
     if (!carrier::inputsEnabled() ||
@@ -543,7 +535,7 @@ StopReport stopHardwareImpl(bool preserve_complete_boundary) {
     }
   }
   const std::uint32_t partial_samples =
-      g_ring.snapshot().running ? activeSamples() : 0U;
+      before.running ? activeSamples() : 0U;
   const bool boundary_failed = boundary_stop_requested && !g_faulted &&
       (!boundary_stop_completed || partial_samples != 0U);
   if (boundary_failed) {
@@ -555,11 +547,14 @@ StopReport stopHardwareImpl(bool preserve_complete_boundary) {
   forceSafeInputs();
   g_hardware_running = false;
   g_hardware_prepared = false;
+  g_rollback = false;
   g_dma_vector.release();
   interrupt_guard.release();
 
   StopReport report = g_ring.stop(partial_samples);
   if (report.status == OperationStatus::kNotRunning && !before.running) {
+    // This call still owned and verified the hardware.
+    report.status = OperationStatus::kOk;
     report.ready_buffers_to_drain = before.ready_depth;
     report.packing_buffers_to_release = before.packing_depth;
   }
@@ -569,12 +564,6 @@ StopReport stopHardwareImpl(bool preserve_complete_boundary) {
   }
   if (boundary_failed && report.status == OperationStatus::kOk) {
     report.status = OperationStatus::kInvalidCompletion;
-  }
-  if (!preserve_complete_boundary && !source_was_stopped) {
-    saturatingIncrement(g_stop_errors);
-    if (report.status == OperationStatus::kOk) {
-      report.status = OperationStatus::kInvalidCompletion;
-    }
   }
   if (g_ring.quiescent()) {
     releaseRawStorage(RawStorageOwner::kLegacy);
@@ -735,7 +724,12 @@ StartStatus TeensyRawCapture::start(protocol_v2::RateProfile profile) {
   return startHardware(profile);
 }
 
-void TeensyRawCapture::disableInputs() { carrier::disableInputs(); }
+void TeensyRawCapture::disableInputs() {
+  // Reject the epoch before an ISR can sample the commanded OE transition.
+  const interrupts::Guard guard;
+  if (g_hardware_prepared) g_rollback = true;
+  carrier::disableInputs();
+}
 
 StopReport TeensyRawCapture::stopAfterTriggers() {
   return stopHardwareAfterTriggers();
@@ -749,7 +743,7 @@ AcquireResult TeensyRawCapture::acquireReady() {
 
 OperationStatus TeensyRawCapture::release(const BufferHandle &handle) {
   const OperationStatus status = g_ring.release(handle);
-  if (status == OperationStatus::kOk && g_ring.quiescent()) {
+  if (status == OperationStatus::kOk && !g_hardware_prepared && g_ring.quiescent()) {
     releaseRawStorage(RawStorageOwner::kLegacy);
   }
   return status;

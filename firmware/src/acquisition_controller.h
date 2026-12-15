@@ -231,6 +231,7 @@ class Controller {
 
  private:
   bool stopAdcPath(Report &report);
+  bool stopGpioPath(Report &report, bool standalone);
   bool stopCombinedPaths(Report &report);
   void rollbackStart(Report &report);
   bool serviceRollback(Report &report);
