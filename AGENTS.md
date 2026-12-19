@@ -6,6 +6,15 @@
   explicitly asks to include them.
 - Run validation appropriate to the changed surface before committing, and
   never force-push or bypass a failing required gate.
+- Reuse `arduino-cli` on `PATH` and the installed Teensy core and compiler
+  under `~/.arduino15/packages/teensy/`. Both `firmware/tools/build_firmware.py`
+  and `firmware/tools/build_composite_usb.py` default to
+  `--arduino-data "$HOME/.arduino15"`. Check the version pins in
+  `build_firmware.py` before installing anything.
+- Each build stages a private `teensy-core-*` copy for patching. Leave the
+  installed toolchain unchanged. For disposable builds, point `--working` at
+  a temporary directory under `benchmark-scratch/` and retain only the
+  required artifacts, manifests and evidence. Preserve frozen builds intact.
 - Route rig HTTP requests through `firmware/tools/run_input_isolation.py`:
   every HTTP 500–599 is transient, retried every 30 seconds until 10 minutes
   of continuous 5xx for that request. Never halt Auto Run or mark a task
