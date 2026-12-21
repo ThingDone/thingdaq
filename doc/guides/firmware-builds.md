@@ -18,14 +18,13 @@ related:
 
 ## Release images and standard build
 
-Download the [v1.3.0 firmware and SDK](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.0)
+Download the [v1.3.1 firmware and SDK](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.1)
 and verify the files against `SHA256SUMS`. Choose `firmware.ino.hex` for
 Serial or `firmware-composite.ino.hex` for native USB, WebUSB and high-rate
 GPIO. See [[composite-usb-native-guide]] for the composite build.
 
-The published v1.3.0 files and their checksums remain unchanged. Current
-source builds include subsequent fixes to USB control transfers. Use the
-build ID and ELF hash to distinguish them from the release.
+Compare the INFO build ID with [[release-1.3.1]] to identify the installed
+image. For local builds, use the build ID in the matching manifest.
 
 For a Serial build, install Arduino CLI, Teensy core 1.62.0 and Arm GNU
 15.2.1, then run this command from the repository root.
@@ -107,7 +106,7 @@ headroom and allocation ownership checks remain required.
 `binary_inspection.legacy_v2_packet_retention` describes only legacy layouts.
 It is not a public-v3 retention estimate: public frames include a prefix and
 use different logical item counts. V3 STATUS exposes the selected layout's
-retention. Firmware **1.3.0**, wire protocol **3**, and SDK **1.3.0** are
+retention. Firmware **1.3.1**, wire protocol **3**, and SDK **1.3.1** are
 independently versioned. The 62-cell [[protocol-v3-hardware]] results and
 `firmware/soak/protocol-v3-release.json` apply to [[release-1.2.0]].
 
@@ -121,7 +120,7 @@ is visible. Use the board's PROGRAM button to enter the bootloader directly.
    for the stream to drain. In the browser, **Stop** releases interface 2.
    In Python, close the session after STOP. Close any serial monitors and
    disconnect other Teensy boards.
-2. For [v1.3.0](../results/release-1.3.0.md), select the Serial download
+2. For [v1.3.1](../results/release-1.3.1.md), select the Serial download
    `firmware.ino.hex` and verify its SHA-256 against `SHA256SUMS`.
    `firmware-composite.ino.hex` would reinstall composite. If other wiring
    uses D4 or D5, [build Serial with `--carrier bare`](#optional-thing-done-daq-rev-c-carrier)
@@ -136,16 +135,16 @@ is visible. Use the board's PROGRAM button to enter the bootloader directly.
    may change. Use the SDK to verify that INFO reports the same hardware
    serial and the expected Serial build ID before resuming capture.
 
-For the published v1.3.0 Serial image, replace `123456` with the recorded
+For the published v1.3.1 Serial image, replace `123456` with the recorded
 serial. For a source build, also substitute the build ID from its manifest.
 
 ```bash
-thingdone-daq probe --transport serial --hardware-serial 123456 --expect-build-id thingdaq-348edd4a7c6291bd
+thingdone-daq probe --transport serial --hardware-serial 123456 --expect-build-id thingdaq-ccc054958b7f55a3
 ```
 
 ## Optional Thing Done DAQ Rev C carrier
 
-Use the standard 1.3.0 Serial or [composite USB](composite-usb-native-guide.md)
+Use the standard 1.3.1 Serial or [composite USB](composite-usb-native-guide.md)
 build on either a bare Teensy 4.0 or Rev C. Both default to `--carrier auto`.
 Firmware 1.2.0 leaves the carrier's digital buffers disabled.
 

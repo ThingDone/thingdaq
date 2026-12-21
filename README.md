@@ -1,11 +1,11 @@
 # ThingDAQ
 
-**[Download ThingDAQ v1.3.0](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.0)**
+**[Download ThingDAQ v1.3.1](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.1)**
 for Teensy 4.0. Choose `firmware.ino.hex` for USB Serial (default) or
 `firmware-composite.ino.hex` for native bulk USB and WebUSB acquisition.
 [Return from composite USB to Serial](doc/guides/firmware-builds.md#return-from-composite-usb-to-serial).
 
-**Before flashing**, check D4 and D5. Both 1.3.0 images default to
+**Before flashing**, check D4 and D5. Both 1.3.1 images default to
 `--carrier auto` and probe these pins at boot. Leave them free on a bare
 Teensy. If existing circuitry uses either pin, [build from source with
 `--carrier bare`](doc/guides/firmware-builds.md#optional-thing-done-daq-rev-c-carrier).
@@ -16,7 +16,7 @@ The composite image can capture **8 MS/s on D6–D13** as a single RAW byte per
 sample with the ADCs off. For combined RAW capture, both ADCs run at 1 MS/s
 each. See the [firmware and native SDK instructions](doc/guides/composite-usb-native-guide.md),
 [browser monitor](doc/guides/composite-usb-browser-guide.md) and
-[v1.3.0 hardware checks and build IDs](doc/results/release-1.3.0.md).
+[v1.3.1 hardware checks and build IDs](doc/results/release-1.3.1.md).
 
 Both images default to [public protocol v3](doc/protocol/protocol-v3.md) with
 **fixed 600 MHz**, **1 MHz ADC pairs/GPIO**, **12-bit ADC PACK12**, **GPIO RLE_AUTO**,
@@ -25,8 +25,8 @@ configure an exact advertised tuple while STOPPED. Runtime CPU switching is
 unavailable. See the [migration guide](doc/guides/protocol-v3-migration.md).
 
 Verify downloads against `SHA256SUMS` and install the downloaded SDK wheel with
-`python -m pip install ./thingdone_daq-1.3.0-py3-none-any.whl`. For native USB,
-install `python -m pip install "./thingdone_daq-1.3.0-py3-none-any.whl[usb]"`.
+`python -m pip install ./thingdone_daq-1.3.1-py3-none-any.whl`. For native USB,
+install `python -m pip install "./thingdone_daq-1.3.1-py3-none-any.whl[usb]"`.
 The installed package provides these hardware-free checks:
 
 ```bash

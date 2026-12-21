@@ -100,7 +100,7 @@ class DocumentationIntegrityTests(unittest.TestCase):
         self.assertEqual(args.action, "probe")
         self.assertEqual(args.transport, "serial")
         self.assertIsNotNone(args.hardware_serial)
-        self.assertEqual(args.expect_build_id, "thingdaq-348edd4a7c6291bd")
+        self.assertEqual(args.expect_build_id, "thingdaq-ccc054958b7f55a3")
 
     def test_every_relative_markdown_link_targets_an_existing_file(self) -> None:
         for document in MARKDOWN_FILES:
