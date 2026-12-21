@@ -54,8 +54,15 @@ def inspect_build(path):
     pages = usb["experimental_rate_pages"]["rate_profiles"]
     page = base.V3_CONTRACT["gpio8_research"]["rate_profile"]
     indexed = any(p["rate_profile"] == page for p in pages)
+    flags = ["--gpio8-index"]
+    if "gpio4_research" in usb:
+        if usb["gpio4_research"] != base.V3_CONTRACT["gpio4_research"]:
+            raise ValueError("invalid GPIO4 profile")
+        if m["target"]["carrier"] != "bare":
+            raise ValueError("GPIO4 requires direct inputs")
+        flags.extend(["--gpio4-packed", "--carrier", "bare"])
     if (usb.get("research_flags") or indexed) and (
-        usb.get("research_flags") != ["--gpio8-index"]
+        usb.get("research_flags") != flags
         or usb["experimental_rate_pages"] != base.enabled_rate_pages(True)
     ):
         raise ValueError("indexed page or research flags differ from contract")
@@ -104,6 +111,7 @@ def build(args):
                 "firmware/tools/build_composite_usb.py",
                 *FLAGS,
                 *(["--gpio8-index"] if args.gpio8_index else []),
+                *(["--gpio4-packed", "--carrier", "bare"] if args.gpio4_packed else []),
                 "--working",
                 staging,
             ],

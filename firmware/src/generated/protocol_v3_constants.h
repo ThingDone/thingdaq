@@ -1,6 +1,6 @@
 // Generated public protocol-v3 constants. Do not edit by hand.
 // Source: protocol/protocol-v3.json
-// Source SHA-256: f170e2212b2d24d7530c5a2980247e312354b698db10bf4f9e8144d1d6eee8df
+// Source SHA-256: 2a8c67bead122d52bfdf16579c33275584d4821bb31682fb9a107281e2761626
 #pragma once
 
 #include <cstdint>
@@ -16,7 +16,7 @@
 
 namespace thingdaq::protocol_v3 {
 
-inline constexpr char kSourceSha256[] = "f170e2212b2d24d7530c5a2980247e312354b698db10bf4f9e8144d1d6eee8df";
+inline constexpr char kSourceSha256[] = "2a8c67bead122d52bfdf16579c33275584d4821bb31682fb9a107281e2761626";
 inline constexpr bool kWireIsLittleEndian = true;
 inline constexpr std::uint32_t kMagic = 3735928559U;
 inline constexpr std::uint32_t kProtocolVersion = 3U;
@@ -132,7 +132,7 @@ inline constexpr std::uint32_t kCapabilitiesResponseErrorCodeOffset = 2U;
 inline constexpr std::uint32_t kCapabilitiesResponseCpuProfileCountOffset = 4U;
 inline constexpr std::uint32_t kCapabilitiesResponseRateProfileCountOffset = 5U;
 inline constexpr std::uint32_t kCapabilitiesResponseConfigurationCountOffset = 6U;
-inline constexpr std::uint32_t kCapabilitiesResponseReserved1Offset = 7U;
+inline constexpr std::uint32_t kCapabilitiesResponseGpioCapabilityOffset = 7U;
 inline constexpr std::uint32_t kCapabilitiesResponseMaxDataFrameBytesOffset = 8U;
 inline constexpr std::uint32_t kCapabilitiesResponseMaxControlFrameBytesOffset = 12U;
 inline constexpr std::uint32_t kCapabilitiesResponseMaxLogicalPayloadBytesOffset = 16U;
@@ -371,6 +371,7 @@ enum class Encoding : std::uint8_t {
   kRaw = 0U,
   kGpioRle = 1U,
   kAdcPack12 = 2U,
+  kGpio4Packed = 3U,
 };
 
 enum class CarrierMode : std::uint8_t {
@@ -554,6 +555,33 @@ inline constexpr std::uint8_t kSelectableConfigurations[][20] THINGDAQ_V3_TABLE_
   {2U, 1U, 1U, 3U, 2U, 4U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 64U, 66U, 15U, 0U},
   {3U, 0U, 1U, 3U, 2U, 4U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 64U, 66U, 15U, 0U},
   {3U, 1U, 1U, 3U, 2U, 4U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 64U, 66U, 15U, 0U},
+};
+
+inline constexpr std::uint8_t kGpio4Configurations[][20] THINGDAQ_V3_TABLE_DATA("GPIO4_CONFIGURATIONS") = {
+  {2U, 0U, 1U, 3U, 1U, 6U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 6U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 7U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 7U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+};
+
+inline constexpr std::uint8_t kGpio4Trial[][20] THINGDAQ_V3_TABLE_DATA("GPIO4_TRIAL") = {
+  {2U, 0U, 1U, 3U, 1U, 6U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 6U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 6U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 6U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 7U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 7U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+};
+
+inline constexpr std::uint8_t kGpio4Profile[][5] THINGDAQ_V3_TABLE_DATA("GPIO4_PROFILE") = {
+  {4U, 192U, 15U, 224U, 7U},
+};
+
+inline constexpr std::uint8_t kGpio4Map[][4] THINGDAQ_V3_TABLE_DATA("GPIO4_MAP") = {
+  {10U, 11U, 12U, 13U},
+  {0U, 2U, 1U, 3U},
 };
 
 inline constexpr std::uint8_t kIndexedRateProfiles[][20] THINGDAQ_V3_TABLE_DATA("INDEXED_RATE_PROFILES") = {

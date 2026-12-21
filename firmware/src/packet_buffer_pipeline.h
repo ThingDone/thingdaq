@@ -345,7 +345,8 @@ class PacketBufferPipeline final : public usb::LowerPriorityFrameSource {
   // Calling beginFill represents production of one complete source frame.
   // Sequence and production counts advance before pool admission so a pool
   // drop remains visible as a sequence gap, as required by protocol v1.
-  BeginFillResult beginFill(Stream stream);
+  // Zero means a full frame. Only the GPIO4 trial admits a shorter STOP tail.
+  BeginFillResult beginFill(Stream stream, std::uint32_t count = 0U);
   // Acquisition owners can lose complete canonical frames before packet
   // storage exists (for example, a GPIO raw-ring or packer overrun). Record
   // those frames in chronological cooperative context before beginning the

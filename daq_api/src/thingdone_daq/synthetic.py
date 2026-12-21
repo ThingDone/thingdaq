@@ -366,6 +366,8 @@ def validate_synthetic_block(
                 aux_bank_mode=block.aux_bank_mode,
                 pattern=pattern,
             )
+            if block.packed_width_bits == 4:
+                expected = bytes(v >> 4 for v in expected)
         if block.payload != expected:
             raise SyntheticPatternError(
                 "v3 synthetic samples differ from deterministic source"

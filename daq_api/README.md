@@ -310,8 +310,9 @@ acceptance.
 
 ## Runnable workflows
 
-The eleven checkout scripts in `examples/` cover discovery/serial selection, raw ADC
+The twelve checkout scripts in `examples/` cover discovery/serial selection, raw ADC
 channels, explicit interleaving, optional calibration, packed/selected GPIO,
+the simulator-only packed GPIO4 experiment on D10–D13,
 combined timestamp alignment, live STATUS/loss handling, standalone simulator
 use, the v3 protocol upgrade demo, the auxiliary-input workload matrix, and
 explicit clean shutdown. Only the protocol upgrade module is also installed;

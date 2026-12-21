@@ -455,6 +455,10 @@ bool Controller::start(const protocol::Configuration &configuration,
       report.gpio_capture_start_status =
           profile == Profile::kCombined
               ? gpio_capture_->prepare(configuration.rate_profile)
+#if THINGDAQ_GPIO4_PACKED
+              : runLayout(configuration).layout.gpio4()
+                  ? gpio_capture_->startGpio4(configuration.rate_profile)
+#endif
               : gpio_capture_->start(configuration.rate_profile);
       report.gpio_capture_prepared =
           report.gpio_capture_start_status ==

@@ -146,7 +146,7 @@ def capacity_body(sequence, length):
 
 class CapacityDevice(SimulatedV3Device):
     def _gpio_payload(self, first, count, sequence):
-        length = count * self.settings.gpio_width_bits // 8
+        length = count * ((self.settings.gpio_width_bits + 7) // 8)
         return struct.pack("<II", sequence, 0) + capacity_body(sequence, length)
 
 

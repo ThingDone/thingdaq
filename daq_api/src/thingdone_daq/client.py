@@ -683,6 +683,7 @@ class ThingDAQ:
         protocol_version: int = 1,
         experimental_rates: bool = False,
         gpio8_index: bool = False,
+        gpio4_packed: bool = False,
         control_only: bool = False,
         read_chunk_size: int | None = None,
         write_chunk_size: int | None = None,
@@ -722,12 +723,18 @@ class ThingDAQ:
             raise ValueError(
                 "v3 simulator uses its advertised streams, identity and patterns"
             )
+        if gpio4_packed and not gpio8_index:
+            raise ValueError("packed GPIO4 requires indexed rates")
         if gpio8_index and not experimental_rates:
             raise ValueError("indexed GPIO8 requires experimental rates")
         if experimental_rates and protocol_version != 3:
             raise ValueError("experimental rate pages require the v3 simulator")
         transport = InMemoryTransport(
-            device=SimulatedV3Device(experimental_rates=True, gpio8_index=gpio8_index)
+            device=SimulatedV3Device(
+                experimental_rates=True,
+                gpio8_index=gpio8_index,
+                gpio4_packed=gpio4_packed,
+            )
             if experimental_rates
             else SimulatedV3Device()
             if protocol_version == 3
@@ -1088,6 +1095,7 @@ class ThingDAQ:
         aux_bank_mode: AuxBankMode | int | None = None,
         rate_profile: RateProfile | v3_constants.RateProfile | int | None = None,
         cpu_profile: v3_constants.CpuProfile | int | None = None,
+        gpio_width_bits: int | None = None,
         gpio_policy: v3_constants.GpioPolicy | int | None = None,
         adc_policy: v3_constants.AdcPolicy | int | None = None,
     ) -> DAQConfiguration | V3AppliedSettings:
@@ -1126,6 +1134,7 @@ class ThingDAQ:
                     aux_bank_mode,
                     rate_profile,
                     cpu_profile,
+                    gpio_width_bits,
                     gpio_policy,
                     adc_policy,
                 )
@@ -1152,6 +1161,7 @@ class ThingDAQ:
                             aux_bank_mode=aux_bank_mode,
                             rate_profile=rate_profile,
                             cpu_profile=cpu_profile,
+                            gpio_width_bits=gpio_width_bits,
                             gpio_policy=gpio_policy,
                             adc_policy=adc_policy,
                         )
@@ -1166,7 +1176,8 @@ class ThingDAQ:
             if isinstance(configuration, V3Settings):
                 raise TypeError("V3Settings requires a protocol v3 session")
             if any(
-                value is not None for value in (cpu_profile, gpio_policy, adc_policy)
+                value is not None
+                for value in (cpu_profile, gpio_policy, adc_policy, gpio_width_bits)
             ):
                 raise DeviceCapabilityError(
                     "cpu_profile, gpio_policy, and adc_policy selection requires "
@@ -1729,7 +1740,7 @@ class ThingDAQ:
         width = (
             self._configuration.gpio_layout.item_bytes
             if self._configuration is not None
-            else self._v3.applied.settings.gpio_width_bits // 8
+            else (self._v3.applied.settings.gpio_width_bits + 7) // 8
         )
         return FirmwareCounters(
             stats_generation=status.run_id or 1,

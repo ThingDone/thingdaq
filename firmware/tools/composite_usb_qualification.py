@@ -467,7 +467,7 @@ def window(
             metrics[stream + "_items"] == check["streams"][stream]["values_checked"],
             f"{stream} checked and received sample counts differ",
         )
-    decoded = metrics["gpio_items"] * (settings.gpio_width_bits // 8)
+    decoded = metrics["gpio_items"] * ((settings.gpio_width_bits + 7) // 8)
     if "adc" in streams:
         decoded += metrics["adc_items"] * 4
     require(

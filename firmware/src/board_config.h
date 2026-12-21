@@ -13,6 +13,7 @@
 #include <imxrt.h>
 #endif
 
+#include "generated/protocol_v3_constants.h"
 #include "generated/protocol_constants.h"
 #include "generated/protocol_v2_constants.h"
 #include "protocol.h"
@@ -249,6 +250,20 @@ inline constexpr GpioPinMapping kGpioMappingsByPackedBit[] = {
     {6U, 10U}, {7U, 17U}, {8U, 16U}, {9U, 11U},
     {10U, 0U}, {11U, 2U}, {12U, 1U}, {13U, 3U},
 };
+// GPIO4 is the upper four logical lanes of the existing primary bank.
+constexpr std::uint32_t gpio4Mask() {
+  std::uint32_t mask = 0U;
+  for (unsigned i = 0; i < 4U; ++i) {
+    const auto pin = kGpioMappingsByPackedBit[i + 4U];
+    if (pin.teensy_pin != protocol_v3::kGpio4Map[0][i] ||
+        pin.gpio2_bit != protocol_v3::kGpio4Map[1][i]) return 0U;
+    mask |= 1U << pin.gpio2_bit;
+  }
+  return mask;
+}
+inline constexpr auto kGpio4Mask = gpio4Mask();
+static_assert(kGpio4Mask == 0x0fU);
+
 inline constexpr std::uint8_t kAuxGpioPinsByBit[] = {
     16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U,
 };

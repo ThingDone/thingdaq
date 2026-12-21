@@ -12,14 +12,16 @@ from thingdone_daq.protocol_v3 import V3FrameParser
 
 
 @pytest.fixture(
-    scope="module", params=[(450, False), (600, False), (600, True), (600, "indexed")]
+    scope="module",
+    params=[(450, False), (600, False), (600, True), (600, "indexed"), (600, "gpio4")],
 )
 def runtime_binary(request, tmp_path_factory):
     output = tmp_path_factory.mktemp("v3-layout") / "runtime"
     cpu, experimental = request.param
     flags = [
         f"-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES={int(bool(experimental))}",
-        f"-DTHINGDAQ_GPIO8_INDEX={int(experimental == 'indexed')}",
+        f"-DTHINGDAQ_GPIO8_INDEX={int(experimental in ('indexed', 'gpio4'))}",
+        f"-DTHINGDAQ_GPIO4_PACKED={int(experimental == 'gpio4')}",
         "-DTHINGDAQ_RELEASE_FIXED_1MHZ=1",
         f"-DTHINGDAQ_EXPERIMENT_CPU_HZ={cpu}000000U",
     ]
@@ -173,9 +175,9 @@ def test_stopped_raw_loss_and_restart(runtime_binary):
 
 def test_indexed_stop_accounting(runtime_binary):
     binary, _, mode = runtime_binary
-    if mode != "indexed":
+    if mode not in ("indexed", "gpio4"):
         return
-    raw = subprocess.run([str(binary), "indexed"], capture_output=True, check=False)
+    raw = subprocess.run([str(binary), mode], capture_output=True, check=False)
     assert raw.returncode == 0, raw.stderr.decode()
     parser = V3FrameParser()
     frames = parser.feed(raw.stdout)
@@ -191,6 +193,7 @@ def test_indexed_stop_accounting(runtime_binary):
         if r.error_code == c.ErrorCode.UNSUPPORTED_CONFIGURATION
     } == {1, 4, 12}
     assert replies[2].value.rate_profiles[0].gpio_indexed
+    assert replies[2].value.gpio4_supported == (mode == "gpio4")
     for run, status_id in [(1, 10), (2, 18)]:
         final = replies[status_id].value
         data = [
@@ -203,5 +206,11 @@ def test_indexed_stop_accounting(runtime_binary):
             assert f.header.first_sample_ticks == f.header.sequence * 4032
         assert final.gpio_items_dropped == (2 * 4032 if run == 1 else 6 * 4032 + 17)
         assert final.gpio_items_produced == len(data) * 4032 + final.gpio_items_dropped
+        if mode == "gpio4":
+            assert final.gpio_max_frame_bytes == 2076
+            assert final.gpio_wire_bytes_transmitted == 2076 * len(data)
+            assert final.gpio_encoded_bytes_transmitted == 2016 * len(data)
+            assert final.gpio_logical_bytes_transmitted == 4032 * len(data)
+            assert all(f.payload[0] == 3 for f in data)
         assert final.gpio_retention_ticks == 200 * 2688
         assert final.state == c.DeviceState.STOPPED

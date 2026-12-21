@@ -287,14 +287,34 @@ fields of 32/16/48 bytes at 12/44/60, then clocks at 108. Firmware version is
 an identity string, independent of the wire version. Simulator identities are
 explicit; do not treat their clocks as measured hardware performance.
 
-GET_CAPABILITIES counts at 4/5/6 select leading CPU/rate/tuple entries; byte 7
-is reserved. Seven u32 limits at 8..32 describe max data/control frame bytes,
+GET_CAPABILITIES counts at 4/5/6 select leading CPU/rate/tuple entries.
+Byte 7 is zero except on pages advertising the packed GPIO4 extension below. Seven u32 limits at 8..32 describe max data/control frame bytes,
 logical/encoded sample bytes and ADC/GPIO8/GPIO16 item counts. Defaults are at
 36, two clock slots at 56, one rate slot at 104, and 64 settings slots at 124.
 Unused slots are zero. Defaults must belong to the advertised table. Never
 construct a Cartesian product from independent profiles: match one complete
 tuple, including disabled-stream settings. Canonical maxima are ceilings,
 not required device capacities or qualification claims.
+
+### Opt-in packed GPIO4 research
+
+Build the direct-input control with `python -m firmware.tools.stream131 build
+--gpio8-index --gpio4-packed`. Capability byte 7 equals 4 on pages 6 and 7.
+That ID selects the generated D10–D13 map (GPIO2 PSR bits 0, 2, 1, 3),
+the GPIO2 DMA backend and a 4,032-snapshot limit. Both RAW policies are
+required and ADC and auxiliary inputs are disabled. Query the exact rate
+page, select an advertised width-4 tuple and verify GET_SETTINGS before START.
+Page 6 advances one 8 MHz tick per snapshot. Page 7 uses rate record byte 1
+equal to 1 and period zero. Its header position counts START-relative
+snapshots at 12 MHz. Divide the index by 12,000,000 for exact seconds.
+
+Encoding 3 has one decoded byte per snapshot, zero runs and exactly
+`(item_count + 1) // 2` encoded bytes (maximum 2,016). The earlier
+snapshot occupies bits 0–3. The later snapshot occupies bits 4–7, which
+must be zero for an odd tail. Values 2, 4, 15 encode as `42 0f`. The
+60-byte envelope includes the standard Adler-32 trailer. Counts and
+positions always use logical snapshots. A block with this encoding
+requires width 4, even though the decoded item size matches GPIO8.
 
 ### Lifecycle and counter epochs
 

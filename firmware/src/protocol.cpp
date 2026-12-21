@@ -619,7 +619,7 @@ Result validateV3Payload(const FrameHeader& h, ByteView p) {
       const auto rates = p.data[kCapabilitiesResponseRateProfileCountOffset];
       const auto tuples = p.data[kCapabilitiesResponseConfigurationCountOffset];
       if (cpus == 0U || cpus > kMaxCpuProfiles || rates != 1U || tuples == 0U ||
-          tuples > kMaxConfigurationTuples || p.data[7] != 0U ||
+          tuples > kMaxConfigurationTuples ||
           !v3TupleValid(p, kCapabilitiesResponseDefaultsOffset))
         return badPayload();
       for (std::size_t i = 0U; i < kMaxCpuProfiles; ++i) {
@@ -636,6 +636,7 @@ Result validateV3Payload(const FrameHeader& h, ByteView p) {
       const auto* rate = board_profile::rateRecordFor(id);
       if (!rate || !sameBytes(p, kCapabilitiesResponseRateProfilesOffset, *rate))
         return badPayload();
+      std::uint8_t capability = 0U;
       bool defaults_found = false;
       for (std::size_t i = 0U; i < kMaxConfigurationTuples; ++i) {
         const auto offset = kCapabilitiesResponseConfigurationsOffset +
@@ -646,6 +647,8 @@ Result validateV3Payload(const FrameHeader& h, ByteView p) {
         }
         if (!v3TupleValid(p, offset) || p.data[offset + kSettingsRateProfileOffset] != id)
           return badPayload();
+        if (p.data[offset + kSettingsGpioWidthBitsOffset] == 4U)
+          capability = settings::kGpio4Capability;
         bool cpu_found = false, equals_defaults = true;
         for (std::size_t j = 0U; j < cpus; ++j)
           cpu_found =
@@ -686,7 +689,7 @@ Result validateV3Payload(const FrameHeader& h, ByteView p) {
           limits[4] * 4U > limits[2] || limits[5] > limits[2] ||
           limits[6] * 2U > limits[2])
         return badPayload();
-      return defaults_found ? Result::success() : badPayload();
+      return defaults_found && p.data[kCapabilitiesResponseGpioCapabilityOffset] == capability ? Result::success() : badPayload();
     }
     default:
       return badKind();
@@ -2608,7 +2611,11 @@ bool dataFrameShapeMatchesContract(protocol_v1::FrameKind kind,
       shape.frame_bytes > protocol_v2::kMaxDataFrameBytes) {
     return false;
   }
-  const std::uint64_t payload =
+  if (shape.packed_gpio4 && (!THINGDAQ_GPIO4_PACKED ||
+      shape.protocol_version != protocol_v3::kProtocolVersion ||
+      kind != protocol_v1::FrameKind::kGpioData || shape.item_bytes != 1U ||
+      shape.item_count > settings::kGpio4Samples || shape.item_period_ticks != 1U)) return false;
+  const std::uint64_t payload = shape.packed_gpio4 ? settings::gpio4Bytes(shape.item_count) :
       static_cast<std::uint64_t>(shape.item_count) * shape.item_bytes;
   const std::uint64_t total =
       payload + protocol_v1::kHeaderSize + protocol_v1::kTrailerSize;
@@ -3139,6 +3146,11 @@ Result encodeDataFrameInPlace(FrameFields fields, MutableByteView frame,
                      fields.first_sample_ticks, fields.item_count)) return badPayload();
     const auto offset = protocol_v3::kHeaderSize;
     for (std::size_t i = 0; i < protocol_v3::kDataPrefixBytes; ++i) frame.data[offset + i] = 0U;
+    if (shape.packed_gpio4) {
+      if ((shape.item_count & 1U) && (frame.data[offset + shape.payload_bytes - 1U] & 0xf0U))
+        return badPayload();
+      frame.data[offset] = static_cast<std::uint8_t>(protocol_v3::Encoding::kGpio4Packed);
+    }
     frame.data[offset + protocol_v3::kDataPrefixItemBytesOffset] = static_cast<std::uint8_t>(shape.item_bytes);
     storeU32(frame, offset + protocol_v3::kDataPrefixDecodedBytesOffset,
              shape.item_count * shape.item_bytes);
@@ -3209,6 +3221,12 @@ bool validV3DataView(ByteView b, std::uint32_t selected_period) {
       decoded > protocol_v1::kDataFrameBytes - kMinFrameBytes - kDataPrefixBytes)
     return false;
   const auto encoded = payload - kDataPrefixBytes;
+#if THINGDAQ_GPIO4_PACKED
+  if (encoding == Encoding::kGpio4Packed)
+    return gpio && width == 1U && records == 0U && items <= settings::kGpio4Samples &&
+           encoded == settings::gpio4Bytes(items) &&
+           (!(items & 1U) || !(b.data[b.size - kTrailerSize - 1U] & 0xf0U));
+#endif
   if (encoding == Encoding::kRaw) return records == 0U && encoded == decoded;
   if (encoding == Encoding::kAdcPack12) return adc && records == 0U && encoded == items * 3U;
   return encoding == Encoding::kGpioRle && gpio && records > 0U && records <= items &&
@@ -3223,6 +3241,8 @@ THINGDAQ_PROTOCOL_COLD_CODE(".flashmem.protocol.settings_validation")
 Result validateV3Settings(ByteView p) {
   using namespace protocol_v3;
   if (!p.valid() || p.size != kSettingsPayloadSize) return badLength();
+  if (p.data[kSettingsGpioWidthBitsOffset] == 4U)
+    return v3TupleValid(p, 0U) ? Result::success() : badPayload();
   if (p.data[kSettingsStreamMaskOffset] == 0U ||
       p.data[kSettingsStreamMaskOffset] > 3U ||
       p.data[kSettingsSourceOffset] > 1U ||
@@ -3307,6 +3327,8 @@ Result encodeV3CapabilitiesResponse(const Request& request,
   for (const auto& tuple : table) {
     if (tuple[kSettingsRateProfileOffset] != request.capability_rate ||
         !application.supports(settings::record(tuple))) continue;
+    if (tuple[kSettingsGpioWidthBitsOffset] == 4U)
+      payload[kCapabilitiesResponseGpioCapabilityOffset] = settings::kGpio4Capability;
     if (!boot_page && count == 0U) defaults = settings::record(tuple);
     if (count == kMaxConfigurationTuples) return badLength();
     for (std::size_t i = 0U; i < kSettingsPayloadSize; ++i)

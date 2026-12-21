@@ -202,7 +202,10 @@ class V3Session:
 
         assert self.capabilities is not None
         self.selection_page(settings.rate_profile, None).require_supported(settings)
-        if settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ:
+        if (
+            settings.gpio_width_bits == 4
+            or settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
+        ):
             self.get_rate_page(settings.rate_profile).require_supported(settings)
         response = self.command(c.CommandKind.CONFIGURE, settings.to_bytes())
         value = response.value
@@ -222,9 +225,9 @@ class V3Session:
         from .client import UnexpectedMessageError
 
         requested = self.applied
-        if (
-            requested
-            and requested.settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
+        if requested and (
+            requested.settings.gpio_width_bits == 4
+            or requested.settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
         ):
             self.get_rate_page(requested.settings.rate_profile).require_supported(
                 requested.settings

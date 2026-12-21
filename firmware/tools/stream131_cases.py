@@ -14,6 +14,7 @@ from firmware.tools.experiment_evidence import (
     sha256_file,
 )
 from firmware.tools.run_input_isolation import digest, verify_hex
+from firmware.tools.run_native_usb_benchmark import gpio_filters
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = "fddfd6ad15d01d004cd3942965784223f531aa91"
@@ -92,7 +93,7 @@ def settings_for(cell, manifest):
         set(cell) != set(DEFAULT_CELL)
         or cell["source"] not in ("hardware", "synthetic")
         or cell["streams"] not in ("combined", "gpio")
-        or cell["width"] not in (8, 16)
+        or cell["width"] not in (4, 8, 16)
         or cell["codecs"] not in ("raw", "compressed")
     ):
         raise ValueError("unknown native case")
@@ -108,7 +109,7 @@ def settings_for(cell, manifest):
         return settings
     usb = manifest["usb_profile"]
     pages = usb["experimental_rate_pages"]
-    filters = pages["configuration_filters"].get(str(cell["rate_profile"]), {})
+    filters = gpio_filters(manifest, cell["rate_profile"], cell["width"])
     if (
         usb["buffer_profile"] != "frame-tail"
         or pages["cpu_profile"] != settings.cpu_profile
@@ -191,16 +192,23 @@ def plan(
     }
     cases = []
     windows = [(10, 1), (60, 1), (60, 2)]
-    if experiment == "gpio8":
+    if experiment == "gpio4" and (
+        cell["width"] not in (4, 8) or "gpio4_research" not in manifest["usb_profile"]
+    ):
+        raise ValueError("expected paired GPIO8/GPIO4 image")
+    if experiment in ("gpio8", "gpio4"):
         from firmware.tools.stream131 import gpio8_budget
 
         budget = gpio8_budget(cell["gpio_rate_hz"])
         if not budget["admitted"] or cell != dict(
             DEFAULT_CELL,
+            width=cell["width"] if experiment == "gpio4" else 8,
             rate_profile=cell["rate_profile"],
             gpio_rate_hz=cell["gpio_rate_hz"],
         ):
-            raise ValueError(budget.get("reason", "expected hardware GPIO8 RAW"))
+            raise ValueError(
+                budget.get("reason", "expected hardware GPIO8 RAW or packed GPIO4")
+            )
         common["memory"] = expected["memory"]
         common["irq_bytes"] = expected["irq_bytes"]
         windows.append((600, 1))
@@ -262,6 +270,7 @@ def commands(sub):
         "build", help="check a private frame-tail Composite build"
     )
     build_cmd.add_argument("--gpio8-index", action="store_true")
+    build_cmd.add_argument("--gpio4-packed", action="store_true")
     build_cmd.set_defaults(handler=build)
     cmd = sub.add_parser("plan", help="print immutable cases without contacting a rig")
     cmd.add_argument("--experiment", default="control")

@@ -319,6 +319,27 @@ class GPIOLayout:
         )
 
 
+@lru_cache(maxsize=1)
+def _gpio4_layout() -> GPIOLayout:
+    from .protocol_v3 import GPIO4_MAX_BYTES, GPIO4_MAX_SAMPLES
+
+    pins = tuple(v3_constants.GPIO4_MAP[0])
+    return GPIOLayout(
+        AuxBankMode.DISABLED,
+        4,
+        1,
+        GPIO4_MAX_SAMPLES,
+        GPIO4_MAX_BYTES,
+        GPIO4_MAX_BYTES + v3_constants.MIN_FRAME_BYTES + v3_constants.DATA_PREFIX_BYTES,
+        0,
+        0,
+        0,
+        pins,
+        pins,
+        (),
+    )
+
+
 RATE_PROFILE_TIMINGS = tuple(
     RateProfileTiming.from_profile(profile) for profile in RateProfile
 )
@@ -6110,6 +6131,8 @@ def _validate_v3_block_payload(
     ):
         raise ValueError("protocol-v3 block timestamp is unaligned or would wrap")
     decoded = decode_data_payload(kind, encoded_payload, count)
+    if decoded.encoding == v3_constants.Encoding.GPIO4_PACKED and profile not in (6, 7):
+        raise ValueError("GPIO4 requires a research rate page")
     if decoded.item_bytes != item_bytes or decoded.payload != payload:
         raise ValueError("protocol-v3 encoded samples disagree with decoded payload")
 
@@ -6792,6 +6815,8 @@ class GPIOBlock:
 
     @property
     def layout(self) -> GPIOLayout:
+        if self.encoding == v3_constants.Encoding.GPIO4_PACKED:
+            return _gpio4_layout()
         return GPIOLayout.from_mode(self.aux_bank_mode)
 
     @property
@@ -6820,6 +6845,8 @@ class GPIOBlock:
 
     @property
     def pin_error_message(self) -> str:
+        if self.packed_width_bits == 4:
+            return "GPIO pin must be one of D10 through D13"
         if self.aux_bank_mode is AuxBankMode.DISABLED:
             return "GPIO pin must be one of D6 through D13"
         return "GPIO pin must be one of D6 through D13 or D16 through D23"
@@ -6933,14 +6960,17 @@ class GPIOBlock:
             raise IndexError("GPIO sample index out of range")
         return (self.t0_ticks + index * self.sample_period_ticks) & constants.UINT64_MAX
 
-    def sample_seconds(self, index: int) -> float:
-        """Return one nominal packed-byte START-relative time in seconds."""
-
+    def exact_sample_seconds(self, index: int) -> Fraction:
         if index < 0:
             index += self.item_count
         if not 0 <= index < self.item_count:
             raise IndexError("GPIO sample index out of range")
-        return float((self.first_sample_index + index) * self.sample_period_seconds)
+        return (self.first_sample_index + index) * self.sample_period_seconds
+
+    def sample_seconds(self, index: int) -> float:
+        """Return one nominal packed-byte START-relative time in seconds."""
+
+        return float(self.exact_sample_seconds(index))
 
     def as_numpy(self) -> GPIOArrayView:
         """Load the optional NumPy integration without expanding GPIO bits."""

@@ -143,7 +143,7 @@ def collect(working, experiment):
                 (case["duration"], case["repetition"])
             )
     required = {(10, 1), (60, 1), (60, 2)}
-    if experiment == "gpio8":
+    if experiment in ("gpio8", "gpio4"):
         required.add((600, 1))
     qualified = [
         rates[key] for key, windows in comparable.items() if windows == required
@@ -199,6 +199,25 @@ def collect(working, experiment):
             "python -m firmware.tools.stream131 build",
             "python -m firmware.tools.stream131 build --gpio8-index",
         ]
+    if experiment == "gpio4":
+        from firmware.tools.stream131_gpio4 import validate_pairs
+
+        paired = working / "gpio4-pairs.json"
+        data = load_json_object(paired)
+        revisions = {r["case"]["branch_sha"] for r in rows}
+        if (
+            len(revisions) != 1
+            or len({r["case"]["build"]["manifest_sha256"] for r in rows}) != 1
+        ):
+            raise ValueError("unmatched GPIO4 revisions or manifests")
+        validate_pairs(data, revisions.pop())
+        report.update(gpio4=data, pairs_sha256=sha256_file(paired))
+        report["commands"][:0] = [
+            "python -m firmware.tools.stream131 build --gpio8-index --gpio4-packed",
+            'python -m firmware.tools.stream131 gpio4-pairs --output "$WORKING/gpio4-pairs.json"',
+        ]
+        if not any(r["case"]["cell"]["width"] == 4 and r["rankable"] for r in rows):
+            report["recommendation"] = "revise" if decision == "revise" else "defer"
     evidence.validate_content_policy(report)
     return report
 
@@ -268,6 +287,8 @@ def markdown(report):
     name = report["experiment"]
     title = f"Stream131 USB {name}"
     links = ["[[protocol-v3]]", "[[release-1.3.1]]", "[[gpio8-8msps-20261209]]"]
+    if name == "gpio4":
+        links.append("[[gpio8]]")
     if name != "control":
         links.append("[[control]]")
     lines = [
@@ -286,6 +307,10 @@ def markdown(report):
     ]
     if name == "gpio8":
         lines += gpio8_details(report)
+    if name == "gpio4":
+        from firmware.tools.stream131_gpio4 import details
+
+        lines += details(report)
     if report.get("historical_only"):
         first = report["attempts"][0]["case"]
         lines += [
@@ -300,7 +325,7 @@ def markdown(report):
         ]
     if all(r["kind"] == "simulation" for r in report["attempts"]):
         lines += [
-            "Only offline counter fixtures ran. They exercise accounting and cannot establish hardware throughput. No physical result is available for comparison. An authorized board assignment and a rig service are required for the live screen and both repeats.",
+            "All campaign windows used offline counter fixtures. They exercise accounting and cannot establish hardware throughput. No physical result is available for comparison. An authorized board assignment and a rig service are required for the live screen and both repeats.",
             "",
         ]
     lines += [
@@ -312,6 +337,8 @@ def markdown(report):
     for r in report["attempts"]:
         c = r["case"]
         label = r["attempt"]
+        if name == "gpio4":
+            label = f"GPIO{c['cell']['width']} · {c['cell']['gpio_rate_hz'] // 1000000} MS/s · {label}"
         if name == "gpio8":
             label = f"{c['cell']['gpio_rate_hz'] // 1000000} MS/s · {label}"
         lines.append(

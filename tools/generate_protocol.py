@@ -1045,7 +1045,7 @@ def validate_v3_contract(
         },
         "gpio_policy": {"RAW": 0, "RLE_AUTO": 1},
         "adc_policy": {"RAW": 0, "PACK12": 1},
-        "encoding": {"RAW": 0, "GPIO_RLE": 1, "ADC_PACK12": 2},
+        "encoding": {"RAW": 0, "GPIO_RLE": 1, "ADC_PACK12": 2, "GPIO4_PACKED": 3},
         "device_state": {"STOPPED": 1, "RUNNING": 3, "DRAINING": 4},
         "board_id": {"TEENSY_40": 1},
         "mcu_id": {"IMXRT1062": 1},
@@ -1244,6 +1244,19 @@ def validate_v3_contract(
                 ),
                 "historical rate ID reinterpreted",
             )
+    four = contract["gpio4_research"]
+    require(
+        four["capability_id"] == 4
+        and four["capability_offset"] == 7
+        and four["backend"] == "GPIO2_PSR_DMA"
+        and four["pages"] == [6, 7]
+        and four["max_samples"] == 4032
+        and four["max_encoded_sample_bytes"] == 2016
+        and four["encoding"] == "GPIO4_PACKED"
+        and four["pins_by_bit"] == [10, 11, 12, 13]
+        and four["gpio2_bits"] == [0, 2, 1, 3],
+        "invalid Teensy 4.0 GPIO4 mapping",
+    )
     research = contract["gpio8_research"]
     require(
         research
@@ -1678,6 +1691,26 @@ def v3_record_tables(contract: Mapping[str, Any]) -> dict[str, list[bytes]]:
             ),
         )
     }
+    four = contract["gpio4_research"]
+    trial = [
+        row for row in experimental + indexed if row["rate_profile"] in four["pages"]
+    ]
+    packed = [dict(row, gpio_width_bits=4) for row in trial]
+    tables["GPIO4_CONFIGURATIONS"] = [
+        encode_schema_payload(contract, "settings", row) for row in packed
+    ]
+    tables["GPIO4_TRIAL"] = [
+        encode_schema_payload(contract, "settings", row) for row in trial
+    ] + tables["GPIO4_CONFIGURATIONS"]
+    tables["GPIO4_PROFILE"] = [
+        struct.pack(
+            "<BHH",
+            four["capability_id"],
+            four["max_samples"],
+            four["max_encoded_sample_bytes"],
+        )
+    ]
+    tables["GPIO4_MAP"] = [bytes(four["pins_by_bit"]), bytes(four["gpio2_bits"])]
     tables["INDEXED_RATE_PROFILES"] = [bytes(info)]
     return tables
 

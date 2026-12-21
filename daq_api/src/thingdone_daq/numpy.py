@@ -465,6 +465,13 @@ class GPIOArrayView:
     def source(self) -> Any:
         return self.raw_block.source
 
+    def sample_indices(self) -> Any:
+        """Exact START-relative positions, including non-integral tick rates."""
+        return _readonly(
+            np.arange(self.item_count, dtype=_TIMESTAMP_DTYPE)
+            + np.uint64(self.raw_block.first_sample_index)
+        )
+
     def timestamps(self) -> Any:
         """Vectorize the nominal tick for each packed simultaneous sample."""
 

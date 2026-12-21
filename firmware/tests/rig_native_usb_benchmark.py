@@ -27,6 +27,13 @@ def container_limits():
 
 
 def case_settings(case):
+    if case["width"] == 4 and (
+        case["streams"] != "gpio"
+        or case["codecs"] != "raw"
+        or case["source"] not in ("synthetic", "hardware")
+        or case.get("rate_profile") not in (6, 7)
+    ):
+        raise ValueError("unadvertised GPIO4 request")
     rate = {}
     if "rate_profile" in case:
         rate = {

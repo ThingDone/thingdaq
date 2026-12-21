@@ -25,6 +25,9 @@ _MIN_GPIO_PERIOD = min(
     struct.unpack(c.RATE_PROFILE_INFO_STRUCT_FORMAT, raw)[6]
     for raw in (*c.RATE_PROFILES, *c.EXPERIMENTAL_RATE_PROFILES)
 )
+GPIO4_CAPABILITY, GPIO4_MAX_SAMPLES, GPIO4_MAX_BYTES = struct.unpack(
+    "<BHH", c.GPIO4_PROFILE[0]
+)
 _HEADER = struct.Struct(c.HEADER_STRUCT_FORMAT)
 _PREFIX = struct.Struct(c.DATA_PREFIX_STRUCT_FORMAT)
 _LOW_NIBBLE = bytes(i & 15 for i in range(256))
@@ -283,6 +286,20 @@ def decode_data_payload(
         if kind == c.FrameKind.ADC_DATA:
             _require(adc_payload_codes_valid(samples), "ADC code outside 0..4095")
         raw = samples
+    elif encoding == c.Encoding.GPIO4_PACKED:
+        _require(
+            kind == c.FrameKind.GPIO_DATA and width == 1 and runs == 0,
+            "invalid GPIO4 kind/width/run count",
+        )
+        _require(
+            item_count <= GPIO4_MAX_SAMPLES and len(samples) == (item_count + 1) // 2,
+            "invalid GPIO4 length",
+        )
+        _require(not item_count % 2 or samples[-1] < 16, "nonzero GPIO4 padding")
+        expanded = bytearray(decoded)
+        expanded[::2] = samples.translate(_LOW_NIBBLE)
+        expanded[1::2] = samples[: item_count // 2].translate(_HIGH_NIBBLE)
+        raw = bytes(expanded)
     elif encoding == c.Encoding.ADC_PACK12:
         _require(
             kind == c.FrameKind.ADC_DATA and runs == 0, "illegal PACK12 kind/run count"
@@ -363,7 +380,22 @@ def encode_gpio_payload(
     width_bits: int = 8,
     policy: c.GpioPolicy = c.GpioPolicy.RLE_AUTO,
 ) -> bytes:
-    _require(width_bits in (8, 16), "GPIO width must be 8 or 16")
+    if width_bits == 4:
+        _require(
+            policy == c.GpioPolicy.RAW and 1 <= len(values) <= GPIO4_MAX_SAMPLES,
+            "GPIO4 requires RAW policy and bounded logical count",
+        )
+        packed = bytearray((len(values) + 1) // 2)
+        for i, value in enumerate(values):
+            _require(
+                isinstance(value, int)
+                and not isinstance(value, bool)
+                and 0 <= value <= 15,
+                "GPIO4 sample outside width",
+            )
+            packed[i // 2] |= value << (4 * (i % 2))
+        return _PREFIX.pack(c.Encoding.GPIO4_PACKED, 1, 0, len(values), 0) + packed
+    _require(width_bits in (8, 16), "GPIO width must be 4, 8 or 16")
     width = width_bits // 8
     _require(
         1 <= len(values) <= c.MAX_LOGICAL_PAYLOAD_BYTES // width,
@@ -520,12 +552,13 @@ def decode_v3_block(frame: V3Frame, settings: V3Settings) -> ADCBlock | GPIOBloc
             encoded_payload=frame.payload,
         )
     _require(
-        data.item_bytes * 8 == settings.gpio_width_bits,
+        (4 if data.encoding == c.Encoding.GPIO4_PACKED else data.item_bytes * 8)
+        == settings.gpio_width_bits,
         "GPIO width differs from settings",
     )
     _require(
         settings.gpio_policy == c.GpioPolicy.RLE_AUTO
-        or data.encoding == c.Encoding.RAW,
+        or data.encoding in (c.Encoding.RAW, c.Encoding.GPIO4_PACKED),
         "GPIO encoding differs from policy",
     )
     indexed = settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ

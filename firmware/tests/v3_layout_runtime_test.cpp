@@ -13,13 +13,15 @@ int runStoppedCapture(const std::string &source) {
   using Kind = thingdaq::protocol_v3::CommandKind;
   const bool analog = source == "adc";
   const bool paired = source == "gpio16";
-  const bool indexed = source == "indexed";
+  const bool narrow = source == "gpio4";
+  const bool indexed = narrow || source == "indexed";
   const std::uint8_t page = 7U;
   auto settings = thingdaq::test::rawRunSettings(
       analog ? packet::kAdcStreamMask : packet::kGpioStreamMask,
       paired ? 16U : 8U, source == "gpio8");
   if (indexed) {
     settings = thingdaq::settings::record(thingdaq::protocol_v3::kIndexedConfigurations[0]);
+    if (narrow) settings[thingdaq::protocol_v3::kSettingsGpioWidthBitsOffset] = 4U;
     const auto timing = thingdaq::variable_rate::derive(settings);
     assert(timing.ok() && timing.schedule.gpio_master_pit_divider == 2U &&
            timing.schedule.gpio_master_pit_load == 1U &&
@@ -35,7 +37,7 @@ int runStoppedCapture(const std::string &source) {
 
   FakeCdcStream stream;
   stream.max_read_size = 128U;
-  stream.max_write_size = constants::kDataFrameBytes;
+  stream.max_write_size = narrow ? 127U : constants::kDataFrameBytes;
   packet::OwnedPacketBufferStorage storage;
   FakeTickClock clock;
   std::vector<std::string> operations;
@@ -103,7 +105,7 @@ int runStoppedCapture(const std::string &source) {
     const auto packet = firmware.packetSnapshot();
     const auto &counters = packet.sources[analog ? 0U : 1U];
     assert(packet.pending_frames == 0U);
-    assert(counters.frames_evicted == (run == 2U ? retained : 0U));
+    assert(counters.frames_evicted == (run == 2U && !narrow ? retained : 0U));
     const auto legacy = firmware.statistics().wireStatus(firmware.state(), {});
     assert((analog ? legacy.adc_items_dropped : legacy.gpio_items_dropped) ==
            counters.items_dropped + (run == 2U ? 17U : 0U));

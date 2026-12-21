@@ -16,6 +16,14 @@ inline constexpr std::uint32_t kDecodedPayloadBytes = 4032U;
 inline constexpr std::uint32_t kRawFrameBytes = kDecodedPayloadBytes +
     protocol_v3::kHeaderSize + protocol_v3::kDataPrefixBytes + protocol_v3::kTrailerSize;
 
+inline constexpr auto kGpio4Capability = protocol_v3::kGpio4Profile[0][0];
+inline constexpr auto kGpio4Samples = board_profile::field<1, 2>(protocol_v3::kGpio4Profile[0]);
+constexpr std::uint32_t gpio4Bytes(std::uint32_t count) {
+  return count / 2U + count % 2U;
+}
+static_assert(kGpio4Samples == kDecodedPayloadBytes &&
+              gpio4Bytes(kGpio4Samples) == board_profile::field<3, 2>(protocol_v3::kGpio4Profile[0]));
+
 using Record = std::array<std::uint8_t, protocol_v3::kSettingsPayloadSize>;
 using Clocks =
     std::array<std::uint8_t, protocol_v3::kCpuProfileInfoPayloadSize>;
@@ -41,6 +49,10 @@ struct TupleTable {
 constexpr TupleTable tuplesFor(std::uint8_t rate_id) {
   using namespace protocol_v3;
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+#if THINGDAQ_GPIO4_PACKED
+  if (rate_id == kGpio4Trial[0][kSettingsRateProfileOffset] || board_profile::indexed(rate_id))
+    return {kGpio4Trial, std::size(kGpio4Trial)};
+#endif
   if (board_profile::indexed(rate_id))
     return {kIndexedConfigurations, std::size(kIndexedConfigurations)};
   if (rate_id != kBoardDefaults[kSettingsRateProfileOffset])

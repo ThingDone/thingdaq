@@ -70,6 +70,10 @@ def legacy_observation(daq, kind, raw):
 def read_stop_tail(daq, raw):
     status = legacy_observation(daq, v2.FrameKind.GET_STATUS_REQUEST, raw)
     if status is not None:
+        if raw.get("advertised_settings_hex"):
+            raw["gpio_processing_cpu_basis_points"] = getattr(
+                status, "gpio_processing_cpu_basis_points", None
+            )
         raw["stop_tail_items"] = {
             "gpio": status.gpio_stop_samples_discarded,
             "adc": status.adc_stop_pairs_discarded,
@@ -201,7 +205,10 @@ def capture_native(req, raw):
             "sweep" in req["case"]
             and settings.rate_profile != daq.capabilities.defaults.rate_profile
         ):
-            daq.get_capabilities(settings.rate_profile).require_supported(settings)
+            page = daq.get_capabilities(settings.rate_profile)
+            page.require_supported(settings)
+            if settings.gpio_width_bits == 4:
+                raw["gpio4_profile"] = page.gpio4_profile
             raw["advertised_settings_hex"] = settings.to_bytes().hex()
         applied = daq.configure(settings)
         raw["applied_settings_hex"] = applied.settings.to_bytes().hex()
@@ -215,7 +222,7 @@ def capture_native(req, raw):
                 "I"
                 if stream == "adc"
                 else "B"
-                if settings.gpio_width_bits == 8
+                if settings.gpio_width_bits <= 8
                 else "H"
             )
             patterns[stream] = struct.pack(f"<{len(words)}{fmt}", *words)
@@ -354,7 +361,7 @@ def capture_native(req, raw):
                         or req["context"].get("input_condition") in PIN_WORKLOADS
                     ):
                         samples = memoryview(item.payload).cast(
-                            "B" if settings.gpio_width_bits == 8 else "H"
+                            "B" if settings.gpio_width_bits <= 8 else "H"
                         )
                         if (
                             last_gpio is not None

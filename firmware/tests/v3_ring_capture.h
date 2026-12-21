@@ -87,6 +87,9 @@ struct RuntimeGpio8 final : gpio_capture::HardwareCapture {
     return inspectStart(profile) == Status::kOk && ring.prime().ok()
                ? Status::kOk : Status::kHardwareError;
   }
+#if THINGDAQ_GPIO4_PACKED
+  Status startGpio4(protocol_v2::RateProfile profile) override { return start(profile); }
+#endif
   Status start(protocol_v2::RateProfile profile) override {
     return inspectStart(profile) == Status::kOk &&
                    ring.prime(stream_layout::kV3Gpio8Samples).ok()

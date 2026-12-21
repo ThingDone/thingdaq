@@ -87,6 +87,15 @@ struct RunLayout {
   protocol_v3::GpioPolicy gpio_policy = protocol_v3::GpioPolicy::kRaw;
   protocol_v3::AdcPolicy adc_policy = protocol_v3::AdcPolicy::kRaw;
 
+  bool packed_gpio4 = false;
+
+  constexpr bool gpio4() const { return THINGDAQ_GPIO4_PACKED && packed_gpio4; }
+  // FrameLayout describes decoded samples. Never infer time from this size.
+  constexpr std::uint32_t wireBytes(Stream stream, std::uint32_t count) const {
+    return gpio4() && stream == Stream::kGpio ? settings::gpio4Bytes(count)
+                                             : count * forStream(stream).item_bytes;
+  }
+
   constexpr std::uint32_t prefixBytes() const {
     return protocol_version == protocol_v3::kProtocolVersion
                ? protocol_v3::kDataPrefixBytes : 0U;
@@ -99,6 +108,11 @@ struct RunLayout {
 
   THINGDAQ_STREAM_LAYOUT_COLD_CODE(".flashmem.stream_layout.run_valid")
   constexpr bool valid() const {
+    if (packed_gpio4 && (!gpio4() || protocol_version != protocol_v3::kProtocolVersion ||
+        aux_bank_mode != protocol_v2::AuxBankMode::kDisabled ||
+        gpio_policy != protocol_v3::GpioPolicy::kRaw || adc_policy != protocol_v3::AdcPolicy::kRaw ||
+        streams[1].item_count > settings::kGpio4Samples ||
+        (static_cast<unsigned>(rate_profile) != 6U && static_cast<unsigned>(rate_profile) != 7U))) return false;
     if (protocol_version == protocol_v3::kProtocolVersion) {
       // FrameLayout describes decoded samples. The public wire envelope also
       // carries a prefix; keep it inside the existing packet page.
@@ -197,7 +211,7 @@ constexpr bool operator==(const RunLayout &left, const RunLayout &right) {
          left.aux_bank_mode == right.aux_bank_mode &&
          left.rate_profile == right.rate_profile &&
          left.protocol_version == right.protocol_version &&
-         left.legacy_v2 == right.legacy_v2 &&
+         left.legacy_v2 == right.legacy_v2 && left.packed_gpio4 == right.packed_gpio4 &&
          left.gpio_policy == right.gpio_policy && left.adc_policy == right.adc_policy;
 }
 
@@ -257,8 +271,10 @@ inline Result publicV3(const settings::Record &settings,
   layout.adc_policy = static_cast<protocol_v3::AdcPolicy>(
       settings[protocol_v3::kSettingsAdcPolicyOffset]);
   layout.streams[0] = makeFrameLayout(adc_pairs, 4U, rate.adc_period_ticks);
-  layout.streams[1] = makeFrameLayout(gpio_samples,
-      settings[protocol_v3::kSettingsGpioWidthBitsOffset] / 8U, rate.gpioPositionStep());
+  const auto width = settings[protocol_v3::kSettingsGpioWidthBitsOffset];
+  layout.packed_gpio4 = width == 4U;
+  layout.streams[1] = makeFrameLayout(gpio_samples, width == 16U ? 2U : 1U,
+                                      rate.gpioPositionStep());
   result.status = layout.valid() ? Status::kOk : Status::kInvalidGeneratedContract;
   return result;
 }

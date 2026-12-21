@@ -9,6 +9,9 @@ from functools import lru_cache
 from ._generated import protocol_v3_constants as c
 from ._incremental import BytesLike
 from .protocol_v3 import (
+    GPIO4_CAPABILITY,
+    GPIO4_MAX_BYTES,
+    GPIO4_MAX_SAMPLES,
     V3Frame,
     V3FrameValidationError,
     _bounded_bytes,
@@ -136,6 +139,7 @@ class V3Settings:
             data not in c.SELECTABLE_CONFIGURATIONS
             and data not in c.EXPERIMENTAL_CONFIGURATIONS
             and data not in c.INDEXED_CONFIGURATIONS
+            and data not in c.GPIO4_CONFIGURATIONS
         ):
             raise V3FrameValidationError(
                 "unsupported settings tuple",
@@ -405,6 +409,22 @@ class V3Capabilities:
     max_gpio8_samples: int = c.MAX_GPIO8_SAMPLES
     max_gpio16_samples: int = c.MAX_GPIO16_SAMPLES
 
+    @property
+    def gpio4_supported(self) -> bool:
+        return any(s.gpio_width_bits == 4 for s in self.configurations)
+
+    @property
+    def gpio4_profile(self) -> dict[str, object] | None:
+        if not self.gpio4_supported:
+            return None
+        return {
+            "pins": tuple(c.GPIO4_MAP[0]),
+            "gpio2_bits": tuple(c.GPIO4_MAP[1]),
+            "backend": "GPIO2_PSR_DMA",
+            "max_samples": GPIO4_MAX_SAMPLES,
+            "max_encoded_sample_bytes": GPIO4_MAX_BYTES,
+        }
+
     def to_payload(self) -> bytes:
         limits = (
             self.max_data_frame_bytes,
@@ -416,6 +436,12 @@ class V3Capabilities:
             self.max_gpio16_samples,
         )
         _validate_limits(limits)
+        if self.gpio4_supported:
+            _require(
+                self.max_logical_payload_bytes >= GPIO4_MAX_SAMPLES
+                and self.max_encoded_sample_bytes >= GPIO4_MAX_BYTES,
+                "insufficient GPIO4 limits",
+            )
         counts = (
             len(self.cpu_profiles),
             len(self.rate_profiles),
@@ -454,7 +480,7 @@ class V3Capabilities:
             0,
             0,
             *counts,
-            0,
+            GPIO4_CAPABILITY if self.gpio4_supported else 0,
             *limits,
             self.defaults.to_bytes(),
             b"".join(cpus).ljust(c.MAX_CPU_PROFILES * _CLOCKS.size, b"\0"),
@@ -469,7 +495,7 @@ class V3Capabilities:
         data = _success(payload, c.CAPABILITIES_RESPONSE_PAYLOAD_SIZE)
         fields = struct.unpack(c.CAPABILITIES_RESPONSE_STRUCT_FORMAT, data)
         _, _, _, nc, nr, ns, reserved, *tail = fields
-        _require(reserved == 0, "nonzero capability reserved field")
+        _require(reserved in (0, GPIO4_CAPABILITY), "nonzero capability reserved field")
         limits = tuple(tail[:7])
         _validate_limits(limits)
         default, cpus, rates, settings = tail[7:]
@@ -484,6 +510,10 @@ class V3Capabilities:
             tuple(V3Rate.from_bytes(record) for record in rate_records),
             tuple(V3Settings.from_bytes(record) for record in settings_records),
             *limits,
+        )
+        _require(
+            reserved == (GPIO4_CAPABILITY if result.gpio4_supported else 0),
+            "GPIO4 capability/tuple mismatch",
         )
         result.to_payload()
         return result
@@ -517,6 +547,7 @@ class V3Capabilities:
         cpu_profile: c.CpuProfile | int | None = None,
         rate_profile: c.RateProfile | int | None = None,
         aux_bank_mode: c.AuxBankMode | int | None = None,
+        gpio_width_bits: int | None = None,
         gpio_policy: c.GpioPolicy | int | None = None,
         adc_policy: c.AdcPolicy | int | None = None,
         adc_resolution_bits: int | None = None,
@@ -539,6 +570,7 @@ class V3Capabilities:
             "cpu_profile": cpu_profile,
             "rate_profile": rate_profile,
             "aux_bank_mode": aux_bank_mode,
+            "gpio_width_bits": gpio_width_bits,
             "gpio_policy": gpio_policy,
             "adc_policy": adc_policy,
             "adc_resolution_bits": adc_resolution_bits,
@@ -562,7 +594,7 @@ class V3Capabilities:
             if enabled is not None:
                 mask = mask | int(bit) if enabled else mask & ~int(bit)
         requested["stream_mask"] = mask
-        if aux_bank_mode is not None:
+        if aux_bank_mode is not None and gpio_width_bits is None:
             widths = {
                 record.gpio_width_bits
                 for record in self.configurations

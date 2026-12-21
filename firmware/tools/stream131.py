@@ -442,6 +442,13 @@ def main(argv=None) -> int:
     rates = commands.add_parser("rates", help="exact rising-edge GPIO8 budgets")
     rates.add_argument("hz", type=int, nargs="*")
     rates.set_defaults(handler=rate_plan)
+    from firmware.tools import stream131_gpio4
+
+    paired = commands.add_parser(
+        "gpio4-pairs", help="compare portable GPIO8 and packed GPIO4"
+    )
+    paired.add_argument("--output", type=Path, required=True)
+    paired.set_defaults(handler=stream131_gpio4.run)
     stream131_cases.commands(commands)
     args = parser.parse_args(argv)
     return args.handler(args) or 0

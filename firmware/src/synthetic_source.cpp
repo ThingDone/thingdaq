@@ -212,7 +212,7 @@ bool SyntheticSource::generateFrame(
   }
 
   protocol::MutableByteView payload = pipeline.writablePayload(begun.handle);
-  if (!payload.valid() || payload.size != pipeline.streamLayout(stream).payload_bytes) {
+  if (!payload.valid() || payload.size != pipeline.layout().wireBytes(static_cast<stream_layout::Stream>(stream), source.item_count)) {
     (void)pipeline.cancelFill(begun.handle);
     source.gap_before_pending = true;
     saturatingIncrement(frames_dropped_);
@@ -223,7 +223,13 @@ bool SyntheticSource::generateFrame(
   if (stream == packet::Stream::kAdc) {
     fillAdc(payload, first_item_index);
   } else {
-    fillGpio(payload, first_item_index, pipeline.streamLayout(stream).item_bytes,
+    if (pipeline.layout().gpio4()) {
+      // Project the upper four lanes of the alternating v3 GPIO8 pattern.
+      for (std::size_t i = 0; i < payload.size; ++i)
+        payload.data[i] = (source.logical_frames & 1U) ? 0U :
+            ((first_item_index & 1U) ? 0xa5U : 0x5aU);
+      if (source.item_count & 1U) payload.data[payload.size - 1U] &= 0xfU;
+    } else fillGpio(payload, first_item_index, pipeline.streamLayout(stream).item_bytes,
              source.logical_frames - 1U);
   }
 

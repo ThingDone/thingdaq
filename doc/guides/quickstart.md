@@ -94,6 +94,7 @@ path is opt-in and clearly represents a physical-device operation.
 | Explicit ADC interleaving | `.venv/bin/python daq_api/examples/interleaved_adc.py` | Safe signals on A0/A1; one shared signal is required for meaningful waveform interleaving |
 | Optional host calibration | `.venv/bin/python daq_api/examples/calibrated_adc.py` | Safe A0/A1 signals plus `--calibration PATH` and the exact optional profile |
 | Packed GPIO and selected channels | `.venv/bin/python daq_api/examples/gpio_channels.py` | Safe 3.3 V logic on D6-D13 |
+| Packed GPIO4 research (v3) | `PYTHONPATH=daq_api/src .venv/bin/python daq_api/examples/packed_gpio4.py` | Simulator only. Shows D10–D13 and host rates. |
 | Combined timestamp alignment | `.venv/bin/python daq_api/examples/combined_alignment.py` | Safe A0/A1 and D6-D13 inputs |
 | Live STATUS and loss handling | `.venv/bin/python daq_api/examples/status_and_loss.py` | Safe inputs; performs a short physical combined capture |
 | Standalone simulator lifecycle | `.venv/bin/python daq_api/examples/simulator.py` | None; this example intentionally has no `--real` path |

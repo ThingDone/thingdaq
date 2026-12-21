@@ -262,6 +262,12 @@ def _add_acquisition_arguments(parser: argparse.ArgumentParser) -> None:
         help="select this exact advertised ADC pair rate before CONFIGURE",
     )
     parser.add_argument(
+        "--gpio-width-bits",
+        type=int,
+        choices=(4, 8, 16),
+        help="select an advertised v3 width (4 selects D10 through D13)",
+    )
+    parser.add_argument(
         "--gpio-sample-rate-hz",
         type=int,
         help="select this exact advertised GPIO rate before CONFIGURE",
@@ -295,7 +301,7 @@ def _add_acquisition_arguments(parser: argparse.ArgumentParser) -> None:
         help=(
             f"Standard v3 uses {standard.name.lower()}. "
             f"Optional v3 pages are {optional}. "
-            "Select an exact advertised tuple (8 MS/s requires RAW GPIO8 alone). "
+            "Select an exact advertised tuple (8 MS/s requires RAW GPIO alone). "
             f"Historical v2-only profiles are {v2_only}. "
             "The 1 and 4 MS/s GPIO profiles with 1 MHz ADC also exist on v2."
         ),
@@ -493,6 +499,8 @@ def _open_device(arguments: argparse.Namespace) -> ThingDAQ:
         return ThingDAQ.simulated(
             protocol_version=arguments.simulator_version or 1,
             experimental_rates=arguments.simulate_experimental_rates,
+            gpio8_index=getattr(arguments, "gpio_width_bits", None) == 4,
+            gpio4_packed=getattr(arguments, "gpio_width_bits", None) == 4,
             control_only=False,
             strict=strict,
             command_timeout=arguments.timeout,
@@ -628,6 +636,7 @@ def _configuration_from_arguments(
         cpu_profile=None
         if arguments.cpu_profile is None
         else v3.CpuProfile[arguments.cpu_profile.upper()],
+        gpio_width_bits=arguments.gpio_width_bits,
         gpio_policy=None
         if arguments.gpio_policy is None
         else v3.GpioPolicy[arguments.gpio_policy.upper()],
@@ -806,7 +815,17 @@ def _gpio_preview(
             "sequence": block.sequence,
             "encoding": block.encoding,
             "sample_index": index,
-            "timestamp_ticks": block.sample_ticks(index),
+            "timestamp_ticks": block.sample_ticks(index)
+            if block.indexed_start is None
+            else None,
+            **(
+                {
+                    "time_seconds": str(block.exact_sample_seconds(index)),
+                    "sample_index": block.first_sample_index + index,
+                }
+                if block.packed_width_bits == 4 or block.indexed_start is not None
+                else {}
+            ),
             "packed": block.sample(index),
             "packed_width_bits": block.packed_width_bits,
             "channels": {f"D{pin}": channel[index] for pin, channel in channels},
@@ -849,7 +868,7 @@ def _print_preview(rows: list[dict[str, object]], output: TextIO) -> None:
         print(
             f"gpio sequence={row['sequence']} sample={row['sample_index']} "
             f"encoding={_format_value(row['encoding'])} "
-            f"ticks={row['timestamp_ticks']} "
+            f"{'time_s=' + str(row['time_seconds']) if 'time_seconds' in row else 'ticks=' + str(row['timestamp_ticks'])} "
             f"packed=0x{packed:0{packed_width_bits // 4}x}"
             + (f" {selected_channels}" if selected_channels else ""),
             file=output,
@@ -1115,6 +1134,11 @@ def _configuration_details(
         return {
             "protocol_version": 3,
             "settings": configuration.settings,
+            **(
+                {"pins_by_bit": tuple(v3.GPIO4_MAP[0])}
+                if configuration.settings.gpio_width_bits == 4
+                else {}
+            ),
             "applied_timing": V3Rate.for_profile(configuration.settings.rate_profile),
             "clocks": configuration.clocks,
         }
@@ -1175,6 +1199,11 @@ def _run_monitor(
         command_started = monotonic()
         configuration = _configuration_from_arguments(daq, arguments)
         command_latencies_ms.append((monotonic() - command_started) * 1_000)
+        if (
+            isinstance(configuration, V3AppliedSettings)
+            and configuration.settings.gpio_width_bits == 4
+        ) and any(pin not in v3.GPIO4_MAP[0] for pin in gpio_pins):
+            raise ValueError("packed GPIO4 only supports D10 through D13")
         if any(pin >= 16 for pin in gpio_pins) and (
             (
                 configuration.settings

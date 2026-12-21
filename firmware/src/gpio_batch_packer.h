@@ -34,6 +34,14 @@ std::size_t packGpio2Batch(const std::uint32_t *source,
                            std::uint8_t *destination,
                            std::size_t destination_capacity);
 
+#if THINGDAQ_GPIO4_PACKED
+// Append snapshots at a logical offset. A newly opened byte always starts
+// with a zero high nibble. Return the number of snapshots accepted.
+std::size_t packGpio4Batch(const std::uint32_t *source, std::size_t count,
+                           std::uint8_t *destination, std::size_t capacity,
+                           std::size_t offset = 0U);
+#endif
+
 enum class BufferState : std::uint8_t {
   kFree = 0U,
   kFilling = 1U,
@@ -157,6 +165,7 @@ class GpioBatchPacker final {
 
   struct BufferRecord {
     BufferState state = BufferState::kFree;
+    std::uint32_t samples = 0U;
     std::uint64_t first_sample = 0U;
     std::uint64_t dropped_frames_before = 0U;
     std::uint64_t raw_drop_samples_before = 0U;

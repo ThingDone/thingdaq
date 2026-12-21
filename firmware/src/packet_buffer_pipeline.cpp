@@ -105,7 +105,7 @@ OperationStatus PacketBufferPipeline::reserveRun(
     saturatingIncrement(run_start_rejections_);
     return OperationStatus::kUnsupportedChecksum;
   }
-  if (!validStreamMask(enabled_stream_mask)) {
+  if (!validStreamMask(enabled_stream_mask) || (layout.gpio4() && enabled_stream_mask != 2U)) {
     saturatingIncrement(run_start_rejections_);
     return OperationStatus::kInvalidStreamMask;
   }
@@ -189,7 +189,10 @@ void PacketBufferPipeline::discardSessionFrames() {
 
 #endif
 
-BeginFillResult PacketBufferPipeline::beginFill(Stream stream) {
+#if THINGDAQ_GPIO4_PACKED
+THINGDAQ_PACKET_COLD_CODE(".flashmem.packet.begin_fill")
+#endif
+BeginFillResult PacketBufferPipeline::beginFill(Stream stream, std::uint32_t count) {
   BeginFillResult result{};
   result.handle.stream = stream;
   if (!accepting_frames_ || run_id_ == 0U || !validStream(stream)) {
@@ -205,15 +208,26 @@ BeginFillResult PacketBufferPipeline::beginFill(Stream stream) {
 
   SourceCounters &source = source_counters_[streamIndex(stream)];
   const stream_layout::FrameLayout &layout = streamLayout(stream);
+#if THINGDAQ_GPIO4_PACKED
+  if (count == 0U) count = layout.item_count;
+  if (count > layout.item_count ||
+      (count != layout.item_count && !(stream == Stream::kGpio && layout_.gpio4()))) {
+    saturatingIncrement(invalid_operations_);
+    result.status = OperationStatus::kInvalidLayout;
+    return result;
+  }
+#else
+  count = layout.item_count;
+#endif
   result.handle.sequence = source.next_sequence;
   ++source.next_sequence;  // Protocol sequence arithmetic wraps modulo 2^32.
   saturatingIncrement(source.frames_produced);
   saturatingAdd(source.items_produced,
-                static_cast<std::uint64_t>(layout.item_count));
+                static_cast<std::uint64_t>(count));
 
   const BufferIndex buffer_index = takeFreeBuffer();
   if (buffer_index == kInvalidBufferIndex) {
-    recordDrop(stream, layout.item_count);
+    recordDrop(stream, count);
     gap_before_next_frame_[streamIndex(stream)] = true;
     saturatingIncrement(capacity_drops_without_evictable_frame_);
     result.status = OperationStatus::kPoolExhausted;
@@ -236,7 +250,7 @@ BeginFillResult PacketBufferPipeline::beginFill(Stream stream) {
   gap_before_next_frame_[streamIndex(stream)] = false;
   record.run_id = run_id_;
   record.sequence = result.handle.sequence;
-  record.item_count = layout.item_count;
+  record.item_count = count;
   record.lease = lease;
   record.frame_size = 0U;
   result.handle.buffer_index = buffer_index;
@@ -282,7 +296,9 @@ protocol::MutableByteView PacketBufferPipeline::writablePayload(
   }
   return {storage_.frame(handle.buffer_index).data() +
               protocol_v1::kHeaderSize + layout_.prefixBytes(),
-          streamLayout(handle.stream).payload_bytes};
+          THINGDAQ_GPIO4_PACKED
+              ? layout_.wireBytes(static_cast<stream_layout::Stream>(handle.stream), records_[handle.buffer_index].item_count)
+              : streamLayout(handle.stream).payload_bytes};
 }
 
 // Keep the larger experimental finalizer in flash to preserve the 32 KiB
@@ -304,7 +320,8 @@ FinishFillResult PacketBufferPipeline::finishFill(
     result.status = OperationStatus::kNotRunning;
     return result;
   }
-  if (completion.payload_bytes_written != layout.payload_bytes) {
+  const auto payload = layout_.wireBytes(static_cast<stream_layout::Stream>(record.stream), record.item_count);
+  if (completion.payload_bytes_written != payload) {
     dropBuffer(handle.buffer_index, false);
     result.status = OperationStatus::kIncompletePayload;
     return result;
@@ -335,11 +352,12 @@ FinishFillResult PacketBufferPipeline::finishFill(
   fields.item_count = record.item_count;
   const protocol::DataFrameShape shape{
       layout_.protocol_version,
-      layout.item_count,
+      record.item_count,
       layout.item_bytes,
       layout.item_period_ticks,
-      layout.payload_bytes + layout_.prefixBytes(),
-      layout.frame_bytes + layout_.prefixBytes()};
+      payload + layout_.prefixBytes(),
+      payload + layout_.prefixBytes() + protocol_v1::kHeaderSize + protocol_v1::kTrailerSize,
+      layout_.gpio4() && record.stream == Stream::kGpio};
   const protocol::MutableByteView frame{
       storage_.frame(handle.buffer_index).data(), shape.frame_bytes};
   result.encoding =
@@ -415,7 +433,8 @@ bool PacketBufferPipeline::validFrameSize(BufferIndex index) const {
   if (layout_.protocol_version == protocol_v3::kProtocolVersion) {
     const auto &frame = storage_.frame(index);
     if (record.frame_size < protocol_v3::kMinFrameBytes + protocol_v3::kDataPrefixBytes ||
-        record.frame_size > frame.size() || record.item_count != layout.item_count) return false;
+        record.frame_size > frame.size() || record.item_count > layout.item_count ||
+        (record.item_count != layout.item_count && !layout_.gpio4())) return false;
     const protocol::ByteView bytes{frame.data(), record.frame_size};
     if (!protocol::validV3DataView(bytes, layout.item_period_ticks) ||
         frame[protocol_v3::kHeaderKindOffset] != static_cast<std::uint8_t>(frameKind(record.stream)) ||
@@ -425,6 +444,7 @@ bool PacketBufferPipeline::validFrameSize(BufferIndex index) const {
     protocol::loadU32(bytes, protocol_v3::kHeaderItemCountOffset, items);
     if (items != record.item_count) return false;
     const auto encoding = static_cast<protocol_v3::Encoding>(frame[protocol_v3::kHeaderSize]);
+    if (layout_.gpio4()) return encoding == protocol_v3::Encoding::kGpio4Packed;
     return encoding == protocol_v3::Encoding::kRaw ||
         (encoding == protocol_v3::Encoding::kAdcPack12 && layout_.adc_policy == protocol_v3::AdcPolicy::kPack12) ||
         (encoding == protocol_v3::Encoding::kGpioRle && layout_.gpio_policy == protocol_v3::GpioPolicy::kRleAuto);
@@ -897,6 +917,8 @@ PacketBufferPipeline::BufferIndex PacketBufferPipeline::takeFreeBuffer() {
   // immutable frames that USB has not started are eligible; producer-owned
   // construction and a partially emitted frame remain pinned.
   saturatingIncrement(pool_exhaustions_);
+  // Keep every pending trial page pinned. beginFill accounts the new gap.
+  if (layout_.gpio4()) return kInvalidBufferIndex;
   const BufferIndex evicted = oldestEvictableCompleteBuffer();
   if (evicted != kInvalidBufferIndex && evictCompleteBuffer(evicted)) {
     next_free_search_ = (static_cast<std::size_t>(evicted) + 1U) %

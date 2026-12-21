@@ -84,6 +84,31 @@ def cpu_limit(service):
     return cpus, version
 
 
+def gpio_filters(manifest, page, width):
+    usb = manifest["usb_profile"]
+    filters = (
+        usb["experimental_rate_pages"]
+        .get("configuration_filters", {})
+        .get(str(page), {})
+    )
+    if width != 4:
+        return filters
+    contract = json.loads((ROOT / "protocol/protocol-v3.json").read_text())[
+        "gpio4_research"
+    ]
+    if (
+        usb.get("gpio4_research") != contract
+        or page not in contract["pages"]
+        or usb.get("research_flags")
+        != ["--gpio8-index", "--gpio4-packed", "--carrier", "bare"]
+        or manifest["target"]["carrier"] != "bare"
+        or filters
+        != {"stream_mask": 2, "gpio_width_bits": 8, "gpio_policy": 0, "adc_policy": 0}
+    ):
+        raise ValueError("GPIO4 requires the advertised direct-input trial")
+    return dict(filters, gpio_width_bits=4)
+
+
 def prepare(args, *, limits=None):
     manifest_bytes = args.build_manifest.read_bytes()
     manifest = json.loads(manifest_bytes)
@@ -108,6 +133,8 @@ def prepare(args, *, limits=None):
         for m in streams
         for c in codecs
     ]
+    if 4 in widths and args.gpio_rate_hz == 1_000_000:
+        raise ValueError("GPIO4 requires a research rate page")
     if args.gpio_rate_hz != 1_000_000:
         if args.pressure or args.capacity:
             raise ValueError("experimental rates require a paced acquisition")
@@ -122,10 +149,8 @@ def prepare(args, *, limits=None):
         )
         if rate is None:
             raise ValueError("requested GPIO rate absent from build manifest")
-        required = pages.get("configuration_filters", {}).get(
-            str(rate["rate_profile"]), {}
-        )
         for case in cases:
+            required = gpio_filters(manifest, rate["rate_profile"], case["width"])
             fields = {
                 "stream_mask": 3 if case["streams"] == "combined" else 2,
                 "gpio_width_bits": case["width"],
@@ -433,7 +458,7 @@ def main(argv=None):
     parser.add_argument(
         "--source", choices=("synthetic", "hardware", "both"), default="both"
     )
-    parser.add_argument("--width", choices=("8", "16", "both"), default="both")
+    parser.add_argument("--width", choices=("4", "8", "16", "both"), default="both")
     parser.add_argument(
         "--streams", choices=("gpio", "combined", "both"), default="both"
     )

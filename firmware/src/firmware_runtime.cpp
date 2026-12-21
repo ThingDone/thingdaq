@@ -90,7 +90,9 @@ void FirmwareRuntime::populateQueryReadiness(const protocol::Request& request,
       const auto &layout = packet_pipeline_.layout().streams[i];
       readiness.v3_diagnostics[14U + i * 4U] = packet.source_bytes[i].framed_bytes_transmitted;
       readiness.v3_diagnostics[15U + i * 4U] = layout.item_count;
-      readiness.v3_diagnostics[16U + i * 4U] = layout.frame_bytes + packet_pipeline_.layout().prefixBytes();
+      readiness.v3_diagnostics[16U + i * 4U] = packet_pipeline_.layout().wireBytes(
+          static_cast<stream_layout::Stream>(i), layout.item_count) + protocol_v3::kMinFrameBytes +
+          packet_pipeline_.layout().prefixBytes();
       auto retention = static_cast<std::uint64_t>(board::kPacketBufferCount) * layout.coverage_ticks;
 #if THINGDAQ_GPIO8_INDEX
       if (i == 1U && board_profile::indexed(static_cast<std::uint8_t>(packet_pipeline_.layout().rate_profile)))

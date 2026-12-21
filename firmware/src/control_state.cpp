@@ -433,8 +433,11 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
     if (encoding.ok() && command_error == ErrorCode::kOk &&
         state_ != protocol_v1::DeviceState::kRunning) {
       if (kind == CommandKind::kGetCapabilities &&
-          board_profile::indexed(request.capability_rate)) index_page_seen_ = true;
-      if (kind == CommandKind::kGetSettings && index_page_seen_)
+          (board_profile::indexed(request.capability_rate) ||
+           (THINGDAQ_GPIO4_PACKED && request.capability_rate == 6U)))
+        index_page_seen_ = request.capability_rate;
+      if (kind == CommandKind::kGetSettings && index_page_seen_ ==
+          active_settings_.settings[protocol_v3::kSettingsRateProfileOffset])
         index_readback_ = true;
     }
 #endif
@@ -448,8 +451,9 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
   switch (kind) {
     case CommandKind::kConfigure: {
 #if THINGDAQ_GPIO8_INDEX
-      if (board_profile::indexed(request.settings[protocol_v3::kSettingsRateProfileOffset]) &&
-          !index_page_seen_) return reject(request, ErrorCode::kUnsupportedConfiguration, response);
+      if ((board_profile::indexed(request.settings[protocol_v3::kSettingsRateProfileOffset]) ||
+           request.settings[protocol_v3::kSettingsGpioWidthBitsOffset] == 4U) &&
+          index_page_seen_ != request.settings[protocol_v3::kSettingsRateProfileOffset]) return reject(request, ErrorCode::kUnsupportedConfiguration, response);
       index_readback_ = false;
 #endif
       const auto valid = protocol::validateV3Settings(
@@ -486,7 +490,8 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
       if (!readiness.start_ready || readiness.pending_frames != 0U || pending_event_mask_ != 0U)
         return reject(request, ErrorCode::kBusy, response);
 #if THINGDAQ_GPIO8_INDEX
-      if (board_profile::indexed(active_settings_.settings[protocol_v3::kSettingsRateProfileOffset]) &&
+      if ((board_profile::indexed(active_settings_.settings[protocol_v3::kSettingsRateProfileOffset]) ||
+          active_settings_.settings[protocol_v3::kSettingsGpioWidthBitsOffset] == 4U) &&
           !index_readback_) return reject(request, ErrorCode::kUnsupportedConfiguration, response);
       index_page_seen_ = index_readback_ = false;
 #endif
@@ -591,7 +596,8 @@ protocol::Result ControlState::encodeV3Status(const protocol::Request& request,
 #if THINGDAQ_GPIO8_INDEX
   // The raw STOP tail has no packet sequence slot. Include unprojected
   // samples exactly once in the indexed epoch's logical totals.
-  if (board_profile::indexed(active_settings_.settings[protocol_v3::kSettingsRateProfileOffset]) &&
+  if ((board_profile::indexed(active_settings_.settings[protocol_v3::kSettingsRateProfileOffset]) ||
+          active_settings_.settings[protocol_v3::kSettingsGpioWidthBitsOffset] == 4U) &&
       snapshot.gpio_items_dropped > gpio.items_dropped) {
     const auto tail = snapshot.gpio_items_dropped - gpio.items_dropped;
     status.counters[6] = gpio.items_generated > UINT64_MAX - tail

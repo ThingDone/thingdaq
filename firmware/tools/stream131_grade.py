@@ -53,7 +53,7 @@ def streams(case):
 
 
 def width(case, s):
-    return 4 if s == "adc" else case["cell"]["width"] // 8
+    return 4 if s == "adc" else (case["cell"]["width"] + 7) // 8
 
 
 def rate(case, s):
@@ -86,7 +86,7 @@ def fixture(case, reason):
                 "index": seconds * rate(case, s),
                 **(
                     {"consumed": seconds * rate(case, s)}
-                    if case["experiment"] == "gpio8"
+                    if case["experiment"] in ("gpio8", "gpio4")
                     else {}
                 ),
                 "tick": None
@@ -102,7 +102,15 @@ def fixture(case, reason):
             "throttled_periods": 0,
             "streams": items,
             "decoded_bytes": logical,
-            "wire_bytes": logical + 60 * ((logical + 4031) // 4032),
+            "wire_bytes": (
+                (logical + 1) // 2 if case["cell"]["width"] == 4 else logical
+            )
+            + 60 * ((logical + 4031) // 4032),
+            **(
+                {"gpio_frames": (logical + 4031) // 4032}
+                if case["experiment"] == "gpio4"
+                else {}
+            ),
             "transfers": {k: case[k] for k in ("in_transfers", "transfer_bytes")},
             "status": {"run_id": 1, "state": DeviceState.RUNNING},
             "sequence_errors": 0,
@@ -347,7 +355,7 @@ def grade(case, summary, reference=None):
         expect(raw.get("stop_tail_items", {}), s, 0)
         start, end = (point.get("streams", {}).get(s, {}) for point in (a, b))
         count = change(start, end, "items")
-        if case["experiment"] == "gpio8":
+        if case["experiment"] in ("gpio8", "gpio4"):
             span = change(start, end, "index")
             metrics[s + "_index_span"] = span
             if span != change(start, end, "consumed"):
@@ -357,6 +365,39 @@ def grade(case, summary, reference=None):
             hz = count / seconds
             metrics[s + "_items_s"] = hz
             metrics[s + "_items"] = count
+            if case["experiment"] == "gpio4":
+                bits = case["cell"]["width"]
+                metrics["useful_bits_s"] = hz * bits
+                metrics["raw_dma_MB_s"] = rate(case, s) * 4e-6
+                metrics["packer_cycles"] = None
+                metrics["gpio_processing_cpu_basis_points"] = raw.get(
+                    "gpio_processing_cpu_basis_points"
+                )
+                wire = (
+                    change(a, b, "wire_bytes")
+                    if fixture_run
+                    else change(
+                        a.get("reader", {}),
+                        b.get("reader", {}),
+                        "gpio_wire_bytes_received",
+                    )
+                )
+                frames = (
+                    change(a, b, "gpio_frames")
+                    if fixture_run
+                    else change(
+                        a.get("reader", {}), b.get("reader", {}), "gpio_frames_received"
+                    )
+                )
+                if wire is not None and frames is not None:
+                    expected = (count * bits + 7) // 8 + 60 * frames
+                    if wire != expected:
+                        failures.append("GPIO wire geometry")
+                    metrics.update(
+                        gpio_wire_MB_s=wire / seconds / 1e6,
+                        framing_bytes=60 * frames,
+                        page_occupancy=wire / (4096 * frames) if frames else None,
+                    )
             if abs(hz - rate(case, s)) > rate(case, s) * 0.01:
                 failures.append(s + " rate")
         totals[s] = {}
@@ -392,6 +433,16 @@ def grade(case, summary, reference=None):
     recovered = False
     cadence = pins = "UNVERIFIED"
     if not fixture_run:
+        if case["cell"]["width"] == 4:
+            profile = raw.get("gpio4_profile") or {}
+            for key, value in {
+                "pins": [10, 11, 12, 13],
+                "gpio2_bits": [0, 2, 1, 3],
+                "backend": "GPIO2_PSR_DMA",
+                "max_samples": 4032,
+                "max_encoded_sample_bytes": 2016,
+            }.items():
+                expect(profile, key, value)
         if simulated or case["board"] == "unassigned":
             missing.append("physical board")
         elif not board.get("hardware_serial"):

@@ -132,9 +132,29 @@ std::int32_t descriptorAddress(std::uint8_t destination) {
       &g_gpio_raw_dma_descriptors.descriptors[destination]));
 }
 
+bool g_packed = false;
+std::uint32_t inputMask() {
+  return g_packed ? board::kGpio4Mask : board::kGpio2PsrCaptureMask;
+}
+
 void forceSafeInputs() {
   carrier::disableInputs();
-  selectStandardGpioInputs(IOMUXC_GPR_GPR27, GPIO2_GDIR);
+#if THINGDAQ_GPIO4_PACKED
+  if (g_packed) {
+    GPIO7_GDIR &= ~board::kGpio4Mask;
+    GPIO2_GDIR &= ~board::kGpio4Mask;
+    // ALT5 with SION set, confined to the four GPIO2 inputs.
+    constexpr std::uint32_t mux = 5U | 0x10U;
+    CORE_PIN10_CONFIG = mux;
+    CORE_PIN11_CONFIG = mux;
+    CORE_PIN12_CONFIG = mux;
+    CORE_PIN13_CONFIG = mux;
+    selectStandardGpioInputs(IOMUXC_GPR_GPR27, GPIO2_GDIR, true);
+  } else
+#endif
+  {
+    selectStandardGpioInputs(IOMUXC_GPR_GPR27, GPIO2_GDIR);
+  }
   gpio_dma_route::barrier();
 }
 
@@ -391,12 +411,12 @@ bool preparedHardwareValid() {
          tcd.BITER_ELINKNO == g_ring.samplesPerBlock() &&
          tcd.CSR == kTcdControl &&
          hardwareDestinationMatches(g_ring.snapshot().active_destination) &&
-         (GPIO2_GDIR & board::kGpio2PsrCaptureMask) == 0U &&
-         (IOMUXC_GPR_GPR27 & board::kGpio7ToGpio2Gpr27ClearMask) == 0U;
+         (GPIO2_GDIR & inputMask()) == 0U &&
+         (IOMUXC_GPR_GPR27 & inputMask()) == 0U;
 }
 
 THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.target_prepare")
-StartStatus prepareHardware(protocol_v2::RateProfile profile) {
+StartStatus prepareHardware(protocol_v2::RateProfile profile, bool packed = false) {
   const variable_rate::DeriveResult derived =
       variable_rate::derive(profile);
   const StartStatus readiness = inspectHardwareStart(profile);
@@ -419,6 +439,7 @@ StartStatus prepareHardware(protocol_v2::RateProfile profile) {
     return StartStatus::kResourceBusy;
   }
 
+  g_packed = packed;
   // One high-rate completion is one v3 GPIO8 frame. This avoids an extra
   // pack/copy visit and leaves only the active DMA block partial at STOP.
   std::uint16_t samples = protocol_v1::kGpioSamplesPerFrame;
@@ -471,8 +492,8 @@ StartStatus prepareHardware(protocol_v2::RateProfile profile) {
 }
 
 THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.target_start")
-StartStatus startHardware(protocol_v2::RateProfile profile) {
-  const StartStatus prepared = prepareHardware(profile);
+StartStatus startHardware(protocol_v2::RateProfile profile, bool packed = false) {
+  const StartStatus prepared = prepareHardware(profile, packed);
   if (prepared != StartStatus::kOk) {
     return prepared;
   }
@@ -721,6 +742,12 @@ StartStatus TeensyRawCapture::start() {
 StartStatus TeensyRawCapture::start(protocol_v2::RateProfile profile) {
   return startHardware(profile);
 }
+
+#if THINGDAQ_GPIO4_PACKED
+StartStatus TeensyRawCapture::startGpio4(protocol_v2::RateProfile profile) {
+  return startHardware(profile, true);
+}
+#endif
 
 void TeensyRawCapture::disableInputs() {
   // Reject the epoch before an ISR can sample the commanded OE transition.

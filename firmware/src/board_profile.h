@@ -13,6 +13,12 @@
 #ifndef THINGDAQ_GPIO8_INDEX
 #define THINGDAQ_GPIO8_INDEX 0
 #endif
+#ifndef THINGDAQ_GPIO4_PACKED
+#define THINGDAQ_GPIO4_PACKED 0
+#endif
+#if THINGDAQ_GPIO4_PACKED && !THINGDAQ_GPIO8_INDEX
+#error "Packed GPIO4 requires indexed rate pages"
+#endif
 #if THINGDAQ_GPIO8_INDEX && !THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
 #error "Indexed GPIO8 requires experimental Composite rates"
 #endif

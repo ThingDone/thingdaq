@@ -228,6 +228,7 @@ class StagedUsbProfile:
     buffer_profile: str | None = None
     experimental_rates: bool = False
     gpio8_index: bool = False
+    gpio4_packed: bool = False
 
 
 def run_command(
@@ -1198,7 +1199,9 @@ def enabled_rate_pages(indexed):
     )
 
 
-def experimental_capture_budgets(packet, gpio_raw, resources, *, indexed=False):
+def experimental_capture_budgets(
+    packet, gpio_raw, resources, *, indexed=False, packed=False
+):
     """Compute RAW deadlines and shared-pool retention for the linked image."""
     pages = packet["total_frames"]
     page_bytes = packet["total_bytes"] // pages
@@ -1221,11 +1224,18 @@ def experimental_capture_budgets(packet, gpio_raw, resources, *, indexed=False):
     for rate in rate_pages["rate_profiles"]:
         limits = rate_pages["configuration_filters"].get(str(rate["rate_profile"]), {})
         gpio_hz, adc_hz = rate["gpio_sample_rate_hz"], rate["adc_pair_rate_hz"]
-        for mode, width in (("DISABLED", 8), ("INPUT", 16)):
-            if limits.get("gpio_width_bits", width) != width:
+        modes = [("DISABLED", 8), ("INPUT", 16)]
+        if packed and rate["rate_profile"] in V3_CONTRACT["gpio4_research"]["pages"]:
+            modes.append(("DISABLED", 4))
+        for mode, width in modes:
+            if width != 4 and limits.get("gpio_width_bits", width) != width:
                 continue
             banks = gpio_raw["mode_views"][mode]
-            gpio_samples = payload // layouts[f"gpio{width}"]["item_bytes"]
+            gpio_samples = (
+                payload
+                if width == 4
+                else payload // layouts[f"gpio{width}"]["item_bytes"]
+            )
             adc_pairs = payload // layouts["adc"]["item_bytes"]
             if any(
                 bank["RING"]["bytes"] < depth * gpio_samples * 4
@@ -1258,6 +1268,8 @@ def experimental_capture_budgets(packet, gpio_raw, resources, *, indexed=False):
                         "gpio_width_bits": width,
                         "stream_mask": mask,
                         "gpio_raw_block_samples": gpio_samples,
+                        "raw_dma_bytes_per_second": gpio_hz * len(banks) * 4,
+                        "encoded_frame_bytes": overhead + gpio_samples * width // 8,
                         "ring_blocks_per_bank": depth,
                         "raw_retention_us": depth * gpio_samples * 1_000_000 // gpio_hz,
                         "raw_service_slack_us_after_lookahead": (depth - 2)
@@ -1827,6 +1839,10 @@ def profile_fingerprint(profile: StagedUsbProfile) -> str:
         fingerprint = hashlib.sha256(
             bytes.fromhex(fingerprint) + b"rate-pages-v1"
         ).hexdigest()
+    if profile.gpio4_packed:
+        fingerprint = hashlib.sha256(
+            bytes.fromhex(fingerprint) + b"gpio4-packed-v1"
+        ).hexdigest()
     if profile.gpio8_index:
         fingerprint = hashlib.sha256(
             bytes.fromhex(fingerprint) + b"gpio8-index-v1"
@@ -2026,6 +2042,10 @@ def build(
         compiler_flags += " -DTHINGDAQ_REQUIRE_REV_C=1"
     if profile and profile.experimental_rates:
         compiler_flags += " -DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1"
+    if profile and profile.gpio4_packed:
+        if not profile.gpio8_index or carrier != "bare":
+            raise BuildError("GPIO4 needs indexed rates and a bare board")
+        compiler_flags += " -DTHINGDAQ_GPIO4_PACKED=1"
     if profile and profile.gpio8_index:
         if (
             not profile.experimental_rates
@@ -2232,6 +2252,7 @@ def build(
                     gpio_raw_dma_buffers,
                     auxiliary_resources,
                     indexed=profile.gpio8_index,
+                    packed=profile.gpio4_packed,
                 )
             )
             manifest["binary_inspection"]["experimental_capture_budgets"][
@@ -2247,6 +2268,13 @@ def build(
             )
             if profile.gpio8_index:
                 manifest["usb_profile"]["research_flags"] = ["--gpio8-index"]
+            if profile.gpio4_packed:
+                manifest["usb_profile"]["research_flags"].extend(
+                    ["--gpio4-packed", "--carrier", "bare"]
+                )
+                manifest["usb_profile"]["gpio4_research"] = V3_CONTRACT[
+                    "gpio4_research"
+                ]
         if profile.name == "composite":
             settings = buffer_settings or BUFFER_CONTROL
             if buffer_settings:

@@ -206,6 +206,11 @@ class HardwareCapture : public RawWordSource {
                ? start()
                : StartStatus::kHardwareError;
   }
+#if THINGDAQ_GPIO4_PACKED
+  virtual StartStatus startGpio4(protocol_v2::RateProfile) {
+    return StartStatus::kHardwareError;
+  }
+#endif
   // Isolate the carrier even if the shared clock cannot stop yet.
   virtual void disableInputs() {}
   // Combined STOP calls this only after the common PIT/ADC_ETC source has
@@ -296,9 +301,11 @@ class RawCaptureRing final : public RawWordSource {
 // Pure read-modify-write helper used by both target START and all STOP/error
 // paths. GPIO2 direction is made safe before pads are switched from GPIO7.
 inline void selectStandardGpioInputs(volatile std::uint32_t &gpr27,
-                                     volatile std::uint32_t &gpio2_gdir) {
-  gpio2_gdir = gpio2_gdir & ~board::kGpio2PsrCaptureMask;
-  gpr27 = gpr27 & ~board::kGpio7ToGpio2Gpr27ClearMask;
+                                     volatile std::uint32_t &gpio2_gdir,
+                                     bool packed = false) {
+  const auto mask = packed ? board::kGpio4Mask : board::kGpio2PsrCaptureMask;
+  gpio2_gdir = gpio2_gdir & ~mask;
+  gpr27 = gpr27 & ~mask;
 }
 
 static_assert(board::kGpioRawDmaRingDepth >= 2U);
