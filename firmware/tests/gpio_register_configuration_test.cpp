@@ -434,6 +434,15 @@ void testOnlyReservedEdmaChannelChanges() {
     priority_before[channel] = fake_imxrt::dma_dchpri[channel];
   }
 
+  auto &mux = fake_imxrt::dmamux_chcfg[board::kGpioEdmaChannel];
+  mux = 0x80000041U;
+  expect(route::edmaRequestBusy(),
+         "FlexIO2 source 65 reserves channel 2 even before ERQ is set");
+  mux = 0x41U;
+  expect(!route::edmaRequestBusy(),
+         "a disabled DMAMUX source does not own the channel");
+  mux = dmamux_before[board::kGpioEdmaChannel];
+
   fake_imxrt::dma_erq = std::uint32_t{1U} << 7U;
   expect(!route::edmaRequestBusy(),
          "an unrelated active eDMA channel is not a GPIO resource conflict");
@@ -454,12 +463,13 @@ void testOnlyReservedEdmaChannelChanges() {
              fake_imxrt::dma_cdne == board::kGpioEdmaChannel &&
              fake_imxrt::dma_serq == board::kGpioEdmaChannel,
          "all eDMA command writes name only reserved channel 2");
-  expect(fake_imxrt::dmamux_chcfg[board::kGpioEdmaChannel] ==
-                 route::kDmamuxConfiguration &&
-             route::edmaPriority() == board::kGpioEdmaPriority &&
+  // IMXRT1060RM Table 4-3 and section 5.6.1.2.4, independent of fake masks.
+  expect(fake_imxrt::dmamux_chcfg[board::kGpioEdmaChannel] == 0x8000001EU,
+         "GPIO control must enable source 30 with TRIG and A_ON clear");
+  expect(route::edmaPriority() == board::kGpioEdmaPriority &&
              fake_imxrt::dma_tcd[board::kGpioEdmaChannel].marker ==
                  0xDEADBEEFU,
-         "DMAMUX, priority, and TCD access resolve to reserved channel 2");
+         "priority and TCD access resolve to reserved channel 2");
   for (std::size_t channel = 0U; channel < dmamux_before.size(); ++channel) {
     if (channel == board::kGpioEdmaChannel) {
       continue;

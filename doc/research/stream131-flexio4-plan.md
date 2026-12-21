@@ -1,0 +1,116 @@
+---
+type: research
+title: Teensy 4.0 FlexIO2 four-input capture plan
+created: 2026-12-21
+tags: [stream131, imxrt1062, flexio, dma]
+related: ['[[gpio4]]', '[[gpio8]]']
+---
+
+# FlexIO2 four-input capture plan
+
+**Register feasibility** — FlexIO2 shifter 3 can sample these four pads together
+and request DMA directly. Reserve timer 0, DMAMUX source 65 and the GPIO capture
+channel exclusively. Keep target selection off until the clock, DMA service and
+STOP accounting are proven. Physical lane order, cadence and signal integrity
+remain **UNVERIFIED**.
+
+## Pin assignment
+
+| FlexIO2 input | Teensy | Pad | Mux / pad offsets from 0x401F8000 | GPIO4 wire bit |
+|---|---|---|---|---|
+| D00 | D10 | GPIO_B0_00 | 0x13C / 0x32C | 0 |
+| D01 | D12 | GPIO_B0_01 | 0x140 / 0x330 | 2 |
+| D02 | D11 | GPIO_B0_02 | 0x144 / 0x334 | 1 |
+| D03 | D13 | GPIO_B0_03 | 0x148 / 0x338 | 3 |
+
+RM Table 10-1 and §§11.6.75–78, 11.6.199–202 give each lane one pad.
+Use ALT4 with SION (`0x14`, as in `flex2_hardware`). No FlexIO2 input
+daisy exists for these lanes. GPR27 selects the GPIO2/GPIO7 alias for the
+ALT5 control path. Leave it alone for ALT4. Disable pad drive and shifter
+and timer outputs. Preserve unrelated bits, save the four mux and pad
+values and restore the input configuration on every exit.
+
+Use the Phase 06 bare profile. Exclude Rev C shared output enable, SPI
+(LPSPI4 PCS0/SDI/SDO/SCK), LED writes on D13 and any competing pad owner.
+Leave D6–D9 untouched. The D13 onboard LED remains a potential load.
+Keep the generated `kGpio4Map` and SDK `GPIO4_MAP`. Exchange bits 1 and 2
+within each raw nibble before low-nibble-first packing. Verify with isolated
+D11 and D12 transitions and an independent clocked stimulus.
+
+## Receive and DMA route
+
+- RM §§50.3.3.1–2, 50.6.1.3, 50.6.1.14–16. Check `PARAM=0x02200808`
+  at FlexIO2 base `0x401B0000` + `0x004`. Only shifters 3 and 7 support
+  parallel pin receive. Use `SHIFTCTL3` (+0x08C) with SMOD=1, PINSEL=0,
+  PINCFG=0 and PINPOL=0. Set `SHIFTCFG3` (+0x10C) PWIDTH=3, INSRC=0,
+  SSTART=SSTOP=0. This selects D03 through D00 on one edge. Smaller nonzero
+  widths mask lanes even though the shift step is still four bits.
+- RM Table 4-3, Table 50-4 and §5.6.1.2.4. Requests 0/1 share slot 1 and
+  requests 2/3 share slot 65 by OR. The core and `shiftersDMAChannel()`
+  expose no direct route for 4–7. Require exclusive use of slot 65, including
+  request 2. Enable only bit 3 in `SHIFTSDEN` (+0x030) after arming eDMA.
+  Configure channel 2 in normal mode with `CHCFG2=0x80000041`
+  (ENBL=1, TRIG=A_ON=0). Reject an occupied channel, TCD, IRQ or shared source.
+- RM §50.3.1.2. Read one 32-bit word from fixed `SHIFTBUF3` (+0x20C) per
+  eight snapshots into 32-byte-aligned OCRAM. Any buffer read clears SSF3
+  in `SHIFTSTAT` (+0x010), so exclude diagnostic reads during DMA. A second
+  store before service raises SEF3 in `SHIFTERR` (+0x014). Latch loss before
+  clearing the error. A partial shift register is distinct from a stored
+  DMA word. Require an exact tail count and proof of its data before use.
+
+## Timer and shared clock
+
+RM §§50.1, 50.3.2, 50.6.1.20–22 allow TIMSEL=0–7. Use timer 0 with
+`TIMCFG0` (+0x480) and `TIMCMP0` (+0x500) configured before `TIMCTL0`
+(+0x400). Select dual 8-bit baud mode (TIMOD=1), TIMDEC=0, TIMOUT=1
+(initial low), TIMPOL=0 in the shifter, PINCFG=0, always enabled, no reset,
+disable condition, start or stop bit. This needs no trigger, XBAR or clock
+pin. Sample rising edges 1, 3, …, 15 and store on falling edge 16
+(TIMCMP high byte 15). The RT1062 cannot shift and store in the same cycle.
+Check the first edge, reload and last store independently of USB timing.
+
+RM Fig. 14-3, Table 14-5 and §§14.7.8, 14.7.10, 14.7.24, 14.7.28
+define one root for FlexIO2 and FlexIO3. `CSCMR2[20:19]` selects PLL4
+divided, PLL3 PFD2, PLL5 or pll3_sw_clk respectively. Prefer selector 3
+with verified locked 480 MHz PLL3 and no bypass. Divide by each of
+`CS1CDR[11:9]` and `[27:25]` plus one (1–8 each). Limit the root to
+120 MHz in run mode. Divide again by twice (TIMCMP low byte + 1) for
+the sample rate. Use exact arithmetic and check readback. Never retune
+USB PLL3, PFDs, audio/video PLLs or core clocks. Reject a required
+root change without exclusive ownership of both modules. Preserve SAI
+fields and separate gates `CCGR3[CG0]` and `CCGR7[CG6]`. Enable the
+functional clock before register access and leave FASTACC clear at
+150 MHz IPG (§50.3.6). Avoid module-wide reset with other users.
+
+## Control and test boundaries
+
+`firmware/src/board_config.h` and `gpio_dma_route_teensy.h` assign PIT0,
+XBARA1 request 30 and eDMA channel 2 to the GPIO2 control. The alternative
+must lease channel 2 and its completion vector mutually exclusively with
+that control. Leave PIT/XBAR and ADC channels 0/1 and auxiliary channel 3
+alone. Keep ADC and auxiliary capture off. Reuse the GPIO DMA barriers,
+priority handling and channel cleanup, keeping the source-specific enable
+separate. No FlexIO ownership is registered at the base revision.
+
+Extend `firmware/tests/fakes/teensy40/{gpio_capture,dma_capture,imxrt}.h`
+for timer events, W1C flags, read-to-clear data and DMA completion races.
+The base fake placed ENBL at bit 7, which is reserved. The corrected
+control regression checks the literal `0x8000001E` independently of the
+fake mask. Fake register tests cannot measure cache coherency or bus latency.
+
+## Source revisions
+
+- `experiment/stream131-flexio4` starts at Phase 06 `packed_base`
+  `62f991e002722a4aea7fa39030ad8b1311bdc9f4`. Compare [[gpio4]] and [[gpio8]]
+  from their respective report branches.
+- NXP [IMXRT1060RM Rev. 3, July 2021](https://www.pjrc.com/teensy/IMXRT1060RM_rev3.pdf#page=2956),
+  local PDF SHA-256 `a2e342e492eded2a1d626cf955de953ca28d8db8675b10937a5176fd6f2c9200`.
+- Teensy AVR 1.62.0, Arm GNU 15.2.1, Teensy 4.0 definitions in
+  `cores/teensy4/core_pins.h` (SHA-256 `c7f002d6763f05fd0ec68ebb879220baee79b48f6a22dd45de0ce88ae0e0e5bc`),
+  `imxrt.h` (`0f90606d1b460d8ac80ee2c1e87abbed9bb3746b1d7be4bce1e07a271123b6d2`),
+  `pins_arduino.h` and `startup.c`.
+- Bundled FlexIO_t4 1.0.0, `libraries/FlexIO_t4/src/FlexIO_t4.cpp`
+  (SHA-256 `b25f3059ac1ec202917830e06d6b1acaf1e76ec24ef42e73b5f42e5e69b27272`).
+  Check the pad table, DMA table, `usesSameClock()` and `setClockSettings()`.
+  The library's nominal PFD2 constant and integer clock division are
+  insufficient for exact rate admission.

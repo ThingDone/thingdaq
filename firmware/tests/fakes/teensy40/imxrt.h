@@ -267,7 +267,7 @@ inline void runAdcTriggerDiagnosticPollHook() {
 #define XBARA_CTRL_IEN1 (std::uint16_t{1U} << 11U)
 #define XBARA_CTRL_DEN1 (std::uint16_t{1U} << 12U)
 
-#define DMAMUX_CHCFG_ENBL (std::uint32_t{1U} << 7U)
+#define DMAMUX_CHCFG_ENBL (std::uint32_t{1U} << 31U)
 #define DMA_DCHPRI_ECP (std::uint8_t{1U} << 7U)
 #define DMA_DCHPRI_CHPRI(value) \
   (static_cast<std::uint8_t>(value) & std::uint8_t{0x0FU})
