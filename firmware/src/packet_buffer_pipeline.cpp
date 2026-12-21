@@ -189,7 +189,10 @@ void PacketBufferPipeline::discardSessionFrames() {
 
 #endif
 
-BeginFillResult PacketBufferPipeline::beginFill(Stream stream) {
+#if THINGDAQ_GPIO8_RLE
+THINGDAQ_PACKET_COLD_CODE(".flashmem.packet.begin_fill")
+#endif
+BeginFillResult PacketBufferPipeline::beginFill(Stream stream, std::uint32_t count) {
   BeginFillResult result{};
   result.handle.stream = stream;
   if (!accepting_frames_ || run_id_ == 0U || !validStream(stream)) {
@@ -205,15 +208,26 @@ BeginFillResult PacketBufferPipeline::beginFill(Stream stream) {
 
   SourceCounters &source = source_counters_[streamIndex(stream)];
   const stream_layout::FrameLayout &layout = streamLayout(stream);
+#if THINGDAQ_GPIO8_RLE
+  if (count == 0U) count = layout.item_count;
+  if (count > layout.item_count ||
+      (count != layout.item_count && !(stream == Stream::kGpio && layout_.gpio8Trial()))) {
+    saturatingIncrement(invalid_operations_);
+    result.status = OperationStatus::kInvalidLayout;
+    return result;
+  }
+#else
+  count = layout.item_count;
+#endif
   result.handle.sequence = source.next_sequence;
   ++source.next_sequence;  // Protocol sequence arithmetic wraps modulo 2^32.
   saturatingIncrement(source.frames_produced);
   saturatingAdd(source.items_produced,
-                static_cast<std::uint64_t>(layout.item_count));
+                static_cast<std::uint64_t>(count));
 
   const BufferIndex buffer_index = takeFreeBuffer();
   if (buffer_index == kInvalidBufferIndex) {
-    recordDrop(stream, layout.item_count);
+    recordDrop(stream, count);
     gap_before_next_frame_[streamIndex(stream)] = true;
     saturatingIncrement(capacity_drops_without_evictable_frame_);
     result.status = OperationStatus::kPoolExhausted;
@@ -236,7 +250,7 @@ BeginFillResult PacketBufferPipeline::beginFill(Stream stream) {
   gap_before_next_frame_[streamIndex(stream)] = false;
   record.run_id = run_id_;
   record.sequence = result.handle.sequence;
-  record.item_count = layout.item_count;
+  record.item_count = count;
   record.lease = lease;
   record.frame_size = 0U;
   result.handle.buffer_index = buffer_index;
@@ -282,7 +296,9 @@ protocol::MutableByteView PacketBufferPipeline::writablePayload(
   }
   return {storage_.frame(handle.buffer_index).data() +
               protocol_v1::kHeaderSize + layout_.prefixBytes(),
-          streamLayout(handle.stream).payload_bytes};
+          THINGDAQ_GPIO8_RLE
+              ? records_[handle.buffer_index].item_count * streamLayout(handle.stream).item_bytes
+              : streamLayout(handle.stream).payload_bytes};
 }
 
 // Keep the larger experimental finalizer in flash to preserve the 32 KiB
@@ -304,7 +320,8 @@ FinishFillResult PacketBufferPipeline::finishFill(
     result.status = OperationStatus::kNotRunning;
     return result;
   }
-  if (completion.payload_bytes_written != layout.payload_bytes) {
+  const auto payload = record.item_count * layout.item_bytes;
+  if (completion.payload_bytes_written != payload) {
     dropBuffer(handle.buffer_index, false);
     result.status = OperationStatus::kIncompletePayload;
     return result;
@@ -335,11 +352,11 @@ FinishFillResult PacketBufferPipeline::finishFill(
   fields.item_count = record.item_count;
   const protocol::DataFrameShape shape{
       layout_.protocol_version,
-      layout.item_count,
+      record.item_count,
       layout.item_bytes,
       layout.item_period_ticks,
-      layout.payload_bytes + layout_.prefixBytes(),
-      layout.frame_bytes + layout_.prefixBytes()};
+      payload + layout_.prefixBytes(),
+      payload + layout_.prefixBytes() + protocol_v1::kHeaderSize + protocol_v1::kTrailerSize};
   const protocol::MutableByteView frame{
       storage_.frame(handle.buffer_index).data(), shape.frame_bytes};
   result.encoding =
@@ -415,7 +432,8 @@ bool PacketBufferPipeline::validFrameSize(BufferIndex index) const {
   if (layout_.protocol_version == protocol_v3::kProtocolVersion) {
     const auto &frame = storage_.frame(index);
     if (record.frame_size < protocol_v3::kMinFrameBytes + protocol_v3::kDataPrefixBytes ||
-        record.frame_size > frame.size() || record.item_count != layout.item_count) return false;
+        record.frame_size > frame.size() || record.item_count > layout.item_count ||
+        (record.item_count != layout.item_count && !layout_.gpio8Trial())) return false;
     const protocol::ByteView bytes{frame.data(), record.frame_size};
     if (!protocol::validV3DataView(bytes, layout.item_period_ticks) ||
         frame[protocol_v3::kHeaderKindOffset] != static_cast<std::uint8_t>(frameKind(record.stream)) ||
@@ -468,11 +486,13 @@ bool PacketBufferPipeline::compressGpio(BufferIndex index) {
   auto &source = storage_.frame(index);
   const auto &layout = streamLayout(record.stream);
   const protocol::ByteView decoded{source.data() + protocol_v1::kHeaderSize + layout_.prefixBytes(),
-                                    layout.payload_bytes};
+                                    record.item_count * layout.item_bytes};
+  if (decoded.size <= layout.item_bytes + sizeof(std::uint16_t)) return true;
+  const auto raw_bytes = record.frame_size;
   // The shared sizer excludes the v3 prefix. Both candidate envelopes add
   // the same prefix, so comparing these lengths preserves strict profitability.
   const auto selection = rle::sizeForAdaptiveSelection(
-      decoded, {layout.item_bytes, layout.item_count}, layout.frame_bytes - 1U);
+      decoded, {layout.item_bytes, layout.item_count}, raw_bytes - layout_.prefixBytes() - 1U);
   if (!selection.ok()) {
     saturatingIncrement(encoding_rejections_);
     return false;
@@ -489,7 +509,7 @@ bool PacketBufferPipeline::compressGpio(BufferIndex index) {
   records_[scratch].state = BufferState::kFilling;
   auto &target = storage_.frame(scratch);
   const protocol::MutableByteView output_samples{
-      target.data() + protocol_v1::kHeaderSize + layout_.prefixBytes(), layout.payload_bytes};
+      target.data() + protocol_v1::kHeaderSize + layout_.prefixBytes(), decoded.size};
   const auto encoded = layout.item_bytes == 2U
       ? rle::encodeHybrid16(decoded, selection.plan, output_samples)
       : rle::encode(decoded, selection.plan, output_samples);
@@ -521,7 +541,7 @@ bool PacketBufferPipeline::compressGpio(BufferIndex index) {
     saturatingIncrement(encoding_rejections_);
   }
   recycle(scratch);
-  return record.frame_size != layout.frame_bytes + layout_.prefixBytes();
+  return record.frame_size < raw_bytes;
 }
 
 THINGDAQ_PACKET_COLD_CODE(".flashmem.packet.cancel")
@@ -897,6 +917,8 @@ PacketBufferPipeline::BufferIndex PacketBufferPipeline::takeFreeBuffer() {
   // immutable frames that USB has not started are eligible; producer-owned
   // construction and a partially emitted frame remain pinned.
   saturatingIncrement(pool_exhaustions_);
+  // Keep every pending trial page pinned. beginFill accounts the new gap.
+  if (layout_.gpio8Trial()) return kInvalidBufferIndex;
   const BufferIndex evicted = oldestEvictableCompleteBuffer();
   if (evicted != kInvalidBufferIndex && evictCompleteBuffer(evicted)) {
     next_free_search_ = (static_cast<std::size_t>(evicted) + 1U) %
@@ -1216,20 +1238,21 @@ void PacketBufferPipeline::serviceDeferred(std::uint64_t ticks, std::size_t budg
     auto &c = deferred_codec::counters[stream];
     const auto age = deferred_now_ - record.lease;
     if (age > c.max_age_ticks) c.max_age_ticks = age;
-    if (age >= 80000U) {
+    if (age >= deferred_codec::kDeadlineTicks) {
       ready_queues_[stream].eraseFirst(index); saturatingIncrement(c.deadline_drops);
       dropBuffer(index, false);
       continue;
     }
     if (budget == 0U) continue;
     const auto started = read_ticks ? read_ticks(clock_context) : ticks;
+    const auto original_size = record.frame_size;
     const bool ok = record.stream == Stream::kGpio ? compressGpio(index) : packAdc12(index);
     const auto ended = read_ticks ? read_ticks(clock_context) : ticks;
     const auto work = static_cast<std::uint32_t>(ended - started);
     saturatingAdd(c.work_ticks, static_cast<std::uint64_t>(work));
     if (work > c.max_work_ticks) c.max_work_ticks = work;
     // A late completion is still a deadline miss, never silently published.
-    const bool late = static_cast<std::uint32_t>(ended) - record.lease >= 80000U;
+    const bool late = static_cast<std::uint32_t>(ended) - record.lease >= deferred_codec::kDeadlineTicks;
     if (late) {
       ready_queues_[stream].eraseFirst(index); saturatingIncrement(c.deadline_drops);
       dropBuffer(index, false);
@@ -1238,7 +1261,7 @@ void PacketBufferPipeline::serviceDeferred(std::uint64_t ticks, std::size_t budg
       dropBuffer(index, false);
     } else {
       saturatingIncrement(c.completed);
-      if (record.frame_size == streamLayout(record.stream).frame_bytes + layout_.prefixBytes()) saturatingIncrement(c.raw);
+      if (record.frame_size == original_size) saturatingIncrement(c.raw);
       publishReady(index);
     }
     next_codec_source_ = (stream + 1U) % kStreamCount;

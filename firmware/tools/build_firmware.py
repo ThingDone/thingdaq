@@ -228,6 +228,7 @@ class StagedUsbProfile:
     buffer_profile: str | None = None
     experimental_rates: bool = False
     gpio8_index: bool = False
+    gpio8_rle: bool = False
 
 
 def run_command(
@@ -1178,7 +1179,18 @@ def auxiliary_input_resource_contract(
     }
 
 
-def enabled_rate_pages(indexed):
+def enabled_rate_pages(indexed, rle=False):
+    if rle:
+        if not indexed:
+            raise BuildError("GPIO8 RLE requires indexed rates")
+        pages = enabled_rate_pages(True)
+        extension = pages["gpio8_research"]
+        for page in (extension["inherits_filters_from"], extension["rate_profile"]):
+            filters = pages["configuration_filters"]
+            filters[str(page)] = {
+                k: v for k, v in filters[str(page)].items() if k != "gpio_policy"
+            }
+        return dict(pages, gpio8_policies=["RAW", "RLE_AUTO"])
     pages = V3_CONTRACT["experimental_rate_pages"]
     if not indexed:
         return pages
@@ -1831,6 +1843,10 @@ def profile_fingerprint(profile: StagedUsbProfile) -> str:
         fingerprint = hashlib.sha256(
             bytes.fromhex(fingerprint) + b"gpio8-index-v1"
         ).hexdigest()
+    if profile.gpio8_rle:
+        fingerprint = hashlib.sha256(
+            bytes.fromhex(fingerprint) + b"gpio8-rle-v1"
+        ).hexdigest()
     if profile.buffer_profile:
         buffer_settings = BUFFER_PROFILES[profile.buffer_profile]
         fingerprint = hashlib.sha256(
@@ -2036,6 +2052,10 @@ def build(
                 "indexed GPIO8 requires paced frame-tail experimental rates"
             )
         compiler_flags += " -DTHINGDAQ_GPIO8_INDEX=1"
+    if profile and profile.gpio8_rle:
+        if not profile.gpio8_index:
+            raise BuildError("GPIO8 RLE requires indexed rates")
+        compiler_flags += " -DTHINGDAQ_GPIO8_RLE=1"
     if buffer_settings:
         for key, value in buffer_settings.items():
             compiler_flags += f" -DTHINGDAQ_EP5_{key.upper()}={value}"
@@ -2243,10 +2263,12 @@ def build(
                 alignment=GPIO_RAW_DMA_BUFFER_ALIGNMENT,
             )["allocations"]["terminal"]
             manifest["usb_profile"]["experimental_rate_pages"] = enabled_rate_pages(
-                profile.gpio8_index
+                profile.gpio8_index, profile.gpio8_rle
             )
             if profile.gpio8_index:
                 manifest["usb_profile"]["research_flags"] = ["--gpio8-index"]
+                if profile.gpio8_rle:
+                    manifest["usb_profile"]["research_flags"].append("--gpio8-rle")
         if profile.name == "composite":
             settings = buffer_settings or BUFFER_CONTROL
             if buffer_settings:

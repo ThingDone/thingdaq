@@ -590,8 +590,9 @@ protocol::Result ControlState::encodeV3Status(const protocol::Request& request,
                      gpio.items_generated,  gpio.items_dropped};
 #if THINGDAQ_GPIO8_INDEX
   // The raw STOP tail has no packet sequence slot. Include unprojected
-  // samples exactly once in the indexed epoch's logical totals.
-  if (board_profile::indexed(active_settings_.settings[protocol_v3::kSettingsRateProfileOffset]) &&
+  // samples exactly once on the indexed page and its trial comparator.
+  const auto page = active_settings_.settings[protocol_v3::kSettingsRateProfileOffset];
+  if ((board_profile::indexed(page) || board_profile::gpio8Trial(page)) &&
       snapshot.gpio_items_dropped > gpio.items_dropped) {
     const auto tail = snapshot.gpio_items_dropped - gpio.items_dropped;
     status.counters[6] = gpio.items_generated > UINT64_MAX - tail

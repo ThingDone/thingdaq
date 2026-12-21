@@ -144,6 +144,11 @@ StopReport GpioBatchPacker::stopProduction(std::uint64_t completed_samples) {
     accountRawGap(completed_samples - next_source_sample_, gap);
   }
   running_ = false;
+  // Only complete, contiguous samples already owned by the packer may drain.
+  if (layout_.gpio8Trial() && current_frame_samples_ && !current_frame_invalid_) {
+    ServiceReport tail{};
+    finishPackedFrame(tail);
+  }
   if (current_frame_samples_ != 0U) {
     invalidateCurrentFrame();
     report.partial_samples_discarded = current_frame_samples_;
@@ -519,7 +524,8 @@ void GpioBatchPacker::finishPackedFrame(ServiceReport &report) {
 
   BufferRecord &record = records_[filling_buffer_];
   record.state = BufferState::kReady;
-  record.first_sample = next_source_sample_ - static_cast<std::uint64_t>(layout_.streams[1].item_count);
+  record.samples = current_frame_samples_;
+  record.first_sample = next_source_sample_ - record.samples;
   record.dropped_frames_before = pending_dropped_frames_;
   record.raw_drop_samples_before = pending_raw_drop_samples_;
   record.packer_drop_samples_before = pending_packer_drop_samples_;
@@ -530,11 +536,11 @@ void GpioBatchPacker::finishPackedFrame(ServiceReport &report) {
     saturatingIncrement(source_errors_);
     report.source_error = true;
     recycle(filling_buffer_);
-    saturatingAdd(progress_.packer_drop_samples, static_cast<std::uint64_t>(layout_.streams[1].item_count));
+    saturatingAdd(progress_.packer_drop_samples, static_cast<std::uint64_t>(current_frame_samples_));
     saturatingIncrement(progress_.frames_produced);
     saturatingIncrement(prepacket_frames_dropped_);
     saturatingIncrement(pending_dropped_frames_);
-    saturatingAdd(pending_packer_drop_samples_, static_cast<std::uint64_t>(layout_.streams[1].item_count));
+    saturatingAdd(pending_packer_drop_samples_, static_cast<std::uint64_t>(current_frame_samples_));
     ++report.frames_dropped;
   } else {
     pending_dropped_frames_ = 0U;
@@ -587,7 +593,7 @@ bool GpioBatchPacker::packetizeOne(
   record.state = BufferState::kFraming;
 
   const packet::BeginFillResult begun =
-      pipeline.beginFill(packet::Stream::kGpio);
+      pipeline.beginFill(packet::Stream::kGpio, record.samples);
   const bool expected_pressure_drop =
       begun.status == packet::OperationStatus::kPoolExhausted;
   bool framed = begun.ok();
@@ -599,7 +605,7 @@ bool GpioBatchPacker::packetizeOne(
         record.first_sample <=
         std::numeric_limits<std::uint64_t>::max() /
             gpio_layout.item_period_ticks;
-    framed = payload.valid() && payload.size == gpio_layout.payload_bytes &&
+    framed = payload.valid() && payload.size == record.samples &&
              timestamp_valid;
     if (framed) {
       std::memcpy(payload.data, storage_.buffers[index].bytes.data(),

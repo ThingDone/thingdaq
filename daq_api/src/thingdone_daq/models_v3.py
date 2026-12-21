@@ -136,6 +136,7 @@ class V3Settings:
             data not in c.SELECTABLE_CONFIGURATIONS
             and data not in c.EXPERIMENTAL_CONFIGURATIONS
             and data not in c.INDEXED_CONFIGURATIONS
+            and data not in c.GPIO8_RLE_CONFIGURATIONS
         ):
             raise V3FrameValidationError(
                 "unsupported settings tuple",

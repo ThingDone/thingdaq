@@ -13,13 +13,16 @@ int runStoppedCapture(const std::string &source) {
   using Kind = thingdaq::protocol_v3::CommandKind;
   const bool analog = source == "adc";
   const bool paired = source == "gpio16";
-  const bool indexed = source == "indexed";
+  const bool rle = source == "rle";
+  const bool indexed = source == "indexed" || rle;
+  const bool trial = rle || (THINGDAQ_GPIO8_RLE && source == "gpio8");
   const std::uint8_t page = 7U;
   auto settings = thingdaq::test::rawRunSettings(
       analog ? packet::kAdcStreamMask : packet::kGpioStreamMask,
       paired ? 16U : 8U, source == "gpio8");
   if (indexed) {
     settings = thingdaq::settings::record(thingdaq::protocol_v3::kIndexedConfigurations[0]);
+    if (rle) settings[thingdaq::protocol_v3::kSettingsGpioPolicyOffset] = 1U;
     const auto timing = thingdaq::variable_rate::derive(settings);
     assert(timing.ok() && timing.schedule.gpio_master_pit_divider == 2U &&
            timing.schedule.gpio_master_pit_load == 1U &&
@@ -90,20 +93,24 @@ int runStoppedCapture(const std::string &source) {
         complete();
         assert(!firmware.service().internal_error);
       }
-      assert(firmware.packetSnapshot().pending_frames == board::kPacketBufferCount);
+      const auto pending = firmware.packetSnapshot().pending_frames;
+      assert(pending == board::kPacketBufferCount || (rle && pending == board::kPacketBufferCount - 1U));
       adc_ring.partial = gpio8.partial = gpio16.partial = 17U;
     }
     const auto retained = analog ? board::kAdcDmaRingDepth : board::kGpioRawDmaRingDepth;
     for (std::size_t i = 0U; i < retained + 2U; ++i) complete();
     stream.available_write_size = board::kUsbTxMaxWriteBytes;
     send(Kind::kStop);
+    // A drained USB response can precede promotion of deferred STOP pages.
+    for (unsigned i = 0U; i < 512U && firmware.packetSnapshot().pending_frames; ++i)
+      assert(!firmware.service().internal_error);
     send(Kind::kGetStatus);
     send(Kind::kGetStatus);
 
     const auto packet = firmware.packetSnapshot();
     const auto &counters = packet.sources[analog ? 0U : 1U];
     assert(packet.pending_frames == 0U);
-    assert(counters.frames_evicted == (run == 2U ? retained : 0U));
+    assert(counters.frames_evicted == (run == 2U && !trial ? retained : 0U));
     const auto legacy = firmware.statistics().wireStatus(firmware.state(), {});
     assert((analog ? legacy.adc_items_dropped : legacy.gpio_items_dropped) ==
            counters.items_dropped + (run == 2U ? 17U : 0U));

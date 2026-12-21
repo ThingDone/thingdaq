@@ -493,6 +493,17 @@ inline constexpr std::uint8_t kIndexedConfigurations[][20] THINGDAQ_V3_TABLE_DAT
   {2U, 1U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
 };
 
+inline constexpr std::uint8_t kGpio8RleConfigurations[][20] THINGDAQ_V3_TABLE_DATA("GPIO8_RLE_CONFIGURATIONS") = {
+  {2U, 0U, 1U, 3U, 1U, 6U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 6U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 6U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 6U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 7U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 7U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+};
+
 inline constexpr std::uint8_t kSelectableConfigurations[][20] THINGDAQ_V3_TABLE_DATA("SELECTABLE_CONFIGURATIONS") = {
   {1U, 0U, 1U, 3U, 1U, 4U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 64U, 66U, 15U, 0U},
   {1U, 1U, 1U, 3U, 1U, 4U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 64U, 66U, 15U, 0U},

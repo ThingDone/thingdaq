@@ -54,9 +54,11 @@ def inspect_build(path):
     pages = usb["experimental_rate_pages"]["rate_profiles"]
     page = base.V3_CONTRACT["gpio8_research"]["rate_profile"]
     indexed = any(p["rate_profile"] == page for p in pages)
+    rle = "--gpio8-rle" in usb.get("research_flags", [])
     if (usb.get("research_flags") or indexed) and (
-        usb.get("research_flags") != ["--gpio8-index"]
-        or usb["experimental_rate_pages"] != base.enabled_rate_pages(True)
+        usb.get("research_flags")
+        != ["--gpio8-index"] + (["--gpio8-rle"] if rle else [])
+        or usb["experimental_rate_pages"] != base.enabled_rate_pages(True, rle)
     ):
         raise ValueError("indexed page or research flags differ from contract")
     budgets = binary["experimental_capture_budgets"]
@@ -104,6 +106,7 @@ def build(args):
                 "firmware/tools/build_composite_usb.py",
                 *FLAGS,
                 *(["--gpio8-index"] if args.gpio8_index else []),
+                *(["--gpio8-rle"] if args.gpio8_rle else []),
                 "--working",
                 staging,
             ],

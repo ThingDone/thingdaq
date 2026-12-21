@@ -276,7 +276,12 @@ def main() -> int:
     parser.add_argument(
         "--gpio8-index", action="store_true", help="add research page 7"
     )
+    parser.add_argument(
+        "--gpio8-rle", action="store_true", help="add GPIO8 RLE_AUTO on pages 6 and 7"
+    )
     args = parser.parse_args()
+    if args.gpio8_rle and not args.gpio8_index:
+        parser.error("--gpio8-rle needs --gpio8-index")
     if args.gpio8_index and (
         not args.experimental_rates
         or args.buffer_profile != "frame-tail"
@@ -298,6 +303,7 @@ def main() -> int:
             buffer_profile=args.buffer_profile,
             experimental_rates=args.experimental_rates,
             gpio8_index=args.gpio8_index,
+            gpio8_rle=args.gpio8_rle,
             capacity=args.capacity,
         )
         base.build(

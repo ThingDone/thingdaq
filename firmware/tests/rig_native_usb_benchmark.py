@@ -13,6 +13,7 @@ from thingdone_daq.models_v3 import V3Settings
 
 from firmware.tools.composite_usb_native_window import capture_native
 from firmware.tools.rig_board_adapter import discovery_scope, flash_serial
+from firmware.tools.run_native_usb_benchmark import codec_policies
 
 
 def container_limits():
@@ -46,10 +47,7 @@ def case_settings(case):
         aux_bank_mode=v3.AuxBankMode.INPUT
         if case["width"] == 16
         else v3.AuxBankMode.DISABLED,
-        gpio_policy=v3.GpioPolicy.RAW
-        if case["codecs"] == "raw"
-        else v3.GpioPolicy.RLE_AUTO,
-        adc_policy=v3.AdcPolicy.RAW if case["codecs"] == "raw" else v3.AdcPolicy.PACK12,
+        **codec_policies(case),
     )
 
 

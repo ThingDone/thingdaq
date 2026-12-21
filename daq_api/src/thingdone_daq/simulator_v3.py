@@ -95,6 +95,7 @@ class SimulatedV3Device:
         build_id: str = "thingdaq-simulator-v3",
         experimental_rates: bool = False,
         gpio8_index: bool = False,
+        gpio8_rle: bool = False,
         carrier: V3Carrier | None = _DIRECT,
         max_receive_bytes: int = c.MAX_CONTROL_FRAME_BYTES,
         max_requests_per_receive: int = 8,
@@ -121,6 +122,8 @@ class SimulatedV3Device:
             ),
         )
         self._experimental_pages: dict[int, V3Capabilities] = {}
+        if gpio8_rle and not gpio8_index:
+            raise ValueError("GPIO8 RLE requires indexed rates")
         if gpio8_index and not experimental_rates:
             raise ValueError("indexed GPIO8 requires experimental rates")
         if experimental_rates:
@@ -128,7 +131,16 @@ class SimulatedV3Device:
                 map(
                     V3Settings.from_bytes,
                     c.EXPERIMENTAL_CONFIGURATIONS
-                    + (c.INDEXED_CONFIGURATIONS if gpio8_index else ()),
+                    + (c.INDEXED_CONFIGURATIONS if gpio8_index else ())
+                    + (
+                        tuple(
+                            row
+                            for row in c.GPIO8_RLE_CONFIGURATIONS
+                            if row[c.SETTINGS_GPIO_POLICY_OFFSET]
+                        )
+                        if gpio8_rle
+                        else ()
+                    ),
                 )
             )
             for raw in c.EXPERIMENTAL_RATE_PROFILES + (

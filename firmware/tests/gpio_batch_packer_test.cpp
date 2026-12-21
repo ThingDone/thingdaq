@@ -625,6 +625,27 @@ int main() {
     }
   }
 #endif
+#if THINGDAQ_GPIO8_RLE
+  FakeRawSource source{};
+  expect(source.add(0U, 37U), "short DMA input");
+  PipelineFixture fixture{};
+  const auto trial = layout::publicV3(thingdaq::settings::record(thingdaq::protocol_v3::kGpio8RleConfigurations[6]));
+  expect(fixture.pipeline.startRun(77U, constants::ChecksumAlgorithm::kAdler32,
+      packet::kGpioStreamMask, trial.layout) == packet::OperationStatus::kOk, "start trial");
+  packer::GpioBatchPacker gpio{source, fixture.packed_storage};
+  expect(gpio.startRun(77U, constants::ChecksumAlgorithm::kAdler32, fixture.pipeline)
+         == packer::OperationStatus::kOk, "start trial packer");
+  gpio.service(fixture.pipeline, 1U, 1U);
+  expect(!gpio.stopProduction(37U).partial_samples_discarded, "preserve valid tail");
+  gpio.service(fixture.pipeline, 0U, 1U);
+  fixture.pipeline.stopProduction();
+  fixture.pipeline.serviceDeferred(0U);
+  fixture.pipeline.serviceReadyFrames();
+  const auto frame = fixture.pipeline.frontFrame();
+  expect(frame.size == 97U && wire::validV3DataView(frame), "exact short RAW frame");
+  fixture.pipeline.releaseFrontFrame();
+  expect(gpio.snapshot(fixture.pipeline).progress.samples_transmitted == 37U, "conserve tail");
+#endif
   testExactMappingAndBatchPrimitive();
   testDisabledExperimentalProfileRetainsOneBankPacker();
   testRawBoundariesBecomeExactChecksummedFrames();

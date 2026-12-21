@@ -13,6 +13,12 @@
 #ifndef THINGDAQ_GPIO8_INDEX
 #define THINGDAQ_GPIO8_INDEX 0
 #endif
+#ifndef THINGDAQ_GPIO8_RLE
+#define THINGDAQ_GPIO8_RLE 0
+#endif
+#if THINGDAQ_GPIO8_RLE && !THINGDAQ_GPIO8_INDEX
+#error "GPIO8 RLE requires indexed experimental rates"
+#endif
 #if THINGDAQ_GPIO8_INDEX && !THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
 #error "Indexed GPIO8 requires experimental Composite rates"
 #endif
@@ -75,6 +81,12 @@ constexpr std::uint8_t cpuIdForHz(std::uint32_t hz) {
 
 constexpr bool indexed(std::uint8_t id) {
   return THINGDAQ_GPIO8_INDEX && id == protocol_v3::kIndexedRateProfiles[0][0];
+}
+
+constexpr bool gpio8Trial(std::uint8_t id) {
+  return THINGDAQ_GPIO8_RLE &&
+      (id == static_cast<std::uint8_t>(protocol_v3::RateProfile::kAdc1mhzGpio8mhz) ||
+       indexed(id));
 }
 
 struct Rate {

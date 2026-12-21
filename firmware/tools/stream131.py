@@ -443,6 +443,9 @@ def main(argv=None) -> int:
     rates.add_argument("hz", type=int, nargs="*")
     rates.set_defaults(handler=rate_plan)
     stream131_cases.commands(commands)
+    from firmware.tools import stream131_rle
+
+    stream131_rle.commands(commands)
     args = parser.parse_args(argv)
     return args.handler(args) or 0
 

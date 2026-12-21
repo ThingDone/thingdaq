@@ -41,6 +41,10 @@ struct TupleTable {
 constexpr TupleTable tuplesFor(std::uint8_t rate_id) {
   using namespace protocol_v3;
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+#if THINGDAQ_GPIO8_RLE
+  if (board_profile::gpio8Trial(rate_id))
+    return {kGpio8RleConfigurations, std::size(kGpio8RleConfigurations)};
+#endif
   if (board_profile::indexed(rate_id))
     return {kIndexedConfigurations, std::size(kIndexedConfigurations)};
   if (rate_id != kBoardDefaults[kSettingsRateProfileOffset])

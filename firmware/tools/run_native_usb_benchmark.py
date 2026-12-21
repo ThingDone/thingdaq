@@ -84,6 +84,15 @@ def cpu_limit(service):
     return cpus, version
 
 
+def codec_policies(case):
+    """GPIO-only cells never request an ADC transform."""
+    compressed = case["codecs"] == "compressed"
+    return {
+        "gpio_policy": int(compressed),
+        "adc_policy": int(compressed and case["streams"] == "combined"),
+    }
+
+
 def prepare(args, *, limits=None):
     manifest_bytes = args.build_manifest.read_bytes()
     manifest = json.loads(manifest_bytes)
@@ -129,8 +138,7 @@ def prepare(args, *, limits=None):
             fields = {
                 "stream_mask": 3 if case["streams"] == "combined" else 2,
                 "gpio_width_bits": case["width"],
-                "gpio_policy": int(case["codecs"] == "compressed"),
-                "adc_policy": int(case["codecs"] == "compressed"),
+                **codec_policies(case),
                 "source": int(case["source"] == "synthetic"),
             }
             if any(fields.get(key) != value for key, value in required.items()):

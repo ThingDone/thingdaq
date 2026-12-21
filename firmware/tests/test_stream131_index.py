@@ -66,7 +66,7 @@ def test_closed_page_and_wire():
         {"wire_version": 2},
         {"gpio_width_bits": 16},
         {"stream_mask": 3},
-        {"gpio_policy": 1},
+        {"gpio_policy": 1, "adc_policy": 1},
         {"gpio_sample_rate_hz": 8000000},
         {"cpu_profile": 2},
     ):

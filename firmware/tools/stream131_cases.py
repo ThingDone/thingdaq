@@ -191,6 +191,15 @@ def plan(
     }
     cases = []
     windows = [(10, 1), (60, 1), (60, 2)]
+    if experiment == "rle":
+        if (
+            cell["rate_profile"] not in (6, 7)
+            or cell["streams"] != "gpio"
+            or cell["width"] != 8
+            or common["build_flags"] != [*FLAGS, "--gpio8-index", "--gpio8-rle"]
+        ):
+            raise ValueError("expected GPIO8 RLE trial build and clock")
+        windows.append((600, 1))
     if experiment == "gpio8":
         from firmware.tools.stream131 import gpio8_budget
 
@@ -262,6 +271,7 @@ def commands(sub):
         "build", help="check a private frame-tail Composite build"
     )
     build_cmd.add_argument("--gpio8-index", action="store_true")
+    build_cmd.add_argument("--gpio8-rle", action="store_true")
     build_cmd.set_defaults(handler=build)
     cmd = sub.add_parser("plan", help="print immutable cases without contacting a rig")
     cmd.add_argument("--experiment", default="control")

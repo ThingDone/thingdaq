@@ -12,14 +12,16 @@ from thingdone_daq.protocol_v3 import V3FrameParser
 
 
 @pytest.fixture(
-    scope="module", params=[(450, False), (600, False), (600, True), (600, "indexed")]
+    scope="module",
+    params=[(450, False), (600, False), (600, True), (600, "indexed"), (600, "rle")],
 )
 def runtime_binary(request, tmp_path_factory):
     output = tmp_path_factory.mktemp("v3-layout") / "runtime"
     cpu, experimental = request.param
     flags = [
         f"-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES={int(bool(experimental))}",
-        f"-DTHINGDAQ_GPIO8_INDEX={int(experimental == 'indexed')}",
+        f"-DTHINGDAQ_GPIO8_INDEX={int(experimental in ('indexed', 'rle'))}",
+        f"-DTHINGDAQ_GPIO8_RLE={int(experimental == 'rle')}",
         "-DTHINGDAQ_RELEASE_FIXED_1MHZ=1",
         f"-DTHINGDAQ_EXPERIMENT_CPU_HZ={cpu}000000U",
     ]
@@ -163,7 +165,16 @@ def test_stopped_raw_loss_and_restart(runtime_binary):
                         getattr(start, produced_key) == getattr(start, dropped_key) == 0
                     )
                     loss = getattr(final, dropped_key)
-                    assert loss == (dropped * scale if stream == name else 0)
+                    expected = dropped * scale if stream == name else 0
+                    if (
+                        experimental == "rle"
+                        and source == "gpio8"
+                        and stream == "gpio"
+                        and run == 2
+                        and unit == "items"
+                    ):
+                        expected += 17
+                    assert loss == expected
                     transmitted = sent_count if stream == name else 0
                     assert getattr(final, produced_key) == transmitted + loss
             assert (
@@ -173,9 +184,9 @@ def test_stopped_raw_loss_and_restart(runtime_binary):
 
 def test_indexed_stop_accounting(runtime_binary):
     binary, _, mode = runtime_binary
-    if mode != "indexed":
+    if mode not in ("indexed", "rle"):
         return
-    raw = subprocess.run([str(binary), "indexed"], capture_output=True, check=False)
+    raw = subprocess.run([str(binary), mode], capture_output=True, check=False)
     assert raw.returncode == 0, raw.stderr.decode()
     parser = V3FrameParser()
     frames = parser.feed(raw.stdout)
@@ -198,6 +209,17 @@ def test_indexed_stop_accounting(runtime_binary):
             for f in frames
             if f.header.kind == c.FrameKind.GPIO_DATA and f.header.run_id == run
         ]
+        if mode == "rle":
+            assert len(replies[2].value.configurations) == 4
+            assert final.gpio_codec_completed == len(data)
+            assert final.gpio_codec_raw == 0
+            assert all(f.header.total_length == 63 for f in data)
+            assert final.gpio_codec_resource_drops == (0 if run == 1 else 1)
+            if run == 2:
+                # The last scratch page was unavailable. USB recovery lets
+                # sequence 200 through, carrying the exact gap at 199.
+                assert [f.header.sequence for f in data] == [*range(199), 200]
+                assert data[-1].header.flags == 10
         assert len(data) == (4 if run == 1 else 200)
         for f in data:
             assert f.header.first_sample_ticks == f.header.sequence * 4032

@@ -11,7 +11,7 @@ from thingdone_daq.protocol_v3 import V3FrameParser, decode_data_payload
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("experiments", [False, True])
+@pytest.mark.parametrize("experiments", [False, True, "gpio8"])
 def test_public_codecs(tmp_path, experiments):
     executable = tmp_path / "codecs"
     flags = (
@@ -24,6 +24,12 @@ def test_public_codecs(tmp_path, experiments):
         if experiments
         else []
     )
+    if experiments == "gpio8":
+        flags = [
+            "-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1",
+            "-DTHINGDAQ_GPIO8_INDEX=1",
+            "-DTHINGDAQ_GPIO8_RLE=1",
+        ]
     subprocess.run(
         [
             "g++",

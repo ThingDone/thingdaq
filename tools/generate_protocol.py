@@ -1671,6 +1671,17 @@ def v3_record_tables(contract: Mapping[str, Any]) -> dict[str, list[bytes]]:
             ("EXPERIMENTAL_RATE_PROFILES", "rate_profile_info", pages["rate_profiles"]),
             ("EXPERIMENTAL_CONFIGURATIONS", "settings", experimental),
             ("INDEXED_CONFIGURATIONS", "settings", indexed),
+            # Dedicated opt-in image. Keep stock tables and RAW defaults intact.
+            (
+                "GPIO8_RLE_CONFIGURATIONS",
+                "settings",
+                [
+                    dict(base, gpio_policy=policy)
+                    for policy in (0, 1)
+                    for base in [*experimental, *indexed]
+                    if base["rate_profile"] in (source, rate["rate_profile"])
+                ],
+            ),
             (
                 "SELECTABLE_CONFIGURATIONS",
                 "settings",

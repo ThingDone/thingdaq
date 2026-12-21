@@ -87,6 +87,12 @@ struct RunLayout {
   protocol_v3::GpioPolicy gpio_policy = protocol_v3::GpioPolicy::kRaw;
   protocol_v3::AdcPolicy adc_policy = protocol_v3::AdcPolicy::kRaw;
 
+  // Apply identical admission and tail semantics to both arms of the trial.
+  constexpr bool gpio8Trial() const {
+    return protocol_version == protocol_v3::kProtocolVersion &&
+        board_profile::gpio8Trial(static_cast<std::uint8_t>(rate_profile));
+  }
+
   constexpr std::uint32_t prefixBytes() const {
     return protocol_version == protocol_v3::kProtocolVersion
                ? protocol_v3::kDataPrefixBytes : 0U;

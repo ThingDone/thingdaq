@@ -86,7 +86,7 @@ def fixture(case, reason):
                 "index": seconds * rate(case, s),
                 **(
                     {"consumed": seconds * rate(case, s)}
-                    if case["experiment"] == "gpio8"
+                    if case["experiment"] in ("gpio8", "rle")
                     else {}
                 ),
                 "tick": None
@@ -283,6 +283,17 @@ def grade(case, summary, reference=None):
     final = raw.get("final_status", {})
     reader = raw.get("final_reader", {})
     run_id = raw.get("run_id")
+    if case["experiment"] == "rle":
+        from firmware.tests.rig_native_usb_benchmark import case_settings
+
+        if case_settings(case["cell"]).to_bytes().hex() != case["settings_hex"]:
+            failures.append("RLE settings mismatch")
+        for name, value in final.items():
+            if name.startswith("gpio_codec_") or name in (
+                "packet_owned_high_water",
+                "gpio_ready_queue_high_water",
+            ):
+                metrics[name] = value
     if fixture_run:
         expect(summary, "case_id", case["case_id"])
     if not run_id:
@@ -347,7 +358,7 @@ def grade(case, summary, reference=None):
         expect(raw.get("stop_tail_items", {}), s, 0)
         start, end = (point.get("streams", {}).get(s, {}) for point in (a, b))
         count = change(start, end, "items")
-        if case["experiment"] == "gpio8":
+        if case["experiment"] in ("gpio8", "rle"):
             span = change(start, end, "index")
             metrics[s + "_index_span"] = span
             if span != change(start, end, "consumed"):
