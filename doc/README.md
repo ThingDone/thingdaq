@@ -114,6 +114,7 @@ physical acceptance.
 
 ## Organization
 
+- [[firmware-backlog]] tracks deferred requests for future firmware releases.
 - `guides/` contains executable user workflows, beginning with [[Quickstart]]
   and the generated remote endurance workflow in [[soak-harness]].
 - `architecture/` describes system boundaries and component relationships,
