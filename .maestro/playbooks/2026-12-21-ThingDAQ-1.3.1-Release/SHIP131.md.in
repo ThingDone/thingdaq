@@ -1,0 +1,130 @@
+# ThingDAQ 1.3.1 release
+
+Run 01–03 to qualify the firmware on the shared Teensy and assemble the
+release locally. Run 04 separately to publish it on GitHub. Each task
+reads its inputs from disk, so a restart can pick up at the first open box.
+
+Keep this template in Git and the editable Maestro documents local. From
+this folder, restore missing documents without replacing run notes.
+
+```bash
+python3 - <<'PYTHON'
+import re
+from pathlib import Path
+
+blocks = re.split(r"^<!-- (SHIP131-[0-9]{2}\.md) -->\n", Path("SHIP131.md.in").read_text(), flags=re.M)
+for name, document in zip(blocks[1::2], blocks[2::2]):
+    if not Path(name).exists():
+        with open(name, "x") as output:
+            output.write(document)
+PYTHON
+```
+
+<!-- SHIP131-01.md -->
+---
+type: playbook
+title: "ThingDAQ 1.3.1 · Connect to the bench and verify the build"
+created: 2026-12-21
+tags: [thingdaq, v131, firmware]
+related: ['[[SHIP131-02]]', '[[release-1.3.0]]']
+---
+
+# 01 · Check the bench and reproduce the candidate
+
+Run from the repo root. Use `W=.maestro/playbooks/Working/v131-finish` for this series and `F=.maestro/playbooks/Working/v131-recovery/15/freeze.json` as the read-only reference. Leave incomplete tasks open with the actual error and evidence path.
+
+- [ ] Create or reuse `$W`. Check the live service with `service_preflight(service)` and `request_json(service, "version")` from `firmware/tools/run_input_isolation.py`. Use `FW_RIG_SERVICE` if set, otherwise read `.service` from `.maestro/playbooks/Working/release-v130/serial-checked-tail/provenance.json`. The runner reads `FW_RIG_AUTH` or `~/.fw_api_key` itself. Save `service`, health, CPU limit and `hardware_serial` in `$W/bench.json` without credentials.
+  - Use `experiments/composite-usb-candidate.json` for `hardware_serial` (20428100) and `firmware.serial`. Resolve its `manifest_relative_to_working` under `.maestro/playbooks/2026-12-02-Teensydaq/Working/`. Verify the manifest and adjacent HEX against the index and `verify_hex()`. Record the absolute manifest path as `rollback_manifest`, HEX digest and build ID `thingdaq-acb3141726af7859`. The worker checks the actual board and restores this original Serial image after each job.
+
+- [ ] Pin the clean, pushed `main` SHA using `git rev-parse HEAD` and `git ls-remote origin refs/heads/main`. Verify the diff from the frozen `a69745b` contains only repository instructions and playbooks. Check the frozen artifact digests, SDK, `qualify_protocol_v3.input_identity()` and `run_native_usb_benchmark.bundle_files(Path.cwd())` against `$F`. Use `.venv/bin/python` with `PYTHONPATH="$PWD/daq_api/src:$PWD:$PWD/firmware/tools"`. Record the SHA and comparison in `$W/inputs.json`. If release inputs changed, requalify the changed inputs before carrying forward any results.
+
+- [ ] Reproduce both AUTO images on the SHA in `$W/inputs.json` for fresh manifests. Use the installed tools per `AGENTS.md`, each profile's `source_date_epoch` from `$F` as `SOURCE_DATE_EPOCH`, and a fresh `B=$(mktemp -d "$PWD/benchmark-scratch/ship131.XXXXXX")`.
+  - Run `.venv/bin/python firmware/tools/build_firmware.py --working "$B/serial"` and `.venv/bin/python firmware/tools/build_composite_usb.py --working "$B/composite" --profile composite --experimental-rates --buffer-profile frame-tail`.
+  - Check each manifest's source commit against the pin. Use `inspect_build()` and `normalized_linker_map()` in `firmware/tools/composite_usb_candidate.py` with the index toolchain. Compare build IDs, HEX, ELF, EEP and normalized map hashes to `$F`. Resolve any difference before testing. Keep the verified artifact directories and evidence under `$W`. Preserve all previous builds.
+  - Write `$W/candidate.json` with `sha`, absolute `serial_manifest` and `composite_manifest` paths, build IDs, artifact hashes and the verified SDK paths and digests. Bind the prior offline results and 19 ELF replay cases from `15/05/verdict.json` and `15/06/replay-binding.json` alongside the freeze to the identical inputs. Recheck the pinned SHA on local and remote main. Use this record for [[SHIP131-02]].
+<!-- SHIP131-02.md -->
+---
+type: playbook
+title: "ThingDAQ 1.3.1 · Run the six hardware jobs"
+created: 2026-12-21
+tags: [thingdaq, v131, bench]
+related: ['[[SHIP131-01]]', '[[SHIP131-03]]', '[[hardware-safety]]']
+---
+
+# 02 · Measure delivery and restore Serial
+
+This phase flashes the shared bare Teensy 4.0 and restores its original Serial image. Use unstimulated inputs and the normal AUTO builds. Work from the repo root with `AGENTS.md`. Each checkbox below uses this procedure, one job at a time.
+
+1. Read `bench.json` and `candidate.json` under `W=.maestro/playbooks/Working/v131-finish`. Check for retained work first. For each job set `name` to the listed directory name, `profile` to `serial` or `composite`, and put its listed flags in the Bash array `flags`. Use the following setup.
+
+```bash
+W=.maestro/playbooks/Working/v131-finish
+job="$W/jobs/$name"
+service=$(jq -er .service "$W/bench.json")
+if [ -f "$job/provenance.json" ]; then
+  service=$(jq -er .service "$job/provenance.json")
+fi
+runner=(.venv/bin/python firmware/tools/run_native_usb_benchmark.py --service "$service" --output "$job")
+```
+
+2. Reuse completed results. If `submission.json` or `start.json` exists for an unfinished job, run `"${runner[@]}" --resume` on its saved service. Let the runner handle queue waits, 5xx retries and journal reconciliation. For a new job only, verify the pinned inputs and prepare it once.
+
+```bash
+"${runner[@]}" --prepare-only --experiment "$PWD" --source hardware \
+  --hardware-serial "$(jq -er .hardware_serial "$W/bench.json")" \
+  --serial-manifest "$(jq -er .rollback_manifest "$W/bench.json")" \
+  --build-manifest "$(jq -er ".${profile}_manifest" "$W/candidate.json")" "${flags[@]}"
+```
+
+3. For a prepared job without a receipt, check `request.json` against the row, candidate and recovery hashes, then run `"${runner[@]}" --submit-prepared`. Follow the job to completion. Use only the current runner for rig traffic.
+4. Before advancing, check `summary.json` for PASS, matching resources, physical evidence for every requested case, and one PASS rollback with the expected serial, original build ID and HEX hash. Verify INFO, applied settings, full measurement windows, drained STOP and zero loss, gaps or errors. If a job fails, resolve recovery first and leave that task open with its job ID and cause. Preserve failed attempts. A skipped test never counts as complete.
+
+- [ ] Run and verify `serial-1m` (serial) using the procedure above. Capture all four ADC + GPIO8/16 combinations with RAW and PACK12/RLE_AUTO. Check the final reader queues and restoration.
+  - `--transport serial --width both --streams combined --codecs both --gpio-rate-hz 1000000 --warmup 3 --duration 15`
+
+- [ ] After Serial passes, run and verify `usb-1m` (composite) using the same procedure. Check both ADCs, GPIO16 and restoration.
+  - `--transport usb --width 16 --streams combined --codecs raw --gpio-rate-hz 1000000 --warmup 5 --duration 10`
+
+- [ ] After USB 1 MS/s passes, run and verify `usb-2m` then `usb-4m` (composite), including restoration between jobs. Confirm pages 5 and 0 respectively and delivery within 1% of each requested rate.
+  - `--transport usb --width 8 --streams gpio --codecs raw --gpio-rate-hz 2000000 --warmup 5 --duration 10`
+  - `--transport usb --width 8 --streams gpio --codecs raw --gpio-rate-hz 4000000 --warmup 5 --duration 10`
+
+- [ ] After USB 4 MS/s passes, run and verify `usb-8m-short` then `usb-8m-long` (composite), including both restorations. Confirm page 6, ADCs and auxiliary off, and delivery within 1% of 8 MS/s.
+  - `--transport usb --width 8 --streams gpio --codecs raw --gpio-rate-hz 8000000 --warmup 5 --duration 10`
+  - `--transport usb --width 8 --streams gpio --codecs raw --gpio-rate-hz 8000000 --warmup 5 --duration 60`
+<!-- SHIP131-03.md -->
+---
+type: playbook
+title: "ThingDAQ 1.3.1 · Grade hardware results and package locally"
+created: 2026-12-21
+tags: [thingdaq, v131, release]
+related: ['[[SHIP131-02]]', '[[SHIP131-04]]', '[[release-1.3.0]]']
+---
+
+# 03 · Verify the results and assemble the release
+
+Use `W=.maestro/playbooks/Working/v131-finish` at the repo root. This phase ends with local files.
+
+- [ ] Reconcile `$W/jobs/*/{request,provenance,start,results,summary}.json` with `$W/{bench,candidate}.json` and the six rows in [[SHIP131-02]]. Record job IDs, request and image hashes, measured counts, durations, rates, throttling, losses and restorations in `$W/validation.json`. Check final device production against host receipts for each active stream. Exclude throttled runs from performance comparisons. Require nine distinct passing physical cases across six jobs and six verified Serial restorations. Identify any failed or missing row by name and resolve it in 02 before packaging.
+
+- [ ] With passing validation and the pinned candidate still on clean live main, assemble `$W/assets/` following `.maestro/playbooks/Working/release-v130/assets/`. Copy the tested HEX files as `firmware.ino.hex` and `firmware-composite.ino.hex`, public copies of their manifests as `build-manifest.json` and `build-manifest-composite.json`, the verified 1.3.1 wheel, sdist and `sdk.zip`. Generate `release-validation.json` and `release-manifest.json` from this run. Redact local paths, private infrastructure and credentials. Write `SHA256SUMS` over those nine files.
+
+- [ ] Verify the inventory, image and SDK hashes against `$W/candidate.json`, then run `(cd "$W/assets" && sha256sum -c SHA256SUMS)`. Smoke-test the wheel in a fresh venv under `$W` outside the source import path with `pip check` and `thingdone-daq capture --simulate --simulator-version 3 --duration 0.1 --strict-loss --json`. Write public `$W/notes.md` covering fixes, installation, D4/D5, recovery and measured scope. Leave Rev C electrical behavior, analog accuracy and independent cadence unclaimed. Record the verified SHA, notes and checksum digests and GO in `$W/release.json` only on success.
+<!-- SHIP131-04.md -->
+---
+type: playbook
+title: "ThingDAQ 1.3.1 · Publish and verify the GitHub release"
+created: 2026-12-21
+tags: [thingdaq, v131, github]
+related: ['[[SHIP131-03]]', '[[release-1.3.0]]']
+---
+
+# 04 · Publish v1.3.1 on GitHub
+
+Select this phase separately to publish to `ThingDone/thingdaq` on GitHub. Use `W=.maestro/playbooks/Working/v131-finish` from the repo root. PyPI is outside this release.
+
+- [ ] Check GO in `$W/release.json`, the candidate SHA, nine passing cases, six restorations, notes digest and all ten files from [[SHIP131-03]]. Inspect the remote tag and GitHub releases including drafts. For first publication confirm the tested SHA still matches live main. Create only a missing `v1.3.1` tag at that exact SHA and a missing draft using `$W/notes.md`. Upload missing files from `$W/assets/` to the draft. Reuse matching state on retries. Stop on a conflicting tag or asset. A matching published release proceeds directly to download verification.
+
+- [ ] Verify the tag target and all ten draft files against the local packet, then publish the verified draft. Download all ten public files to a fresh directory under `$W`. Compare the checksum digest with `release.json`, run `sha256sum -c SHA256SUMS` there and repeat the isolated wheel install and strict simulated v3 capture from [[SHIP131-03]]. Record the GitHub URL, tag SHA, hashes and results in `$W/publication.json`.
+
+- [ ] Using the verified downloads in `$W/publication.json`, write `doc/results/release-1.3.1.md` following [[release-1.3.0]] with actual build IDs, results, limitations and links. Update `README.md` and `daq_api/README.md`. Check the Serial recovery example in `doc/guides/firmware-builds.md` and its exact build ID assertion in `daq_api/tests/test_documentation_integrity.py` together. Run `.venv/bin/python -m pytest -q daq_api/tests/test_{documentation_integrity,repository_layout,distribution_artifacts}.py` and `git diff --check`. Commit and push validated release documentation to `origin/main` per `AGENTS.md`. Recheck that the tag still points to the tested SHA.
