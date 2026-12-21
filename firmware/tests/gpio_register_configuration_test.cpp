@@ -722,8 +722,48 @@ void testCaptureDmaFaults() {
   }
 }
 
+#if THINGDAQ_GPIO8_INDEX
+void testIndexedCapture() {
+  auto &raw = capture::teensyRawCapture();
+  auto &pit = IMXRT_PIT_CHANNELS[board::kGpioPitChannel];
+  auto &tcd = route::edmaTcd();
+  const auto profile = static_cast<thingdaq::protocol_v2::RateProfile>(7U);
+  for (bool delayed : {false, true, false}) {
+    expect(raw.start(profile) == capture::StartStatus::kOk, "indexed restart");
+    expect(pit.LDVAL == 1U && tcd.BITER_ELINKNO == 4032U &&
+           (GPIO2_GDIR & board::kGpio2PsrCaptureMask) == 0U, "minimum load and input mask");
+    for (unsigned batch = 0U; batch < 9U; ++batch) {
+      // Model one accepted rising edge per nonzero reload + zero.
+      const auto events = 8064U / (pit.LDVAL + 1U);
+      expect(events == tcd.CITER_ELINKNO, "one trigger per word");
+      tcd = capture::g_gpio_raw_dma_descriptors.descriptors[capture::g_ring.queuedDestination()];
+      if (delayed) tcd = capture::deadline_stop_descriptor;
+      DMA_INT |= route::kEdmaChannelMask;
+      fake_imxrt::interrupt_vectors[IRQ_DMA_CH2]();
+      if (delayed) break;
+      const auto block = raw.acquireReady();
+      expect(block.ok() && block.handle.first_sample == 4032ULL * batch &&
+             raw.release(block.handle) == capture::OperationStatus::kOk, "ring wrap and position");
+    }
+    pit.TCTRL = 0U;
+    if (!delayed) {
+      tcd.CITER_ELINKNO = 4015U;
+      tcd.CSR |= DMA_TCD_CSR_ACTIVE;
+      expect(!raw.stopAfterTriggers().ok(), "retain active DMA ownership");
+      tcd.CSR = 0U;
+    }
+    const auto stopped = raw.stopAfterTriggers();
+    expect(stopped.ok() && raw.rawSnapshot().faulted == delayed &&
+           (delayed || stopped.active_samples_discarded == 17U), "fault retained or exact tail");
+  }
+}
+#endif
+
 int main() {
   testCaptureDmaFaults();
+#if THINGDAQ_GPIO8_INDEX
+  testIndexedCapture();
+#endif
   testCarrierControl();
   testInterruptVectorOwnershipAndRollback();
   testReservedPrioritiesAreUniqueAcrossModeChanges();

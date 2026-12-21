@@ -273,7 +273,18 @@ def main() -> int:
         action="store_true",
         help="enable opt-in 600 MHz digital-rate capability pages",
     )
+    parser.add_argument(
+        "--gpio8-index", action="store_true", help="add research page 7"
+    )
     args = parser.parse_args()
+    if args.gpio8_index and (
+        not args.experimental_rates
+        or args.buffer_profile != "frame-tail"
+        or args.capacity
+    ):
+        parser.error(
+            "--gpio8-index needs paced frame-tail Composite experimental rates"
+        )
     if args.experimental_rates and args.profile != "composite":
         parser.error("--experimental-rates requires --profile composite")
     if args.buffer_profile and args.profile != "composite":
@@ -286,6 +297,7 @@ def main() -> int:
             profile,
             buffer_profile=args.buffer_profile,
             experimental_rates=args.experimental_rates,
+            gpio8_index=args.gpio8_index,
             capacity=args.capacity,
         )
         base.build(

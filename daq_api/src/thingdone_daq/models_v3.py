@@ -135,6 +135,7 @@ class V3Settings:
         if (
             data not in c.SELECTABLE_CONFIGURATIONS
             and data not in c.EXPERIMENTAL_CONFIGURATIONS
+            and data not in c.INDEXED_CONFIGURATIONS
         ):
             raise V3FrameValidationError(
                 "unsupported settings tuple",
@@ -201,11 +202,20 @@ class V3Rate:
     adc_pair_period_ticks: int
     gpio_sample_period_ticks: int
     adc1_phase_ticks: int
+    gpio_indexed: bool = False
+
+    @property
+    def gpio_position_step(self) -> int:
+        return 1 if self.gpio_indexed else self.gpio_sample_period_ticks
 
     @classmethod
     @lru_cache(maxsize=len(c.RateProfile))
     def for_profile(cls, profile: c.RateProfile) -> V3Rate:
-        for raw in (*c.RATE_PROFILES, *c.EXPERIMENTAL_RATE_PROFILES):
+        for raw in (
+            *c.RATE_PROFILES,
+            *c.EXPERIMENTAL_RATE_PROFILES,
+            *c.INDEXED_RATE_PROFILES,
+        ):
             rate = cls.from_bytes(raw)
             if rate.rate_profile == profile:
                 return rate
@@ -215,7 +225,7 @@ class V3Rate:
         data = _pack(
             c.RATE_PROFILE_INFO_STRUCT_FORMAT,
             self.rate_profile,
-            0,
+            int(self.gpio_indexed),
             0,
             self.adc_pair_rate_hz,
             self.gpio_sample_rate_hz,
@@ -225,7 +235,9 @@ class V3Rate:
             0,
         )
         _require(
-            data in c.RATE_PROFILES or data in c.EXPERIMENTAL_RATE_PROFILES,
+            data in c.RATE_PROFILES
+            or data in c.EXPERIMENTAL_RATE_PROFILES
+            or data in c.INDEXED_RATE_PROFILES,
             "unknown or contradictory rate",
         )
         return data
@@ -234,11 +246,17 @@ class V3Rate:
     def from_bytes(cls, payload: BytesLike) -> V3Rate:
         data = _bounded_bytes(payload, _RATE.size, _RATE.size)
         _require(
-            data in c.RATE_PROFILES or data in c.EXPERIMENTAL_RATE_PROFILES,
+            data in c.RATE_PROFILES
+            or data in c.EXPERIMENTAL_RATE_PROFILES
+            or data in c.INDEXED_RATE_PROFILES,
             "unknown or contradictory rate record",
         )
-        profile, _, _, adc, gpio, adc_ticks, gpio_ticks, phase, _ = _RATE.unpack(data)
-        return cls(c.RateProfile(profile), adc, gpio, adc_ticks, gpio_ticks, phase)
+        profile, unit, _, adc, gpio, adc_ticks, gpio_ticks, phase, _ = _RATE.unpack(
+            data
+        )
+        return cls(
+            c.RateProfile(profile), adc, gpio, adc_ticks, gpio_ticks, phase, bool(unit)
+        )
 
 
 @dataclass(frozen=True, slots=True)

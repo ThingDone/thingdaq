@@ -344,6 +344,10 @@
       {
         "name": "ADC_1MHZ_GPIO_8MHZ",
         "value": 6
+      },
+      {
+        "name": "GPIO8_INDEX_12MHZ",
+        "value": 7
       }
     ],
     "gpio_policy": [
@@ -4479,6 +4483,15 @@
     "BUSY": "CONFIGURE or START during DRAINING or incomplete transport drain.",
     "INTERNAL_ERROR": "Device cannot execute an otherwise valid command; any attempted CONFIGURE application is fully rolled back.",
     "CHECKSUM_MISMATCH": "Reserved legacy meaning; corrupt checksums are discarded without response."
+  },
+  "gpio8_research": {
+    "time_unit": "start_relative_gpio_sample_index_u64",
+    "rate_info_unit_offset": 1,
+    "unit_id": 1,
+    "rate_profile": 7,
+    "gpio_sample_rate_hz": 12000000,
+    "gpio_sample_period_ticks": 0,
+    "inherits_filters_from": 6
   },
   "experimental_rate_pages": {
     "request": "GET_CAPABILITIES with one u8 rate_profile selects a page. An empty request retains the release page. Unsupported pages are rejected. Querying does not change active settings.",

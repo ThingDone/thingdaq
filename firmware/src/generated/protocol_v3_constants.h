@@ -1,6 +1,6 @@
 // Generated public protocol-v3 constants. Do not edit by hand.
 // Source: protocol/protocol-v3.json
-// Source SHA-256: 7b659b3cfc90e1e730bebadfe9b6ec7f18e366846b844043a08cd77028feee1d
+// Source SHA-256: f170e2212b2d24d7530c5a2980247e312354b698db10bf4f9e8144d1d6eee8df
 #pragma once
 
 #include <cstdint>
@@ -16,7 +16,7 @@
 
 namespace thingdaq::protocol_v3 {
 
-inline constexpr char kSourceSha256[] = "7b659b3cfc90e1e730bebadfe9b6ec7f18e366846b844043a08cd77028feee1d";
+inline constexpr char kSourceSha256[] = "f170e2212b2d24d7530c5a2980247e312354b698db10bf4f9e8144d1d6eee8df";
 inline constexpr bool kWireIsLittleEndian = true;
 inline constexpr std::uint32_t kMagic = 3735928559U;
 inline constexpr std::uint32_t kProtocolVersion = 3U;
@@ -354,6 +354,7 @@ enum class RateProfile : std::uint8_t {
   kAdc1mhzGpio2mhz = 5U,
   kAdc1mhzGpio4mhz = 0U,
   kAdc1mhzGpio8mhz = 6U,
+  kGpio8Index12mhz = 7U,
 };
 
 enum class GpioPolicy : std::uint8_t {
@@ -487,6 +488,11 @@ inline constexpr std::uint8_t kExperimentalConfigurations[][20] THINGDAQ_V3_TABL
   {2U, 1U, 1U, 3U, 1U, 6U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
 };
 
+inline constexpr std::uint8_t kIndexedConfigurations[][20] THINGDAQ_V3_TABLE_DATA("INDEXED_CONFIGURATIONS") = {
+  {2U, 0U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+};
+
 inline constexpr std::uint8_t kSelectableConfigurations[][20] THINGDAQ_V3_TABLE_DATA("SELECTABLE_CONFIGURATIONS") = {
   {1U, 0U, 1U, 3U, 1U, 4U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 64U, 66U, 15U, 0U},
   {1U, 1U, 1U, 3U, 1U, 4U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 64U, 66U, 15U, 0U},
@@ -548,6 +554,10 @@ inline constexpr std::uint8_t kSelectableConfigurations[][20] THINGDAQ_V3_TABLE_
   {2U, 1U, 1U, 3U, 2U, 4U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 64U, 66U, 15U, 0U},
   {3U, 0U, 1U, 3U, 2U, 4U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 64U, 66U, 15U, 0U},
   {3U, 1U, 1U, 3U, 2U, 4U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 64U, 66U, 15U, 0U},
+};
+
+inline constexpr std::uint8_t kIndexedRateProfiles[][20] THINGDAQ_V3_TABLE_DATA("INDEXED_RATE_PROFILES") = {
+  {7U, 1U, 0U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U, 8U, 0U, 0U, 0U, 4U, 0U, 0U, 0U},
 };
 
 }  // namespace thingdaq::protocol_v3

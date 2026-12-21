@@ -227,6 +227,7 @@ class StagedUsbProfile:
     capacity: bool = False
     buffer_profile: str | None = None
     experimental_rates: bool = False
+    gpio8_index: bool = False
 
 
 def run_command(
@@ -1177,7 +1178,27 @@ def auxiliary_input_resource_contract(
     }
 
 
-def experimental_capture_budgets(packet, gpio_raw, resources):
+def enabled_rate_pages(indexed):
+    pages = V3_CONTRACT["experimental_rate_pages"]
+    if not indexed:
+        return pages
+    extension = V3_CONTRACT["gpio8_research"]
+    source = extension["inherits_filters_from"]
+    base = next(r for r in pages["rate_profiles"] if r["rate_profile"] == source)
+    rate = {k: extension.get(k, v) for k, v in base.items()}
+    filters = pages["configuration_filters"]
+    return dict(
+        pages,
+        rate_profiles=[*pages["rate_profiles"], rate],
+        configuration_filters={
+            **filters,
+            str(rate["rate_profile"]): filters[str(source)],
+        },
+        gpio8_research=extension,
+    )
+
+
+def experimental_capture_budgets(packet, gpio_raw, resources, *, indexed=False):
     """Compute RAW deadlines and shared-pool retention for the linked image."""
     pages = packet["total_frames"]
     page_bytes = packet["total_bytes"] // pages
@@ -1196,7 +1217,7 @@ def experimental_capture_budgets(packet, gpio_raw, resources):
     layouts = V3_CONTRACT["data_layouts"]
     depth = resources["raw_ring_depth_per_bank"]
     rows = []
-    rate_pages = V3_CONTRACT["experimental_rate_pages"]
+    rate_pages = enabled_rate_pages(indexed)
     for rate in rate_pages["rate_profiles"]:
         limits = rate_pages["configuration_filters"].get(str(rate["rate_profile"]), {})
         gpio_hz, adc_hz = rate["gpio_sample_rate_hz"], rate["adc_pair_rate_hz"]
@@ -1806,6 +1827,10 @@ def profile_fingerprint(profile: StagedUsbProfile) -> str:
         fingerprint = hashlib.sha256(
             bytes.fromhex(fingerprint) + b"rate-pages-v1"
         ).hexdigest()
+    if profile.gpio8_index:
+        fingerprint = hashlib.sha256(
+            bytes.fromhex(fingerprint) + b"gpio8-index-v1"
+        ).hexdigest()
     if profile.buffer_profile:
         buffer_settings = BUFFER_PROFILES[profile.buffer_profile]
         fingerprint = hashlib.sha256(
@@ -2001,6 +2026,16 @@ def build(
         compiler_flags += " -DTHINGDAQ_REQUIRE_REV_C=1"
     if profile and profile.experimental_rates:
         compiler_flags += " -DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1"
+    if profile and profile.gpio8_index:
+        if (
+            not profile.experimental_rates
+            or profile.capacity
+            or profile.buffer_profile != "frame-tail"
+        ):
+            raise BuildError(
+                "indexed GPIO8 requires paced frame-tail experimental rates"
+            )
+        compiler_flags += " -DTHINGDAQ_GPIO8_INDEX=1"
     if buffer_settings:
         for key, value in buffer_settings.items():
             compiler_flags += f" -DTHINGDAQ_EP5_{key.upper()}={value}"
@@ -2193,7 +2228,10 @@ def build(
         if profile.experimental_rates:
             manifest["binary_inspection"]["experimental_capture_budgets"] = (
                 experimental_capture_budgets(
-                    packet_buffers, gpio_raw_dma_buffers, auxiliary_resources
+                    packet_buffers,
+                    gpio_raw_dma_buffers,
+                    auxiliary_resources,
+                    indexed=profile.gpio8_index,
                 )
             )
             manifest["binary_inspection"]["experimental_capture_budgets"][
@@ -2204,9 +2242,11 @@ def build(
                 owner="high-rate GPIO deadline stop",
                 alignment=GPIO_RAW_DMA_BUFFER_ALIGNMENT,
             )["allocations"]["terminal"]
-            manifest["usb_profile"]["experimental_rate_pages"] = V3_CONTRACT[
-                "experimental_rate_pages"
-            ]
+            manifest["usb_profile"]["experimental_rate_pages"] = enabled_rate_pages(
+                profile.gpio8_index
+            )
+            if profile.gpio8_index:
+                manifest["usb_profile"]["research_flags"] = ["--gpio8-index"]
         if profile.name == "composite":
             settings = buffer_settings or BUFFER_CONTROL
             if buffer_settings:

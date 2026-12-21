@@ -11,12 +11,15 @@ from thingdone_daq.models_v3 import decode_v3_response
 from thingdone_daq.protocol_v3 import V3FrameParser
 
 
-@pytest.fixture(scope="module", params=[(450, False), (600, False), (600, True)])
+@pytest.fixture(
+    scope="module", params=[(450, False), (600, False), (600, True), (600, "indexed")]
+)
 def runtime_binary(request, tmp_path_factory):
     output = tmp_path_factory.mktemp("v3-layout") / "runtime"
     cpu, experimental = request.param
     flags = [
-        f"-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES={int(experimental)}",
+        f"-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES={int(bool(experimental))}",
+        f"-DTHINGDAQ_GPIO8_INDEX={int(experimental == 'indexed')}",
         "-DTHINGDAQ_RELEASE_FIXED_1MHZ=1",
         f"-DTHINGDAQ_EXPERIMENT_CPU_HZ={cpu}000000U",
     ]
@@ -166,3 +169,39 @@ def test_stopped_raw_loss_and_restart(runtime_binary):
             assert (
                 getattr(final, f"{name}_logical_bytes_transmitted") == len(data) * 4032
             )
+
+
+def test_indexed_stop_accounting(runtime_binary):
+    binary, _, mode = runtime_binary
+    if mode != "indexed":
+        return
+    raw = subprocess.run([str(binary), "indexed"], capture_output=True, check=False)
+    assert raw.returncode == 0, raw.stderr.decode()
+    parser = V3FrameParser()
+    frames = parser.feed(raw.stdout)
+    assert not parser.counters.corruption_events
+    replies = {
+        f.header.request_id: decode_v3_response(f)
+        for f in frames
+        if f.header.request_id
+    }
+    assert {
+        i
+        for i, r in replies.items()
+        if r.error_code == c.ErrorCode.UNSUPPORTED_CONFIGURATION
+    } == {1, 4, 12}
+    assert replies[2].value.rate_profiles[0].gpio_indexed
+    for run, status_id in [(1, 10), (2, 18)]:
+        final = replies[status_id].value
+        data = [
+            f
+            for f in frames
+            if f.header.kind == c.FrameKind.GPIO_DATA and f.header.run_id == run
+        ]
+        assert len(data) == (4 if run == 1 else 200)
+        for f in data:
+            assert f.header.first_sample_ticks == f.header.sequence * 4032
+        assert final.gpio_items_dropped == (2 * 4032 if run == 1 else 6 * 4032 + 17)
+        assert final.gpio_items_produced == len(data) * 4032 + final.gpio_items_dropped
+        assert final.gpio_retention_ticks == 200 * 2688
+        assert final.state == c.DeviceState.STOPPED

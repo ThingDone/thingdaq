@@ -41,6 +41,8 @@ struct TupleTable {
 constexpr TupleTable tuplesFor(std::uint8_t rate_id) {
   using namespace protocol_v3;
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  if (board_profile::indexed(rate_id))
+    return {kIndexedConfigurations, std::size(kIndexedConfigurations)};
   if (rate_id != kBoardDefaults[kSettingsRateProfileOffset])
     return {kExperimentalConfigurations, std::size(kExperimentalConfigurations)};
 #else

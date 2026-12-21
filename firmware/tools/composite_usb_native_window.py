@@ -265,7 +265,11 @@ def capture_native(req, raw):
                 "decoded_bytes": reader.gpio_decoded_bytes_received
                 + reader.adc_decoded_bytes_received,
                 "streams": {
-                    s: {**cursor, "items": getattr(reader, s + "_items_received")}
+                    s: {
+                        **cursor,
+                        "items": getattr(reader, s + "_items_received"),
+                        "consumed": decoded[s]["items"],
+                    }
                     for s, cursor in cursors.items()
                 },
                 "checksum_errors": daq.parser_counters.checksum_errors,
@@ -317,7 +321,7 @@ def capture_native(req, raw):
                             item.first_pair_index if adc else item.first_sample_index
                         )
                         if (
-                            item.sequence != counts["frames"]
+                            item.sequence != (counts["frames"] & 0xFFFFFFFF)
                             or index != counts["items"]
                         ):
                             sequence_errors += 1
@@ -372,7 +376,9 @@ def capture_native(req, raw):
                             item.first_pair_index if adc else item.first_sample_index
                         )
                         + item.item_count,
-                        "tick": item.end_tick_exclusive,
+                        "tick": item.end_tick_exclusive
+                        if adc or item.indexed_start is None
+                        else None,
                     }
                 else:
                     kind = type(item).__name__

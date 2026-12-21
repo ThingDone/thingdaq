@@ -16,7 +16,8 @@ def rate_sweeps(plan):
     """Each stratum has its own control, source, pin condition and encoding."""
     sweeps = {}
     rates = sorted(
-        map(V3Rate.for_profile, v3.RateProfile), key=lambda r: r.gpio_sample_rate_hz
+        map(V3Rate.from_bytes, (*v3.RATE_PROFILES, *v3.EXPERIMENTAL_RATE_PROFILES)),
+        key=lambda r: r.gpio_sample_rate_hz,
     )
     for case in plan["workload_cells"].values():
         workload = case["workload"]

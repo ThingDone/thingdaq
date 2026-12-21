@@ -145,8 +145,11 @@ def plan(
         if (
             build != CONTROL
             or cell != DEFAULT_CELL
-            or git("rev-parse", "HEAD:daq_api/src")
-            != git("rev-parse", BASE + ":daq_api/src")
+            or (
+                manifest is not None
+                and git("rev-parse", "HEAD:daq_api/src")
+                != git("rev-parse", BASE + ":daq_api/src")
+            )
         ):
             raise ValueError("control differs from v1.3.1")
     elif not manifest or build["git_commit"] != head:
@@ -165,7 +168,10 @@ def plan(
         "branch": branch,
         "branch_sha": head,
         "build": build.copy(),
-        "build_flags": FLAGS.copy(),
+        "build_flags": [
+            *FLAGS,
+            *(manifest["usb_profile"].get("research_flags", []) if manifest else []),
+        ],
         "sdk_tree": git("rev-parse", "HEAD:daq_api/src"),
         "runner_tree": git("rev-parse", "HEAD:firmware/tools"),
         "worker_blob": git(
@@ -184,7 +190,21 @@ def plan(
         "warmup": 5,
     }
     cases = []
-    for duration, repetition in [(10, 1), (60, 1), (60, 2)]:
+    windows = [(10, 1), (60, 1), (60, 2)]
+    if experiment == "gpio8":
+        from firmware.tools.stream131 import gpio8_budget
+
+        budget = gpio8_budget(cell["gpio_rate_hz"])
+        if not budget["admitted"] or cell != dict(
+            DEFAULT_CELL,
+            rate_profile=cell["rate_profile"],
+            gpio_rate_hz=cell["gpio_rate_hz"],
+        ):
+            raise ValueError(budget.get("reason", "expected hardware GPIO8 RAW"))
+        common["memory"] = expected["memory"]
+        common["irq_bytes"] = expected["irq_bytes"]
+        windows.append((600, 1))
+    for duration, repetition in windows:
         spec = dict(common, duration=duration, repetition=repetition)
         cases.append(dict(spec, case_id=fingerprint(spec)))
     return cases
@@ -238,9 +258,11 @@ def commands(sub):
     cmd.add_argument("--cell", type=Path, help="native case JSON for a candidate image")
     cmd.add_argument("--experiment", default="control")
     cmd.set_defaults(handler=campaign)
-    sub.add_parser(
+    build_cmd = sub.add_parser(
         "build", help="check a private frame-tail Composite build"
-    ).set_defaults(handler=build)
+    )
+    build_cmd.add_argument("--gpio8-index", action="store_true")
+    build_cmd.set_defaults(handler=build)
     cmd = sub.add_parser("plan", help="print immutable cases without contacting a rig")
     cmd.add_argument("--experiment", default="control")
     cmd.add_argument("--manifest", type=Path)

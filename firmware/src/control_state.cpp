@@ -75,6 +75,9 @@ bool ControlState::recoverToIdle() {
 
 THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.host_session")
 void ControlState::beginHostSession() {
+#if THINGDAQ_GPIO8_INDEX
+  index_page_seen_ = index_readback_ = false;
+#endif
   request_history_.clear();
 }
 
@@ -425,6 +428,16 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
   if (isV3Query(kind)) {
     ErrorCode command_error;
     const auto encoding = encodeQuery(request, readiness, response, command_error);
+#if THINGDAQ_GPIO8_INDEX
+    // Only acquisition commands can authorize START, never CDC observer queries.
+    if (encoding.ok() && command_error == ErrorCode::kOk &&
+        state_ != protocol_v1::DeviceState::kRunning) {
+      if (kind == CommandKind::kGetCapabilities &&
+          board_profile::indexed(request.capability_rate)) index_page_seen_ = true;
+      if (kind == CommandKind::kGetSettings && index_page_seen_)
+        index_readback_ = true;
+    }
+#endif
     return encoded(request, command_error, encoding, response);
   }
   if (!settings_known_ && kind != CommandKind::kConfigure)
@@ -434,6 +447,11 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
   protocol::Result result{};
   switch (kind) {
     case CommandKind::kConfigure: {
+#if THINGDAQ_GPIO8_INDEX
+      if (board_profile::indexed(request.settings[protocol_v3::kSettingsRateProfileOffset]) &&
+          !index_page_seen_) return reject(request, ErrorCode::kUnsupportedConfiguration, response);
+      index_readback_ = false;
+#endif
       const auto valid = protocol::validateV3Settings(
           {request.settings.data(), request.settings.size()});
       if (!valid.ok()) return reject(request, valid.error, response);
@@ -467,6 +485,11 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
         return reject(request, ErrorCode::kUnsupportedConfiguration, response);
       if (!readiness.start_ready || readiness.pending_frames != 0U || pending_event_mask_ != 0U)
         return reject(request, ErrorCode::kBusy, response);
+#if THINGDAQ_GPIO8_INDEX
+      if (board_profile::indexed(active_settings_.settings[protocol_v3::kSettingsRateProfileOffset]) &&
+          !index_readback_) return reject(request, ErrorCode::kUnsupportedConfiguration, response);
+      index_page_seen_ = index_readback_ = false;
+#endif
       const auto candidate = protocol::publicConfiguration(active_settings_.settings);
       if (!stream_layout::publicV3(candidate.public_settings).ok())
         return reject(request, ErrorCode::kUnsupportedConfiguration, response);
@@ -565,6 +588,17 @@ protocol::Result ControlState::encodeV3Status(const protocol::Request& request,
                      adc.items_generated,   adc.items_dropped,
                      gpio.frames_generated, gpio.frames_dropped,
                      gpio.items_generated,  gpio.items_dropped};
+#if THINGDAQ_GPIO8_INDEX
+  // The raw STOP tail has no packet sequence slot. Include unprojected
+  // samples exactly once in the indexed epoch's logical totals.
+  if (board_profile::indexed(active_settings_.settings[protocol_v3::kSettingsRateProfileOffset]) &&
+      snapshot.gpio_items_dropped > gpio.items_dropped) {
+    const auto tail = snapshot.gpio_items_dropped - gpio.items_dropped;
+    status.counters[6] = gpio.items_generated > UINT64_MAX - tail
+        ? UINT64_MAX : gpio.items_generated + tail;
+    status.counters[7] = snapshot.gpio_items_dropped;
+  }
+#endif
   return protocol::encodeV3StatusResponse(request, run_id_, status, response);
 }
 

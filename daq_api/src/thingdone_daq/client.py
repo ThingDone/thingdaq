@@ -682,6 +682,7 @@ class ThingDAQ:
         *,
         protocol_version: int = 1,
         experimental_rates: bool = False,
+        gpio8_index: bool = False,
         control_only: bool = False,
         read_chunk_size: int | None = None,
         write_chunk_size: int | None = None,
@@ -721,10 +722,12 @@ class ThingDAQ:
             raise ValueError(
                 "v3 simulator uses its advertised streams, identity and patterns"
             )
+        if gpio8_index and not experimental_rates:
+            raise ValueError("indexed GPIO8 requires experimental rates")
         if experimental_rates and protocol_version != 3:
             raise ValueError("experimental rate pages require the v3 simulator")
         transport = InMemoryTransport(
-            device=SimulatedV3Device(experimental_rates=True)
+            device=SimulatedV3Device(experimental_rates=True, gpio8_index=gpio8_index)
             if experimental_rates
             else SimulatedV3Device()
             if protocol_version == 3
@@ -2456,7 +2459,7 @@ class ThingDAQ:
     ) -> None:
         self._previous_sequence[kind] = block.sequence
         self._expected_sequence[kind] = (block.sequence + 1) & constants.UINT32_MAX
-        self._expected_ticks[kind] = block.end_tick_exclusive
+        self._expected_ticks[kind] = block.end_position
 
     def _validate_clean_block(self, block: DataBlock) -> None:
         if not self._strict:
@@ -2673,7 +2676,7 @@ class ThingDAQ:
             and loss.source is configuration.source
             and loss.contiguous
             and loss.first_sequence == self._expected_sequence[kind]
-            and loss.first_sample_ticks == self._expected_ticks[kind]
+            and loss.first_position == self._expected_ticks[kind]
         )
         if not range_valid:
             anomaly = StreamAnomaly(
@@ -2685,7 +2688,7 @@ class ThingDAQ:
                 expected_sequence=self._expected_sequence.get(kind),
                 observed_sequence=loss.first_sequence,
                 expected_first_sample_ticks=self._expected_ticks.get(kind),
-                observed_first_sample_ticks=loss.first_sample_ticks,
+                observed_first_sample_ticks=loss.first_position,
             )
             self._observed_stream_anomalies += 1
             self._protocol_telemetry_errors += 1
@@ -2699,7 +2702,7 @@ class ThingDAQ:
                 self._expected_sequence[kind] = (
                     loss.last_sequence + 1
                 ) & constants.UINT32_MAX
-                self._expected_ticks[kind] = loss.end_sample_ticks
+                self._expected_ticks[kind] = loss.end_position
             if self._strict:
                 raise UnexpectedStreamAnomalyError(anomaly)
             self._pending_items.append(loss)
@@ -2707,7 +2710,7 @@ class ThingDAQ:
 
         self._previous_sequence[kind] = loss.last_sequence
         self._expected_sequence[kind] = (loss.last_sequence + 1) & constants.UINT32_MAX
-        self._expected_ticks[kind] = loss.end_sample_ticks
+        self._expected_ticks[kind] = loss.end_position
         self._observed_host_queue_losses += 1
         if self._strict:
             raise UnexpectedHostQueueLossError(loss)

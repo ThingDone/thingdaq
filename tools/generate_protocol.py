@@ -1040,6 +1040,7 @@ def validate_v3_contract(
             "ADC_1MHZ_GPIO_1MHZ": 4,
             "ADC_1MHZ_GPIO_2MHZ": 5,
             "ADC_1MHZ_GPIO_8MHZ": 6,
+            "GPIO8_INDEX_12MHZ": 7,
             "ADC_1MHZ_GPIO_4MHZ": 0,
         },
         "gpio_policy": {"RAW": 0, "RLE_AUTO": 1},
@@ -1243,6 +1244,22 @@ def validate_v3_contract(
                 ),
                 "historical rate ID reinterpreted",
             )
+    research = contract["gpio8_research"]
+    require(
+        research
+        == {
+            "time_unit": "start_relative_gpio_sample_index_u64",
+            "rate_info_unit_offset": 1,
+            "unit_id": 1,
+            "rate_profile": enums["rate_profile"][-1]["value"],
+            "gpio_sample_rate_hz": 12_000_000,
+            "gpio_sample_period_ticks": 0,
+            "inherits_filters_from": 6,
+        }
+        and research["rate_profile"] == 7
+        and cpu["pit_clock_hz"] == 2 * research["gpio_sample_rate_hz"],
+        "invalid GPIO8 research time domain",
+    )
     configurations = contract["selectable_configurations"]
     require(
         0 < len(configurations) <= limits["max_configuration_tuples"],
@@ -1628,7 +1645,24 @@ def v3_record_tables(contract: Mapping[str, Any]) -> dict[str, list[bytes]]:
             .items()
         )
     ]
-    return {
+    # Only this extension may use rate_info.reserved0 for a time unit.
+    # All public rate records and their golden fixtures retain zero there.
+    research = contract["gpio8_research"]
+    source = research["inherits_filters_from"]
+    base_rate = next(r for r in pages["rate_profiles"] if r["rate_profile"] == source)
+    rate = {k: research.get(k, v) for k, v in base_rate.items()}
+    info = bytearray(encode_schema_payload(contract, "rate_profile_info", rate))
+    info[research["rate_info_unit_offset"]] = research["unit_id"]
+    indexed = [
+        dict(
+            base,
+            rate_profile=rate["rate_profile"],
+            gpio_sample_rate_hz=rate["gpio_sample_rate_hz"],
+        )
+        for base in experimental
+        if base["rate_profile"] == source
+    ]
+    tables = {
         name: [encode_schema_payload(contract, schema, record) for record in records]
         for name, schema, records in (
             ("DEFAULT_SETTINGS", "settings", [contract["defaults"]]),
@@ -1636,6 +1670,7 @@ def v3_record_tables(contract: Mapping[str, Any]) -> dict[str, list[bytes]]:
             ("RATE_PROFILES", "rate_profile_info", contract["rate_profiles"]),
             ("EXPERIMENTAL_RATE_PROFILES", "rate_profile_info", pages["rate_profiles"]),
             ("EXPERIMENTAL_CONFIGURATIONS", "settings", experimental),
+            ("INDEXED_CONFIGURATIONS", "settings", indexed),
             (
                 "SELECTABLE_CONFIGURATIONS",
                 "settings",
@@ -1643,6 +1678,8 @@ def v3_record_tables(contract: Mapping[str, Any]) -> dict[str, list[bytes]]:
             ),
         )
     }
+    tables["INDEXED_RATE_PROFILES"] = [bytes(info)]
+    return tables
 
 
 def render_javascript_v3(contract: Mapping[str, Any], source_hash: str) -> bytes:

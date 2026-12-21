@@ -77,7 +77,8 @@ struct RuntimeGpio8 final : gpio_capture::HardwareCapture {
   Status prepare() override { return Status::kHardwareError; }
   Status start() override { return Status::kHardwareError; }
   Status inspectStart(protocol_v2::RateProfile profile) override {
-    return (static_cast<protocol_v3::RateProfile>(profile) ==
+    return (board_profile::indexed(static_cast<std::uint8_t>(profile)) ||
+            static_cast<protocol_v3::RateProfile>(profile) ==
                    protocol_v3::RateProfile::kAdc1mhzGpio8mhz ||
             profile == protocol_v2::RateProfile::kAdc1mhzGpio1mhz) && ring.quiescent()
                ? Status::kOk : Status::kHardwareError;

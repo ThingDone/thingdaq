@@ -1,6 +1,7 @@
 """Regenerate a sanitized report from every saved attempt, without rig access."""
 
 import re
+from fractions import Fraction
 from pathlib import Path
 
 from firmware.tools import experiment_evidence as evidence
@@ -112,7 +113,12 @@ def collect(working, experiment):
     if not rows:
         raise ValueError("no saved attempts")
     rows.sort(
-        key=lambda r: (r["case"]["duration"], r["case"]["repetition"], r["attempt"])
+        key=lambda r: (
+            r["case"]["cell"]["gpio_rate_hz"],
+            r["case"]["duration"],
+            r["case"]["repetition"],
+            r["attempt"],
+        )
     )
     decision = (
         "revise"
@@ -121,6 +127,7 @@ def collect(working, experiment):
     )
     # Only compare a complete screen and repeats with identical build, stimulus and host settings.
     comparable = {}
+    rates = {}
     for row in rows:
         if row["rankable"]:
             case = row["case"]
@@ -131,12 +138,17 @@ def collect(working, experiment):
                     if k not in ("case_id", "duration", "repetition")
                 }
             )
+            rates[group] = case["cell"]["gpio_rate_hz"]
             comparable.setdefault(group, set()).add(
                 (case["duration"], case["repetition"])
             )
-    if decision == "defer" and any(
-        group == {(10, 1), (60, 1), (60, 2)} for group in comparable.values()
-    ):
+    required = {(10, 1), (60, 1), (60, 2)}
+    if experiment == "gpio8":
+        required.add((600, 1))
+    qualified = [
+        rates[key] for key, windows in comparable.items() if windows == required
+    ]
+    if decision == "defer" and qualified:
         decision = "adopt"
     options = (
         "" if experiment == "control" else ' --manifest "$MANIFEST" --cell "$CELL"'
@@ -163,8 +175,93 @@ def collect(working, experiment):
             "snapshots": 480037824,
             "seconds": 60.0044,
         }
+    if experiment == "gpio8":
+        from firmware.tools.stream131 import gpio8_budget, simulate_gpio8
+
+        observed = [r["metrics"]["gpio_items_s"] for r in rows if r["rankable"]]
+        report["gpio8"] = {
+            "delivery_lower_bound_hz": max(qualified, default=None),
+            "observed_delivery_hz": [min(observed), max(observed)]
+            if observed
+            else None,
+            "first_limiting_stage": "UNVERIFIED",
+            "independent_reference": any(r["cadence"] == "PASS" for r in rows),
+            "budgets": [
+                gpio8_budget(hz) for hz in (8000000, 12000000, 16000000, 24000000)
+            ],
+            "pattern_replays": [simulate_gpio8(hz) for hz in (8000000, 12000000)],
+            "builds": {
+                r["case"]["build"]["build_id"]: r["case"]["branch_sha"] for r in rows
+            },
+        }
+        report["commands"][:0] = [
+            "python -m firmware.tools.stream131 rates",
+            "python -m firmware.tools.stream131 build",
+            "python -m firmware.tools.stream131 build --gpio8-index",
+        ]
     evidence.validate_content_policy(report)
     return report
+
+
+def gpio8_details(report):
+    result = report["gpio8"]
+    lines = ["## RAW GPIO8 limit", ""]
+    if result["delivery_lower_bound_hz"]:
+        lines += [
+            f"Repeatable delivery lower bound {result['delivery_lower_bound_hz']:,} snapshots/s."
+        ]
+    else:
+        lines += [
+            "**Physical ceiling UNVERIFIED.** No rate has a qualifying hardware screen, two independent repeats and a soak."
+        ]
+    if result["observed_delivery_hz"]:
+        low, high = result["observed_delivery_hz"]
+        lines.append(
+            f"Eligible measured delivery ranged from {low:,.0f} to {high:,.0f} snapshots/s."
+        )
+    else:
+        lines.append("There is no measured delivery range or observed upper failure.")
+    lines += [
+        "",
+        "The input bank is D6–D13 only. ADC and auxiliary capture are off. Both builds use RAW, Adler-32, 600 MHz and frame-tail Composite USB. The plan uses a 480 Mb/s link, eight 16 KiB reads and 5 s warmup.",
+        "",
+        "| MS/s | PIT divider | LDVAL | CPU cycles/sample | DMA MB/s | Frame µs | Protocol MB/s | ACK budget (IPG cycles) |",
+        "|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for b in result["budgets"]:
+        if b["admitted"]:
+            lines.append(
+                f"| {b['hz'] // 1000000} | {b['divider']} | {b['ldval']} | {b['cycles_per_sample']} | {b['raw_dma_bytes_s'] / 1e6:g} | {b['frame_deadline_us']} | {float(Fraction(b['protocol_bytes_s'])) / 1e6:.6f} | {float(Fraction(b['dma_ack_deadline_ipg_cycles'])):g} |"
+            )
+    lines += [
+        "",
+        "One 4,032-sample frame occupies 4,092 protocol bytes. Page 6 uses one 8 MHz tick per sample. Page 7 uses a START-relative 64-bit sample index, with time equal to index / 12,000,000 s. The replay checked 12,133 known samples per rate, including a 37-sample tail.",
+        "",
+        "The 24 MHz PIT cannot produce 16 MHz exactly. Divide-by-one has no proven low interval to rearm the rising edge. No exact intermediate divider exists between 3 and 2. The [RT1060 reference manual](https://www.pjrc.com/teensy/IMXRT1060RM_rev3.pdf#page=3037) (§§53.4–6 and 61.3.5) describes PIT reload and the XBAR request latch. DMA acknowledgement must clear that latch before the next edge.",
+        "",
+        "## Builds",
+        "",
+    ]
+    for key, sha in result["builds"].items():
+        case = next(
+            r["case"]
+            for r in report["attempts"]
+            if r["case"]["build"]["build_id"] == key
+        )
+        m = case["memory"]
+        lines.extend(
+            [
+                f"- Page {case['cell']['rate_profile']} · `{key}` · `{sha}`",
+                f"  - ITCM {m['ram1']['code_bytes']:,} B, locals {m['ram1']['free_for_locals_bytes']:,} B, heap {m['ram2']['free_for_heap_bytes']:,} B, IRQ {case['irq_bytes']}/256 B.",
+            ]
+        )
+    lines += ["", "## Limits of the evidence", ""]
+    if all(r["kind"] == "simulation" for r in report["attempts"]):
+        lines += [
+            "No board or CPU allocation was assigned. Fixture counters model the requested windows. PIT and DMA progress, ring occupancy, pack and checksum cycles, USB backpressure, host queues and CPU were unmeasured. The first limiting stage remains unknown. No timing or pin reference was available. A missed trigger can leave sequence and sample counts continuous. Keep the profile opt-in until a physical sweep with an independent reference establishes the limit.",
+            "",
+        ]
+    return lines
 
 
 def markdown(report):
@@ -187,6 +284,8 @@ def markdown(report):
         f"**Recommendation — {report['recommendation']}.**",
         "",
     ]
+    if name == "gpio8":
+        lines += gpio8_details(report)
     if report.get("historical_only"):
         first = report["attempts"][0]["case"]
         lines += [
@@ -212,8 +311,11 @@ def markdown(report):
     ]
     for r in report["attempts"]:
         c = r["case"]
+        label = r["attempt"]
+        if name == "gpio8":
+            label = f"{c['cell']['gpio_rate_hz'] // 1000000} MS/s · {label}"
         lines.append(
-            f"| {r['attempt']} | {r['kind']} | {c['duration']} s | {c['repetition']} | {r.get('fixture_check') or '—'} | {r['delivery']} | {r['cadence']} | {r['pin_values']} | {r['rankable']} |"
+            f"| {label} | {r['kind']} | {c['duration']} s | {c['repetition']} | {r.get('fixture_check') or '—'} | {r['delivery']} | {r['cadence']} | {r['pin_values']} | {r['rankable']} |"
         )
     lines += ["", "## Evidence", ""]
     for r in report["attempts"]:

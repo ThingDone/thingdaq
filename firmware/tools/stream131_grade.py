@@ -1,6 +1,6 @@
 """Separate measured deltas from acquisition-wide conservation and recovery."""
 
-from thingdone_daq._generated.protocol_v3_constants import DeviceState
+from thingdone_daq._generated.protocol_v3_constants import DeviceState, RateProfile
 
 from firmware.tools.composite_usb_rate_sweep import capture_checks, reference_patterns
 from firmware.tools.composite_usb_window_report import delta
@@ -84,7 +84,14 @@ def fixture(case, reason):
             s: {
                 "items": seconds * rate(case, s),
                 "index": seconds * rate(case, s),
-                "tick": seconds * 8000000,
+                **(
+                    {"consumed": seconds * rate(case, s)}
+                    if case["experiment"] == "gpio8"
+                    else {}
+                ),
+                "tick": None
+                if case["cell"]["rate_profile"] == RateProfile.GPIO8_INDEX_12MHZ
+                else seconds * 8000000,
             }
             for s in streams(case)
         }
@@ -177,7 +184,11 @@ def physical_checks(case, raw, reference, request_id):
     for s in streams(case):
         a, b = (raw.get(k, {}).get("streams", {}).get(s, {}) for k in ("begin", "end"))
         try:
-            ticks = delta(a, b, "tick")
+            ticks = (
+                None
+                if case["cell"]["rate_profile"] == RateProfile.GPIO8_INDEX_12MHZ
+                else delta(a, b, "tick")
+            )
             span = delta(a, b, "index")
         except ValueError:
             return "FAIL", pins
@@ -336,6 +347,11 @@ def grade(case, summary, reference=None):
         expect(raw.get("stop_tail_items", {}), s, 0)
         start, end = (point.get("streams", {}).get(s, {}) for point in (a, b))
         count = change(start, end, "items")
+        if case["experiment"] == "gpio8":
+            span = change(start, end, "index")
+            metrics[s + "_index_span"] = span
+            if span != change(start, end, "consumed"):
+                failures.append(s + " index discontinuity")
         if count is not None and seconds:
             logical += count * width(case, s)
             hz = count / seconds

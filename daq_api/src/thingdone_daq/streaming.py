@@ -278,10 +278,10 @@ class SyntheticStreamValidator:
                 f"expected {expected_sequence}",
             )
         expected_ticks = self._expected_ticks[kind]
-        if block.first_sample_ticks != expected_ticks:
+        if block.first_position != expected_ticks:
             self._fail(
                 "timestamp",
-                f"{kind.name} timestamp is {block.first_sample_ticks}; "
+                f"{kind.name} position is {block.first_position}; "
                 f"expected {expected_ticks}",
             )
         try:
@@ -290,7 +290,7 @@ class SyntheticStreamValidator:
             self._fail("synthetic_pattern", str(error), cause=error)
 
         self._expected_sequence[kind] = (block.sequence + 1) & constants.UINT32_MAX
-        self._expected_ticks[kind] = block.end_tick_exclusive
+        self._expected_ticks[kind] = block.end_position
         if isinstance(block, ADCBlock):
             self.adc_frames_validated += 1
         else:

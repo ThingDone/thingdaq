@@ -13,9 +13,24 @@ int runStoppedCapture(const std::string &source) {
   using Kind = thingdaq::protocol_v3::CommandKind;
   const bool analog = source == "adc";
   const bool paired = source == "gpio16";
-  const auto settings = thingdaq::test::rawRunSettings(
+  const bool indexed = source == "indexed";
+  const std::uint8_t page = 7U;
+  auto settings = thingdaq::test::rawRunSettings(
       analog ? packet::kAdcStreamMask : packet::kGpioStreamMask,
       paired ? 16U : 8U, source == "gpio8");
+  if (indexed) {
+    settings = thingdaq::settings::record(thingdaq::protocol_v3::kIndexedConfigurations[0]);
+    const auto timing = thingdaq::variable_rate::derive(settings);
+    assert(timing.ok() && timing.schedule.gpio_master_pit_divider == 2U &&
+           timing.schedule.gpio_master_pit_load == 1U &&
+           timing.schedule.gpio_sample_period_ticks == 0U);
+    auto bad = settings;
+    bad[thingdaq::protocol_v3::kSettingsStreamMaskOffset] = 3U;
+    assert(!thingdaq::variable_rate::derive(bad).ok());
+    auto clocks = thingdaq::variable_rate::kContractClocks;
+    --clocks.pit_hz;
+    assert(!thingdaq::variable_rate::derive(timing.schedule.profile, clocks).ok());
+  }
   assert(thingdaq::settings::boardSupports(settings));
 
   FakeCdcStream stream;
@@ -53,8 +68,18 @@ int runStoppedCapture(const std::string &source) {
     else if (paired) gpio16.complete();
     else gpio8.complete();
   };
+  if (indexed) {
+    send(Kind::kConfigure, {settings.data(), settings.size()}); // page absent
+    send(Kind::kGetCapabilities, {&page, 1U});
+  }
   send(Kind::kConfigure, {settings.data(), settings.size()});
   for (unsigned run : {1U, 2U}) {
+    if (indexed) {
+      send(Kind::kStart); // no settings readback
+      assert(firmware.runId() == run - 1U);
+      send(Kind::kGetCapabilities, {&page, 1U});
+      send(Kind::kGetSettings);
+    }
     send(Kind::kStart);
     assert(firmware.runId() == run && firmware.state() == constants::DeviceState::kRunning);
     send(Kind::kGetStatus);

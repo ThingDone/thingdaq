@@ -24,6 +24,16 @@ class GpioRegisterConfigurationTests(unittest.TestCase):
     def test_bare_override_never_probes_the_control_pins(self) -> None:
         self.check_registers(["-DTHINGDAQ_CARRIER_REV_C=0"])
 
+    def test_indexed_minimum_load(self):
+        self.check_registers(
+            [
+                "-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1",
+                "-DTHINGDAQ_GPIO8_INDEX=1",
+                "-DUSB_THINGDAQ_COMPOSITE",
+                "-DTHINGDAQ_EXPERIMENT_CPU_HZ=600000000U",
+            ]
+        )
+
     def check_registers(self, flags: list[str]) -> None:
         compiler = shutil.which("g++")
         if compiler is None:

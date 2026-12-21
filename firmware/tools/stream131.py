@@ -1,17 +1,20 @@
 """GPIO8 replay and native USB campaigns against the v1.3.1 baseline."""
 
 import argparse
+import json
 import random
 import shlex
 import subprocess
 import sys
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict, replace
+from fractions import Fraction
 from itertools import cycle
 from pathlib import Path
 
+from thingdone_daq._generated import protocol_constants as board
 from thingdone_daq._generated import protocol_v3_constants as v3
-from thingdone_daq.models_v3 import V3Rate, V3Settings
+from thingdone_daq.models_v3 import V3Clocks, V3Rate, V3Settings
 from thingdone_daq.protocol_v3 import (
     V3FrameParser,
     decode_v3_block,
@@ -214,6 +217,108 @@ def budgets() -> list[dict]:
     ]
 
 
+def gpio8_budget(hz: int) -> dict:
+    """RT1060RM rev 3 sections 53.4–6 and 61.3.5. ACK must clear STS
+    before the next edge. Never infer that from a complete DMA batch.
+    """
+    clocks = V3Clocks.for_profile(SETTINGS.cpu_profile)
+    pit = clocks.pit_clock_hz
+    row = {"hz": hz, "pit_hz": pit, "admitted": False}
+    if (
+        pit != board.GPIO_CLOCK_PIT_HZ
+        or board.GPIO_PIT_CHANNEL != 0
+        or board.GPIO_XBAR_ACTIVE_EDGE != 1
+        or board.GPIO_XBAR_INPUT != 56
+        or board.GPIO_XBAR_OUTPUT != 0
+        or board.GPIO_DMAMUX_SOURCE != 30
+        or board.GPIO_EDMA_CHANNEL != 2
+    ):
+        return dict(row, reason="requires PIT0 and rising-only XBARA")
+    if type(hz) is not int or hz <= 0 or pit % hz:
+        return dict(row, reason="no exact integer PIT divider")
+    divider = pit // hz
+    row.update(divider=divider, ldval=divider - 1)
+    if not 2 <= divider <= 65535:
+        return dict(row, reason="unproven pulse rearm at LDVAL=0 or scheduler overflow")
+    if hz not in (
+        RATE.gpio_sample_rate_hz,
+        V3Rate.for_profile(v3.RateProfile.GPIO8_INDEX_12MHZ).gpio_sample_rate_hz,
+    ):
+        return dict(row, reason="outside RAW GPIO8 control and research tuples")
+    return dict(
+        row,
+        admitted=True,
+        cycles_per_sample=clocks.cpu_clock_hz // hz,
+        dma_ack_deadline_ipg_cycles=str(Fraction(clocks.ipg_clock_hz, hz)),
+        raw_dma_bytes_s=4 * hz,
+        frame_deadline_us=FULL * 1000000 // hz,
+        protocol_bytes_s=str(Fraction(len(wire_frame(0)) * hz, FULL)),
+        frame_bytes=len(wire_frame(0)),
+        snapshots_per_frame=FULL,
+        cadence="UNVERIFIED",
+    )
+
+
+def simulate_gpio8(hz):
+    """Decode the same known pattern at each admitted rate, including a short tail."""
+    budget = gpio8_budget(hz)
+    if not budget["admitted"]:
+        raise ValueError(budget["reason"])
+    settings = (
+        SETTINGS
+        if hz == SETTINGS.gpio_sample_rate_hz
+        else V3Settings.from_bytes(
+            next(
+                raw
+                for raw in v3.INDEXED_CONFIGURATIONS
+                if raw[v3.SETTINGS_SOURCE_OFFSET] == v3.Source.SYNTHETIC
+            )
+        )
+    )
+    parser = V3FrameParser()
+    end = 0
+    sequence = 0
+    for chunk in chunks(transmitted("none"), CHUNKS):
+        for frame in parser.feed(chunk):
+            block = decode_v3_block(frame, settings)
+            if (
+                block.sequence != sequence
+                or block.first_sample_index != end
+                or block.first_time_seconds != Fraction(end, hz)
+                or block.sample_period_seconds != Fraction(1, hz)
+                or block.payload != source_bytes(sequence)
+            ):
+                raise ValueError("known GPIO8 pattern or position mismatch")
+            sequence += 1
+            end += block.item_count
+    if (
+        end != sum(COUNTS)
+        or parser.counters.corruption_events
+        or parser.counters.buffered_bytes
+    ):
+        raise ValueError("incomplete GPIO8 stream")
+    return {
+        "source": "simulation",
+        "settings_hex": settings.to_bytes().hex(),
+        "end_index": end,
+        "elapsed_seconds": str(Fraction(end, hz)),
+        "nominal_hz": hz,
+        "measured_delivery_hz": None,
+        "physical": "UNVERIFIED",
+    }
+
+
+def rate_plan(args):
+    rows = [
+        gpio8_budget(hz) for hz in (args.hz or [8000000, 12000000, 16000000, 24000000])
+    ]
+    for row in rows:
+        if row["admitted"]:
+            row["pattern"] = simulate_gpio8(row["hz"])
+    print(json.dumps(rows, indent=2))
+    return int(bool(args.hz) and not all(row["admitted"] for row in rows))
+
+
 def summary(report: dict) -> str:
     counts = report["parser"]
     lines = [
@@ -334,6 +439,9 @@ def main(argv=None) -> int:
     from firmware.tools import stream131_cases
 
     command.set_defaults(handler=run_replay)
+    rates = commands.add_parser("rates", help="exact rising-edge GPIO8 budgets")
+    rates.add_argument("hz", type=int, nargs="*")
+    rates.set_defaults(handler=rate_plan)
     stream131_cases.commands(commands)
     args = parser.parse_args(argv)
     return args.handler(args) or 0

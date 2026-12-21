@@ -58,8 +58,14 @@ DeriveResult deriveKnown(const protocol_v2::RateProfileTiming &timing,
     result.status = Status::kInvalidFourToOneRatio;
     return result;
   }
+  const bool indexed = !legacy && board_profile::indexed(static_cast<std::uint8_t>(timing.profile));
+  if (indexed && (clocks != kContractClocks ||
+                  clocks.pit_hz / timing.gpio_sample_rate_hz < 2U)) {
+    result.status = Status::kClockMismatch;
+    return result;
+  }
   if (clocks.timestamp_hz % timing.adc_pair_rate_hz != 0U ||
-      clocks.timestamp_hz % timing.gpio_sample_rate_hz != 0U ||
+      (!indexed && clocks.timestamp_hz % timing.gpio_sample_rate_hz != 0U) ||
       clocks.pit_hz % timing.gpio_sample_rate_hz != 0U ||
       clocks.ipg_hz % timing.adc_pair_rate_hz != 0U ||
       clocks.dwt_hz % timing.adc_pair_rate_hz != 0U) {
@@ -70,7 +76,7 @@ DeriveResult deriveKnown(const protocol_v2::RateProfileTiming &timing,
   const std::uint64_t adc_period =
       clocks.timestamp_hz / timing.adc_pair_rate_hz;
   const std::uint64_t gpio_period =
-      clocks.timestamp_hz / timing.gpio_sample_rate_hz;
+      indexed ? 0U : clocks.timestamp_hz / timing.gpio_sample_rate_hz;
   const std::uint64_t pit0_divider =
       clocks.pit_hz / timing.gpio_sample_rate_hz;
   const std::uint64_t pit1_divider =

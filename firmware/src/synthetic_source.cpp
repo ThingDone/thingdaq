@@ -160,7 +160,16 @@ bool SyntheticSource::frameDue(packet::Stream stream,
     return true;
   }
   const StreamState &source = streams_[packet::streamIndex(stream)];
-  const std::uint64_t completed_frames = elapsed_ticks / source.coverage_ticks;
+  // Compare whole periods at 8 MHz. At 12 MS/s one complete batch
+  // spans exactly 2688 clock ticks. The transmitted position stays in samples.
+  auto duration = source.coverage_ticks;
+#if THINGDAQ_GPIO8_INDEX
+  if (board_profile::indexed(static_cast<std::uint8_t>(configuration_.rate_profile))) {
+    static_assert(stream_layout::kV3Gpio8Samples % 3U == 0U);
+    duration = duration / 3U * 2U;
+  }
+#endif
+  const std::uint64_t completed_frames = elapsed_ticks / duration;
   return source.logical_frames < completed_frames;
 }
 
