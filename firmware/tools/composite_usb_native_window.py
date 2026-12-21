@@ -6,6 +6,7 @@ import struct
 import time
 from dataclasses import asdict
 from operator import ne
+from pathlib import Path
 
 from thingdone_daq import ADCBlock, GPIOBlock, ThingDAQ, discovery, soak
 from thingdone_daq._generated import protocol_v2_constants as v2
@@ -39,6 +40,14 @@ from firmware.tools.composite_usb_workloads import (
 )
 
 
+def throttled_periods():
+    try:
+        lines = Path("/sys/fs/cgroup/cpu.stat").read_text().splitlines()
+        return int(dict(line.split() for line in lines)["nr_throttled"])
+    except (OSError, KeyError, ValueError):
+        return None
+
+
 def host_load():
     return list(os.getloadavg()) if hasattr(os, "getloadavg") else None
 
@@ -64,6 +73,17 @@ def read_stop_tail(daq, raw):
         raw["stop_tail_items"] = {
             "gpio": status.gpio_stop_samples_discarded,
             "adc": status.adc_stop_pairs_discarded,
+        }
+        raw["stop_counters"] = {
+            name: getattr(status, name, None)
+            for name in (
+                "packet_owned_depth",
+                "gpio_raw_ring_overruns",
+                "gpio_raw_samples_lost",
+                "gpio_packer_samples_dropped",
+                "adc_raw_ring_overruns",
+                "adc_raw_pairs_lost",
+            )
         }
         if status.packet_owned_depth:
             raw["errors"].append("post-STOP packet pool still owns frames")
@@ -182,6 +202,7 @@ def capture_native(req, raw):
             and settings.rate_profile != daq.capabilities.defaults.rate_profile
         ):
             daq.get_capabilities(settings.rate_profile).require_supported(settings)
+            raw["advertised_settings_hex"] = settings.to_bytes().hex()
         applied = daq.configure(settings)
         raw["applied_settings_hex"] = applied.settings.to_bytes().hex()
         raw["applied_timing"] = {
@@ -203,6 +224,7 @@ def capture_native(req, raw):
         if settings != applied.settings:
             raise ValueError("CONFIGURE echo differs from matrix")
         cursors = {s: {"index": None, "tick": None} for s in ("gpio", "adc")}
+        decoded = {s: {"frames": 0, "items": 0} for s in cursors}
         sequence_errors = transition_pairs = changed_pairs = 0
         all_pairs = all_changes = source_cycles = capacity_frames = 0
         last_gpio = None
@@ -233,6 +255,9 @@ def capture_native(req, raw):
                 "checked": checked.copy(),
                 "mismatches": mismatches.copy(),
                 "cpu_ns": time.process_time_ns(),
+                "throttled_periods": throttled_periods()
+                if req.get("owned_recovery")
+                else None,
                 "rss_bytes": soak._current_rss_bytes(),
                 "load": host_load(),
                 "wire_bytes": reader.bytes_read,
@@ -286,6 +311,18 @@ def capture_native(req, raw):
                 if isinstance(item, (GPIOBlock, ADCBlock)):
                     adc = isinstance(item, ADCBlock)
                     stream = "adc" if adc else "gpio"
+                    if req.get("owned_recovery"):
+                        counts = decoded[stream]
+                        index = (
+                            item.first_pair_index if adc else item.first_sample_index
+                        )
+                        if (
+                            item.sequence != counts["frames"]
+                            or index != counts["items"]
+                        ):
+                            sequence_errors += 1
+                        counts["frames"] += 1
+                        counts["items"] += item.item_count
                     if stream in patterns:
                         pattern = patterns[stream]
                         index = (
@@ -392,6 +429,7 @@ def capture_native(req, raw):
             raise ValueError("incomplete STOP or mismatched run ID")
         raw.update(
             final_status=asdict(final),
+            final_decoded=decoded,
             final_reader=asdict(daq.reader_counters),
             final_parser=asdict(daq.parser_counters),
             gaps=gaps,

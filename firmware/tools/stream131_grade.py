@@ -1,0 +1,454 @@
+"""Separate measured deltas from acquisition-wide conservation and recovery."""
+
+from thingdone_daq._generated.protocol_v3_constants import DeviceState
+
+from firmware.tools.composite_usb_rate_sweep import capture_checks, reference_patterns
+from firmware.tools.composite_usb_window_report import delta
+from firmware.tools.stream131_campaign import restored
+from firmware.tools.stream131_cases import (
+    digest,
+    load_json_object,
+    sha256_file,
+    write_once,
+)
+
+STATUS_ZERO = (
+    "transport_errors",
+    "parser_errors",
+    "packet_invalid_operations",
+    "packet_encoding_rejections",
+)
+READER_ZERO = (
+    "host_block_queue_drops",
+    "host_event_queue_drops",
+    "loss_report_queue_drops",
+    "stale_blocks_discarded",
+    "boundary_blocks_discarded",
+    "protocol_failures",
+    "disconnects",
+    "request_timeouts",
+)
+DRAIN = ("pending_requests", "queued_blocks", "queued_events", "queued_loss_reports")
+PARSER_ZERO = (
+    "checksum_errors",
+    "corruption_events",
+    "buffered_bytes",
+    "header_errors",
+    "payload_errors",
+    "bytes_discarded",
+    "resynchronizations",
+)
+FAULTS = {
+    "gpio": ("gpio_hardware_errors",),
+    "adc": ("adc_dma_error_events", "adc_etc_error_events"),
+}
+STOP = {
+    "gpio": ("gpio_raw_samples_lost", "gpio_packer_samples_dropped"),
+    "adc": ("adc_raw_pairs_lost",),
+}
+
+
+def streams(case):
+    return ("gpio", "adc") if case["cell"]["streams"] == "combined" else ("gpio",)
+
+
+def width(case, s):
+    return 4 if s == "adc" else case["cell"]["width"] // 8
+
+
+def rate(case, s):
+    return 1000000 if s == "adc" else case["cell"]["gpio_rate_hz"]
+
+
+def stream_faults(s):
+    return (
+        *FAULTS[s],
+        *(
+            s + "_" + key
+            for key in (
+                "raw_invariant_errors",
+                "codec_deadline_drops",
+                "codec_resource_drops",
+                "frames_dropped",
+                "items_dropped",
+            )
+        ),
+    )
+
+
+def fixture(case, reason):
+    """Construct counter snapshots only. No simulated numbers are hardware results."""
+
+    def snapshot(seconds):
+        items = {
+            s: {
+                "items": seconds * rate(case, s),
+                "index": seconds * rate(case, s),
+                "tick": seconds * 8000000,
+            }
+            for s in streams(case)
+        }
+        logical = sum(v["items"] * width(case, s) for s, v in items.items())
+        return {
+            "time_ns": seconds * 10**9,
+            "cpu_ns": seconds * 500000000,
+            "throttled_periods": 0,
+            "streams": items,
+            "decoded_bytes": logical,
+            "wire_bytes": logical + 60 * ((logical + 4031) // 4032),
+            "transfers": {k: case[k] for k in ("in_transfers", "transfer_bytes")},
+            "status": {"run_id": 1, "state": DeviceState.RUNNING},
+            "sequence_errors": 0,
+            "checksum_errors": 0,
+            "parser_errors": 0,
+        }
+
+    a = snapshot(case["warmup"])
+    b = snapshot(case["warmup"] + case["duration"])
+    status = dict.fromkeys(STATUS_ZERO, 0)
+    status.update(run_id=1, state=DeviceState.STOPPED, pending_frames=0)
+    reader = dict.fromkeys((*DRAIN, *READER_ZERO), 0)
+    decoded = {}
+    stop = {"packet_owned_depth": 0}
+    for s in streams(case):
+        logical = b["streams"][s]["items"] + 32
+        frames = (logical * width(case, s) + 4031) // 4032
+        decoded[s] = {"items": logical, "frames": frames}
+        status.update(dict.fromkeys(stream_faults(s), 0))
+        stop.update(dict.fromkeys((*STOP[s], s + "_raw_ring_overruns"), 0))
+        for unit, value in decoded[s].items():
+            status[f"{s}_{unit}_produced"] = reader[f"{s}_{unit}_received"] = value
+        reader[s + "_decoded_bytes_received"] = logical * width(case, s)
+        reader[s + "_block_queue_drops"] = reader[s + "_item_queue_drops"] = 0
+    raw = {
+        "board": {"build_id": case["build"]["build_id"], "simulated": True},
+        "run_id": 1,
+        "request": {
+            "transport": case["transport"],
+            "warmup_seconds": case["warmup"],
+            "duration": case["duration"],
+            "case": {"v3_settings_hex": case["settings_hex"]},
+            "controls": {"native": {"read_size": case["read_size"]}},
+        },
+        "advertised_settings_hex": case["settings_hex"],
+        "applied_settings_hex": case["settings_hex"],
+        "errors": [],
+        "gaps": {},
+        "sequence_errors": 0,
+        "usb": {"negotiated_mbps": 480},
+        "started_ns": 0,
+        "begin": a,
+        "end": b,
+        "final_decoded": decoded,
+        "final_status": status,
+        "final_reader": reader,
+        "final_parser": dict.fromkeys(PARSER_ZERO, 0),
+        "stop_counters": stop,
+        "stop_tail_items": dict.fromkeys(streams(case), 0),
+    }
+    return {
+        "fixture_reason": reason,
+        "case_id": case["case_id"],
+        "evidence": [{"evidence_kind": "simulation", "case": case["cell"], "raw": raw}],
+    }
+
+
+def physical_checks(case, raw, reference, request_id):
+    """A stale reference cannot verify cadence or sample-zero alignment."""
+    cadence = pins = "UNVERIFIED"
+    if (
+        not reference
+        or not request_id
+        or case["stimulus"] in ("unstimulated", "synthetic")
+    ):
+        return cadence, pins
+    cell = dict(
+        case["cell"],
+        v3_settings_hex=case["settings_hex"],
+        gpio_width_bits=case["cell"]["width"],
+        gpio_sample_rate_hz=case["cell"]["gpio_rate_hz"],
+        workload=case["stimulus"],
+    )
+    try:
+        patterns = reference_patterns(reference, cell, request_id)
+    except (ValueError, TypeError):
+        return cadence, pins
+    metrics = {}
+    for s in streams(case):
+        a, b = (raw.get(k, {}).get("streams", {}).get(s, {}) for k in ("begin", "end"))
+        try:
+            ticks = delta(a, b, "tick")
+            span = delta(a, b, "index")
+        except ValueError:
+            return "FAIL", pins
+        hz = raw.get("applied_timing", {}).get("timestamp_hz")
+        metrics[s + "_device_index_span"] = span
+        metrics[s + "_device_items_s"] = (
+            hz * span / ticks if hz and span and ticks else None
+        )
+        metrics[s + "_reference_hz"] = reference.get(s + "_measured_hz")
+    req = {
+        "case": cell,
+        "reference_patterns": patterns,
+        "simulate": False,
+        "rate_limits": {"cadence_tolerance_ppm": 10000},
+    }
+    errors = []
+    result = capture_checks(req, raw, metrics, errors)["streams"]
+    if any("cadence" in e for e in errors):
+        cadence = "FAIL"
+    elif all(
+        v["independent_hz"] and v["timestamp_derived_hz"] for v in result.values()
+    ):
+        cadence = "PASS"
+    if any(v["mismatches"] for v in result.values()):
+        pins = "FAIL"
+    elif all(
+        patterns.get(s)
+        and v["mismatches"] == 0
+        and v["values_checked"] > 0
+        and v["values_checked"] == metrics[s + "_device_index_span"]
+        for s, v in result.items()
+    ):
+        pins = "PASS"
+    return cadence, pins
+
+
+def grade(case, summary, reference=None):
+    failures = []
+    missing = []
+    metrics = {}
+    totals = {}
+    rows = summary.get("evidence") or []
+    row = rows[0] if rows else {}
+    raw = row.get("raw", {})
+    board = raw.get("board", {})
+    kind = row.get("evidence_kind")
+    simulated = (
+        kind != "physical"
+        or board.get("simulated") is not False
+        or raw.get("request", {}).get("simulate") is True
+    )
+    fixture_run = "fixture_reason" in summary
+
+    def expect(record, key, value):
+        actual = record.get(key)
+        if actual is None:
+            missing.append(key)
+        elif actual != value or (type(actual) is bool and type(value) is not bool):
+            failures.append(key)
+
+    def zero(record, keys):
+        for key in keys:
+            expect(record, key, 0)
+
+    def change(a, b, key):
+        try:
+            value = delta(a, b, key)
+        except (TypeError, ValueError):
+            failures.append(key)
+            return None
+        if value is None:
+            missing.append(key)
+        return value
+
+    if (
+        len(rows) > 1
+        or raw.get("errors")
+        or row.get("result") == "FAIL"
+        or summary.get("outcome") in ("FAIL", "TEST_FAIL", "INFRASTRUCTURE_FAIL")
+    ):
+        failures.append("worker failure")
+    if raw.get("unavailable") or "errors" not in raw:
+        missing.append("worker capture")
+    expect(row, "case", case["cell"])
+    expect(board, "build_id", case["build"]["build_id"])
+    expect(raw.get("usb", {}), "negotiated_mbps", 480)
+    for key in ("advertised_settings_hex", "applied_settings_hex"):
+        expect(raw, key, case["settings_hex"])
+    expect(raw, "gaps", {})
+    expect(raw, "sequence_errors", 0)
+    a, b = raw.get("begin", {}), raw.get("end", {})
+    final = raw.get("final_status", {})
+    reader = raw.get("final_reader", {})
+    run_id = raw.get("run_id")
+    if fixture_run:
+        expect(summary, "case_id", case["case_id"])
+    if not run_id:
+        missing.append("run_id")
+    for point in (a, b):
+        for key in ("in_transfers", "transfer_bytes"):
+            expect(point.get("transfers") or {}, key, case[key])
+        zero(point, ("parser_errors", "sequence_errors", "checksum_errors"))
+        for key in (
+            "host_block_queue_drops",
+            "loss_report_queue_drops",
+            "host_event_queue_drops",
+        ):
+            if point.get("reader", {}).get(key):
+                failures.append(key)
+        for key in ("pressure_evictions", "pool_exhaustions", "short_writes"):
+            if (point.get("diagnostics") or {}).get(key):
+                failures.append(key)
+        status = point.get("status", {})
+        expect(status, "state", DeviceState.RUNNING)
+        if run_id:
+            expect(status, "run_id", run_id)
+        for name, value in status.items():
+            if value and name.endswith(
+                ("_errors", "_dropped", "_overruns", "_error_events", "_drops")
+            ):
+                failures.append(name)
+    if run_id:
+        expect(final, "run_id", run_id)
+    expect(final, "state", DeviceState.STOPPED)
+    zero(final, (*STATUS_ZERO, "pending_frames"))
+    zero(reader, (*READER_ZERO, *DRAIN))
+    zero(raw.get("final_parser", {}), PARSER_ZERO)
+    stop = raw.get("stop_counters", {})
+    expect(stop, "packet_owned_depth", 0)
+    if raw.get("started_ns") is None or a.get("time_ns") is None:
+        missing.append("warmup")
+    elif a["time_ns"] - raw["started_ns"] < case["warmup"] * 1e9:
+        failures.append("short warmup")
+    elapsed = change(a, b, "time_ns")
+    if elapsed is not None and elapsed < case["duration"] * 1e9:
+        failures.append("short window")
+    seconds = elapsed / 1e9 if elapsed else None
+    metrics["seconds"] = seconds
+    for key, label, factor in (
+        ("cpu_ns", "cpu_percent", 1e-7),
+        ("decoded_bytes", "logical_MB_s", 1e-6),
+        ("wire_bytes", "wire_MB_s", 1e-6),
+    ):
+        diff = change(a, b, key)
+        if diff is not None and seconds:
+            metrics[label] = diff * factor / seconds
+            if not diff and key != "cpu_ns":
+                failures.append(key)
+    throttle = change(a, b, "throttled_periods")
+    metrics["throttled_periods"] = throttle
+    logical = 0
+    for s in streams(case):
+        zero(final, stream_faults(s))
+        zero(stop, (*STOP[s], s + "_raw_ring_overruns"))
+        zero(reader, (s + "_block_queue_drops", s + "_item_queue_drops"))
+        expect(raw.get("stop_tail_items", {}), s, 0)
+        start, end = (point.get("streams", {}).get(s, {}) for point in (a, b))
+        count = change(start, end, "items")
+        if count is not None and seconds:
+            logical += count * width(case, s)
+            hz = count / seconds
+            metrics[s + "_items_s"] = hz
+            metrics[s + "_items"] = count
+            if abs(hz - rate(case, s)) > rate(case, s) * 0.01:
+                failures.append(s + " rate")
+        totals[s] = {}
+        for unit in ("items", "frames"):
+            key = f"{s}_{unit}"
+            values = {
+                "produced": final.get(key + "_produced"),
+                "received": reader.get(key + "_received"),
+                "decoded": raw.get("final_decoded", {}).get(s, {}).get(unit),
+                "dropped": final.get(key + "_dropped"),
+            }
+            totals[s][unit] = values
+            known = [
+                values[k]
+                for k in ("produced", "received", "decoded")
+                if values[k] is not None
+            ]
+            if len(known) < 3:
+                missing.append(key)
+            if len(set(known)) > 1 or any(type(n) is not int or n <= 0 for n in known):
+                failures.append(key)
+            if unit == "items" and known:
+                expect(reader, s + "_decoded_bytes_received", known[0] * width(case, s))
+                if end.get("items") is not None and end["items"] > known[0]:
+                    failures.append(s + " count regression")
+    if (
+        a.get("decoded_bytes") is not None
+        and b.get("decoded_bytes") is not None
+        and all(s + "_items" in metrics for s in streams(case))
+        and b["decoded_bytes"] - a["decoded_bytes"] != logical
+    ):
+        failures.append("window logical bytes")
+    recovered = False
+    cadence = pins = "UNVERIFIED"
+    if not fixture_run:
+        if simulated or case["board"] == "unassigned":
+            missing.append("physical board")
+        elif not board.get("hardware_serial"):
+            missing.append("hardware serial")
+        elif digest(board["hardware_serial"].encode()) != case["board"]:
+            failures.append("wrong board")
+        expect(summary, "resources_match", True)
+        if (summary.get("resources") or {}).get("cpu_throttled_periods") is None:
+            missing.append("job throttling")
+        expect(summary.get("resources") or {}, "cpus", case["cpus"])
+        expect(row, "result", "PASS")
+        request = raw.get("request", {})
+        expect(request, "transport", case["transport"])
+        expect(request, "warmup_seconds", case["warmup"])
+        expect(request, "duration", case["duration"])
+        expect(
+            request.get("controls", {}).get("native", {}),
+            "read_size",
+            case["read_size"],
+        )
+        expect(request.get("case", {}), "v3_settings_hex", case["settings_hex"])
+        expect(summary, "outcome", "PASS")
+        if not summary.get("rollback") or not case.get("recovery"):
+            missing.append("Serial restoration")
+        elif not restored(case, summary):
+            failures.append("Serial restoration")
+        else:
+            recovered = (
+                not simulated
+                and board.get("hardware_serial") is not None
+                and digest(board["hardware_serial"].encode()) == case["board"]
+                and final.get("state") == DeviceState.STOPPED
+                and final.get("pending_frames") == 0
+                and stop.get("packet_owned_depth") == 0
+                and all(reader.get(k) == 0 for k in DRAIN)
+            )
+        if not simulated:
+            cadence, pins = physical_checks(
+                case, raw, reference, row.get("request_sha256")
+            )
+    verdict = "FAIL" if failures else "UNVERIFIED" if missing else "PASS"
+    delivery = "UNVERIFIED" if fixture_run or (simulated and not failures) else verdict
+    return {
+        "delivery": delivery,
+        "cadence": cadence,
+        "pin_values": pins,
+        "recovered": recovered,
+        "fixture_check": verdict if fixture_run else None,
+        "rankable": delivery == "PASS"
+        and throttle == 0
+        and summary.get("unthrottled") is True
+        and (summary.get("resources") or {}).get("cpu_throttled_periods") == 0
+        and case["stimulus"] != "synthetic",
+        "metrics": metrics,
+        "totals": totals,
+        "failures": sorted(set(failures)),
+        "missing": sorted(set(missing)),
+    }
+
+
+def save_grade(attempt, case, summary):
+    result = grade(case, summary)
+    path = attempt / "grade.json"
+    source = attempt / (
+        "fixture.json" if "fixture_reason" in summary else "job/summary.json"
+    )
+    record = dict(
+        case_id=case["case_id"], evidence_sha256=sha256_file(source), **result
+    )
+    if path.exists():
+        if load_json_object(path) != record:
+            raise ValueError("retained grade or evidence changed")
+    else:
+        write_once(path, record)
+    print(case["case_id"], result["delivery"], attempt.name)
+    return result

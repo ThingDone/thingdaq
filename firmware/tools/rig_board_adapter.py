@@ -106,7 +106,12 @@ def flash_serial(serial, image_path):
     Never retry an uncertain flash: its request may already have been accepted.
     """
     helper = importlib.import_module("rig_job")
-    if helper.board()["usb_serial"] != str(serial):
+    current = helper.board()
+    if (
+        current["usb_serial"] != str(serial)
+        or not current.get("present")
+        or current.get("flashing")
+    ):
         raise ValueError("not this job's board")
     image = Path(image_path)
     if image.is_absolute() or ".." in image.parts or image.suffix != ".hex":

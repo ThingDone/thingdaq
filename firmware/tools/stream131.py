@@ -1,4 +1,4 @@
-"""Offline GPIO8 replay against the v1.3.1 protocol-v3 SDK."""
+"""GPIO8 replay and native USB campaigns against the v1.3.1 baseline."""
 
 import argparse
 import random
@@ -331,8 +331,12 @@ def main(argv=None) -> int:
     command = commands.add_parser("replay", help="round-trip synthetic GPIO8 frames")
     command.add_argument("--output-dir", type=Path, required=True)
     command.add_argument("--fault", choices=FAULTS, default="none")
+    from firmware.tools import stream131_cases
+
+    command.set_defaults(handler=run_replay)
+    stream131_cases.commands(commands)
     args = parser.parse_args(argv)
-    return run_replay(args)
+    return args.handler(args) or 0
 
 
 if __name__ == "__main__":

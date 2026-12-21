@@ -1,0 +1,447 @@
+"""Offline campaign gates. No rig, Arduino installation or credentials required."""
+
+import getpass
+import json
+import time
+
+import pytest
+import requests
+
+from firmware.tests.test_rig_http_retry import Clock, reply
+from firmware.tools import stream131_build as builds
+from firmware.tools import stream131_campaign as campaign
+from firmware.tools import stream131_cases as cases
+from firmware.tools import stream131_report as report
+from firmware.tools.stream131 import main
+from firmware.tools.stream131_grade import fixture, grade
+
+SERVICE = "http://fixture"
+SERIAL = "123456"
+native = campaign.native
+
+
+def test_offline_plan_and_storage(tmp_path):
+    rows = cases.plan()
+    assert rows == cases.plan()
+    assert [(c["duration"], c["repetition"]) for c in rows] == [
+        (10, 1),
+        (60, 1),
+        (60, 2),
+    ]
+    assert len({c["case_id"] for c in rows}) == 3
+    assert rows[0]["settings_hex"] == "020001030106000800000c0040420f0000127a00"
+    assert rows[0]["board"] == "unassigned" and rows[0]["cpus"] is None
+    a, b = (cases.attempt_dir(tmp_path, rows[0]) for _ in range(2))
+    assert a != b and a.parent == b.parent and a.parent.name == rows[0]["case_id"]
+    with pytest.raises(FileExistsError):
+        cases.write_once(a / "case.json", {})
+    with pytest.raises(ValueError):
+        cases.plan("../other")
+    with pytest.raises(ValueError):
+        cases.settings_for(dict(cases.DEFAULT_CELL, width=16), None)
+
+
+def test_unavailable_fixture_and_report(tmp_path, monkeypatch):
+    monkeypatch.setattr(report, "RESULTS", tmp_path / "out")
+    monkeypatch.setattr(native, "main", lambda *_: pytest.fail("submission"))
+    monkeypatch.setenv("FW_RIG_AUTH", "never-persist-this")
+    args = ["--working", str(tmp_path)]
+    assert main(["run", "--live", *args]) == 0
+    assert main(["report", *args]) == main(["report", *args, "--check"]) == 0
+    rows = cases.load_json_object(report.RESULTS / "control.json")["attempts"]
+    assert len(rows) == 3 and all(
+        r["delivery"] == "UNVERIFIED" and r["fixture_check"] == "PASS" for r in rows
+    )
+    assert all(
+        "never-persist-this" not in p.read_text()
+        for p in tmp_path.rglob("*")
+        if p.is_file()
+    )
+    path = next(tmp_path.rglob("fixture.json"))
+    path.write_text(path.read_text().replace("80000000", "80000001") + " ")
+    with pytest.raises(ValueError):
+        main(["report", *args])
+    with pytest.raises(ValueError):
+        main(["report", *args, "--experiment", "../redirect"])
+
+
+def fake_image(root, profile):
+    folder = root / profile
+    folder.mkdir()
+    path = folder / "build-manifest.json"
+    data = profile.encode()
+    path.with_name("firmware.ino.hex").write_bytes(data)
+    cases.write_once(
+        path,
+        {
+            "source": {
+                "build_id": "thingdaq-" + "b" * 16,
+                "source_id": "b" * 64,
+                "firmware_inputs_clean": True,
+                "git_commit": "a" * 40,
+            },
+            "usb_profile": {
+                "name": profile,
+                "buffer_profile": "frame-tail",
+                "experimental_rate_pages": {
+                    "cpu_profile": 1,
+                    "configuration_filters": {},
+                    "stream_masks": [2],
+                    "rate_profiles": [
+                        {"rate_profile": 6, "gpio_sample_rate_hz": 8000000}
+                    ],
+                },
+            },
+            "artifacts": [
+                {
+                    "path": "firmware.ino.hex",
+                    "sha256": cases.digest(data),
+                    "size_bytes": len(data),
+                }
+            ],
+        },
+    )
+    return path
+
+
+def test_wrong_branch_and_hex(tmp_path):
+    manifest = fake_image(tmp_path, "composite")
+    for slug in ("candidate", "control"):
+        with pytest.raises(ValueError):
+            cases.plan(slug, manifest)
+    manifest.with_name("firmware.ino.hex").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="HEX"):
+        cases.image(manifest, "composite")
+
+
+def test_linked_artifacts_and_floors(tmp_path):
+    path = fake_image(tmp_path, "composite")
+    manifest = cases.load_json_object(path)
+    for suffix in ("elf", "map"):
+        artifact = path.with_name("firmware.ino." + suffix)
+        artifact.write_bytes(b"ok")
+        manifest["artifacts"].append(
+            {
+                "path": artifact.name,
+                "size_bytes": 2,
+                "sha256": cases.sha256_file(artifact),
+            }
+        )
+    dma = {"address": "0x20200000", "alignment_bytes": 32}
+    manifest["usb_profile"].update(
+        linked_descriptors={
+            k: {"interfaces": [1]} for k in ("high_speed", "full_speed")
+        },
+        diagnostic_budget={
+            "diagnostic_irq_estimate_bytes": 236,
+            "diagnostic_irq_budget_bytes": 256,
+        },
+    )
+    manifest.update(
+        target={
+            "core_version": "1.62.0",
+            "fqbn": builds.composite.pinned_profile("composite").fqbn,
+        },
+        compiler={"identity": "15.2.1"},
+        memory_usage={
+            "flash": {"free_for_files_bytes": 1},
+            "ram1": {"code_bytes": 32712, "free_for_locals_bytes": 32832},
+            "ram2": {"free_for_heap_bytes": 4128},
+        },
+        binary_inspection={
+            "linker_memory": {"sections": [1]},
+            "gpio_raw_dma_buffers": {"allocations": {"RING": dma}},
+            "adc_dma_buffers": {"allocations": {"RING": dma}},
+            "experimental_capture_budgets": {
+                "deadline_stop_tcd": dma,
+                "layouts": [{"rate_profile": 6}],
+            },
+        },
+    )
+
+    def inspect():
+        path.write_text(json.dumps(manifest))
+        return builds.inspect_build(path)
+
+    assert inspect()["itcm_banks"] == 1
+    for obj, key, bad in [
+        (dma, "address", "0x20200008"),
+        (manifest["memory_usage"]["ram1"], "free_for_locals_bytes", 32767),
+        (
+            manifest["usb_profile"]["diagnostic_budget"],
+            "diagnostic_irq_estimate_bytes",
+            257,
+        ),
+    ]:
+        old, obj[key] = obj[key], bad
+        with pytest.raises((ValueError, builds.base.BuildError)):
+            inspect()
+        obj[key] = old
+    artifact.write_bytes(b"no")
+    with pytest.raises(ValueError, match="artifact"):
+        inspect()
+
+
+@pytest.fixture
+def capture():
+    serial = {"build_id": "original", "hex_sha256": "a" * 64}
+    case = cases.plan(board=cases.digest(SERIAL.encode()), cpus=2, serial=serial)[0]
+    summary = fixture(case, "fake service")
+    del summary["fixture_reason"]
+    row = summary["evidence"][0]
+    row.update(evidence_kind="physical", result="PASS", request_sha256="request")
+    raw = row["raw"]
+    raw["board"].update(simulated=False, hardware_serial=SERIAL)
+    summary.update(
+        outcome="PASS",
+        resources_match=True,
+        resources={"cpus": 2, "cpu_throttled_periods": 0},
+        unthrottled=True,
+        rollback=[
+            dict(
+                serial,
+                result="PASS",
+                board={"usb_serial": SERIAL, "present": True, "flashing": False},
+                cdc_port="cdc",
+            )
+        ],
+    )
+    return case, summary, raw
+
+
+def test_window_and_full_run_are_separate(capture):
+    case, summary, raw = capture
+    g = grade(case, summary)
+    assert g["delivery"] == "PASS" and g["rankable"] and g["recovered"]
+    assert g["metrics"]["gpio_items"] == 80000000
+    assert g["metrics"]["cpu_percent"] == 50
+    assert g["metrics"]["logical_MB_s"] == 8 and g["metrics"][
+        "wire_MB_s"
+    ] == pytest.approx(8.119046)
+    assert g["totals"]["gpio"]["items"]["decoded"] == 120000032
+    assert g["pin_values"] == g["cadence"] == "UNVERIFIED"
+    raw["end"]["throttled_periods"] = 1
+    assert not grade(case, summary)["rankable"]
+    raw["board"]["simulated"] = True
+    assert grade(case, summary)["delivery"] == "UNVERIFIED"
+
+
+@pytest.mark.parametrize(
+    "section,key,bad",
+    [
+        ("begin", "sequence_errors", 1),
+        ("begin", "time_ns", 4999999999),
+        ("end", "time_ns", 14999999999),
+        ("end", "decoded_bytes", 120000001),
+        ("usb", "negotiated_mbps", 12),
+        ("stop_tail_items", "gpio", 1),
+        ("stop_counters", "gpio_raw_ring_overruns", 1),
+        ("final_status", "gpio_items_dropped", 1),
+        ("final_status", "gpio_hardware_errors", 1),
+        ("final_status", "gpio_frames_produced", 42),
+        ("final_status", "transport_errors", 1),
+        ("final_parser", "checksum_errors", 1),
+        ("final_reader", "queued_blocks", 1),
+        ("final_reader", "boundary_blocks_discarded", 1),
+        ("board", "build_id", "other"),
+    ],
+)
+def test_known_failures(capture, section, key, bad):
+    case, summary, raw = capture
+    raw[section][key] = bad
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+@pytest.mark.parametrize(
+    "section,key",
+    [
+        ("final_reader", "gpio_items_received"),
+        ("final_parser", "checksum_errors"),
+        ("final_status", "transport_errors"),
+        ("stop_counters", "gpio_raw_ring_overruns"),
+        ("end", "throttled_periods"),
+    ],
+)
+def test_missing_counters(capture, section, key):
+    case, summary, raw = capture
+    del raw[section][key]
+    assert grade(case, summary)["delivery"] == "UNVERIFIED"
+    raw["final_decoded"]["gpio"]["frames"] -= 1
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_independent_reference(capture):
+    case, summary, raw = capture
+    case["stimulus"] = "walking"
+    raw["applied_timing"] = {"timestamp_hz": 8000000}
+    for name in ("begin", "end"):
+        raw[name]["checked"] = {"gpio": raw[name]["streams"]["gpio"]["items"]}
+        raw[name]["mismatches"] = {"gpio": 0}
+    ref = {
+        "request_id": "stale",
+        "v3_settings_hex": case["settings_hex"],
+        "gpio_measured_hz": 8000000,
+        "periodic_words_from_sample_zero": {"gpio": [1, 2]},
+    }
+    assert grade(case, summary, ref)["cadence"] == "UNVERIFIED"
+    ref["request_id"] = "request"
+    assert grade(case, summary, ref)["pin_values"] == "PASS"
+    raw["end"]["mismatches"]["gpio"] = 1
+    g = grade(case, summary, ref)
+    assert g["pin_values"] == "FAIL" and g["cadence"] == g["delivery"] == "PASS"
+
+
+def test_recovery_is_mandatory(capture):
+    case, summary, _ = capture
+    summary["rollback"][0]["hex_sha256"] = "wrong"
+    result = grade(case, summary)
+    assert result["delivery"] == "FAIL" and not result["recovered"]
+
+
+@pytest.fixture
+def prepared(tmp_path, monkeypatch):
+    composite = fake_image(tmp_path, "composite")
+    serial = fake_image(tmp_path, "serial")
+    recovery = cases.image(serial, "serial")[1]
+    owner = {
+        "authorized": True,
+        "owner": getpass.getuser(),
+        "exclusive": True,
+        "board": native.rig.BOARD,
+        "service": SERVICE,
+        "hardware_serial": SERIAL,
+        "pins": "unstimulated",
+        "expires_at": time.time() + 10000,
+        "serial_manifest": str(serial),
+        "original_serial": recovery,
+    }
+    cases.write_once(tmp_path / "assignment.json", owner)
+    monkeypatch.setattr(cases, "CONTROL", cases.image(composite, "composite")[1])
+    monkeypatch.setattr(native, "cpu_limit", lambda *_: (2, {}))
+    monkeypatch.setattr(native, "bundle_files", lambda _: {"worker.py": b"fake"})
+    monkeypatch.setattr(
+        campaign, "git", lambda *args: "" if args[0] == "status" else cases.git(*args)
+    )
+    monkeypatch.setenv("FW_RIG_AUTH", "fixture-key")
+    case = cases.plan(
+        "control",
+        composite,
+        board=cases.digest(SERIAL.encode()),
+        cpus=2,
+        serial=recovery,
+    )[0]
+    return case, owner, composite
+
+
+def test_current_assignment(tmp_path, prepared):
+    _, owner, _ = prepared
+    assert campaign.assignment(tmp_path, SERVICE) == owner
+    for change in (
+        {"pins": "outputs"},
+        {"owner": "someone-else"},
+        {"expires_at": 0},
+        {"original_serial": {}},
+        {"authorized": False},
+    ):
+        (tmp_path / "assignment.json").write_text(json.dumps({**owner, **change}))
+        with pytest.raises(ValueError):
+            campaign.assignment(tmp_path, SERVICE)
+
+
+def test_ambiguous_start_queue_and_resume(tmp_path, prepared, monkeypatch):
+    case, owner, manifest = prepared
+    clock = Clock()
+    calls = []
+    rig = native.rig
+    monkeypatch.setattr(rig.time, "monotonic", lambda: clock.now)
+    monkeypatch.setattr(rig.time, "sleep", clock.sleep)
+    monkeypatch.setattr(rig, "service_preflight", lambda *_: {})
+
+    def recover(service, submission, path):
+        assert service == SERVICE and submission["agent_name"]
+        rig.save_record(path / "start.json", {"test_id": "one"})
+        return {"test_id": "one"}
+
+    monkeypatch.setattr(rig, "recover_submission", recover)
+
+    def post(url, **kwargs):
+        endpoint = url.split("/")[-1]
+        calls.append(endpoint)
+        if endpoint == "start":
+            return reply(599)
+        assert kwargs["json"]["test_id"] == "one"
+        if endpoint == "status":
+            if calls.count("status") == 1:
+                clock.now += 2000
+                return reply(body={"status": "queued"})
+            if calls.count("status") == 2:
+                raise requests.ConnectionError("interrupted")
+            return reply(body={"status": "done"})
+        assert endpoint == "results"
+        return reply(
+            body={
+                "results": {
+                    "test_id": "one",
+                    "completed": True,
+                    "program_success": False,
+                    "stdout": 'ROLLBACK {"result":"FAIL"}',
+                }
+            }
+        )
+
+    monkeypatch.setattr(requests, "post", post)
+    with pytest.raises(requests.ConnectionError):
+        campaign.live_case(tmp_path, case, SERVICE, owner, manifest)
+    completed = campaign.retained_jobs(tmp_path, SERVICE)
+    attempt, summary = completed[case["case_id"]]
+    assert not grade(case, summary)["recovered"]
+    assert campaign.retained_jobs(tmp_path, SERVICE) == completed
+    assert calls == [
+        "start",
+        "status",
+        "status",
+        "status",
+        "results",
+    ] and clock.sleeps == [30, 1]
+    assert "fixture-key" not in (attempt / "job/submission.json").read_text()
+    with pytest.raises(ValueError):
+        campaign.retained_jobs(tmp_path, "http://different")
+    (attempt / "job/folder.zip").write_bytes(b"changed")
+    with pytest.raises(ValueError):
+        campaign.retained_jobs(tmp_path, SERVICE)
+
+
+def test_reject_redirected_attempts(tmp_path):
+    (tmp_path / "runs").symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(ValueError, match="unsafe"):
+        cases.attempt_dir(tmp_path, cases.plan()[0])
+
+
+def test_rate_outside_one_percent_and_incomplete_tail(capture):
+    case, summary, raw = capture
+    raw["end"]["time_ns"] += 200000000
+    assert "gpio rate" in grade(case, summary)["failures"]
+    del raw["final_status"]["pending_frames"]
+    assert not grade(case, summary)["recovered"]
+
+
+def test_both_active_streams():
+    case = cases.plan()[0]
+    case["cell"].update(streams="combined", gpio_rate_hz=2000000, rate_profile=5)
+    summary = fixture(case, "offline")
+    result = grade(case, summary)
+    assert result["fixture_check"] == "PASS"
+    assert result["metrics"]["logical_MB_s"] == 6
+    summary["evidence"][0]["raw"]["final_status"]["adc_dma_error_events"] = 1
+    assert grade(case, summary)["fixture_check"] == "FAIL"
+
+
+def test_reject_changed_worker_before_start(tmp_path, prepared, monkeypatch):
+    case, owner, manifest = prepared
+    files = iter([{"worker.py": b"original"}, {"worker.py": b"changed"}])
+    monkeypatch.setattr(native, "bundle_files", lambda _: next(files))
+    monkeypatch.setattr(
+        native.rig, "submit_program", lambda *a, **kw: pytest.fail("started")
+    )
+    with pytest.raises(ValueError, match="sources"):
+        campaign.live_case(tmp_path, case, SERVICE, owner, manifest)

@@ -16,8 +16,12 @@ import os
 import zipfile
 from pathlib import Path, PurePosixPath
 
-import run_input_isolation as rig
-from rig_usb_dependencies import usb_binding_files
+if __package__:
+    from . import run_input_isolation as rig
+    from .rig_usb_dependencies import usb_binding_files
+else:
+    import run_input_isolation as rig
+    from rig_usb_dependencies import usb_binding_files
 
 ROOT = Path(__file__).resolve().parents[2]
 RESERVED = {
@@ -394,7 +398,7 @@ def follow(directory, service):
         return 0 if summary["outcome"] == "PASS" else 1
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--experiment", type=Path)
     parser.add_argument("--build-manifest", type=Path)
@@ -444,7 +448,7 @@ def main():
     )
     parser.add_argument("--in-transfers", type=int, default=4)
     parser.add_argument("--transfer-bytes", type=int, default=16384)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not args.service:
         parser.error("--service is required")
     if args.reseal_schedule:
