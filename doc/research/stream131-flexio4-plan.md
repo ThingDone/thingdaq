@@ -114,3 +114,46 @@ fake mask. Fake register tests cannot measure cache coherency or bus latency.
   Check the pad table, DMA table, `usesSameClock()` and `setClockSettings()`.
   The library's nominal PFD2 constant and integer clock division are
   insufficient for exact rate admission.
+
+## Offline planner and register trace
+
+Run from the experiment root with a C++17 host compiler.
+
+```bash
+mkdir -p benchmark-scratch
+g++ -std=c++17 -O2 -Ifirmware/src firmware/tools/stream131_flexio4.cpp -o benchmark-scratch/plan
+benchmark-scratch/plan > benchmark-scratch/flexio4-registers.jsonl
+```
+
+`firmware/src/flexio4_plan.h` accepts a request and a stopped resource
+snapshot. The adapter must supply actual ownership and readback. In particular,
+`source65_free` covers **every** channel using that DMAMUX slot and `irq_free`
+covers DMA2 and DMA18. The model assumes an idle bare board, a locked PLL3,
+150 MHz IPG and exclusive access to both FlexIO modules for the matrix.
+It prefers an existing exact selector-3 root, then the fastest safe exact
+root. A changed root requires FlexIO3 gated off and exclusively owned.
+The returned CCM images retain unrelated fields. No clock or pin is written.
+
+| MS/s | Root MHz | PRED × PODF divisors | TIMCMP0 | Request interval in root cycles | Read before (ns) |
+|---:|---:|---:|---:|---:|---:|
+| 8 | 96 | 1 × 5 | 0x0F05 | 96 | 1000 |
+| 12 | 120 | 1 × 4 | 0x0F04 | 80 | 2000/3 |
+| 16 | 96 | 1 × 5 | 0x0F02 | 48 | 500 |
+| 20 | 120 | 1 × 4 | 0x0F02 | 48 | 400 |
+| 24 | 96 | 1 × 5 | 0x0F01 | 32 | 1000/3 |
+| 32 | — | — | — | — | rejected |
+
+For 32 MS/s the required product of the two divisors and half-period is
+480/(2 × 32) = 15/2. Even the stock PLL3 PFD2 (`startup.c`, FRAC=17)
+would require 135/17. Both are nonintegral. The planner uses only the
+verified PLL3 main output and excludes shared PLL retuning.
+
+The JSONL trace records modeled rising edges relative to timer enable and
+two consecutive stores. Each input enters bits 31–28 and shifts toward
+bit 0. D10, D11, D12, D13 walking high therefore gives low halfword
+`0x8241` before wire permutation. One 32-bit DMA read is due every eight
+samples. The model services the first word one cycle before the second
+store and separately models a missed deadline with SEF3 latched. A
+coincident read is conservatively counted as late. A rejected case
+returns a reason without a register image. Physical timing, synchronization
+latency, bus service and the lane map remain **UNVERIFIED**.
