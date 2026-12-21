@@ -203,6 +203,33 @@ def collect(working, experiment):
         from firmware.tools.stream131_zero import summarize
 
         report["zero"] = summarize(rows)
+        order = {
+            (pair["duration"], pair["repetition"]): pair["order"]
+            for pair in report["zero"]["pairs"]
+        }
+
+        def scheduled_order(row):
+            case = row["case"]
+            window = case["duration"], case["repetition"]
+            return (
+                case["cell"]["gpio_rate_hz"],
+                *window,
+                order[window].index(case["cell"]["checksum_mode"]),
+            )
+
+        rows.sort(key=scheduled_order)
+        # Preserve sealed case hashes. Publish only the scalar frame count
+        # under an unambiguous metadata name, never a bulk sample field.
+        for row in rows:
+            geometry = row["case"]["geometry"]
+            count = geometry.pop("samples")
+            if type(count) is not int or count != 4032:
+                raise ValueError("invalid GPIO8 frame count")
+            geometry["items_per_frame"] = count
+        report["zero"]["case_hash_note"] = (
+            "For the original case hash, restore geometry.items_per_frame to "
+            "geometry.samples and omit case_id."
+        )
         report["recommendation"] = "defer"
         report["commands"] = [
             "python -m firmware.tools.stream131 build --gpio8-index",

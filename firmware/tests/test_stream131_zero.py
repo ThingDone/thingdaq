@@ -189,6 +189,7 @@ def test_offline_counterbalance_and_regeneration(tmp_path, monkeypatch):
         for duration, repetition in paired.WINDOWS:
             case = {
                 **template,
+                "geometry": {"samples": 4032},
                 "experiment": experiment,
                 "cell": cell,
                 "settings_hex": paired.case_settings(cell).to_bytes().hex(),
@@ -220,6 +221,11 @@ def test_offline_counterbalance_and_regeneration(tmp_path, monkeypatch):
     assert lab.main(cmd) == lab.main([*cmd, "--check"]) == 0
     result = cases.load_json_object(report.RESULTS / "zero.json")
     assert len(result["attempts"]) == 16
+    for attempt in result["attempts"]:
+        case = attempt["case"]
+        geometry = case["geometry"]
+        geometry["samples"] = geometry.pop("items_per_frame")
+        assert case.pop("case_id") == cases.fingerprint(case)
     pairs = result["zero"]["pairs"]
     assert all(p["status"] == "matched" and p["delta"] is None for p in pairs)
     assert pairs[1]["order"] == pairs[2]["order"][::-1]

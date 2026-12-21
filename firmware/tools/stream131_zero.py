@@ -285,9 +285,14 @@ def details(report):
             + " |"
         )
     unmatched = sum(p["status"] != "matched" for p in summary["pairs"])
+    matching = (
+        f"{unmatched} planned pairs were unmatched."
+        if unmatched
+        else "All eight planned pairs matched."
+    )
     lines += [
         "",
-        f"Ranges show the minimum and maximum paired differences (zero minus Adler). {unmatched} planned pairs were unmatched. A dash means the two repeats lack eligible measurements.",
+        f"{matching} Ranges show the minimum and maximum paired differences (zero minus Adler). A dash means the two repeats lack eligible measurements.",
     ]
     if not any(p["delta"] for p in summary["pairs"]):
         lines += [
