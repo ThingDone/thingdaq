@@ -200,7 +200,7 @@ def collect(working, experiment):
             "python -m firmware.tools.stream131 build --gpio8-index",
         ]
     if experiment == "gpio4":
-        from firmware.tools.stream131_gpio4 import validate_pairs
+        from firmware.tools.stream131_gpio4 import report_pairs
 
         paired = working / "gpio4-pairs.json"
         data = load_json_object(paired)
@@ -210,7 +210,7 @@ def collect(working, experiment):
             or len({r["case"]["build"]["manifest_sha256"] for r in rows}) != 1
         ):
             raise ValueError("unmatched GPIO4 revisions or manifests")
-        validate_pairs(data, revisions.pop())
+        data = report_pairs(data, revisions.pop())
         report.update(gpio4=data, pairs_sha256=sha256_file(paired))
         report["commands"][:0] = [
             "python -m firmware.tools.stream131 build --gpio8-index --gpio4-packed",
@@ -367,7 +367,9 @@ def markdown(report):
     lines += [
         "## Reproduction",
         "",
-        "Use the recorded tooling revision and set `WORKING` to the campaign directory. Run `report --check` with the same arguments to verify the saved pair. A new run adds attempts.",
+        "For GPIO4, build and capture at the tested SHA in a fresh campaign directory. Set `MANIFEST` to the clean build manifest and repeat plan and run with each of the four `CELL` files. Add `--live` for board admission with offline fallback. Omit that flag for offline replay. Use the report commit for rendering and verification. For saved evidence, run only the report command with `--check`."
+        if report["experiment"] == "gpio4"
+        else "Use the recorded tooling revision and set `WORKING` to the campaign directory. Run `report --check` with the same arguments to verify the saved pair. A new run adds attempts.",
         "",
         "```bash",
         *report["commands"],

@@ -164,7 +164,8 @@ def test_worker_grade():
 def test_portable_projection_and_memory(tmp_path):
     exe = tmp_path / "probe"
     compile_probe(exe)
-    from firmware.tools.stream131_gpio4 import validate_pairs
+    from firmware.tools.experiment_evidence import validate_content_policy
+    from firmware.tools.stream131_gpio4 import report_pairs, validate_pairs
 
     rows = []
     for page, hz in [(6, 8000000), (7, 12000000)]:
@@ -174,7 +175,10 @@ def test_portable_projection_and_memory(tmp_path):
         assert narrow["decode_peak_bytes"] < 65536
         assert wide["dma_bytes_s"] == narrow["dma_bytes_s"] == 4 * hz
     replay = {"seed": 1221, "revision": "test", "kind": "synthetic", "rows": rows}
-    validate_pairs(replay, "test")
+    published = report_pairs(replay, "test")
+    validate_content_policy(published)
+    assert all(row["snapshot_count"] == 12096 for row in published["rows"])
+    assert rows[0]["samples"] == 12096
     rows[-1]["wire_sha256"] = "0" * 64
     with pytest.raises(ValueError):
         validate_pairs(replay, "test")

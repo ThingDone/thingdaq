@@ -1,0 +1,2319 @@
+{
+  "attempts": [
+    {
+      "attempt": "attempt-jfzyczgc",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "02c1620fc3424073b28732d881aa6fafa8ec0b2874f5b11f79703581373596e5",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030106000400000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "02c1620fc3424073b28732d881aa6fafa8ec0b2874f5b11f79703581373596e5",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "bddf774c90e3056e168e754e1da6e2814c2b4e45b847c97a3103ccdede136a4e",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 1190460,
+        "gpio_index_span": 80000000,
+        "gpio_items": 80000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 4.119046,
+        "logical_MB_s": 8.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068426313410362,
+        "raw_dma_MB_s": 32.0,
+        "seconds": 10.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 32000000.0,
+        "wire_MB_s": 4.119046
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 29762,
+            "dropped": 0,
+            "produced": 29762,
+            "received": 29762
+          },
+          "items": {
+            "decoded": 120000032,
+            "dropped": 0,
+            "produced": 120000032,
+            "received": 120000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-yq2dp4o5",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "d9da6dd2d9e609c625187db97291cfdb8c4dd3eaabbb26ff1acbb2db5f3600ee",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030106000800000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "d9da6dd2d9e609c625187db97291cfdb8c4dd3eaabbb26ff1acbb2db5f3600ee",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "e9bb80266b3a20276b96f199f73ed092375e65c4ea61ed6379c4c8f8b6c11845",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 1190460,
+        "gpio_index_span": 80000000,
+        "gpio_items": 80000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 8.119046,
+        "logical_MB_s": 8.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.9990368251820725,
+        "raw_dma_MB_s": 32.0,
+        "seconds": 10.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 64000000.0,
+        "wire_MB_s": 8.119046
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 29762,
+            "dropped": 0,
+            "produced": 29762,
+            "received": 29762
+          },
+          "items": {
+            "decoded": 120000032,
+            "dropped": 0,
+            "produced": 120000032,
+            "received": 120000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-5xoua6jw",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "1c40ac5fe60f06b18d93e2a3f9524d78d6c964eee8cea14e65ff6a170dd35af8",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030106000800000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "1c40ac5fe60f06b18d93e2a3f9524d78d6c964eee8cea14e65ff6a170dd35af8",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "fbaefc135e00bac7ffd97fddad65a4fb27bebc7a5d986186af6345782d7cab18",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 7142880,
+        "gpio_index_span": 480000000,
+        "gpio_items": 480000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 8.119048,
+        "logical_MB_s": 8.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.99902028751008,
+        "raw_dma_MB_s": 32.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 64000000.0,
+        "wire_MB_s": 8.119048
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 128969,
+            "dropped": 0,
+            "produced": 128969,
+            "received": 128969
+          },
+          "items": {
+            "decoded": 520000032,
+            "dropped": 0,
+            "produced": 520000032,
+            "received": 520000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-bsvsnhjc",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "db6ca12af3621326f9ac6b6f7cdd1637030c6f6e573c2e79e94cd86a9db7ccd7",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030106000400000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "db6ca12af3621326f9ac6b6f7cdd1637030c6f6e573c2e79e94cd86a9db7ccd7",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "f5824b56eae90cc56dbcfe2c8685de2fb53e70fb0ec704b944a0a7f82bd424df",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 7142880,
+        "gpio_index_span": 480000000,
+        "gpio_items": 480000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 4.119048,
+        "logical_MB_s": 8.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 32.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 32000000.0,
+        "wire_MB_s": 4.119048
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 128969,
+            "dropped": 0,
+            "produced": 128969,
+            "received": 128969
+          },
+          "items": {
+            "decoded": 520000032,
+            "dropped": 0,
+            "produced": 520000032,
+            "received": 520000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-9v2ho2r9",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "d1d2ac8cf39fc6ca381a0ca997007cf777899508e26244a966d76a258faceaf9",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030106000800000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "d1d2ac8cf39fc6ca381a0ca997007cf777899508e26244a966d76a258faceaf9",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "fe8c54c89deb233aa037e210255429c6fd88ee7f6baa55b31e1ab08d3bf72ea6",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 7142880,
+        "gpio_index_span": 480000000,
+        "gpio_items": 480000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 8.119048,
+        "logical_MB_s": 8.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.99902028751008,
+        "raw_dma_MB_s": 32.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 64000000.0,
+        "wire_MB_s": 8.119048
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 128969,
+            "dropped": 0,
+            "produced": 128969,
+            "received": 128969
+          },
+          "items": {
+            "decoded": 520000032,
+            "dropped": 0,
+            "produced": 520000032,
+            "received": 520000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-_yq3c4jd",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "03bf321e654450135bbb6624ceed176d5d730a8ceaf4a1491f3daa5b4944b360",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030106000400000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "03bf321e654450135bbb6624ceed176d5d730a8ceaf4a1491f3daa5b4944b360",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "33d3f243f4e7e7c54fcd7d4df8333a5b4740ff78e5c7433eb4b74fd295c95323",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 7142880,
+        "gpio_index_span": 480000000,
+        "gpio_items": 480000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 4.119048,
+        "logical_MB_s": 8.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 32.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 32000000.0,
+        "wire_MB_s": 4.119048
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 128969,
+            "dropped": 0,
+            "produced": 128969,
+            "received": 128969
+          },
+          "items": {
+            "decoded": 520000032,
+            "dropped": 0,
+            "produced": 520000032,
+            "received": 520000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-8a_lts4r",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "64bceb232c647a887f62fead22becf718280f7921a54971b06200f0664f6feba",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 600,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030106000800000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "64bceb232c647a887f62fead22becf718280f7921a54971b06200f0664f6feba",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "3a0eb062c608832e2a81c1f4707f331aff42aad0fa18579cc891727c067dc076",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 71428560,
+        "gpio_index_span": 4800000000,
+        "gpio_items": 4800000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 8.1190476,
+        "logical_MB_s": 8.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.9990235950000252,
+        "raw_dma_MB_s": 32.0,
+        "seconds": 600.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 64000000.0,
+        "wire_MB_s": 8.119047599999998
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "600",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 1200397,
+            "dropped": 0,
+            "produced": 1200397,
+            "received": 1200397
+          },
+          "items": {
+            "decoded": 4840000032,
+            "dropped": 0,
+            "produced": 4840000032,
+            "received": 4840000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-d3h3b1b0",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "c6be2bc0881af037118a2f955c1f6e84e9ecddce1ea59da6983b6667758fb0a0",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 600,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030106000400000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "c6be2bc0881af037118a2f955c1f6e84e9ecddce1ea59da6983b6667758fb0a0",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "265c9f39bbd9cc26729161abbb28e1277271b2ce19c63b764c26b34f4761fed6",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 71428560,
+        "gpio_index_span": 4800000000,
+        "gpio_items": 4800000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 4.1190476,
+        "logical_MB_s": 8.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068360162500126,
+        "raw_dma_MB_s": 32.0,
+        "seconds": 600.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 32000000.0,
+        "wire_MB_s": 4.1190476
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "600",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 1200397,
+            "dropped": 0,
+            "produced": 1200397,
+            "received": 1200397
+          },
+          "items": {
+            "decoded": 4840000032,
+            "dropped": 0,
+            "produced": 4840000032,
+            "received": 4840000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-8ecbobwc",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "a969f871882e38181b58883c7e5e9cd31315e883fc0f63ac19dbaa0a41b05b87",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030107000400000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "a969f871882e38181b58883c7e5e9cd31315e883fc0f63ac19dbaa0a41b05b87",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "01c18948b191810ec06b4b20ffe59cf5f684add900337b5f2adb9e138c3df735",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 1785720,
+        "gpio_index_span": 120000000,
+        "gpio_items": 120000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 6.178572,
+        "logical_MB_s": 12.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 48.0,
+        "seconds": 10.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 48000000.0,
+        "wire_MB_s": 6.178572
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 44643,
+            "dropped": 0,
+            "produced": 44643,
+            "received": 44643
+          },
+          "items": {
+            "decoded": 180000032,
+            "dropped": 0,
+            "produced": 180000032,
+            "received": 180000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-mxpx461g",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "64781ef228429a243a04551c29cff592a16f236ff5a6598d565aaf5ef57d29fc",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030107000800000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "64781ef228429a243a04551c29cff592a16f236ff5a6598d565aaf5ef57d29fc",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "ea9d0efb60133bb247a7a8c06b39e84367b7e65b7323021726f8e91914ed053b",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 1785720,
+        "gpio_index_span": 120000000,
+        "gpio_items": 120000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 12.178572,
+        "logical_MB_s": 12.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.99902028751008,
+        "raw_dma_MB_s": 48.0,
+        "seconds": 10.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 96000000.0,
+        "wire_MB_s": 12.178571999999999
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 44643,
+            "dropped": 0,
+            "produced": 44643,
+            "received": 44643
+          },
+          "items": {
+            "decoded": 180000032,
+            "dropped": 0,
+            "produced": 180000032,
+            "received": 180000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-14te018s",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "979d9faea8f9a665e05b334d9dca3731e867b20a97cfcd50b7cf155e11665451",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030107000400000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "979d9faea8f9a665e05b334d9dca3731e867b20a97cfcd50b7cf155e11665451",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "09ad6e727b2c0fc82608f752fad664ff1166f3437197bf5527b3e0e2bac4dce5",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 10714320,
+        "gpio_index_span": 720000000,
+        "gpio_items": 720000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 6.178572,
+        "logical_MB_s": 12.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 48.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 48000000.0,
+        "wire_MB_s": 6.178572
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 193453,
+            "dropped": 0,
+            "produced": 193453,
+            "received": 193453
+          },
+          "items": {
+            "decoded": 780000032,
+            "dropped": 0,
+            "produced": 780000032,
+            "received": 780000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-p28ynypu",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "862caa964b6b10c943e72cd6ddcaec11a1ef2e4d6ac2d88ff9dbba25e236e633",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030107000800000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "862caa964b6b10c943e72cd6ddcaec11a1ef2e4d6ac2d88ff9dbba25e236e633",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "ef6a8e47a5fbafc9b28a27c51ec81676c8a3de35486dc4076818e51595c2596f",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 10714320,
+        "gpio_index_span": 720000000,
+        "gpio_items": 720000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 12.178572,
+        "logical_MB_s": 12.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.99902028751008,
+        "raw_dma_MB_s": 48.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 96000000.0,
+        "wire_MB_s": 12.178571999999999
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 193453,
+            "dropped": 0,
+            "produced": 193453,
+            "received": 193453
+          },
+          "items": {
+            "decoded": 780000032,
+            "dropped": 0,
+            "produced": 780000032,
+            "received": 780000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-_57_n3fr",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "88a375596b6dfd631724d629ab224ffeacdb669c36989b6b868cdd00052c515f",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030107000800000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "88a375596b6dfd631724d629ab224ffeacdb669c36989b6b868cdd00052c515f",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "711ad2bc0c9d6d82bb7c4ee4c8f0b3758adec2773afcf2f822617d64da368c9b",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 10714320,
+        "gpio_index_span": 720000000,
+        "gpio_items": 720000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 12.178572,
+        "logical_MB_s": 12.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.99902028751008,
+        "raw_dma_MB_s": 48.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 96000000.0,
+        "wire_MB_s": 12.178571999999999
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 193453,
+            "dropped": 0,
+            "produced": 193453,
+            "received": 193453
+          },
+          "items": {
+            "decoded": 780000032,
+            "dropped": 0,
+            "produced": 780000032,
+            "received": 780000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-k1c0js43",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "4e19e86a7a4cffc42996f06afe7bd49e1133b47b82057231de155bcb55b9f46f",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030107000400000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "4e19e86a7a4cffc42996f06afe7bd49e1133b47b82057231de155bcb55b9f46f",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "f34f0d0ad16802a8b0207ae3b5c372bd3661ade60207811881f14ce35d1ca5e0",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 10714320,
+        "gpio_index_span": 720000000,
+        "gpio_items": 720000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 6.178572,
+        "logical_MB_s": 12.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 48.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 48000000.0,
+        "wire_MB_s": 6.178572
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 193453,
+            "dropped": 0,
+            "produced": 193453,
+            "received": 193453
+          },
+          "items": {
+            "decoded": 780000032,
+            "dropped": 0,
+            "produced": 780000032,
+            "received": 780000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-_0w6r1dh",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "a66fe12b193a721a8db586f274fa3d531908c8ac4cef14f06ff92b55bdce9ac2",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 600,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030107000800000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "a66fe12b193a721a8db586f274fa3d531908c8ac4cef14f06ff92b55bdce9ac2",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "c42e6858a107ee3ecc1234be2c3f162f6705f1e62fae41d616a9ef44cbe049b4",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 107142900,
+        "gpio_index_span": 7200000000,
+        "gpio_items": 7200000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 12.1785715,
+        "logical_MB_s": 12.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.9990230437501575,
+        "raw_dma_MB_s": 48.0,
+        "seconds": 600.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 96000000.0,
+        "wire_MB_s": 12.1785715
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "600",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 1800596,
+            "dropped": 0,
+            "produced": 1800596,
+            "received": 1800596
+          },
+          "items": {
+            "decoded": 7260000032,
+            "dropped": 0,
+            "produced": 7260000032,
+            "received": 7260000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-zt92pt18",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-gpio4",
+        "branch_sha": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "build": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "case_id": "8dfb51cacf6a32020326492a60a310fbcf3c1b8af2944b4e501f5ca337c01725",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 600,
+        "experiment": "gpio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162468,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1830916,
+            "headers_bytes": 8376
+          },
+          "ram1": {
+            "code_bytes": 32200,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 568,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "34186222591c58203b8c8cdd92cb2c7689646f0e",
+        "schema_version": 1,
+        "sdk_tree": "8594976ce52ddbe1cb4873b615e36c18cfdd8fc4",
+        "settings_hex": "020001030107000400000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "42d906b90132513025cc6cabdd61661aee8713cf"
+      },
+      "case_id": "8dfb51cacf6a32020326492a60a310fbcf3c1b8af2944b4e501f5ca337c01725",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "4df35117064b76a09993cbe89d441a415689441e28765198bc7513ceb5f0b783",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "framing_bytes": 107142900,
+        "gpio_index_span": 7200000000,
+        "gpio_items": 7200000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 6.1785715,
+        "logical_MB_s": 12.0,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068357406250787,
+        "raw_dma_MB_s": 48.0,
+        "seconds": 600.0,
+        "throttled_periods": 0,
+        "useful_bits_s": 48000000.0,
+        "wire_MB_s": 6.178571499999999
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "600",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 1800596,
+            "dropped": 0,
+            "produced": 1800596,
+            "received": 1800596
+          },
+          "items": {
+            "decoded": 7260000032,
+            "dropped": 0,
+            "produced": 7260000032,
+            "received": 7260000032
+          }
+        }
+      }
+    }
+  ],
+  "commands": [
+    "python -m firmware.tools.stream131 build --gpio8-index --gpio4-packed",
+    "python -m firmware.tools.stream131 gpio4-pairs --output \"$WORKING/gpio4-pairs.json\"",
+    "python -m firmware.tools.stream131 plan --experiment gpio4 --manifest \"$MANIFEST\" --cell \"$CELL\"",
+    "python -m firmware.tools.stream131 run --experiment gpio4 --manifest \"$MANIFEST\" --cell \"$CELL\" --working \"$WORKING\"",
+    "python -m firmware.tools.stream131 report --experiment gpio4 --working \"$WORKING\""
+  ],
+  "created": "2026-12-21",
+  "experiment": "gpio4",
+  "gpio4": {
+    "kind": "synthetic",
+    "revision": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+    "rows": [
+      {
+        "decode_peak_bytes": 4281,
+        "decode_snapshots_s": 1014850987,
+        "dma_bytes_s": 32000000,
+        "frames": 3,
+        "framing_bytes": 180,
+        "host_pack_ns": 7081,
+        "hz": 8000000,
+        "iterations": 2048,
+        "packer_target_cycles": null,
+        "page_occupancy": 0.9990234375,
+        "peak_pages": 1,
+        "snapshot_count": 12096,
+        "useful_bits_s": 64000000,
+        "width": 8,
+        "wire_bytes": 12276,
+        "wire_sha256": "0daa67aa6945179c7dcc267d0155a6775cfcd42763bbebec5a2cbc4c44f414bb"
+      },
+      {
+        "decode_peak_bytes": 10419,
+        "decode_snapshots_s": 314535630,
+        "dma_bytes_s": 32000000,
+        "frames": 3,
+        "framing_bytes": 180,
+        "host_pack_ns": 32730,
+        "hz": 8000000,
+        "iterations": 2048,
+        "packer_target_cycles": null,
+        "page_occupancy": 0.5068359375,
+        "peak_pages": 1,
+        "snapshot_count": 12096,
+        "useful_bits_s": 32000000,
+        "width": 4,
+        "wire_bytes": 6228,
+        "wire_sha256": "f4d07d3eebf780db4cf526af6fd219267ae9b8793f5d499f671441c9775048ac"
+      },
+      {
+        "decode_peak_bytes": 4281,
+        "decode_snapshots_s": 1163900755,
+        "dma_bytes_s": 48000000,
+        "frames": 3,
+        "framing_bytes": 180,
+        "host_pack_ns": 5880,
+        "hz": 12000000,
+        "iterations": 2048,
+        "packer_target_cycles": null,
+        "page_occupancy": 0.9990234375,
+        "peak_pages": 1,
+        "snapshot_count": 12096,
+        "useful_bits_s": 96000000,
+        "width": 8,
+        "wire_bytes": 12276,
+        "wire_sha256": "0daa67aa6945179c7dcc267d0155a6775cfcd42763bbebec5a2cbc4c44f414bb"
+      },
+      {
+        "decode_peak_bytes": 10419,
+        "decode_snapshots_s": 215747037,
+        "dma_bytes_s": 48000000,
+        "frames": 3,
+        "framing_bytes": 180,
+        "host_pack_ns": 32010,
+        "hz": 12000000,
+        "iterations": 2048,
+        "packer_target_cycles": null,
+        "page_occupancy": 0.5068359375,
+        "peak_pages": 1,
+        "snapshot_count": 12096,
+        "useful_bits_s": 48000000,
+        "width": 4,
+        "wire_bytes": 6228,
+        "wire_sha256": "f4d07d3eebf780db4cf526af6fd219267ae9b8793f5d499f671441c9775048ac"
+      }
+    ],
+    "seed": 1221
+  },
+  "pairs_sha256": "78378c84237aeef1e3b1d6f6e12805ad6b13fbef4ff8a74bb830d61ba46af09a",
+  "recommendation": "defer",
+  "schema_version": 1
+}
