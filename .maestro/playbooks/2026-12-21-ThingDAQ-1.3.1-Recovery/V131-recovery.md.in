@@ -26,12 +26,12 @@ type: playbook
 title: "ThingDAQ v1.3.1 · 13 · Recover ITCM headroom"
 created: 2026-12-15
 tags: [thingdaq, v131, firmware, itcm]
-related: ['[[V131-07]]', '[[V131-11]]', '[[V131-14]]', '[[firmware-builds]]']
+related: ['[[V131-14]]', '[[firmware-builds]]']
 ---
 
 # 13 · Recover ITCM headroom
 
-Run 13–14 for an offline fix. Add 15 to stage and freeze 1.3.1, 16 for authorized hardware, 17 to grade any stopping point and 18 for authorized publication. Run in order without looping or resetting. Leave V131-01 through V131-12 and the original HOLD intact. Earlier checkboxes and SKIPPED notes describe history only. Use the procedures they reference, redirect outputs to this run and never execute historical scratch scripts unreviewed.
+Run 13–14 for an offline fix. Add 15 to stage and freeze 1.3.1, 16 for authorized hardware, 17 to grade any stopping point and 18 for authorized publication. Run in order without looping or resetting. Preserve the original HOLD and evidence in Working. Use the instructions in this folder for recovery. Never execute historical scratch scripts unreviewed.
 
 Use Bash at the repository root, `AGENTS.md`, read-only `W=.maestro/playbooks/Working/v131` and new `R=.maestro/playbooks/Working/v131-recovery`. Keep commands, return codes, full SHAs, hashes and evidence paths under `$R/13/`. Use fresh attempt directories. Record the verdict and evidence beside each task. Save the current patch hash and paths with each edit so fresh tasks can distinguish this work from unrelated changes. Keep the repair and its tests together until validated. No rig, version change or publication here.
 
@@ -46,7 +46,7 @@ A checkbox records a completed investigation, change or grading decision. A reje
   - Composite uses `.venv/bin/python firmware/tools/build_composite_usb.py --working "$out/composite" --profile composite --experimental-rates --buffer-profile frame-tail`.
   - For both, sum `.text.itcm` and `.ARM.exidx`, round up to 32 KiB banks and reconcile `_itcm_block_count`, padding and `_estack - _ebss`. Record flash, free RAM2, stack and ITCM margins, build IDs, flags and toolchain hashes. Check the composite diagnostic IRQ estimate separately.
 
-- [ ] Rank safe reductions in `$R/13/placement.md` with YAML metadata and links to [[V131-07]] and [[V131-13]]. Use the staged Arm `nm -S -C`, objdump, both maps and `firmware/src/acquisition_controller.cpp`. Trace callers of the 122 B GPIO16 specialization of the `finish` lambda in `Controller::stopGpioPath()`. At the failure the parent was in flash but that helper was in ITCM in both images. Check the actual standalone and combined call paths, veneers and alignment. Identify a second cold candidate if required. Do not count gross symbol bytes as linked savings.
+- [ ] Rank safe reductions in `$R/13/placement.md` with YAML metadata and links to [[firmware-builds]] and [[V131-13]]. Use the staged Arm `nm -S -C`, objdump, both maps and `firmware/src/acquisition_controller.cpp`. Trace callers of the 122 B GPIO16 specialization of the `finish` lambda in `Controller::stopGpioPath()`. At the failure the parent was in flash but that helper was in ITCM in both images. Check the actual standalone and combined call paths, veneers and alignment. Identify a second cold candidate if required. Do not count gross symbol bytes as linked savings.
 
 ## Repair and prove the result
 
@@ -65,7 +65,7 @@ type: playbook
 title: "ThingDAQ v1.3.1 · 14 · Requalify the repaired checkout"
 created: 2026-12-15
 tags: [thingdaq, v131, validation]
-related: ['[[V131-13]]', '[[V131-07]]', '[[V131-15]]', '[[review-1.3.0]]']
+related: ['[[V131-13]]', '[[V131-15]]', '[[review-1.3.0]]']
 ---
 
 # 14 · Requalify the repaired checkout
@@ -74,13 +74,13 @@ Use Bash at the repository root, `AGENTS.md`, read-only `W=.maestro/playbooks/Wo
 
 Each task produces a verdict with commands, exit codes, skips and paths. Complete the assessment even on FAIL. If a prerequisite is missing or stale, record HOLD and grade dependent checks SKIPPED. Run independent checks. Never clear a failure by checking a box or repeating an unchanged build.
 
-- [ ] Recheck [[V131-02]] through [[V131-04]] on the repaired revision. Run their final regression suites in Bash. Include `.venv/bin/python -m pytest -q firmware/tests/test_{firmware_runtime,adc_dma_interrupt_order,adc_register_adapter,adc_trigger,combined_acquisition,pressure_recovery,v3_control_contract,aux_input_stress}.py daq_api/tests/test_{public_api_v3,simulator_v3}.py` and `(cd webusb && npm test)`. Reuse results for identical commands on this SHA. Use the source test cases added in those phases. Verify rejected START preserves epochs and counters, unresolved rollback blocks unsafe reuse, ADC-only operation survives GPIO lockout, failures count once and GPIO8/16 STOP drains or retries safely. Include both 4,048 and 4,032 sample boundaries. Record observable before/after results. If host or carrier code changed, also repeat the final [[V131-05]] legacy-peer checks.
+- [ ] Recheck DMA shutdown, START rollback, STOP boundaries and fault accounting on the repaired revision. Run the firmware and host regression suites in Bash. Include `.venv/bin/python -m pytest -q firmware/tests/test_{firmware_runtime,adc_dma_interrupt_order,adc_register_adapter,adc_trigger,combined_acquisition,pressure_recovery,v3_control_contract,aux_input_stress}.py daq_api/tests/test_{public_api_v3,simulator_v3}.py` and `(cd webusb && npm test)`. Reuse results for identical commands on this SHA. Include the register fakes and wire-level cases in `firmware/tests/`. Verify rejected START preserves epochs and counters, unresolved rollback blocks unsafe reuse, ADC-only operation survives GPIO lockout, failures count once and GPIO8/16 STOP drains or retries safely. Include both 4,048 and 4,032 sample boundaries. Record observable before/after results. If host or carrier code changed, also repeat legacy-peer checks for idle discovery, reconnect, unsupported live reads, CDC independence and final STATUS with the SDK and WebUSB suites below.
 
-- [ ] Repeat [[V131-06]] on this SHA. Run `.venv/bin/python -m pytest -q firmware/tests/test_{baseline_prototype,experiment_evidence,build_configuration,composite_usb_build,composite_usb_descriptors,composite_usb_candidate,composite_usb_transport}.py`. Preserve any existing standard export. Run `.venv/bin/python firmware/tools/build_firmware.py`, then `.venv/bin/python firmware/tools/baseline_prototype.py --output-dir "$out/reuse" --build-manifest "$manifest"` against that export and repeat without the manifest in `$out/default`. For each `dir` in `"$out/reuse"` and `"$out/default"` immediately run `.venv/bin/python firmware/tools/experiment_evidence.py --report "$dir/baseline.json" --json-output "$dir/baseline.json" --markdown-output "$dir/baseline.md" --check`. Verify and preserve the first export before the independent rebuild. Compare both reports, build ID, staged fingerprint, HEX, core integrity and normalized maps.
+- [ ] Verify corrected Serial staging and baseline reuse on this SHA. Run `.venv/bin/python -m pytest -q firmware/tests/test_{baseline_prototype,experiment_evidence,build_configuration,composite_usb_build,composite_usb_descriptors,composite_usb_candidate,composite_usb_transport}.py`. Preserve any existing standard export. Run `.venv/bin/python firmware/tools/build_firmware.py`, then `.venv/bin/python firmware/tools/baseline_prototype.py --output-dir "$out/reuse" --build-manifest "$manifest"` against that export and repeat without the manifest in `$out/default`. For each `dir` in `"$out/reuse"` and `"$out/default"` immediately run `.venv/bin/python firmware/tools/experiment_evidence.py --report "$dir/baseline.json" --json-output "$dir/baseline.json" --markdown-output "$dir/baseline.md" --check`. Verify and preserve the first export before the independent rebuild. Compare both reports, build ID, staged fingerprint, HEX, core integrity and normalized maps.
 
-- [ ] Recheck [[V131-07]] source and wire compatibility. Capture HEAD, live main, tracked file hashes, tools and the full diff from `v1.3.0`. Run `git diff --check v1.3.0..HEAD` and `.venv/bin/python tools/generate_protocol.py --check`. Compare v1/v2 and existing v3 packet layouts, timing, STATUS and fixture hashes to the tag. Verify optional carrier compatibility, frozen historical evidence and unchanged limits.
+- [ ] Recheck source and wire compatibility. Capture HEAD, live main, tracked file hashes, tools and the full diff from `v1.3.0`. Run `git diff --check v1.3.0..HEAD` and `.venv/bin/python tools/generate_protocol.py --check`. Compare v1/v2 and existing v3 packet layouts, timing, STATUS and fixture hashes to the tag. Verify optional carrier compatibility, frozen historical evidence and unchanged limits.
 
-- [ ] Record fresh results for `.venv/bin/python -m pytest -q -rs`, `.venv/bin/python -m ruff check daq_api firmware tools`, `.venv/bin/python -m ruff format --check daq_api firmware tools` and `.venv/bin/python -m mypy daq_api/src/thingdone_daq`. Explain changes from 3,312 passes and 13 skips. Recheck H1/H2 and D1 per [[V131-07]], including capture and monitor help, v2-only rate rejection, 4 and 8 MS/s restrictions, recovery PIDs, PROGRAM fallback, rediscovery and INFO. Keep untested platform coverage separate.
+- [ ] Record fresh results for `.venv/bin/python -m pytest -q -rs`, `.venv/bin/python -m ruff check daq_api firmware tools`, `.venv/bin/python -m ruff format --check daq_api firmware tools` and `.venv/bin/python -m mypy daq_api/src/thingdone_daq`. Explain changes from 3,312 passes and 13 skips. Recheck H1/H2 and D1 from [[review-1.3.0]], including capture and monitor help, v2-only rate rejection, 4 and 8 MS/s restrictions, recovery PIDs, PROGRAM fallback, rediscovery and INFO. Keep untested platform coverage separate.
 
 - [ ] With lockfile-matched dependencies in `webusb/`, run `npm test` and `WEBUSB_BROWSER_CHANNEL=chrome npm run test:e2e` using mocked USB and a short repository-local TMPDIR. Recheck W1, unsupported and rejected replies, parser faults, final STATUS, disconnect and SDK CDC coexistence. Match Python and browser results to the v3 schema for all 480 carrier combinations, including the 15 valid ones. Explain changes from 85 Node and 19 browser passes. Label simulation.
 
@@ -93,7 +93,7 @@ type: playbook
 title: "ThingDAQ v1.3.1 · 15 · Stage and freeze the corrected candidate"
 created: 2026-12-15
 tags: [thingdaq, v131, candidate]
-related: ['[[V131-14]]', '[[V131-08]]', '[[V131-09]]', '[[V131-16]]']
+related: ['[[V131-14]]', '[[V131-16]]']
 ---
 
 # 15 · Stage and freeze the corrected candidate
@@ -114,7 +114,7 @@ Use Bash at the root, `AGENTS.md` and `R=.maestro/playbooks/Working/v131-recover
 
 - [ ] Export `SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)`. In both roots run `.venv/bin/python -m build --outdir "$out/dist" daq_api` and `.venv/bin/python -m twine check --strict "$out"/dist/*`. Compare wheel bytes and unpacked sdist contents. Generate `sdk.zip` with `sdk_archive()` in `firmware/tools/qualify_protocol_v3.py`. Compare runtime modules across the tree, wheel, sdist and zip. Audit metadata, license, package contents, entry points, private paths and credentials.
 
-- [ ] Install the wheel and sdist independently in clean environments under `$R/15/` with the checkout off the import path. Repeat [[V131-09]] installation and interoperability checks, including `pip check`, 1.3.1, CLI, protocol upgrade, simulated v1/v2/v3, strict v3 capture, optional USB dependencies and both directions with the hash-verified 1.3.0 SDK or peer fixtures. Label simulations.
+- [ ] Install the wheel and sdist independently in clean environments under `$R/15/` with the checkout off the import path. Check installation and interoperability with PYTHONPATH cleared, including `pip check`, 1.3.1, CLI, protocol upgrade, simulated v1/v2/v3, strict v3 capture, optional USB dependencies and both directions with the hash-verified 1.3.0 SDK or peer fixtures. Label simulations.
 
 - [ ] Write `$R/15/freeze.json` with candidate SHA, paths and hashes for both selected original manifests, HEX, ELF, maps, SDK distributions, zip, WebUSB, schemas, runner inputs and logs. Include build IDs, flags, profiles, versions and limits. Recompute hashes from disk and reject a flipped byte, crossed personality and stale SHA in scratch. Require the verified stage, reproducibility, matching remote SHA and all checks above for FROZEN. Otherwise record HOLD. Never substitute a diagnostic or pre-bump image.
 <!-- V131-16.md -->
@@ -123,7 +123,7 @@ type: playbook
 title: "ThingDAQ v1.3.1 · 16 · Verify delivery and Serial restoration"
 created: 2026-12-15
 tags: [thingdaq, v131, qualification]
-related: ['[[V131-15]]', '[[V131-10]]', '[[V131-17]]', '[[hardware-safety]]']
+related: ['[[V131-15]]', '[[V131-17]]', '[[hardware-safety]]']
 ---
 
 # 16 · Verify delivery and Serial restoration
@@ -155,7 +155,7 @@ type: playbook
 title: "ThingDAQ v1.3.1 · 17 · Decide release readiness"
 created: 2026-12-15
 tags: [thingdaq, v131, release-review]
-related: ['[[V131-16]]', '[[V131-11]]', '[[V131-18]]', '[[release-1.3.0]]']
+related: ['[[V131-16]]', '[[V131-18]]', '[[release-1.3.0]]']
 ---
 
 # 17 · Decide release readiness
@@ -166,7 +166,7 @@ Run after any stopping point. Use Bash at the root, `AGENTS.md` and `R=.maestro/
 
 - [ ] Grade eligibility before packaging. Require READY FOR STAGING, READY TO FREEZE, FROZEN and physical PASS bound to the recorded revision chain, all release-impacting findings resolved, clean matching live candidate, 1.3.1 firmware and SDK on wire v3, complete post-bump results, both reproducible images and SDK, 19 selected-ELF replay passes, nine passing physical cases, six verified restorations and no unresolved jobs, unexplained skips, tag collisions or changed inputs. Test rejection of stale hashes and missing results on copies. Record HOLD or eligibility for packaging in `$R/17/decision.md`. Reserve GO for the verified packet.
 
-- [ ] For an eligible candidate only, prepare `$R/17/assets/` following [[V131-11]] and the 1.3.0 inventory. Copy the frozen HEX pair as `firmware.ino.hex` and `firmware-composite.ino.hex`, the 1.3.1 wheel and sdist, and `sdk.zip`. Produce redacted `build-manifest.json` and `build-manifest-composite.json` copies. Retain original hashes and map the internal HEX names. Never rebuild or modify frozen originals.
+- [ ] For an eligible candidate only, prepare `$R/17/assets/` following the inventory at `.maestro/playbooks/Working/release-v130/assets/SHA256SUMS`. Copy the frozen HEX pair as `firmware.ino.hex` and `firmware-composite.ino.hex`, the 1.3.1 wheel and sdist, and `sdk.zip`. Produce redacted `build-manifest.json` and `build-manifest-composite.json` copies. Retain original hashes and map the internal HEX names. Never rebuild or modify frozen originals.
 
 - [ ] For the eligible packet create `release-validation.json` and `release-manifest.json` binding actual revisions, identities, schemas, SDK, raw evidence digests, measurements, skips, limits and recovery. Remove private paths, credentials and infrastructure details. Generate `SHA256SUMS` over the nine other files last. Run `(cd "$R/17/assets" && sha256sum -c SHA256SUMS)` and independently compare the ten filenames, sizes and contents against the freeze and intended redactions.
 
@@ -181,7 +181,7 @@ type: playbook
 title: "ThingDAQ v1.3.1 · 18 · Publish and verify the frozen release"
 created: 2026-12-15
 tags: [thingdaq, v131, publication]
-related: ['[[V131-17]]', '[[V131-12]]', '[[release-1.3.0]]']
+related: ['[[V131-17]]', '[[release-1.3.0]]']
 ---
 
 # 18 · Publish and verify the frozen release
