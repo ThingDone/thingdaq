@@ -683,6 +683,7 @@ class ThingDAQ:
         protocol_version: int = 1,
         experimental_rates: bool = False,
         gpio8_index: bool = False,
+        gpio8_zero: bool = False,
         control_only: bool = False,
         read_chunk_size: int | None = None,
         write_chunk_size: int | None = None,
@@ -722,12 +723,16 @@ class ThingDAQ:
             raise ValueError(
                 "v3 simulator uses its advertised streams, identity and patterns"
             )
+        if gpio8_zero and not gpio8_index:
+            raise ValueError("zero GPIO8 requires indexed build")
         if gpio8_index and not experimental_rates:
             raise ValueError("indexed GPIO8 requires experimental rates")
         if experimental_rates and protocol_version != 3:
             raise ValueError("experimental rate pages require the v3 simulator")
         transport = InMemoryTransport(
-            device=SimulatedV3Device(experimental_rates=True, gpio8_index=gpio8_index)
+            device=SimulatedV3Device(
+                experimental_rates=True, gpio8_index=gpio8_index, gpio8_zero=gpio8_zero
+            )
             if experimental_rates
             else SimulatedV3Device()
             if protocol_version == 3

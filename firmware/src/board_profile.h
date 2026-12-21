@@ -10,6 +10,13 @@
 #define THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES 0
 #endif
 
+#ifndef THINGDAQ_GPIO8_ZERO
+#define THINGDAQ_GPIO8_ZERO 0
+#endif
+#if THINGDAQ_GPIO8_ZERO && !THINGDAQ_GPIO8_INDEX
+#error "Zero GPIO8 requires indexed experimental build"
+#endif
+
 #ifndef THINGDAQ_GPIO8_INDEX
 #define THINGDAQ_GPIO8_INDEX 0
 #endif

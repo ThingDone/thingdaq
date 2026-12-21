@@ -5,6 +5,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass, fields
 from functools import lru_cache
+from typing import ClassVar
 
 from ._generated import protocol_v3_constants as c
 from ._incremental import BytesLike
@@ -78,6 +79,7 @@ class V3Settings:
     adc_resolution_bits: int
     adc_pair_rate_hz: int
     gpio_sample_rate_hz: int
+    zero_gpio: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
         for name, enum in (
@@ -128,7 +130,7 @@ class V3Settings:
             self.gpio_policy,
             self.adc_policy,
             self.adc_resolution_bits,
-            0,
+            c.GPIO_ZERO_MARKER if self.zero_gpio else 0,
             self.adc_pair_rate_hz,
             self.gpio_sample_rate_hz,
         )
@@ -136,6 +138,7 @@ class V3Settings:
             data not in c.SELECTABLE_CONFIGURATIONS
             and data not in c.EXPERIMENTAL_CONFIGURATIONS
             and data not in c.INDEXED_CONFIGURATIONS
+            and data not in c.ZERO_EXPERIMENTAL + c.ZERO_INDEXED
         ):
             raise V3FrameValidationError(
                 "unsupported settings tuple",
@@ -147,12 +150,29 @@ class V3Settings:
     def from_bytes(cls, payload: BytesLike) -> V3Settings:
         data = _bounded_bytes(payload, c.SETTINGS_PAYLOAD_SIZE, c.SETTINGS_PAYLOAD_SIZE)
         fields = _SETTINGS.unpack(data)
-        _require(fields[11] == 0, "nonzero settings reserved byte")
-        return cls(*fields[:11], *fields[12:])
+        _require(
+            fields[11] in (0, c.GPIO_ZERO_MARKER), "nonzero settings reserved byte"
+        )
+        record = ZeroGPIOSettings if fields[11] else V3Settings
+        return record(*fields[:11], *fields[12:])
+
+    def with_zero_gpio(self, enabled: bool) -> V3Settings:
+        """Explicitly select a research tuple without changing public metadata."""
+        _require(isinstance(enabled, bool), "invalid GPIO trailer policy")
+        data = bytearray(self.to_bytes())
+        data[c.SETTINGS_RESERVED_OFFSET] = c.GPIO_ZERO_MARKER if enabled else 0
+        return V3Settings.from_bytes(data)
 
     @classmethod
     def defaults(cls) -> V3Settings:
         return cls.from_bytes(c.DEFAULT_SETTINGS[0])
+
+
+@dataclass(frozen=True, slots=True)
+class ZeroGPIOSettings(V3Settings):
+    """Only generated GPIO8 RAW tuples support the marked trailer."""
+
+    zero_gpio: ClassVar[bool] = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -554,6 +574,7 @@ class V3Capabilities:
             field.name: getattr(self.defaults, field.name)
             for field in fields(V3Settings)
         }
+        requested["zero_gpio"] = False
         requested.update(
             {key: value for key, value in options.items() if value is not None}
         )

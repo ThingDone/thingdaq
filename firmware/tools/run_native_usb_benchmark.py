@@ -108,6 +108,21 @@ def prepare(args, *, limits=None):
         for m in streams
         for c in codecs
     ]
+    mode = getattr(args, "checksum_mode", None)
+    if ("--gpio8-zero" in manifest["usb_profile"].get("research_flags", [])) != (
+        mode == "zero"
+    ):
+        raise ValueError("checksum mode/build mismatch")
+    if mode is not None:
+        if (
+            args.gpio_rate_hz not in (8_000_000, 12_000_000)
+            or widths != [8]
+            or streams != ["gpio"]
+            or codecs != ["raw"]
+        ):
+            raise ValueError("paired comparison requires GPIO8 RAW")
+        for case in cases:
+            case["checksum_mode"] = mode
     if args.gpio_rate_hz != 1_000_000:
         if args.pressure or args.capacity:
             raise ValueError("experimental rates require a paced acquisition")
@@ -261,6 +276,7 @@ def reseal_schedule(args):
                     "transfer_bytes",
                 )
             },
+            checksum_mode=cases[0].get("checksum_mode"),
             gpio_rate_hz=cases[0].get("gpio_rate_hz", 1_000_000),
             width=selection("width"),
             streams=selection("streams"),
@@ -446,6 +462,7 @@ def main(argv=None):
         default=1_000_000,
         help="paced GPIO sample rate, must be advertised by the build",
     )
+    parser.add_argument("--checksum-mode", choices=("adler32", "zero"))
     parser.add_argument("--in-transfers", type=int, default=4)
     parser.add_argument("--transfer-bytes", type=int, default=16384)
     args = parser.parse_args(argv)

@@ -12,14 +12,16 @@ from thingdone_daq.protocol_v3 import V3FrameParser
 
 
 @pytest.fixture(
-    scope="module", params=[(450, False), (600, False), (600, True), (600, "indexed")]
+    scope="module",
+    params=[(450, False), (600, False), (600, True), (600, "indexed"), (600, "zero")],
 )
 def runtime_binary(request, tmp_path_factory):
     output = tmp_path_factory.mktemp("v3-layout") / "runtime"
     cpu, experimental = request.param
     flags = [
         f"-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES={int(bool(experimental))}",
-        f"-DTHINGDAQ_GPIO8_INDEX={int(experimental == 'indexed')}",
+        f"-DTHINGDAQ_GPIO8_INDEX={int(experimental in ('indexed', 'zero'))}",
+        f"-DTHINGDAQ_GPIO8_ZERO={int(experimental == 'zero')}",
         "-DTHINGDAQ_RELEASE_FIXED_1MHZ=1",
         f"-DTHINGDAQ_EXPERIMENT_CPU_HZ={cpu}000000U",
     ]
@@ -205,3 +207,32 @@ def test_indexed_stop_accounting(runtime_binary):
         assert final.gpio_items_produced == len(data) * 4032 + final.gpio_items_dropped
         assert final.gpio_retention_ticks == 200 * 2688
         assert final.state == c.DeviceState.STOPPED
+
+
+def test_zero_negotiation_and_gap_rewrites(runtime_binary):
+    binary, _, mode = runtime_binary
+    if mode != "zero":
+        return
+    wire = subprocess.check_output([str(binary), "zero"])
+    parser = V3FrameParser()
+    runs = {1: [], 2: []}
+    denied = []
+    while wire:
+        size = int.from_bytes(wire[12:16], "little")
+        assert size >= 48
+        (frame,) = parser.feed(wire[:size])
+        wire = wire[size:]
+        if frame.header.request_id:
+            response = decode_v3_response(frame)
+            if not response.ok:
+                denied.append(response.request_id)
+            elif response.kind == c.FrameKind.START_RESPONSE:
+                assert response.value.settings.zero_gpio
+                parser.zero_run = response.run_id
+        else:
+            assert frame.header.zero_gpio and frame.checksum == 0
+            assert frame.header.total_length == 4092
+            runs[frame.header.run_id].append(frame)
+    assert denied == [1, 4, 12]
+    assert [len(r) for r in runs.values()] == [4, 200]
+    assert any(f.header.flags & c.FrameFlag.GAP_BEFORE for f in runs[2])

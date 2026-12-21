@@ -3160,6 +3160,14 @@ Result encodeDataFrameInPlace(FrameFields fields, MutableByteView frame,
     return badLength();
   }
 
+  if (shape.zero_gpio) {
+    if (!THINGDAQ_GPIO8_ZERO || shape.protocol_version != protocol_v3::kProtocolVersion ||
+        fields.kind != protocol_v1::FrameKind::kGpioData || shape.item_bytes != 1U)
+      return badPayload();
+    frame.data[protocol_v3::kHeaderReservedOffset] = protocol_v3::kGpioZeroMarker;
+    return storeU32(frame, shape.frame_bytes - protocol_v3::kTrailerSize, 0U)
+               ? Result::success() : badLength();
+  }
   std::uint32_t checksum = 0U;
   result = computeChecksum(
       header.checksum_algorithm,
@@ -3198,7 +3206,11 @@ bool validV3DataView(ByteView b, std::uint32_t selected_period) {
   const auto width = b.data[kHeaderSize + kDataPrefixItemBytesOffset];
   const auto encoding = static_cast<Encoding>(b.data[kHeaderSize + kDataPrefixEncodingOffset]);
   if (magic != kMagic || b.data[kHeaderVersionOffset] != kProtocolVersion ||
-      header != kHeaderSize || b.data[kHeaderReservedOffset] != 0U ||
+      header != kHeaderSize ||
+      (b.data[kHeaderReservedOffset] != 0U &&
+       !(THINGDAQ_GPIO8_ZERO && b.data[kHeaderReservedOffset] == kGpioZeroMarker &&
+         gpio && width == 1U && encoding == Encoding::kRaw &&
+         zeroBytes(b, b.size - kTrailerSize, kTrailerSize))) ||
       b.data[kHeaderChecksumAlgorithmOffset] != 1U || (!adc && !gpio) ||
       (flags & ~std::uint16_t{15U}) != 0U || ((flags & 8U) != 0U && (flags & 2U) == 0U) ||
       total != b.size || payload != total - kMinFrameBytes || run == 0U || request != 0U ||
@@ -3237,7 +3249,8 @@ Result validateV3Settings(ByteView p) {
       p.data[kSettingsGpioPolicyOffset] > 1U ||
       p.data[kSettingsAdcPolicyOffset] > 1U ||
       p.data[kSettingsAdcResolutionBitsOffset] != 12U ||
-      p.data[kSettingsReservedOffset] != 0U)
+      (p.data[kSettingsReservedOffset] != 0U &&
+       !(THINGDAQ_GPIO8_ZERO && v3TupleValid(p, 0U))))
     return badPayload();
   std::uint32_t adc = 0U, gpio = 0U;
   loadU32(p, kSettingsAdcPairRateHzOffset, adc);

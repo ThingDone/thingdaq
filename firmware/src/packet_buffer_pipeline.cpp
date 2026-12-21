@@ -339,7 +339,8 @@ FinishFillResult PacketBufferPipeline::finishFill(
       layout.item_bytes,
       layout.item_period_ticks,
       layout.payload_bytes + layout_.prefixBytes(),
-      layout.frame_bytes + layout_.prefixBytes()};
+      layout.frame_bytes + layout_.prefixBytes(),
+      layout_.zero_gpio && record.stream == Stream::kGpio};
   const protocol::MutableByteView frame{
       storage_.frame(handle.buffer_index).data(), shape.frame_bytes};
   result.encoding =
@@ -1104,11 +1105,9 @@ bool PacketBufferPipeline::finalizeGapBefore(BufferIndex index) {
   const std::size_t checksum_offset =
       record.frame_size - protocol_v1::kTrailerSize;
   if (!protocol::storeU16(bytes, protocol_v1::kHeaderFlagsOffset, flags) ||
-      !protocol::computeChecksum(
-           checksum_algorithm_,
-           {frame.data(), checksum_offset},
-           checksum)
-           .ok() ||
+      (!(layout_.zero_gpio && record.stream == Stream::kGpio) &&
+       !protocol::computeChecksum(checksum_algorithm_, {frame.data(), checksum_offset},
+                                  checksum).ok()) ||
       !protocol::storeU32(bytes, checksum_offset, checksum)) {
     saturatingIncrement(encoding_rejections_);
     return false;

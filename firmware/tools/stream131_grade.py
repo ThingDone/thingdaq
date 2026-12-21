@@ -86,7 +86,7 @@ def fixture(case, reason):
                 "index": seconds * rate(case, s),
                 **(
                     {"consumed": seconds * rate(case, s)}
-                    if case["experiment"] == "gpio8"
+                    if case["experiment"] in ("gpio8", "zero")
                     else {}
                 ),
                 "tick": None
@@ -282,6 +282,45 @@ def grade(case, summary, reference=None):
     a, b = raw.get("begin", {}), raw.get("end", {})
     final = raw.get("final_status", {})
     reader = raw.get("final_reader", {})
+    if case["experiment"] == "zero":
+        checked = case["cell"]["checksum_mode"] == "adler32"
+        if not fixture_run:
+            expect(raw, "integrity_checked", checked)
+        metrics["integrity_checked"] = (
+            None if fixture_run else raw.get("integrity_checked")
+        )
+        metrics["host_queue_peak"] = b.get("host_queue_high_water_blocks")
+        metrics["lost_items"] = {
+            key: record.get(key)
+            for record, key in (
+                (reader, "gpio_item_queue_drops"),
+                (final, "gpio_items_dropped"),
+                (raw.get("stop_counters", {}), "gpio_raw_samples_lost"),
+            )
+        }
+        diag = b.get("diagnostics") or {}
+        metrics["pressure"] = {
+            k: diag.get(k)
+            for k in (
+                "gpio_dma_peak",
+                "packet_owned_peak",
+                "peak_pending_bytes",
+                "pressure_evictions",
+            )
+        }
+        # Firmware exposes USB work, not checksum-specific cycles.
+        metrics["firmware_cycles"] = {}
+        for k in ("usb_irq_cycles", "bulk_io_cycles"):
+            before, after = (
+                (point.get("diagnostics") or {}).get(k) for point in (a, b)
+            )
+            metrics["firmware_cycles"][k] = (
+                after - before
+                if isinstance(before, int)
+                and isinstance(after, int)
+                and after >= before
+                else None
+            )
     run_id = raw.get("run_id")
     if fixture_run:
         expect(summary, "case_id", case["case_id"])
@@ -347,7 +386,7 @@ def grade(case, summary, reference=None):
         expect(raw.get("stop_tail_items", {}), s, 0)
         start, end = (point.get("streams", {}).get(s, {}) for point in (a, b))
         count = change(start, end, "items")
-        if case["experiment"] == "gpio8":
+        if case["experiment"] in ("gpio8", "zero"):
             span = change(start, end, "index")
             metrics[s + "_index_span"] = span
             if span != change(start, end, "consumed"):

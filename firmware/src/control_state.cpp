@@ -78,6 +78,10 @@ void ControlState::beginHostSession() {
 #if THINGDAQ_GPIO8_INDEX
   index_page_seen_ = index_readback_ = false;
 #endif
+#if THINGDAQ_GPIO8_ZERO
+  zero_page_ = 0U;
+  zero_configured_ = zero_readback_ = false;
+#endif
   request_history_.clear();
 }
 
@@ -432,6 +436,10 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
     // Only acquisition commands can authorize START, never CDC observer queries.
     if (encoding.ok() && command_error == ErrorCode::kOk &&
         state_ != protocol_v1::DeviceState::kRunning) {
+#if THINGDAQ_GPIO8_ZERO
+      if (kind == CommandKind::kGetCapabilities) zero_page_ = request.capability_rate;
+      if (kind == CommandKind::kGetSettings) zero_readback_ = zero_configured_;
+#endif
       if (kind == CommandKind::kGetCapabilities &&
           board_profile::indexed(request.capability_rate)) index_page_seen_ = true;
       if (kind == CommandKind::kGetSettings && index_page_seen_)
@@ -448,6 +456,13 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
   switch (kind) {
     case CommandKind::kConfigure: {
 #if THINGDAQ_GPIO8_INDEX
+#if THINGDAQ_GPIO8_ZERO
+      zero_configured_ = zero_readback_ = false;
+      if (request.settings[protocol_v3::kSettingsReservedOffset] != 0U &&
+          request.settings[protocol_v3::kSettingsRateProfileOffset] != zero_page_)
+        return reject(request, ErrorCode::kUnsupportedConfiguration, response);
+      zero_page_ = 0U;
+#endif
       if (board_profile::indexed(request.settings[protocol_v3::kSettingsRateProfileOffset]) &&
           !index_page_seen_) return reject(request, ErrorCode::kUnsupportedConfiguration, response);
       index_readback_ = false;
@@ -471,6 +486,9 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
       if (result.ok()) {
         if (!applySettings(request.settings))
           return reject(request, ErrorCode::kInternalError, response);
+#if THINGDAQ_GPIO8_ZERO
+        zero_configured_ = request.settings[protocol_v3::kSettingsReservedOffset] != 0U;
+#endif
         configuration_ = kIdleConfiguration;
         has_configuration_ = false;
         transitionTo(protocol_v1::DeviceState::kIdle);
@@ -486,6 +504,12 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
       if (!readiness.start_ready || readiness.pending_frames != 0U || pending_event_mask_ != 0U)
         return reject(request, ErrorCode::kBusy, response);
 #if THINGDAQ_GPIO8_INDEX
+#if THINGDAQ_GPIO8_ZERO
+      if (active_settings_.settings[protocol_v3::kSettingsReservedOffset] != 0U &&
+          !zero_readback_) return reject(request, ErrorCode::kUnsupportedConfiguration, response);
+      zero_configured_ = zero_readback_ = false;
+      zero_page_ = 0U;
+#endif
       if (board_profile::indexed(active_settings_.settings[protocol_v3::kSettingsRateProfileOffset]) &&
           !index_readback_) return reject(request, ErrorCode::kUnsupportedConfiguration, response);
       index_page_seen_ = index_readback_ = false;

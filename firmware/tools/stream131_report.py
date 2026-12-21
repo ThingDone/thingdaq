@@ -199,6 +199,17 @@ def collect(working, experiment):
             "python -m firmware.tools.stream131 build",
             "python -m firmware.tools.stream131 build --gpio8-index",
         ]
+    if experiment == "zero":
+        from firmware.tools.stream131_zero import summarize
+
+        report["zero"] = summarize(rows)
+        report["recommendation"] = "defer"
+        report["commands"] = [
+            "python -m firmware.tools.stream131 build --gpio8-index",
+            "python -m firmware.tools.stream131 build --gpio8-index --gpio8-zero",
+            'python -m firmware.tools.stream131 paired --manifest "$ADLER" --zero-manifest "$ZERO" --working "$WORKING" --live',
+            'python -m firmware.tools.stream131 report --experiment zero --working "$WORKING"',
+        ]
     evidence.validate_content_policy(report)
     return report
 
@@ -268,6 +279,9 @@ def markdown(report):
     name = report["experiment"]
     title = f"Stream131 USB {name}"
     links = ["[[protocol-v3]]", "[[release-1.3.1]]", "[[gpio8-8msps-20261209]]"]
+    if name == "zero":
+        title = "GPIO8 RAW with Adler-32 and a zero trailer"
+        links.append("[[gpio8]]")
     if name != "control":
         links.append("[[control]]")
     lines = [
@@ -284,6 +298,10 @@ def markdown(report):
         f"**Recommendation — {report['recommendation']}.**",
         "",
     ]
+    if name == "zero":
+        from firmware.tools.stream131_zero import details
+
+        lines += details(report)
     if name == "gpio8":
         lines += gpio8_details(report)
     if report.get("historical_only"):
@@ -300,7 +318,9 @@ def markdown(report):
         ]
     if all(r["kind"] == "simulation" for r in report["attempts"]):
         lines += [
-            "Only offline counter fixtures ran. They exercise accounting and cannot establish hardware throughput. No physical result is available for comparison. An authorized board assignment and a rig service are required for the live screen and both repeats.",
+            "The scheduled windows used offline counter fixtures. A live comparison requires a rig service and an authorized board assignment."
+            if name == "zero"
+            else "Only offline counter fixtures ran. They exercise accounting and cannot establish hardware throughput. No physical result is available for comparison. An authorized board assignment and a rig service are required for the live screen and both repeats.",
             "",
         ]
     lines += [
@@ -312,7 +332,9 @@ def markdown(report):
     for r in report["attempts"]:
         c = r["case"]
         label = r["attempt"]
-        if name == "gpio8":
+        if name == "zero":
+            label = f"{c['cell']['checksum_mode']} · {label}"
+        if name in ("gpio8", "zero"):
             label = f"{c['cell']['gpio_rate_hz'] // 1000000} MS/s · {label}"
         lines.append(
             f"| {label} | {r['kind']} | {c['duration']} s | {c['repetition']} | {r.get('fixture_check') or '—'} | {r['delivery']} | {r['cadence']} | {r['pin_values']} | {r['rankable']} |"

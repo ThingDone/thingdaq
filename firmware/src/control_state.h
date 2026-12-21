@@ -237,6 +237,11 @@ class ControlState {
   bool applySettings(const settings::Record& candidate);
   bool settings_known_ = true;
 #if THINGDAQ_GPIO8_INDEX
+#if THINGDAQ_GPIO8_ZERO
+  std::uint8_t zero_page_ = 0U;
+  bool zero_configured_ = false;
+  bool zero_readback_ = false;
+#endif
   bool index_page_seen_ = false;
   bool index_readback_ = false;
 #endif

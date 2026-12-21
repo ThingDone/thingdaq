@@ -50,7 +50,7 @@ def case_settings(case):
         if case["codecs"] == "raw"
         else v3.GpioPolicy.RLE_AUTO,
         adc_policy=v3.AdcPolicy.RAW if case["codecs"] == "raw" else v3.AdcPolicy.PACK12,
-    )
+    ).with_zero_gpio(case.get("checksum_mode") == "zero")
 
 
 def measure(request, case):
@@ -84,6 +84,8 @@ def measure(request, case):
         req["case"]["sweep"] = (
             True  # Fetch and verify the exact rate page before CONFIGURE.
         )
+    if "checksum_mode" in case:
+        req["case"]["required_mbps"] = 480
     if case.get("pressure"):
         req["case"].update(workload="read-pause", required_mbps=480)
     elif case.get("capacity"):
@@ -91,6 +93,10 @@ def measure(request, case):
     raw = {"errors": [], "request": req, "container_before": container_limits()}
     try:
         capture_native(req, raw)
+        if "checksum_mode" in case:
+            raw["integrity_checked"] = not settings.zero_gpio and bool(
+                raw.get("final_decoded")
+            )
     except Exception as exc:  # noqa: BLE001 - retain each failed hardware cell
         raw["errors"].append(f"{type(exc).__name__}: {exc}")
         # The SDK reader retains the backend exception separately from __cause__.

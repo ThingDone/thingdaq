@@ -6615,6 +6615,7 @@ class GPIOBlock:
     protocol_version: int = constants.PROTOCOL_VERSION
     encoded_payload: bytes | None = None
     indexed_start: int | None = None
+    integrity_checked: bool = True
 
     def __post_init__(self) -> None:
         _unsigned("run_id", self.run_id, 32)

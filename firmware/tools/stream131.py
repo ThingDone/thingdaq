@@ -55,7 +55,7 @@ def source_bytes(sequence: int) -> bytes:
     return walking + alternating + noise
 
 
-def wire_frame(sequence: int) -> bytes:
+def wire_frame(sequence: int, *, zero_gpio: bool = False) -> bytes:
     samples = source_bytes(sequence)
     payload = encode_gpio_payload(
         samples, width_bits=SETTINGS.gpio_width_bits, policy=SETTINGS.gpio_policy
@@ -68,6 +68,7 @@ def wire_frame(sequence: int) -> bytes:
         sequence=sequence,
         first_sample_ticks=sequence * FULL * RATE.gpio_sample_period_ticks,
         item_count=len(samples),
+        zero_gpio=zero_gpio,
     )
 
 

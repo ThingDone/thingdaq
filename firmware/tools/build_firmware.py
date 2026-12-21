@@ -228,6 +228,7 @@ class StagedUsbProfile:
     buffer_profile: str | None = None
     experimental_rates: bool = False
     gpio8_index: bool = False
+    gpio8_zero: bool = False
 
 
 def run_command(
@@ -1831,6 +1832,10 @@ def profile_fingerprint(profile: StagedUsbProfile) -> str:
         fingerprint = hashlib.sha256(
             bytes.fromhex(fingerprint) + b"gpio8-index-v1"
         ).hexdigest()
+    if profile.gpio8_zero:
+        fingerprint = hashlib.sha256(
+            bytes.fromhex(fingerprint) + b"gpio8-zero-v1"
+        ).hexdigest()
     if profile.buffer_profile:
         buffer_settings = BUFFER_PROFILES[profile.buffer_profile]
         fingerprint = hashlib.sha256(
@@ -2026,6 +2031,10 @@ def build(
         compiler_flags += " -DTHINGDAQ_REQUIRE_REV_C=1"
     if profile and profile.experimental_rates:
         compiler_flags += " -DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1"
+    if profile and profile.gpio8_zero:
+        if not profile.gpio8_index:
+            raise BuildError("GPIO8 zero requires indexed GPIO8")
+        compiler_flags += " -DTHINGDAQ_GPIO8_ZERO=1"
     if profile and profile.gpio8_index:
         if (
             not profile.experimental_rates
@@ -2247,6 +2256,8 @@ def build(
             )
             if profile.gpio8_index:
                 manifest["usb_profile"]["research_flags"] = ["--gpio8-index"]
+                if profile.gpio8_zero:
+                    manifest["usb_profile"]["research_flags"].append("--gpio8-zero")
         if profile.name == "composite":
             settings = buffer_settings or BUFFER_CONTROL
             if buffer_settings:

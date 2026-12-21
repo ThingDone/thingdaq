@@ -84,6 +84,7 @@ struct RunLayout {
       protocol_v2::RateProfile::kAdc1mhzGpio4mhz;
   std::uint8_t protocol_version = protocol_v1::kProtocolVersion;
   bool legacy_v2 = false;
+  bool zero_gpio = false;
   protocol_v3::GpioPolicy gpio_policy = protocol_v3::GpioPolicy::kRaw;
   protocol_v3::AdcPolicy adc_policy = protocol_v3::AdcPolicy::kRaw;
 
@@ -99,6 +100,12 @@ struct RunLayout {
 
   THINGDAQ_STREAM_LAYOUT_COLD_CODE(".flashmem.stream_layout.run_valid")
   constexpr bool valid() const {
+    if (zero_gpio && (!THINGDAQ_GPIO8_ZERO ||
+        protocol_version != protocol_v3::kProtocolVersion ||
+        gpio_policy != protocol_v3::GpioPolicy::kRaw ||
+        streams[1].item_bytes != 1U ||
+        (static_cast<std::uint8_t>(rate_profile) != 6U &&
+         !board_profile::indexed(static_cast<std::uint8_t>(rate_profile))))) return false;
     if (protocol_version == protocol_v3::kProtocolVersion) {
       // FrameLayout describes decoded samples. The public wire envelope also
       // carries a prefix; keep it inside the existing packet page.
@@ -197,7 +204,7 @@ constexpr bool operator==(const RunLayout &left, const RunLayout &right) {
          left.aux_bank_mode == right.aux_bank_mode &&
          left.rate_profile == right.rate_profile &&
          left.protocol_version == right.protocol_version &&
-         left.legacy_v2 == right.legacy_v2 &&
+         left.legacy_v2 == right.legacy_v2 && left.zero_gpio == right.zero_gpio &&
          left.gpio_policy == right.gpio_policy && left.adc_policy == right.adc_policy;
 }
 
@@ -252,6 +259,7 @@ inline Result publicV3(const settings::Record &settings,
   const auto rate = board_profile::rateFor(static_cast<protocol_v3::RateProfile>(
       settings[protocol_v3::kSettingsRateProfileOffset]));
   layout.rate_profile = static_cast<protocol_v2::RateProfile>(rate.id);
+  layout.zero_gpio = settings[protocol_v3::kSettingsReservedOffset] == protocol_v3::kGpioZeroMarker;
   layout.gpio_policy = static_cast<protocol_v3::GpioPolicy>(
       settings[protocol_v3::kSettingsGpioPolicyOffset]);
   layout.adc_policy = static_cast<protocol_v3::AdcPolicy>(

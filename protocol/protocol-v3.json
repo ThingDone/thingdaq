@@ -4484,6 +4484,11 @@
     "INTERNAL_ERROR": "Device cannot execute an otherwise valid command; any attempted CONFIGURE application is fully rolled back.",
     "CHECKSUM_MISMATCH": "Reserved legacy meaning; corrupt checksums are discarded without response."
   },
+  "gpio8_zero": {
+    "marker": 90,
+    "rate_profiles": [6, 7],
+    "policy": "Explicit GPIO8 RAW only. Settings and GPIO data header reserved byte carry marker. Four zero trailer bytes. Control always uses Adler-32."
+  },
   "gpio8_research": {
     "time_unit": "start_relative_gpio_sample_index_u64",
     "rate_info_unit_offset": 1,

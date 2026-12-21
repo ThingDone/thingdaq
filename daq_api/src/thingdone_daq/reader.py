@@ -449,6 +449,7 @@ class BackgroundReader:
         timeout: float | None = None,
         protocol_version: Literal[3],
         _negotiating: bool = False,
+        _zero_start: V3AppliedSettings | None = None,
     ) -> V3Response: ...
 
     @overload
@@ -460,6 +461,7 @@ class BackgroundReader:
         timeout: float | None = None,
         protocol_version: Literal[1, 2] = 1,
         _negotiating: bool = False,
+        _zero_start: V3AppliedSettings | None = None,
     ) -> CommandResponse[ResponseValue]: ...
 
     @overload
@@ -471,6 +473,7 @@ class BackgroundReader:
         timeout: float | None = None,
         protocol_version: int,
         _negotiating: bool = False,
+        _zero_start: V3AppliedSettings | None = None,
     ) -> CommandResponse[ResponseValue] | V3Response: ...
 
     def request(
@@ -481,6 +484,7 @@ class BackgroundReader:
         timeout: float | None = None,
         protocol_version: int = constants.PROTOCOL_VERSION,
         _negotiating: bool = False,
+        _zero_start: V3AppliedSettings | None = None,
     ) -> CommandResponse[ResponseValue] | V3Response:
         """Send one command and wait for its request-ID-correlated response."""
 
@@ -553,6 +557,15 @@ class BackgroundReader:
                     request_id=request_id,
                 )
             )
+            if _zero_start is not None:
+                if (
+                    protocol_version != 3
+                    or selected_kind != v3_constants.FrameKind.START_REQUEST
+                    or not _zero_start.settings.zero_gpio
+                    or not isinstance(self._parser, IncrementalCompatibleFrameParser)
+                ):
+                    raise ValueError("invalid zero START")
+                self._parser.pending_zero = (request_id, _zero_start)
             self._pending[request_id] = pending
             self._pending_request_high_water = max(
                 self._pending_request_high_water,
@@ -741,10 +754,19 @@ class BackgroundReader:
             self._active_v3_settings = None
             self._activate_run_locked(run_id, selected_checksum, configuration)
 
+    def clear_zero_policy(self) -> None:
+        with self._condition:
+            if isinstance(self._parser, IncrementalCompatibleFrameParser):
+                self._parser.clear_zero()
+            if self._active_v3_settings and self._active_v3_settings.zero_gpio:
+                self._active_v3_settings = None
+
     def activate_v3_run(self, run_id: int, settings: V3Settings) -> None:
         """Adopt settings freshly read from an already running v3 device."""
         with self._condition:
             self._require_live_locked()
+            if settings.zero_gpio:
+                raise ValueError("cannot adopt unnegotiated GPIO zero run")
             self._active_v3_settings = settings
             self._selected_wire_version = 3
             self._activate_run_locked(
@@ -764,6 +786,7 @@ class BackgroundReader:
         with self._condition:
             if self._closed:
                 return
+            self.clear_zero_policy()
             self._closed = True
             self._stop_event.set()
             self._fail_all_pending_locked(
@@ -907,11 +930,18 @@ class BackgroundReader:
                             v3_constants.FrameKind.ADC_DATA,
                             v3_constants.FrameKind.GPIO_DATA,
                         ):
-                            if self._active_v3_settings is None:
+                            settings = self._active_v3_settings
+                            if settings is None:
                                 with self._condition:
                                     self._stale_blocks_discarded += 1
                                 continue
-                            message = decode_v3_block(frame, self._active_v3_settings)
+                            message = decode_v3_block(
+                                frame,
+                                settings,
+                                zero_run=self._active_run_id
+                                if settings.zero_gpio
+                                else None,
+                            )
                         else:
                             message = decode_v3_response(frame)
                     else:
@@ -1008,6 +1038,17 @@ class BackgroundReader:
                     self._selected_wire_version = wire_version
                 if response.ok and response.kind == constants.FrameKind.START_RESPONSE:
                     if isinstance(response.value, V3AppliedSettings):
+                        if response.value.settings.zero_gpio and (
+                            not isinstance(
+                                self._parser, IncrementalCompatibleFrameParser
+                            )
+                            or self._parser.zero_run != response.run_id
+                        ):
+                            pending.error = ReaderProtocolError(
+                                "unnegotiated zero START"
+                            )
+                            pending.completed.set()
+                            raise pending.error
                         self._active_v3_settings = response.value.settings
                         self._activate_run_locked(
                             response.run_id, constants.ChecksumAlgorithm.ADLER32
@@ -1230,6 +1271,7 @@ class BackgroundReader:
                     self._disconnects += 1
                 self._fail_all_pending_locked(error)
                 self._attach_evidence(error)
+            self.clear_zero_policy()
             self._stream_active = False
             self._stop_event.set()
             self._condition.notify_all()

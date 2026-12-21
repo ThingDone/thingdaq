@@ -276,7 +276,14 @@ def main() -> int:
     parser.add_argument(
         "--gpio8-index", action="store_true", help="add research page 7"
     )
+    parser.add_argument(
+        "--gpio8-zero",
+        action="store_true",
+        help="offer zero trailer GPIO8 research tuples",
+    )
     args = parser.parse_args()
+    if args.gpio8_zero and not args.gpio8_index:
+        parser.error("--gpio8-zero requires --gpio8-index")
     if args.gpio8_index and (
         not args.experimental_rates
         or args.buffer_profile != "frame-tail"
@@ -298,6 +305,7 @@ def main() -> int:
             buffer_profile=args.buffer_profile,
             experimental_rates=args.experimental_rates,
             gpio8_index=args.gpio8_index,
+            gpio8_zero=args.gpio8_zero,
             capacity=args.capacity,
         )
         base.build(

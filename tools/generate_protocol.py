@@ -1591,6 +1591,7 @@ def v3_scalar_constants(contract: Mapping[str, Any]) -> dict[str, int]:
         "PROTOCOL_VERSION": 3,
         "HEADER_SIZE": 44,
         "TRAILER_SIZE": 4,
+        "GPIO_ZERO_MARKER": contract["gpio8_zero"]["marker"],
         "STATUS_DIAGNOSTIC_COUNT": (
             contract["payload_schemas"]["status_response"]["size"] - 88
         )
@@ -1679,6 +1680,26 @@ def v3_record_tables(contract: Mapping[str, Any]) -> dict[str, list[bytes]]:
         )
     }
     tables["INDEXED_RATE_PROFILES"] = [bytes(info)]
+    zero = contract["gpio8_zero"]
+    if zero["marker"] != 90 or zero["rate_profiles"] != [6, 7]:
+        raise ContractError("invalid zero policy")
+    offsets = v3_scalar_constants(contract)
+    for page, name in zip(
+        zero["rate_profiles"], ("EXPERIMENTAL", "INDEXED"), strict=True
+    ):
+        rows = [
+            row
+            for row in tables[name + "_CONFIGURATIONS"]
+            if row[offsets["SETTINGS_RATE_PROFILE_OFFSET"]] == page
+        ]
+        if len(rows) != 2 or not all(
+            row[0] == 2 and row[6:10] == bytes((0, 8, 0, 0)) for row in rows
+        ):
+            raise ContractError("zero mode requires GPIO8 RAW")
+        pos = offsets["SETTINGS_RESERVED_OFFSET"]
+        tables["ZERO_" + name] = rows + [
+            row[:pos] + bytes([zero["marker"]]) + row[pos + 1 :] for row in rows
+        ]
     return tables
 
 

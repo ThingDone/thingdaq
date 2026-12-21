@@ -51,6 +51,7 @@ from .protocol_v3 import (
     V3FrameValidationError,
     _decode_buffered_v3_frame,
     _decode_v3_header,
+    _drained_zero_run,
 )
 
 _HEADER = struct.Struct(constants.HEADER_STRUCT_FORMAT)
@@ -1349,10 +1350,11 @@ def _decode_buffered_compatible_frame(
     buffer: bytearray,
     offset: int,
     header: CompatibleFrameHeader,
+    zero_run: int | None = None,
 ) -> CompatibleFrame:
     if isinstance(header, V3FrameHeader):
         try:
-            return _decode_buffered_v3_frame(buffer, offset, header)
+            return _decode_buffered_v3_frame(buffer, offset, header, zero_run=zero_run)
         except V3ChecksumMismatchError as exc:
             raise V2ChecksumMismatchError(exc.expected, exc.observed) from exc
         except V3FrameValidationError as exc:
@@ -1378,7 +1380,38 @@ class IncrementalCompatibleFrameParser(
 
     max_buffered_bytes = MAX_V2_BUFFERED_BYTES
 
+    def clear_zero(self) -> None:
+        self.zero_run: int | None = None
+        self.pending_zero: tuple[int, object] | None = None
+
+    def reset_session(self) -> None:
+        self.clear_zero()
+        super().reset_session()
+
+    def _decode(
+        self, buffer: bytearray, offset: int, header: CompatibleFrameHeader
+    ) -> CompatibleFrame:
+        frame = _decode_buffered_compatible_frame(buffer, offset, header, self.zero_run)
+        if isinstance(frame, V3Frame) and _drained_zero_run(frame, self.zero_run):
+            self.clear_zero()
+        # START and the first data page may share a single USB read.
+        pending = self.pending_zero
+        if (
+            isinstance(frame, V3Frame)
+            and header.kind == v3_constants.FrameKind.START_RESPONSE
+            and pending is not None
+        ):
+            from .models_v3 import decode_v3_response
+
+            response = decode_v3_response(frame)
+            if response.request_id == pending[0] and self.pending_zero is pending:
+                if response.ok and response.value == pending[1]:
+                    self.zero_run = response.run_id
+                self.pending_zero = None
+        return frame
+
     def __init__(self, *, include_v3: bool = False) -> None:
+        self.clear_zero()
         super().__init__(
             magic_bytes=constants.MAGIC_BYTES,
             header_size=constants.HEADER_SIZE,
@@ -1386,7 +1419,7 @@ class IncrementalCompatibleFrameParser(
             if include_v3
             else _MAX_FRAME_BYTES,
             decode_header=partial(_decode_compatible_header, include_v3=include_v3),
-            decode_frame=_decode_buffered_compatible_frame,
+            decode_frame=self._decode,
             validation_error=V2FrameValidationError,
             checksum_error=V2ChecksumMismatchError,
         )

@@ -99,6 +99,7 @@ class V3FrameHeader:
     version: int = c.PROTOCOL_VERSION
     header_length: int = c.HEADER_SIZE
     checksum_algorithm: c.ChecksumAlgorithm = c.ChecksumAlgorithm.ADLER32
+    zero_gpio: bool = False
 
     def to_bytes(self) -> bytes:
         try:
@@ -109,7 +110,7 @@ class V3FrameHeader:
                 self.flags,
                 self.header_length,
                 self.checksum_algorithm,
-                0,
+                c.GPIO_ZERO_MARKER if self.zero_gpio else 0,
                 self.total_length,
                 self.payload_length,
                 self.run_id,
@@ -157,7 +158,14 @@ def _decode_v3_header(data: BytesLike, offset: int = 0) -> V3FrameHeader:
     _require(
         magic == c.MAGIC and version == c.PROTOCOL_VERSION, "invalid magic/version"
     )
-    _require(size == c.HEADER_SIZE and reserved == 0, "invalid header size/reserved")
+    _require(
+        size == c.HEADER_SIZE
+        and (
+            reserved == 0
+            or (kind == c.FrameKind.GPIO_DATA and reserved == c.GPIO_ZERO_MARKER)
+        ),
+        "invalid header size/reserved",
+    )
     _require(checksum == c.ChecksumAlgorithm.ADLER32, "unsupported checksum")
     try:
         header = V3FrameHeader(
@@ -170,6 +178,7 @@ def _decode_v3_header(data: BytesLike, offset: int = 0) -> V3FrameHeader:
             request,
             ticks,
             count,
+            zero_gpio=bool(reserved),
         )
     except ValueError as exc:
         raise V3FrameValidationError("unknown frame kind") from exc
@@ -403,7 +412,16 @@ def _validate_payload(frame: V3Frame) -> None:
     from .models_v3 import V3Settings, decode_v3_response
 
     if frame.header.kind in _DATA_KINDS:
-        decode_data_payload(frame.header.kind, frame.payload, frame.header.item_count)
+        data = decode_data_payload(
+            frame.header.kind, frame.payload, frame.header.item_count
+        )
+        if frame.header.zero_gpio:
+            _require(
+                data.encoding == c.Encoding.RAW
+                and data.item_bytes == 1
+                and frame.header.total_length <= 4096,
+                "zero requires GPIO8 RAW packet",
+            )
     elif frame.header.kind == c.FrameKind.CONFIGURE_REQUEST:
         V3Settings.from_bytes(frame.payload)
     elif frame.header.kind == c.FrameKind.GET_CAPABILITIES_REQUEST and frame.payload:
@@ -413,11 +431,20 @@ def _validate_payload(frame: V3Frame) -> None:
 
 
 def _decode_buffered_v3_frame(
-    data: BytesLike, offset: int, header: V3FrameHeader
+    data: BytesLike, offset: int, header: V3FrameHeader, *, zero_run: int | None = None
 ) -> V3Frame:
     end = offset + header.total_length - c.TRAILER_SIZE
     with memoryview(data) as view:
-        expected = compute_v3_checksum(view[offset:end])
+        if header.kind in _DATA_KINDS and (header.zero_gpio or zero_run is not None):
+            _require(
+                header.zero_gpio
+                and type(zero_run) is int
+                and zero_run == header.run_id,
+                "unnegotiated GPIO trailer/run",
+            )
+            expected = 0
+        else:
+            expected = compute_v3_checksum(view[offset:end])
         observed = struct.unpack_from("<I", data, end)[0]
         if expected != observed:
             raise V3ChecksumMismatchError(expected, observed)
@@ -426,11 +453,11 @@ def _decode_buffered_v3_frame(
     return frame
 
 
-def decode_v3_frame(data: BytesLike) -> V3Frame:
+def decode_v3_frame(data: BytesLike, *, zero_run: int | None = None) -> V3Frame:
     wire = _bounded_bytes(data, c.MIN_FRAME_BYTES, c.MAX_DATA_FRAME_BYTES)
     header = _decode_v3_header(wire)
     _require(len(wire) == header.total_length, "truncated or trailing frame bytes")
-    return _decode_buffered_v3_frame(wire, 0, header)
+    return _decode_buffered_v3_frame(wire, 0, header, zero_run=zero_run)
 
 
 def encode_v3_frame(
@@ -443,6 +470,7 @@ def encode_v3_frame(
     request_id: int = 0,
     first_sample_ticks: int = 0,
     item_count: int = 0,
+    zero_gpio: bool = False,
 ) -> bytes:
     data = _bounded_bytes(payload, 0, c.DATA_PREFIX_BYTES + c.MAX_ENCODED_SAMPLE_BYTES)
     try:
@@ -456,37 +484,72 @@ def encode_v3_frame(
             request_id,
             first_sample_ticks,
             item_count,
+            zero_gpio=zero_gpio,
         )
     except ValueError as exc:
         raise V3FrameValidationError("unknown frame kind/flags") from exc
     header = _decode_v3_header(header.to_bytes())
     _validate_payload(V3Frame(header, data, 0))
     wire = header.to_bytes() + data
-    return wire + struct.pack("<I", compute_v3_checksum(wire))
+    return wire + struct.pack(
+        "<I", 0 if header.zero_gpio else compute_v3_checksum(wire)
+    )
+
+
+def _drained_zero_run(frame: V3Frame, run: int | None) -> bool:
+    if (
+        run is None
+        or frame.header.run_id != run
+        or frame.header.kind
+        not in (c.FrameKind.STOP_RESPONSE, c.FrameKind.GET_STATUS_RESPONSE)
+    ):
+        return False
+    from .models_v3 import V3Status, V3Stop, decode_v3_response
+
+    value = decode_v3_response(frame).value
+    return (
+        isinstance(value, (V3Stop, V3Status)) and value.state == c.DeviceState.STOPPED
+    )
 
 
 class V3FrameParser(BoundedIncrementalParser[V3FrameHeader, V3Frame]):
     """Opt-in v3 parser sharing the bounded scanner and corruption counters."""
 
-    def __init__(self) -> None:
+    def reset_session(self) -> None:
+        self.zero_run = None
+        super().reset_session()
+
+    def _decode(self, data: BytesLike, offset: int, header: V3FrameHeader) -> V3Frame:
+        frame = _decode_buffered_v3_frame(data, offset, header, zero_run=self.zero_run)
+        if _drained_zero_run(frame, self.zero_run):
+            self.zero_run = None
+        return frame
+
+    def __init__(self, *, zero_run: int | None = None) -> None:
         super().__init__(
             magic_bytes=c.MAGIC.to_bytes(4, "little"),
             header_size=c.HEADER_SIZE,
             max_frame_bytes=c.MAX_DATA_FRAME_BYTES,
             decode_header=_decode_v3_header,
-            decode_frame=_decode_buffered_v3_frame,
+            decode_frame=self._decode,
             validation_error=V3FrameValidationError,
             checksum_error=V3ChecksumMismatchError,
         )
+        self.zero_run = zero_run
 
 
-def decode_v3_block(frame: V3Frame, settings: V3Settings) -> ADCBlock | GPIOBlock:
+def decode_v3_block(
+    frame: V3Frame, settings: V3Settings, *, zero_run: int | None = None
+) -> ADCBlock | GPIOBlock:
     """Decode with the negotiated policies, preserving existing channel views."""
     from .models import ADCBlock, AdcBlockMetadata, AuxBankMode, GPIOBlock
 
     header = frame.header
     # Also validate callers constructing V3Frame directly.
-    frame = decode_v3_frame(frame.to_bytes())
+    _require(
+        settings.zero_gpio == header.zero_gpio, "GPIO trailer differs from settings"
+    )
+    frame = decode_v3_frame(frame.to_bytes(), zero_run=zero_run)
     data = decode_data_payload(header.kind, frame.payload, header.item_count)
     settings.to_bytes()
     is_adc = header.kind == c.FrameKind.ADC_DATA
@@ -534,6 +597,7 @@ def decode_v3_block(frame: V3Frame, settings: V3Settings) -> ADCBlock | GPIOBloc
         sequence=header.sequence,
         first_sample_ticks=None if indexed else header.first_sample_ticks,
         indexed_start=header.first_sample_ticks if indexed else None,
+        integrity_checked=not header.zero_gpio,
         payload=data.payload,
         flags=v1.FrameFlag(header.flags),
         checksum_algorithm=v1.ChecksumAlgorithm.ADLER32,

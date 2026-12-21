@@ -35,9 +35,15 @@ class V3Session:
         self.state = c.DeviceState.STOPPED
         self.run_id = 0
         self.last_status: V3Status | None = None
+        self._zero_configured: V3AppliedSettings | None = None
 
     def command(
-        self, kind: c.CommandKind, payload: bytes = b"", *, timeout: float | None = None
+        self,
+        kind: c.CommandKind,
+        payload: bytes = b"",
+        *,
+        timeout: float | None = None,
+        zero_start: V3AppliedSettings | None = None,
     ) -> V3Response:
         # Imported here to keep the control adapter independent of facade setup.
         from .client import CommandTimeoutError, DeviceCommandError
@@ -48,6 +54,7 @@ class V3Session:
                 kind,
                 payload,
                 protocol_version=3,
+                **({"_zero_start": zero_start} if zero_start is not None else {}),
                 timeout=self.timeout if timeout is None else timeout,
             )
         except RequestTimeoutError as exc:
@@ -201,8 +208,12 @@ class V3Session:
         from .client import UnexpectedMessageError
 
         assert self.capabilities is not None
+        self._zero_configured = None
         self.selection_page(settings.rate_profile, None).require_supported(settings)
-        if settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ:
+        if (
+            settings.zero_gpio
+            or settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
+        ):
             self.get_rate_page(settings.rate_profile).require_supported(settings)
         response = self.command(c.CommandKind.CONFIGURE, settings.to_bytes())
         value = response.value
@@ -214,6 +225,8 @@ class V3Session:
         if value != readback:
             raise UnexpectedMessageError("GET_SETTINGS differs from CONFIGURE echo")
         self._validate_applied(value)
+        if settings.zero_gpio:
+            self._zero_configured = value
         self.applied = value
         self.run_id = response.run_id
         return value
@@ -222,6 +235,9 @@ class V3Session:
         from .client import UnexpectedMessageError
 
         requested = self.applied
+        zero, self._zero_configured = self._zero_configured, None
+        if requested and requested.settings.zero_gpio and zero != requested:
+            raise UnexpectedMessageError("zero mode requires fresh CONFIGURE")
         if (
             requested
             and requested.settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
@@ -231,12 +247,19 @@ class V3Session:
             )
         if self.get_settings() != requested:
             raise UnexpectedMessageError("settings changed before START")
-        response = self.command(c.CommandKind.START)
+        try:
+            response = self.command(c.CommandKind.START, zero_start=zero)
+        except Exception:
+            if zero:
+                self.reader.clear_zero_policy()
+            raise
         # Record RUNNING even for a contradictory echo so close still sends STOP.
         self.state = c.DeviceState.RUNNING
         self.run_id = response.run_id
         self.last_status = None
         if not response.run_id or response.value != requested:
+            if zero:
+                self.reader.clear_zero_policy()
             raise UnexpectedMessageError("START run ID/settings differ from request")
         return response.run_id
 
@@ -263,4 +286,7 @@ class V3Session:
             self.status(timeout=max(0.000001, deadline - monotonic()))
         if self.state != c.DeviceState.STOPPED:
             raise UnexpectedMessageError("v3 STOP did not reach STOPPED")
+        self._zero_configured = None
+        if self.applied and self.applied.settings.zero_gpio:
+            self.reader.clear_zero_policy()
         return self.state

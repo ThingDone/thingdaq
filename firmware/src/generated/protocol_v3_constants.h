@@ -1,6 +1,6 @@
 // Generated public protocol-v3 constants. Do not edit by hand.
 // Source: protocol/protocol-v3.json
-// Source SHA-256: f170e2212b2d24d7530c5a2980247e312354b698db10bf4f9e8144d1d6eee8df
+// Source SHA-256: 0085faaf446870ad8c5dafce90c523e62bdd7b4f674f94f8f658619328a9b3b6
 #pragma once
 
 #include <cstdint>
@@ -16,12 +16,13 @@
 
 namespace thingdaq::protocol_v3 {
 
-inline constexpr char kSourceSha256[] = "f170e2212b2d24d7530c5a2980247e312354b698db10bf4f9e8144d1d6eee8df";
+inline constexpr char kSourceSha256[] = "0085faaf446870ad8c5dafce90c523e62bdd7b4f674f94f8f658619328a9b3b6";
 inline constexpr bool kWireIsLittleEndian = true;
 inline constexpr std::uint32_t kMagic = 3735928559U;
 inline constexpr std::uint32_t kProtocolVersion = 3U;
 inline constexpr std::uint32_t kHeaderSize = 44U;
 inline constexpr std::uint32_t kTrailerSize = 4U;
+inline constexpr std::uint32_t kGpioZeroMarker = 90U;
 inline constexpr std::uint32_t kStatusDiagnosticCount = 37U;
 inline constexpr std::uint32_t kMinFrameBytes = 48U;
 inline constexpr std::uint32_t kMaxCommandPayloadBytes = 20U;
@@ -558,6 +559,20 @@ inline constexpr std::uint8_t kSelectableConfigurations[][20] THINGDAQ_V3_TABLE_
 
 inline constexpr std::uint8_t kIndexedRateProfiles[][20] THINGDAQ_V3_TABLE_DATA("INDEXED_RATE_PROFILES") = {
   {7U, 1U, 0U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U, 8U, 0U, 0U, 0U, 4U, 0U, 0U, 0U},
+};
+
+inline constexpr std::uint8_t kZeroExperimental[][20] THINGDAQ_V3_TABLE_DATA("ZERO_EXPERIMENTAL") = {
+  {2U, 0U, 1U, 3U, 1U, 6U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 6U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 6U, 0U, 8U, 0U, 0U, 12U, 90U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 6U, 0U, 8U, 0U, 0U, 12U, 90U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+};
+
+inline constexpr std::uint8_t kZeroIndexed[][20] THINGDAQ_V3_TABLE_DATA("ZERO_INDEXED") = {
+  {2U, 0U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 90U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 90U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
 };
 
 }  // namespace thingdaq::protocol_v3

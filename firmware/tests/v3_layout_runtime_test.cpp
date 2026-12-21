@@ -13,13 +13,15 @@ int runStoppedCapture(const std::string &source) {
   using Kind = thingdaq::protocol_v3::CommandKind;
   const bool analog = source == "adc";
   const bool paired = source == "gpio16";
-  const bool indexed = source == "indexed";
+  const bool zero = source == "zero";
+  const bool indexed = source == "indexed" || zero;
   const std::uint8_t page = 7U;
   auto settings = thingdaq::test::rawRunSettings(
       analog ? packet::kAdcStreamMask : packet::kGpioStreamMask,
       paired ? 16U : 8U, source == "gpio8");
   if (indexed) {
     settings = thingdaq::settings::record(thingdaq::protocol_v3::kIndexedConfigurations[0]);
+    if (zero) settings[thingdaq::protocol_v3::kSettingsReservedOffset] = thingdaq::protocol_v3::kGpioZeroMarker;
     const auto timing = thingdaq::variable_rate::derive(settings);
     assert(timing.ok() && timing.schedule.gpio_master_pit_divider == 2U &&
            timing.schedule.gpio_master_pit_load == 1U &&
@@ -78,6 +80,7 @@ int runStoppedCapture(const std::string &source) {
       send(Kind::kStart); // no settings readback
       assert(firmware.runId() == run - 1U);
       send(Kind::kGetCapabilities, {&page, 1U});
+      if (zero && run == 2U) send(Kind::kConfigure, {settings.data(), settings.size()});
       send(Kind::kGetSettings);
     }
     send(Kind::kStart);

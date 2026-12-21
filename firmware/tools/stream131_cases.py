@@ -89,7 +89,8 @@ def image(path, profile):
 
 def settings_for(cell, manifest):
     if (
-        set(cell) != set(DEFAULT_CELL)
+        set(cell) not in (set(DEFAULT_CELL), set(DEFAULT_CELL) | {"checksum_mode"})
+        or cell.get("checksum_mode", "adler32") not in ("adler32", "zero")
         or cell["source"] not in ("hardware", "synthetic")
         or cell["streams"] not in ("combined", "gpio")
         or cell["width"] not in (8, 16)
@@ -107,6 +108,10 @@ def settings_for(cell, manifest):
             raise ValueError("custom tuples require their build manifest")
         return settings
     usb = manifest["usb_profile"]
+    if ("--gpio8-zero" in usb.get("research_flags", [])) != (
+        cell.get("checksum_mode") == "zero"
+    ):
+        raise ValueError("checksum policy differs from build")
     pages = usb["experimental_rate_pages"]
     filters = pages["configuration_filters"].get(str(cell["rate_profile"]), {})
     if (
@@ -191,14 +196,44 @@ def plan(
     }
     cases = []
     windows = [(10, 1), (60, 1), (60, 2)]
-    if experiment == "gpio8":
+    if experiment in ("gpio8", "zero"):
         from firmware.tools.stream131 import gpio8_budget
 
         budget = gpio8_budget(cell["gpio_rate_hz"])
+        mode = {}
+        if experiment == "zero":
+            mode = {"checksum_mode": cell["checksum_mode"]}
+            binary = manifest["binary_inspection"]
+            usb = manifest["usb_profile"]
+            common["geometry"] = {
+                "cpu_hz": 600000000,
+                "link_mbps": 480,
+                "frame_bytes": 4092,
+                "samples": 4032,
+                "layout_sha256": fingerprint(
+                    [
+                        manifest["target"]["fqbn"],
+                        usb["buffer_settings"],
+                        usb["experimental_rate_pages"],
+                        usb["linked_descriptors"]["high_speed"],
+                        *[
+                            binary[k]
+                            for k in (
+                                "gpio_raw_dma_buffers",
+                                "gpio_packed_buffers",
+                                "adc_dma_buffers",
+                                "packet_buffers",
+                                "experimental_capture_budgets",
+                            )
+                        ],
+                    ]
+                ),
+            }
         if not budget["admitted"] or cell != dict(
             DEFAULT_CELL,
             rate_profile=cell["rate_profile"],
             gpio_rate_hz=cell["gpio_rate_hz"],
+            **mode,
         ):
             raise ValueError(budget.get("reason", "expected hardware GPIO8 RAW"))
         common["memory"] = expected["memory"]
@@ -224,7 +259,9 @@ def attempt_dir(working, case):
 
 def native_args(case):
     cell = case["cell"]
-    return [
+    return (
+        ["--checksum-mode", cell["checksum_mode"]] if "checksum_mode" in cell else []
+    ) + [
         arg
         for key in (
             "transport",
@@ -249,6 +286,14 @@ def commands(sub):
     from firmware.tools.stream131_report import command
 
     command(sub)
+    from firmware.tools.stream131_zero import paired
+
+    pair = sub.add_parser("paired", help="compare two matched indexed GPIO8 builds")
+    pair.add_argument("--manifest", type=Path, required=True, help="Adler control")
+    pair.add_argument("--zero-manifest", type=Path, required=True)
+    pair.add_argument("--working", type=Path, required=True)
+    pair.add_argument("--live", action="store_true")
+    pair.set_defaults(handler=paired)
     cmd = sub.add_parser(
         "run", help="exercise fixtures or explicitly request an assigned rig"
     )
@@ -262,6 +307,7 @@ def commands(sub):
         "build", help="check a private frame-tail Composite build"
     )
     build_cmd.add_argument("--gpio8-index", action="store_true")
+    build_cmd.add_argument("--gpio8-zero", action="store_true")
     build_cmd.set_defaults(handler=build)
     cmd = sub.add_parser("plan", help="print immutable cases without contacting a rig")
     cmd.add_argument("--experiment", default="control")
