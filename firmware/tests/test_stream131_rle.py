@@ -180,3 +180,41 @@ def test_lower_clock_and_discontinuous_positions_fail():
         cases.case_settings(cases.DEFAULT_CELL).to_bytes().hex()
     )
     assert "applied_settings_hex" in grade(case, evidence)["failures"]
+
+
+def test_published_matrix_and_report_integrity(tmp_path):
+    from copy import deepcopy
+
+    from firmware.tools import stream131_report as report
+    from firmware.tools import stream131_rle_report as renderer
+    from firmware.tools.stream131_rle import validate_matrix
+
+    saved = cases.load_json_object(report.RESULTS / "rle.json")
+    matrix = saved["rle"]["matrix"]
+    revision = matrix["revision"]
+    cases.write_once(tmp_path / "rle-matrix.json", matrix)
+    rebuilt = deepcopy(saved)
+    del rebuilt["rle"]
+    rebuilt["commands"] = rebuilt["commands"][2:]
+    renderer.attach(rebuilt, tmp_path)
+    assert rebuilt == saved
+    assert report.markdown(rebuilt) == (report.RESULTS / "rle.md").read_text()
+    assert rebuilt["recommendation"] == "defer"
+    assert not any(r["rankable"] for r in saved["attempts"])
+    for change in ("wire", "missing", "clock", "bound", "cycle"):
+        bad = deepcopy(matrix)
+        if change == "wire":
+            bad["rows"][0]["wire_bytes"] -= 1
+        elif change == "missing":
+            bad["rows"].pop()
+        elif change == "clock":
+            bad["rows"][0]["hz"] = 12_000_000
+        elif change == "bound":
+            bad["bursts"]["physical_bound_seconds"] = 1
+        else:
+            bad["bursts"]["points"][0]["cycles"].pop()
+        with pytest.raises(ValueError):
+            validate_matrix(bad, revision)
+    rebuilt["attempts"].pop()
+    with pytest.raises(ValueError, match="missing RLE case"):
+        renderer.attach(rebuilt, tmp_path)

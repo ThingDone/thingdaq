@@ -341,3 +341,114 @@ def sweep(exe, service=3360):
         "physical_bound_seconds": None,
         "points": points,
     }
+
+
+def validate_matrix(data, revision):
+    """Recompute sample and frame totals independently before publication."""
+    from itertools import groupby
+
+    if (
+        data["dirty"]
+        or data["revision"] != revision
+        or data["seed"] != SEED
+        or tuple(data["counts"]) != COUNTS
+        or data["physical"] != "UNVERIFIED"
+    ):
+        raise ValueError("unsealed RLE matrix")
+    rows = data["rows"]
+    expected = {
+        (hz, name, p)
+        for hz in CLOCKS.values()
+        for name in PATTERNS
+        for p in ("RAW", "RLE_AUTO")
+    }
+    if (
+        len(rows) != len(expected)
+        or {(r["hz"], r["pattern"], r["policy"]) for r in rows} != expected
+    ):
+        raise ValueError("incomplete RLE matrix")
+    for row in [*rows, data["post_overflow_raw"]]:
+        raw = encoded = position = wire = edges = 0
+        digest = hashlib.sha256()
+        previous = None
+        for count in COUNTS:
+            source = pattern(row["pattern"], position, count)
+            digest.update(source)
+            runs = sum(1 for _ in groupby(source))
+            edges += runs - 1 + int(previous is not None and previous != source[0])
+            previous = source[-1]
+            use = row["policy"] == "RLE_AUTO" and runs * 3 < count
+            encoded += use
+            raw += not use
+            wire += 60 + (runs * 3 if use else count)
+            position += count
+        settings = case_settings(
+            dict(
+                DEFAULT_CELL,
+                source="synthetic",
+                rate_profile=7 if row["hz"] == CLOCKS[7] else 6,
+                gpio_rate_hz=row["hz"],
+                codecs="compressed" if row["policy"] == "RLE_AUTO" else "raw",
+            )
+        )
+        if (
+            row["settings_hex"] != settings.to_bytes().hex()
+            or row["source"] != "synthetic"
+            or row["clock"] != "simulated"
+            or row["source_sha256"] != digest.hexdigest()
+            or row["logical_bytes"] != position
+            or row["wire_bytes"] != wire
+            or row["raw_frames"] != raw
+            or row["rle_frames"] != encoded
+            or row["transition_count"] != edges
+            or row["transition_density"] != edges / (position - 1)
+            or row["virtual_seconds"] != str(Fraction(position, row["hz"]))
+        ):
+            raise ValueError("RLE evidence differs from reference")
+    post = data["post_overflow_raw"]
+    if (post["policy"], post["hz"], post["pattern"]) != (
+        "RAW",
+        CLOCKS[7],
+        "alternating",
+    ):
+        raise ValueError("missing RAW recheck")
+    bursts = data["bursts"]
+    if (
+        bursts["hz"] != CLOCKS[7]
+        or bursts["source"] != "simulated"
+        or bursts["dense_Bps"] != 4092 * CLOCKS[7] / FULL
+        or bursts["usable_wire_bytes"] != (bursts["packet_pages"] - 2) * 4092
+        or bursts["measured_service_Bps"] is not None
+        or bursts["physical_bound_seconds"] is not None
+        or bursts["projected_seconds"]
+        != predicted_seconds(
+            bursts["usable_wire_bytes"],
+            bursts["dense_Bps"],
+            bursts["assumed_service_Bps"],
+        )
+    ):
+        raise ValueError("invalid burst projection")
+    groups = {}
+    for point in bursts["points"]:
+        group = groups.setdefault(point["recovery_us"], [])
+        cycles = point["cycles"]
+        if (
+            len(cycles) != 3
+            or point["dense_frames"] != 2 ** len(group)
+            or point["dense_us"] != 336 * point["dense_frames"]
+            or point["high_clock_us"]
+            != 4 * 336 + 3 * (point["dense_us"] + point["recovery_us"])
+            or cycles[-1]["cumulative_lost"] != point["lost_items"]
+            or cycles[0]["before_pages"]
+            or any(a["after_pages"] != b["before_pages"] for a, b in pairwise(cycles))
+            or any(c["peak_pages"] > bursts["packet_pages"] for c in cycles)
+            or (group and group[-1]["lost_items"])
+        ):
+            raise ValueError("invalid burst sweep")
+        group.append(point)
+    if set(groups) != {16 * 336, 128 * 336, 512 * 336} or any(
+        not g[-1]["lost_items"] and 2 * g[-1]["dense_us"] <= 1_000_000
+        for g in groups.values()
+    ):
+        raise ValueError("missing burst points")
+    return groups

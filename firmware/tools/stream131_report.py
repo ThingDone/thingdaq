@@ -199,6 +199,10 @@ def collect(working, experiment):
             "python -m firmware.tools.stream131 build",
             "python -m firmware.tools.stream131 build --gpio8-index",
         ]
+    if experiment == "rle":
+        from firmware.tools.stream131_rle_report import attach
+
+        attach(report, working)
     evidence.validate_content_policy(report)
     return report
 
@@ -266,8 +270,10 @@ def gpio8_details(report):
 
 def markdown(report):
     name = report["experiment"]
-    title = f"Stream131 USB {name}"
+    title = "GPIO8 adaptive RLE over USB" if name == "rle" else f"Stream131 USB {name}"
     links = ["[[protocol-v3]]", "[[release-1.3.1]]", "[[gpio8-8msps-20261209]]"]
+    if name == "rle":
+        links.extend(["[[gpio8]]", "[[rle-encoder-optimization]]"])
     if name != "control":
         links.append("[[control]]")
     lines = [
@@ -286,6 +292,10 @@ def markdown(report):
     ]
     if name == "gpio8":
         lines += gpio8_details(report)
+    if name == "rle":
+        from firmware.tools.stream131_rle_report import details
+
+        lines += details(report)
     if report.get("historical_only"):
         first = report["attempts"][0]["case"]
         lines += [
@@ -298,7 +308,12 @@ def markdown(report):
             "The v1.3.1 release delivered 480,037,824 GPIO snapshots in 60.0044 s. This historical window is excluded from the campaign.",
             "",
         ]
-    if all(r["kind"] == "simulation" for r in report["attempts"]):
+    if name == "rle" and all(r["kind"] == "simulation" for r in report["attempts"]):
+        lines += [
+            "No authorized board assignment was available. Counter fixtures exercised 5 s warmups, 10 s screens, two 60 s repeats and 600 s soak windows. No physical window ran.",
+            "",
+        ]
+    elif all(r["kind"] == "simulation" for r in report["attempts"]):
         lines += [
             "Only offline counter fixtures ran. They exercise accounting and cannot establish hardware throughput. No physical result is available for comparison. An authorized board assignment and a rig service are required for the live screen and both repeats.",
             "",
@@ -312,7 +327,10 @@ def markdown(report):
     for r in report["attempts"]:
         c = r["case"]
         label = r["attempt"]
-        if name == "gpio8":
+        if name == "rle":
+            policy = "RAW" if c["cell"]["codecs"] == "raw" else "RLE_AUTO"
+            label = f"{policy} · {label}"
+        if name in ("gpio8", "rle"):
             label = f"{c['cell']['gpio_rate_hz'] // 1000000} MS/s · {label}"
         lines.append(
             f"| {label} | {r['kind']} | {c['duration']} s | {c['repetition']} | {r.get('fixture_check') or '—'} | {r['delivery']} | {r['cadence']} | {r['pin_values']} | {r['rankable']} |"
@@ -340,7 +358,11 @@ def markdown(report):
     lines += [
         "## Reproduction",
         "",
-        "Use the recorded tooling revision and set `WORKING` to the campaign directory. Run `report --check` with the same arguments to verify the saved pair. A new run adds attempts.",
+        (
+            "Use the tested revision for acquisition in a fresh `WORKING` directory. Set `MANIFEST` to the clean build manifest and repeat plan and run for the four distinct `case.cell` objects in the JSON, each saved as `CELL`. The recorded run requested `--live` and fell back to fixtures. Use this report revision to render and verify with `report --check` against the original evidence. Host timings vary on rerun."
+            if name == "rle"
+            else "Use the recorded tooling revision and set `WORKING` to the campaign directory. Run `report --check` with the same arguments to verify the saved pair. A new run adds attempts."
+        ),
         "",
         "```bash",
         *report["commands"],
