@@ -119,10 +119,6 @@ def test_contradictory_reader_bounds(capture, fault):
         test_stream131_campaign.contradict_reader(raw, fault)
 
     rows, group, matches = matched_campaign(capture, contradict)
-    if group["bounds_hz"]["confirmed_600s"] == 8000000:
-        assert all(m["last_minus_first"] is not None for m in matches)
-        assert all(r["delivery"] == "PASS" and r["rankable"] for r in rows)
-        raise test_stream131_campaign.FalseDelivery(fault)
     assert_windows_excluded(rows, group, matches, "FAIL")
 
 
@@ -297,7 +293,11 @@ def test_no_false_confirmation(capture, fault):
     assert w["verdict"] == ("UNVERIFIED" if fault == "stop" else "FAIL")
 
 
-def test_evidence_scopes(capture):
+@pytest.mark.parametrize(
+    "worker_words,coverage",
+    [([1, 2], "independent"), ([2, 1], "unverified"), (None, "unverified")],
+)
+def test_evidence_scopes(capture, worker_words, coverage):
     def mixed(case, summary, raw):
         if case["duration"] == 10:
             raw["end"]["throttled_periods"] = 1
@@ -305,6 +305,8 @@ def test_evidence_scopes(capture):
             case["stimulus"] = "synthetic"
         elif case["repetition"] == 2:
             case["stimulus"] = "walking"
+            if worker_words is not None:
+                raw["request"]["reference_patterns"] = {"gpio": worker_words}
             raw["applied_timing"] = {"timestamp_hz": 8000000}
             for k in ("begin", "end"):
                 raw[k]["checked"] = {"gpio": raw[k]["streams"]["gpio"]["index"]}
@@ -321,7 +323,10 @@ def test_evidence_scopes(capture):
     profiles = [g["profile"] for g in groups]
     assert len(profiles) == 5
     assert {p["kind"] for p in profiles} == {"synthetic", "physical", "simulation"}
-    assert {p["coverage"] for p in profiles} >= {"independent", "unstimulated"}
+    assert {p["coverage"] for p in profiles} >= {coverage, "unstimulated"}
+    assert sum(p["coverage"] == "independent" for p in profiles) == (
+        1 if coverage == "independent" else 0
+    )
     assert sum(p["throttled"] for p in profiles) == 1
     assert all(g["bounds_hz"]["screened"] is None for g in groups)
 
