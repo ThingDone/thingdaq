@@ -14,6 +14,7 @@ import base64
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import shlex
@@ -37,6 +38,17 @@ RETRY_SECONDS = 30
 SERVER_ERROR_SECONDS = 600
 
 
+class InvalidSubmission(ValueError):
+    """A damaged local receipt cannot be repaired by retrying the journal."""
+
+
+def valid_timestamp(value):
+    try:
+        return type(value) in (int, float) and value >= 0 and math.isfinite(value)
+    except OverflowError:  # An integer too large for wall-clock arithmetic.
+        return False
+
+
 def reconcile_start(recover, first_failure=None):
     """Wait for readable acceptance evidence; never treat a failed read as absent."""
     if first_failure is None:
@@ -44,6 +56,8 @@ def reconcile_start(recover, first_failure=None):
     while True:
         try:
             return recover()
+        except InvalidSubmission:
+            raise
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
             if time.monotonic() - first_failure >= SERVER_ERROR_SECONDS:
                 raise
@@ -134,7 +148,10 @@ def recover_submission(service, submission, evidence_dir):
     host = os.environ.get("FW_RIG_SSH", f"bill@{urlsplit(service).hostname}")
     # Bound the journal scan using elapsed age, interpreted against the rig's
     # clock. The margin covers SSH latency and modest local clock adjustment.
-    lookback_seconds = max(60, int(time.time() - submission["created_at"]) + 60)
+    created = submission.get("created_at")
+    if not valid_timestamp(created):
+        raise InvalidSubmission("invalid saved submission timestamp")
+    lookback_seconds = max(60, int(time.time() - created) + 60)
     journal = subprocess.run(
         [
             "ssh",
