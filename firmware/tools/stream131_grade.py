@@ -224,7 +224,7 @@ def physical_checks(case, raw, reference, request_id):
         cadence = "PASS"
     if any(v["mismatches"] for v in result.values()):
         pins = "FAIL"
-    elif all(
+    elif raw.get("request", {}).get("reference_patterns") == patterns and all(
         patterns.get(s)
         and v["mismatches"] == 0
         and v["values_checked"] > 0
@@ -364,10 +364,27 @@ def check_reader(case, raw, expect, failures, missing):
         failures.append("max_buffered_blocks")
         limit = 64
     high_water = 0
+    last_frames = 0
+    last_usb_bytes = 0
+    generation = None
     for i, r in enumerate(readers):
         total = counter(r, "bytes_read")
         if i < len(points) and total is not None:
             expect(points[i], "wire_bytes", total)
+            # The worker samples USB completions after the reader. Read-ahead
+            # may vary, but both totals are cumulative within a single lease.
+            transfers = points[i].get("transfers") or {}
+            if "generation" in transfers:
+                current = counter(transfers, "generation")
+                if generation is not None and current != generation:
+                    failures.append("USB generation")
+                generation = current
+            if "in_bytes" in transfers:
+                completed = counter(transfers, "in_bytes")
+                if completed is not None:
+                    if completed < max(total, last_usb_bytes):
+                        failures.append("in_bytes")
+                    last_usb_bytes = completed
         if "block_queue_high_water" in r:
             high = counter(r, "block_queue_high_water")
             if high is not None:
@@ -385,12 +402,12 @@ def check_reader(case, raw, expect, failures, missing):
             frames = counter(r, "frames_received")
             counts = [r.get(s + "_frames_received") for s in streams(case)]
             counts.append(r.get("responses_matched", 0))
-            if (
-                frames is not None
-                and all(map(valid_counter, counts))
-                and frames < sum(counts)
-            ):
-                failures.append("frames_received")
+            if frames is not None:
+                if frames < last_frames or (
+                    all(map(valid_counter, counts)) and frames < sum(counts)
+                ):
+                    failures.append("frames_received")
+                last_frames = frames
     fields = ("items", "frames", "wire_bytes")
     if "adc" not in streams(case):
         for r in readers:
@@ -419,7 +436,18 @@ def check_reader(case, raw, expect, failures, missing):
 
         # STATUS can lag the same snapshot's reader, but must cover all
         # frames and items already received at the preceding boundary.
-        for i, status in enumerate([points[1].get("status") or {}, final]):
+        statuses = [p.get("status") or {} for p in points] + [final]
+        for status in statuses:
+            frames = status.get(s + "_frames_produced")
+            items = status.get(s + "_items_produced")
+            if (
+                capacity
+                and valid_counter(frames)
+                and valid_counter(items)
+                and not frames <= items <= frames * capacity
+            ):
+                failures.append(s + " production capacity")
+        for i, status in enumerate(statuses[1:]):
             for unit in ("frames", "items"):
                 key = f"{s}_{unit}_produced"
                 arrived = readers[i].get(f"{s}_{unit}_received")
@@ -432,7 +460,7 @@ def check_reader(case, raw, expect, failures, missing):
                 ("_produced", "_transmitted", "_codec_completed", "_codec_raw")
             ):
                 previous = 0
-                for status in [p.get("status") or {} for p in points] + [final]:
+                for status in statuses:
                     if status.get(key) is None:
                         continue
                     if not valid_counter(status[key]) or status[key] < previous:
@@ -520,6 +548,16 @@ def check_reader(case, raw, expect, failures, missing):
         if queued[i] is not None:
             expect(readers[i], "queued_blocks", queued[i])
     check_control_bytes(case, raw, readers, data_bytes, failures, missing)
+
+
+def valid_run_id(value):
+    return valid_counter(value) and 0 < value < 1 << 32
+
+
+def matching_stop_run(raw):
+    run_id = raw.get("run_id")
+    stopped = (raw.get("final_status") or {}).get("run_id")
+    return valid_run_id(run_id) and valid_run_id(stopped) and stopped == run_id
 
 
 def grade(case, summary, reference=None):
@@ -639,7 +677,7 @@ def grade(case, summary, reference=None):
         expect(summary, "case_id", case["case_id"])
     if run_id is None:
         missing.append("run_id")
-    elif not valid_counter(run_id) or not 0 < run_id < 1 << 32:
+    elif not valid_run_id(run_id):
         failures.append("run_id")
     for point in (a, b):
         for key in ("in_transfers", "transfer_bytes"):
@@ -783,6 +821,7 @@ def grade(case, summary, reference=None):
                 not simulated
                 and board.get("hardware_serial") is not None
                 and digest(board["hardware_serial"].encode()) == case["board"]
+                and matching_stop_run(raw)
                 and final.get("state") == DeviceState.STOPPED
                 and final.get("pending_frames") == 0
                 and stop.get("packet_owned_depth") == 0
