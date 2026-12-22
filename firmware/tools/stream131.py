@@ -55,6 +55,11 @@ def source_bytes(sequence: int) -> bytes:
     return walking + alternating + noise
 
 
+def replay_flags(sequence: int) -> v3.FrameFlag:
+    flags = v3.FrameFlag.SYNTHETIC
+    return flags | v3.FrameFlag.EPOCH_START if sequence == 0 else flags
+
+
 def wire_frame(sequence: int, *, zero_gpio: bool = False) -> bytes:
     samples = source_bytes(sequence)
     payload = encode_gpio_payload(
@@ -63,7 +68,7 @@ def wire_frame(sequence: int, *, zero_gpio: bool = False) -> bytes:
     return encode_v3_frame(
         v3.FrameKind.GPIO_DATA,
         payload,
-        flags=v3.FrameFlag.SYNTHETIC,
+        flags=replay_flags(sequence),
         run_id=RUN_ID,
         sequence=sequence,
         first_sample_ticks=sequence * FULL * RATE.gpio_sample_period_ticks,
@@ -141,7 +146,7 @@ def replay(fault="none", sizes=CHUNKS) -> dict:
             accepted_bytes += block.wire_bytes
             if (
                 block.run_id != RUN_ID
-                or block.flags != v3.FrameFlag.SYNTHETIC
+                or block.flags != replay_flags(seq)
                 or block.pins_by_bit != PINS
                 or block.sample_period_ticks != 1
                 or block.first_sample_ticks != seq * FULL
