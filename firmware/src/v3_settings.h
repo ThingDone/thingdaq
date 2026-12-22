@@ -49,7 +49,9 @@ struct TupleTable {
 constexpr TupleTable tuplesFor(std::uint8_t rate_id) {
   using namespace protocol_v3;
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
-#if THINGDAQ_GPIO4_PACKED
+// The current GPIO4 metadata describes GPIO2 PSR. Do not publish it for
+  // a FlexIO2 adapter build until the matching wire profile exists.
+#if THINGDAQ_GPIO4_PACKED && !THINGDAQ_FLEXIO4
   if (rate_id == kGpio4Trial[0][kSettingsRateProfileOffset] || board_profile::indexed(rate_id))
     return {kGpio4Trial, std::size(kGpio4Trial)};
 #endif

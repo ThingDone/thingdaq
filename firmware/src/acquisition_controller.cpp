@@ -256,7 +256,13 @@ Audit Controller::inspect(const protocol::Configuration &configuration,
         addConflict(audit, Conflict::kGpioPackerBusy);
       }
       audit.gpio_capture_status =
+#if THINGDAQ_FLEXIO4
+          runLayout(configuration).layout.gpio4()
+              ? gpio_capture_->inspectGpio4(configuration.rate_profile)
+              : gpio_capture_->inspectStart(configuration.rate_profile);
+#else
           gpio_capture_->inspectStart(configuration.rate_profile);
+#endif
       audit.gpio_inspected = true;
       if (audit.gpio_capture_status != gpio_capture::StartStatus::kOk) {
         addConflict(audit, Conflict::kGpioCaptureUnavailable);

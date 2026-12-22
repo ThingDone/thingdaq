@@ -9,9 +9,11 @@
 // changes. The adapter must hold its leases through readback and teardown.
 namespace thingdaq::flexio4 {
 
-inline constexpr std::array<unsigned, 4> kLanePins{10, 12, 11, 13};
-inline constexpr unsigned kShifter = 3, kTimer = 0, kSource = 65;
-inline constexpr unsigned kChannel = board::kGpioEdmaChannel;
+inline constexpr auto kLanePins = board::kFlexio4.lane_pins;
+inline constexpr unsigned kShifter = board::kFlexio4.shifter;
+inline constexpr unsigned kTimer = board::kFlexio4.timer;
+inline constexpr unsigned kSource = board::kFlexio4.dma.dmamux_source;
+inline constexpr unsigned kChannel = board::kFlexio4.dma.channel;
 static_assert(kChannel == 2 && board::kIrqDmaChannel2 == kChannel);
 static_assert([] {
   for (unsigned bit = 0; bit < 4; ++bit)
@@ -79,6 +81,9 @@ struct Plan {
   }
 };
 
+#if THINGDAQ_FLEXIO4 && defined(__IMXRT1062__)
+__attribute__((section(".flashmem.flexio4.plan"), noinline, noipa))
+#endif
 constexpr Plan plan(const Request &q, const Resources &r) {
   for (unsigned i = 0; i < kLanePins.size(); ++i)
     if (q.pins[i] != kLanePins[i]) return {"pin_map"};

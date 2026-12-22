@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -446,6 +447,18 @@ inline constexpr EdmaAllocation kEdmaAllocations[] = {
     {kAuxGpioEdmaChannel, kAuxGpioDmamuxSource,
      ResourceOwner::kAuxGpioCapture},
 };
+
+// Alternative to the GPIO2 route, never a second DMA allocation. GPIO
+// capture already owns these four pads, channel, vector and raw storage.
+struct FlexioAllocation {
+  std::array<unsigned, 4> lane_pins;
+  unsigned module, shifter, timer, shared_clock_peer;
+  EdmaAllocation dma;
+  unsigned shared_irq_channel;
+};
+inline constexpr FlexioAllocation kFlexio4{
+    {10, 12, 11, 13}, 2, 3, 0, 3,
+    {kGpioEdmaChannel, 65, ResourceOwner::kGpioCapture}, kGpioEdmaChannel + 16U};
 
 inline constexpr std::size_t kCommandParserCapacityBytes =
     (protocol::kCommandParserStorageBytes + 3U) & ~std::size_t{3U};
@@ -984,6 +997,26 @@ constexpr bool validEdmaAllocations(const EdmaAllocation (&allocations)[N]) {
   return true;
 }
 
+constexpr bool validFlexio4Allocation() {
+  const auto &route = kFlexio4;
+  if (route.module != 2 || route.shifter != 3 || route.timer != 0 ||
+      route.shared_clock_peer != 3 || route.dma.dmamux_source != 65 ||
+      route.shared_irq_channel != 18) return false;
+  for (unsigned bit = 0; bit < 4; ++bit) {
+    const auto lane = kGpioMappingsByPackedBit[4 + bit];
+    if (lane.gpio2_bit >= 4 || route.lane_pins[lane.gpio2_bit] != lane.teensy_pin)
+      return false;
+  }
+  bool reserved = false;
+  for (const auto &entry : kEdmaAllocations) {
+    if (entry.dmamux_source == route.dma.dmamux_source ||
+        entry.channel == route.shared_irq_channel) return false;
+    if (entry.channel == route.dma.channel)
+      reserved = entry.owner == route.dma.owner;
+  }
+  return reserved;
+}
+
 template <std::size_t N>
 constexpr bool validEdmaPriorities(
     const std::uint8_t (&adc_priorities)[N],
@@ -1305,6 +1338,7 @@ inline constexpr AcquisitionResourceContract kAcquisitionResourceContract{
     validXbarRoutes(kXbarRoutes),
     validAdcEtcAllocations(kAdcEtcAllocations),
     validEdmaAllocations(kEdmaAllocations) &&
+        validFlexio4Allocation() &&
         validEdmaPriorities(kAdcEdmaPriorities, kGpioEdmaPriority) &&
         strictlyDescendingEdmaPriorities(kInputModeEdmaPriorities),
     validInterruptAllocations(kInterruptAllocations),

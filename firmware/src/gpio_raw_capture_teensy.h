@@ -38,6 +38,9 @@ class TeensyRawCapture final : public HardwareCapture {
   StartStatus start() override;
   StartStatus start(protocol_v2::RateProfile profile) override;
 #if THINGDAQ_GPIO4_PACKED
+#if THINGDAQ_FLEXIO4
+  StartStatus inspectGpio4(protocol_v2::RateProfile profile) override;
+#endif
   StartStatus startGpio4(protocol_v2::RateProfile profile) override;
 #endif
   void disableInputs() override;

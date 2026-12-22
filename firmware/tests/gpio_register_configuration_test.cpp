@@ -769,7 +769,133 @@ void testIndexedCapture() {
 }
 #endif
 
+#if THINGDAQ_GPIO4_PACKED
+void testPackedBackend() {
+  using namespace fake_imxrt;
+  using Status = capture::StartStatus;
+  using Profile = thingdaq::protocol_v2::RateProfile;
+  auto &raw = capture::teensyRawCapture();
+  auto &t = route::edmaTcd();
+  const auto eight = static_cast<Profile>(6U);
+  for (unsigned i = 6; i <= 13; ++i) {
+    mux[i] = 5U;
+    pad[i] = 0x10838U;
+  }
+#if THINGDAQ_FLEXIO4
+  static_assert(!thingdaq::settings::boardSupports(
+      thingdaq::settings::record(thingdaq::protocol_v3::kGpio4Trial[4])));
+  ccgr3 = 0x80;
+  pll_usb1 = 0x80003040U;
+  cscmr2 = 0x12;
+  cs1cdr = 5;
+  flex.PARAM = 0x02200808;
+  pit_channels[0].TCTRL = 1;
+  xbara1_ctrl[0] = 0x91;
+  gpr27 = 0xDEADBEEF;
+  const auto restored = [&] {
+    expect(!flex.CTRL && !flex.SHIFTSDEN && !flex.TIMCTL[0] && !flex.SHIFTCTL[3] &&
+           !dma_erq && !dmamux_chcfg[2] && !interrupt_enabled[2] && !interrupt_vectors[2] &&
+           !dma_channel_allocated_mask && !t.DADDR && !t.SADDR && !t.CSR &&
+           !raw.rawSnapshot().hardware_prepared && raw.rawSnapshot().quiescent &&
+           ccgr3 == 0x80 && !ccm_ccgr5 && cscmr2 == 0x12 && cs1cdr == 5 &&
+           pit_channels[0].TCTRL == 1 && xbara1_ctrl[0] == 0x91 && gpr27 == 0xDEADBEEF,
+           "release route, keep unrelated clocks, PIT, XBAR and GPIO aliases");
+    for (unsigned i = 6; i <= 13; ++i)
+      expect(mux[i] == 5 && pad[i] == 0x10838, "restore passive pads");
+  };
+  clearRegisterWrites();
+  expect(raw.inspectGpio4(eight) == Status::kOk && !register_write_count,
+         "read-only preflight ignores an unrelated running PIT");
+  // Test the higher-rate hardware images directly. They have no wire IDs yet.
+  thingdaq::flexio4::Route trial{};
+  for (auto mhz : {16U, 20U, 24U}) {
+    expect(trial.claim({mhz * 1000000U}) && trial.configureStopped() &&
+           !flex.CTRL && !flex.SHIFTSDEN && flex.TIMCMP[0] == (mhz == 24 ? 0xF01U : 0xF02U) &&
+           cs1cdr == (mhz == 20 ? 0x6000005U : 0x8000005U), "higher rate stopped image");
+    trial.release();
+    restored();
+  }
+  expect(!trial.claim({32000000}), "unattainable clock");
+  restored();
+  const auto reject = [&] {
+    const auto writes = set_request.writes[2];
+    expect(raw.startGpio4(eight) == Status::kResourceBusy &&
+           set_request.writes[2] == writes && !flex.CTRL && !flex.SHIFTSDEN &&
+           !raw.rawSnapshot().hardware_prepared && !capture::g_dma_vector.owned() &&
+           ccgr3 == 0x80 && !ccm_ccgr5 && cs1cdr == 5 && mux[10] == 5,
+           "reject before arm or pad mutation");
+  };
+  expect(raw.startGpio4(static_cast<Profile>(4U)) == Status::kHardwareError,
+         "no unnegotiated rate");
+  mux[11] = 3; reject(); mux[11] = 5;
+  GPIO7_GDIR = 8; reject(); GPIO7_GDIR = 0;
+  flex.PARAM = 0; reject(); flex.PARAM = 0x02200808;
+  flex.TIMCTL[7] = 1; reject(); flex.TIMCTL[7] = 0;
+  flex.SHIFTSDEN.reset(4); expect(raw.startGpio4(eight) == Status::kResourceBusy &&
+                               flex.SHIFTSDEN == 4, "preserve shifter 2 DMA");
+  flex.SHIFTSDEN.reset();
+  pll_usb1 |= 0x10000; reject(); pll_usb1 = 0x80003040U;
+  ccgr7 = 1U << 12; reject(); ccgr7 = 0;
+  dma_channel_allocated_mask = 4; reject(); dma_channel_allocated_mask = 0;
+  interrupt_pending[2] = true; reject(); interrupt_pending[2] = false;
+  interrupt_vectors[2] = [] {}; reject(); interrupt_vectors[2] = nullptr;
+  dma_tcd[18].CSR = 2; reject(); dma_tcd[18].CSR = 0;
+  t.BITER_ELINKNO = 1; reject(); t.BITER_ELINKNO = 0;
+  dmamux_chcfg[31] = 0x80000041U; reject(); dmamux_chcfg[31] = 0;
+  set_request.ignored_mask = 4;
+  expect(raw.startGpio4(eight) == Status::kHardwareError && !flex.SHIFTSDEN.armed,
+         "failed ERQ readback cannot start shifter");
+  set_request.ignored_mask = 0;
+  restored();
+  for (auto id : {6U, 7U}) {
+    clearRegisterWrites();
+    flex.SHIFTSDEN.armed = false;
+    const auto status = raw.startGpio4(static_cast<Profile>(id));
+    expect(status == Status::kOk, "admitted FlexIO START");
+    if (status != Status::kOk) return;
+    expect(raw.startGpio4(eight) == Status::kAlreadyRunning &&
+           flex.SHIFTSDEN.armed && flex.SHIFTSDEN == 8 && flex.CTRL == 1 &&
+           register_writes[register_write_count - 1].address == &flex.CTRL &&
+           flex.SHIFTCTL[3] == 1 && flex.SHIFTCFG[3] == 0x30000 &&
+           flex.TIMCTL[0] == 1 && flex.TIMCFG[0] == 0x1000000 &&
+           flex.TIMCMP[0] == (id == 6 ? 0xF05U : 0xF04U) && cscmr2 == 0x180012 &&
+           cs1cdr == (id == 6 ? 0x8000005U : 0x6000005U), "FLEXEN last, exact clock");
+    expect(t.SADDR == &flex.SHIFTBUF[3] && t.DOFF == 4 && t.ATTR == 0x202 &&
+           t.NBYTES_MLNO == 4 && t.BITER_ELINKNO == 504 && t.CITER_ELINKNO == 504 &&
+           !(reinterpret_cast<std::uintptr_t>(t.DADDR) & 31U) &&
+           raw.rawSnapshot().progress.cache_dma_discards == 5, "aligned cache-primed DMA");
+    for (unsigned i = 6; i <= 13; ++i)
+      expect(mux[i] == (i < 10 ? 5U : 0x14U) && pad[i] == (i < 10 ? 0x10838U : 0x10000U),
+             "only ALT4 input pads D10-D13");
+    auto *words = static_cast<volatile std::uint32_t *>(t.DADDR);
+    words[0] = 0x76543210;
+    words[503] = 0xFEDCBA98;
+    t = capture::g_gpio_raw_dma_descriptors.descriptors[capture::g_ring.queuedDestination()];
+    DMA_INT |= 4;
+    interrupt_vectors[2]();
+    const auto block = raw.acquireReady();
+    expect(block.ok() && block.handle.sample_count == 4032 &&
+           block.handle.words[1] == 1 && block.handle.words[4031] == 15 &&
+           raw.release(block.handle) == capture::OperationStatus::kOk, "logical snapshot count");
+    expect(raw.stop().ok(), "stop idle channel");
+    restored();
+  }
+  pit_channels[0].TCTRL = 0;
+  xbara1_ctrl[0] = 0;
+#else
+  expect(raw.startGpio4(eight) == Status::kOk && t.SADDR == &GPIO2_PSR &&
+         t.BITER_ELINKNO == 4032 && dmamux_chcfg[2] == 0x8000001E &&
+         pit_channels[0].LDVAL == 2, "packed GPIO2 remains default");
+  pit_channels[0].TCTRL = 0;
+  expect(raw.stopAfterTriggers().ok(), "stop GPIO2 control");
+#endif
+}
+#endif
+
 int main() {
+#if THINGDAQ_GPIO4_PACKED
+  testPackedBackend();
+#endif
   testCaptureDmaFaults();
 #if THINGDAQ_GPIO8_INDEX
   testIndexedCapture();

@@ -1,6 +1,9 @@
 #pragma once
 
 #include "dma_capture.h"
+#if THINGDAQ_FLEXIO4
+#include "flexio_capture.h"
+#endif
 
 namespace fake_imxrt {
 inline volatile std::uint32_t mux[24]{}, pad[24]{};

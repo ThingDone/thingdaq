@@ -157,3 +157,28 @@ store and separately models a missed deadline with SEF3 latched. A
 coincident read is conservatively counted as late. A rejected case
 returns a reason without a register image. Physical timing, synchronization
 latency, bus service and the lane map remain **UNVERIFIED**.
+
+## Target adapter checkpoint
+
+`THINGDAQ_FLEXIO4=1` selects FlexIO2 for the Phase 06 `startGpio4` entry
+point only. It requires the bare Teensy 4.0 packed Composite configuration.
+With the switch omitted the same entry point uses GPIO2. The FlexIO2 image
+withholds the GPIO4 tuples because their current metadata describes GPIO2.
+No production build option enables this switch.
+
+`flexio4_teensy.h` checks the stopped register image under the capture
+interrupt guard. Channel 2 must be unclaimed in the Teensy DMA allocator,
+both TCDs on IRQ 2 must be idle and empty, and no DMAMUX slot may select
+source 65. Reuse an exact root or gate FlexIO2 before changing the shared
+dividers with FlexIO3 off. The adapter refuses a non-GPIO mux or an output
+on either GPIO alias. It disables pad drive before selecting ALT4 with SION.
+FLEXEN is the final write after descriptor cache maintenance, eDMA request
+readback and SHIFTSDEN readback.
+
+The ring counts 4,032 snapshots per block. Its active and queued descriptors
+each transfer 504 words (2,016 bytes). The foreground expands completed
+blocks backwards in the leased buffer for the existing GPIO2 packer. This
+adds CPU work and must be included in throughput comparisons. Profiles 6
+and 7 reach the adapter directly in register tests. The higher exact rates
+have stopped register tests only. Partial shifter contents at STOP, delivery,
+physical timing and pin order remain **UNVERIFIED**.

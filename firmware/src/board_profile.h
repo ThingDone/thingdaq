@@ -16,6 +16,13 @@
 #ifndef THINGDAQ_GPIO4_PACKED
 #define THINGDAQ_GPIO4_PACKED 0
 #endif
+#ifndef THINGDAQ_FLEXIO4
+#define THINGDAQ_FLEXIO4 0
+#endif
+#if THINGDAQ_FLEXIO4 && (THINGDAQ_FLEXIO4 != 1 || !THINGDAQ_GPIO4_PACKED || \
+    !defined(THINGDAQ_CARRIER_REV_C) || THINGDAQ_CARRIER_REV_C || THINGDAQ_REQUIRE_REV_C)
+#error "FlexIO2 capture requires the bare packed GPIO4 experiment"
+#endif
 #if THINGDAQ_GPIO4_PACKED && !THINGDAQ_GPIO8_INDEX
 #error "Packed GPIO4 requires indexed rate pages"
 #endif

@@ -147,6 +147,7 @@ def gpio_stop_executable(tmp_path_factory, request):
         "gpio_raw_capture_teensy.cpp",
         "gpio",
         (
+            "std::uint16_t transfersPerBlock()",
             "void pollDmaError()",
             "void dmaMajorLoopIsr()",
             "std::uint32_t activeSamples()",

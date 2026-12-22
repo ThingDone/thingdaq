@@ -207,6 +207,11 @@ class HardwareCapture : public RawWordSource {
                : StartStatus::kHardwareError;
   }
 #if THINGDAQ_GPIO4_PACKED
+#if THINGDAQ_FLEXIO4
+  virtual StartStatus inspectGpio4(protocol_v2::RateProfile) {
+    return StartStatus::kHardwareError;
+  }
+#endif
   virtual StartStatus startGpio4(protocol_v2::RateProfile) {
     return StartStatus::kHardwareError;
   }
