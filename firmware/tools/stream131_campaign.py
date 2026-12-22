@@ -51,7 +51,8 @@ def assignment(working, service):
         or not re.fullmatch(r"https?://[\w.-]+(:[0-9]+)?", service)
         or not re.fullmatch("[0-9]+", record.get("hardware_serial", ""))
         or record.get("pins") != "unstimulated"
-        or record.get("expires_at", 0) <= time.time() + 900
+        or not native.rig.valid_timestamp(record.get("expires_at"))
+        or record["expires_at"] <= time.time() + 900
     ):
         raise ValueError(
             "no current exclusive assignment for this service, board and owner"
@@ -280,7 +281,7 @@ def retained_jobs(work, service):
 
 
 def check_recovery(previous, experiment):
-    from firmware.tools.stream131_grade import save_grade
+    from firmware.tools.stream131_grade import matching_stop_run, save_grade
 
     for attempt, summary in previous.values():
         if summary is None:
@@ -293,11 +294,14 @@ def check_recovery(previous, experiment):
         else:
             # Only the owning experiment can attest to its STOP and drain.
             result = load_json_object(attempt / "grade.json")
+            rows = summary.get("evidence") or []
             if (
                 result["case_id"] != case["case_id"]
                 or result["evidence_sha256"]
                 != sha256_file(attempt / "job/summary.json")
                 or not restored(case, summary)
+                or len(rows) != 1
+                or not matching_stop_run(rows[0].get("raw") or {})
             ):
                 raise ValueError("unverified recovery from another experiment")
         if result["recovered"] is not True:
