@@ -321,7 +321,45 @@ def test_impossible_worker_counters(capture, path, bad):
     assert grade(case, summary)["delivery"] == "FAIL"
 
 
-READER_CONTRADICTIONS = ("production", "aggregate", "discard", "queue")
+class FalseDelivery(AssertionError):
+    """Contradictory worker counters still earn a rankable PASS."""
+
+
+false_delivery = pytest.mark.xfail(
+    strict=True, raises=FalseDelivery, reason="V1/D2/D3: contradictory worker totals"
+)
+READER_CONTRADICTIONS = (
+    "production",
+    "aggregate",
+    "discard",
+    "queue",
+    pytest.param("frame-regression", marks=false_delivery),
+    pytest.param("status-capacity", marks=false_delivery),
+    pytest.param("usb-total", marks=false_delivery),
+)
+
+
+def complete_worker_totals(raw):
+    begin, end = raw["begin"], raw["end"]
+    for point in (begin, end):
+        reader = point["reader"]
+        point["status"].update(
+            gpio_frames_produced=reader["gpio_frames_received"],
+            gpio_items_produced=reader["gpio_items_received"],
+        )
+        # Completions can include bytes the reader has yet to consume.
+        point["transfers"].update(generation=1, in_bytes=reader["bytes_read"] + 32)
+    readers = begin["reader"], end["reader"], raw["final_reader"]
+    for reader, replies in zip(readers, (1, 2, 4)):
+        reader["responses_matched"] = replies
+        reader["frames_received"] = reader["gpio_frames_received"] + replies
+
+
+def test_consistent_worker_totals(capture):
+    case, summary, raw = capture
+    complete_worker_totals(raw)
+    raw["end"]["transfers"]["in_bytes"] -= 16  # Read-ahead need not stay constant.
+    assert grade(case, summary)["rankable"]
 
 
 def contradict_reader(raw, fault):
@@ -335,14 +373,27 @@ def contradict_reader(raw, fault):
         raw["final_reader"]["frames_received"] = 1
     elif fault == "discard":
         raw["final_reader"]["gpio_boundary_blocks_discarded"] = 1
-    else:
-        assert fault == "queue"
+    elif fault == "queue":
         raw["request"]["controls"]["native"]["max_buffered_blocks"] = 64
         end = raw["end"]
         end["reader"].update(queued_blocks=65, block_queue_high_water=64)
         gpio = end["streams"]["gpio"]
         index = gpio["items"] - 65 * FULL
         gpio.update(index=index, tick=index, consumed=index)
+    else:
+        complete_worker_totals(raw)
+        begin, end = raw["begin"], raw["end"]
+        if fault == "frame-regression":
+            end["reader"]["frames_received"] = (
+                raw["final_reader"]["frames_received"] + 1
+            )
+        elif fault == "status-capacity":
+            end["status"]["gpio_frames_produced"] = begin["status"][
+                "gpio_frames_produced"
+            ]
+        else:
+            assert fault == "usb-total"
+            end["transfers"]["in_bytes"] = begin["transfers"]["in_bytes"] + 1
 
 
 @pytest.mark.parametrize("fault", READER_CONTRADICTIONS)
@@ -351,6 +402,8 @@ def test_reader_contradictions(capture, fault):
     assert grade(case, summary)["rankable"]
     contradict_reader(raw, fault)
     result = grade(case, summary)
+    if result["delivery"] == "PASS" and result["rankable"]:
+        raise FalseDelivery(fault)
     assert result["delivery"] == "FAIL" and not result["rankable"]
 
 
@@ -532,25 +585,52 @@ def test_missing_counters(capture, section, key):
     assert grade(case, summary)["delivery"] == "FAIL"
 
 
-def test_independent_reference(capture):
+@pytest.fixture
+def referenced_capture(capture):
     case, summary, raw = capture
     case["stimulus"] = "walking"
+    del case["case_id"]
+    summary["case_id"] = case["case_id"] = cases.fingerprint(case)
+    raw["request"]["reference_patterns"] = {"gpio": [0x55, 0xAA]}
     raw["applied_timing"] = {"timestamp_hz": 8000000}
     for name in ("begin", "end"):
         raw[name]["checked"] = {"gpio": raw[name]["streams"]["gpio"]["index"]}
         raw[name]["mismatches"] = {"gpio": 0}
+    raw["final_checked"] = {"gpio": raw["final_decoded"]["gpio"]["items"]}
+    raw["final_mismatches"] = {"gpio": 0}
     ref = {
-        "request_id": "stale",
+        "request_id": "request",
         "v3_settings_hex": case["settings_hex"],
         "gpio_measured_hz": 8000000,
-        "periodic_words_from_sample_zero": {"gpio": [1, 2]},
+        "periodic_words_from_sample_zero": {"gpio": [0x55, 0xAA]},
     }
+    return case, summary, raw, ref
+
+
+def test_independent_reference(referenced_capture):
+    case, summary, raw, ref = referenced_capture
+    ref["request_id"] = "stale"
     assert grade(case, summary, ref)["cadence"] == "UNVERIFIED"
     ref["request_id"] = "request"
     assert grade(case, summary, ref)["pin_values"] == "PASS"
-    raw["end"]["mismatches"]["gpio"] = 1
+    raw["end"]["mismatches"]["gpio"] = raw["final_mismatches"]["gpio"] = 1
     g = grade(case, summary, ref)
     assert g["pin_values"] == "FAIL" and g["cadence"] == g["delivery"] == "PASS"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=pytest.fail.Exception,
+    reason="D5: reversed sample-zero words pass",
+)
+def test_reversed_sample_zero_reference(referenced_capture):
+    case, summary, _, ref = referenced_capture
+    ref["periodic_words_from_sample_zero"]["gpio"].reverse()
+    result = grade(case, summary, ref)
+    assert result["delivery"] == result["cadence"] == "PASS"
+    if result["pin_values"] == "PASS":
+        pytest.fail("pin PASS for words the worker did not check")
+    assert result["pin_values"] in ("FAIL", "UNVERIFIED")
 
 
 def test_recovery_is_mandatory(capture):
@@ -757,6 +837,32 @@ def test_current_assignment(tmp_path, prepared):
         (tmp_path / "assignment.json").write_text(json.dumps({**owner, **change}))
         with pytest.raises(ValueError):
             campaign.assignment(tmp_path, SERVICE)
+
+
+@pytest.mark.parametrize(
+    "expiry",
+    [
+        pytest.param(
+            "1e999",
+            marks=pytest.mark.xfail(
+                strict=True, raises=pytest.fail.Exception, reason="D6: infinite lease"
+            ),
+        ),
+        pytest.param(
+            "null",
+            marks=pytest.mark.xfail(
+                strict=True, raises=TypeError, reason="D6: uncaught null expiry"
+            ),
+        ),
+    ],
+)
+def test_invalid_assignment_expiry(tmp_path, prepared, expiry):
+    _, owner, _ = prepared
+    # Keep the overflow a JSON number, not the nonstandard Infinity token.
+    text = json.dumps(dict(owner, expires_at="expiry"))
+    (tmp_path / "assignment.json").write_text(text.replace('"expiry"', expiry))
+    with pytest.raises(ValueError):
+        campaign.assignment(tmp_path, SERVICE)
 
 
 def test_ambiguous_start_queue_and_resume(tmp_path, prepared, monkeypatch):
@@ -1161,6 +1267,26 @@ def test_recovery_non_object_submission(recovery, bad):
     assert not (earlier / "job/summary.json").exists()
 
 
+@pytest.mark.xfail(
+    strict=True, raises=TypeError, reason="V2: null receipt time interrupts tracking"
+)
+def test_recovery_null_submission_time(recovery):
+    recovery.retain("id")
+    earlier = recovery.job.parent.with_name("attempt-0")
+    shutil.copytree(
+        recovery.job.parent, earlier, ignore=shutil.ignore_patterns("start.json")
+    )
+    path = earlier / "job/submission.json"
+    receipt = cases.load_json_object(path)
+    receipt.update(agent_name="teensy_daq-" + "b" * 32, created_at=None)
+    path.write_text(json.dumps(receipt))
+    recovery.expire()
+    with pytest.raises(campaign.LIVE_ERRORS):
+        campaign.retained_jobs(recovery.work, SERVICE)
+    recovery.check_tracking(["status", "results"])
+    assert not (earlier / "job/summary.json").exists()
+
+
 @pytest.mark.parametrize("accepted_late", [False, True])
 def test_recovery_absent_tag_rechecked_under_fresh_plan(
     recovery, monkeypatch, accepted_late
@@ -1219,6 +1345,27 @@ def test_recovery_uncertain_inhibits_fresh_work(recovery, fault):
     assert recovery.run("--manifest", str(recovery.manifest))
     recovery.check_tracking(["status", "results"])
     result = cases.load_json_object(recovery.job.parent / "grade.json")
+    assert not result["recovered"] and not result["rankable"]
+
+
+@pytest.mark.parametrize("missing", [False, True], ids=["wrong-run", "missing-run"])
+@pytest.mark.xfail(
+    strict=True, raises=pytest.fail.Exception, reason="D4: STOP run identity ignored"
+)
+def test_recovery_requires_matching_stop(recovery, missing):
+    recovery.retain("id")
+    recovery.expire()
+    final = recovery.raw["final_status"]
+    if missing:
+        del final["run_id"]
+    else:
+        final["run_id"] = recovery.raw["run_id"] + 1
+    previous = campaign.retained_jobs(recovery.work, SERVICE)
+    recovery.check_tracking(["status", "results"])
+    with pytest.raises(ValueError, match="unresolved restoration"):
+        campaign.check_recovery(previous, recovery.case["experiment"])
+    result = cases.load_json_object(recovery.job.parent / "grade.json")
+    assert result["delivery"] == ("UNVERIFIED" if missing else "FAIL")
     assert not result["recovered"] and not result["rankable"]
 
 
