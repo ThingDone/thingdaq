@@ -366,10 +366,40 @@ def check_reader(case, raw, expect, failures, missing):
     data_bytes = [0, 0, 0]
     decoded = [0, 0]
     queued = [0, 0]
+    native = raw.get("request", {}).get("controls", {}).get("native", {})
+    # The owned native worker configures at most 64 buffered blocks.
+    limit = native.get("max_buffered_blocks", 64)
+    if not valid_counter(limit) or not 1 <= limit <= 64:
+        failures.append("max_buffered_blocks")
+        limit = 64
+    high_water = 0
     for i, r in enumerate(readers):
         total = counter(r, "bytes_read")
         if i < len(points) and total is not None:
             expect(points[i], "wire_bytes", total)
+        if "block_queue_high_water" in r:
+            high = counter(r, "block_queue_high_water")
+            if high is not None:
+                if not high_water <= high <= limit:
+                    failures.append("block_queue_high_water")
+                high_water = high
+        depth = counter(r, "queued_blocks")
+        if depth is not None:
+            if depth > limit or ("block_queue_high_water" in r and depth > high_water):
+                failures.append("queued_blocks")
+            high_water = max(high_water, depth)
+        # Dispatch counts the envelope before the reply or per-stream block.
+        # Events and an in-flight dispatch can increase the aggregate further.
+        if "frames_received" in r:
+            frames = counter(r, "frames_received")
+            counts = [r.get(s + "_frames_received") for s in streams(case)]
+            counts.append(r.get("responses_matched", 0))
+            if (
+                frames is not None
+                and all(map(valid_counter, counts))
+                and frames < sum(counts)
+            ):
+                failures.append("frames_received")
     fields = ("items", "frames", "wire_bytes")
     if "adc" not in streams(case):
         for r in readers:
@@ -396,8 +426,16 @@ def check_reader(case, raw, expect, failures, missing):
             peak = (capacity + 1) // 2 if packed else capacity * size
             expect(final, s + "_max_frame_bytes", FRAME_OVERHEAD + peak)
 
-        # STATUS is sampled before the reader. Compare device counters only
-        # with earlier device counters, never with simultaneous host arrivals.
+        # STATUS can lag the same snapshot's reader, but must cover all
+        # frames and items already received at the preceding boundary.
+        for i, status in enumerate([points[1].get("status") or {}, final]):
+            for unit in ("frames", "items"):
+                key = f"{s}_{unit}_produced"
+                arrived = readers[i].get(f"{s}_{unit}_received")
+                if key in status and valid_counter(arrived):
+                    produced = counter(status, key)
+                    if produced is not None and produced < arrived:
+                        failures.append(key)
         for key in final:
             if key.startswith(s + "_") and key.endswith(
                 ("_produced", "_transmitted", "_codec_completed", "_codec_raw")
@@ -590,12 +628,6 @@ def grade(case, summary, reference=None):
         for key in ("in_transfers", "transfer_bytes"):
             expect(point.get("transfers") or {}, key, case[key])
         zero(point, ("parser_errors", "sequence_errors", "checksum_errors"))
-        snapshot = point.get("reader") or {}
-        for key in snapshot:
-            if key in READER_ZERO or key.endswith(
-                ("_queue_drops", "_blocks_discarded")
-            ):
-                expect(snapshot, key, 0)
         for key in ("pressure_evictions", "pool_exhaustions", "short_writes"):
             if (point.get("diagnostics") or {}).get(key):
                 failures.append(key)
@@ -613,6 +645,12 @@ def grade(case, summary, reference=None):
     expect(final, "state", DeviceState.STOPPED)
     zero(final, (*STATUS_ZERO, "pending_frames"))
     zero(reader, (*READER_ZERO, *DRAIN))
+    for snapshot in (a.get("reader") or {}, b.get("reader") or {}, reader):
+        for key in snapshot:
+            if key in READER_ZERO or key.endswith(
+                ("_queue_drops", "_blocks_discarded")
+            ):
+                expect(snapshot, key, 0)
     zero(raw.get("final_parser") or {}, PARSER_ZERO)
     stop = raw.get("stop_counters") or {}
     expect(stop, "packet_owned_depth", 0)
