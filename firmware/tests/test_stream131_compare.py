@@ -5,11 +5,12 @@ import re
 from copy import deepcopy
 
 import pytest
+from thingdone_daq._generated import protocol_v3_constants as v3
 
 from firmware.tests import test_stream131_campaign
 from firmware.tools import stream131_compare as compare
 from firmware.tools import stream131_series as ranking
-from firmware.tools.stream131 import main
+from firmware.tools.stream131 import FULL, main
 from firmware.tools.stream131_cases import ROOT, fingerprint
 from firmware.tools.stream131_grade import fixture, grade
 from firmware.tools.stream131_report import RESULTS
@@ -21,16 +22,60 @@ def retained(name):
     return json.loads((RESULTS / f"{name}.json").read_text())
 
 
-def campaign(seed, fault=None):
+def gpio8_snapshots(raw):
+    """Model the native worker's RAW reader, consumer cursor and drained tail."""
+    overhead = v3.MIN_FRAME_BYTES + v3.DATA_PREFIX_BYTES
+    status_bytes = v3.MIN_FRAME_BYTES + v3.STATUS_RESPONSE_PAYLOAD_SIZE
+    stop_bytes = v3.MIN_FRAME_BYTES + v3.STOP_RESPONSE_PAYLOAD_SIZE
+    for point, queued, controls in (
+        (raw["begin"], 0, status_bytes),
+        (raw["end"], 1, 2 * status_bytes),
+    ):
+        gpio = point["streams"]["gpio"]
+        frames = gpio["items"] // FULL
+        items = frames * FULL
+        wire = items + overhead * frames
+        # The end snapshot has one full block waiting for the consumer.
+        cursor = items - queued * FULL
+        gpio.update(items=items, index=cursor, tick=cursor)
+        point["decoded_bytes"] = items
+        point["wire_bytes"] = wire + controls
+        point["reader"] = dict(
+            raw["final_reader"],
+            bytes_read=point["wire_bytes"],
+            queued_blocks=queued,
+            gpio_frames_received=frames,
+            gpio_items_received=items,
+            gpio_decoded_bytes_received=items,
+            gpio_wire_bytes_received=wire,
+        )
+
+    # Keep the fixture's partial final frame. STOP and STATUS add control bytes.
+    final = raw["final_decoded"]["gpio"]
+    wire = final["items"] + overhead * final["frames"]
+    raw["final_reader"].update(
+        gpio_wire_bytes_received=wire,
+        bytes_read=wire + 3 * status_bytes + stop_bytes,
+    )
+    raw["final_status"].update(
+        gpio_items_per_frame=FULL,
+        gpio_max_frame_bytes=FULL + overhead,
+        gpio_logical_bytes_transmitted=final["items"],
+        gpio_encoded_bytes_transmitted=final["items"],
+        gpio_wire_bytes_transmitted=wire,
+    )
+
+
+def campaign(seed, fault=None, *, experiment="control"):
     base, template, _ = seed
     rows = []
     summaries = {}
     for seconds, rep in ((10, 1), (60, 1), (60, 2), (600, 1)):
-        case = dict(base, duration=seconds, repetition=rep)
+        case = dict(base, duration=seconds, repetition=rep, experiment=experiment)
         case.pop("case_id")
         case["case_id"] = fingerprint(case)
         summary = deepcopy(template)
-        job = f"job-{seconds}-{rep}"
+        job = f"{experiment}-{seconds}-{rep}"
         summary["test_id"] = job
         raw = summary["evidence"][0]["raw"]
         fresh = fixture(case, "test")["evidence"][0]["raw"]
@@ -43,6 +88,7 @@ def campaign(seed, fault=None):
             "request",
         ):
             raw[key] = fresh[key]
+        gpio8_snapshots(raw)
         if fault:
             fault(case, summary, raw)
         row = dict(
@@ -57,6 +103,103 @@ def campaign(seed, fault=None):
         rows.append(row)
         summaries[case["case_id"], row["attempt"]] = summary
     return rows, summaries
+
+
+def matched_campaign(capture, fault):
+    control, summaries = campaign(capture)
+    rows, candidate = campaign(capture, fault, experiment="gpio8")
+    groups, matches = ranking.series(control + rows, summaries | candidate)
+    arms = {g["profile"]["experiment"]: g for g in groups}
+    assert arms["control"]["bounds_hz"]["confirmed_600s"] == 8000000
+    assert len(matches) == len(rows) == 4
+    return rows, arms["gpio8"], matches
+
+
+def test_consistent_gpio8_accounting(capture):
+    def faster_host(case, summary, raw):
+        raw["end"]["cpu_ns"] -= case["duration"] * 100_000_000
+
+    rows, group, matches = matched_campaign(capture, faster_host)
+    assert all(r["rankable"] and r["delivery"] == "PASS" for r in rows)
+    assert all(r["cadence"] == r["pin_values"] == "UNVERIFIED" for r in rows)
+    # The 10 s screen received 19,841 full blocks and consumed one fewer.
+    assert rows[0]["metrics"]["gpio_items"] == 19_841 * FULL
+    assert group["bounds_hz"]["confirmed_600s"] == 8000000
+    assert all(m["last_minus_first"]["cpu_percent"] == -10 for m in matches)
+
+
+class FalseConfirmation(AssertionError):
+    """The unfixed grader accepts every attempt and publishes all four deltas."""
+
+
+def assert_excluded(capture, fault, verdict):
+    rows, group, matches = matched_campaign(capture, fault)
+    bounds = group["bounds_hz"]
+    claims = [bounds[k] for k in ("screened", "repeated", "confirmed_600s")]
+    deltas = [m["last_minus_first"] for m in matches]
+    if (
+        claims == [8000000] * 3
+        and all(r["delivery"] == "PASS" and r["rankable"] for r in rows)
+        and all(d is not None for d in deltas)
+    ):
+        raise FalseConfirmation(f"Expected {verdict}, got {claims=} and {deltas=}")
+    assert claims == [None] * 3
+    assert deltas == [None] * 4
+    assert all(r["delivery"] == verdict and not r["rankable"] for r in rows)
+    windows = group["rates"][8000000]["windows"]
+    assert set(windows) == {10, 60, 600}
+    for window in windows.values():
+        assert window["verdict"] == verdict
+        assert window["excluded"] == len(window["attempts"])
+        assert not window["statistics"]
+        assert all(a["exclusions"] and not a["metrics"] for a in window["attempts"])
+
+
+# Remove with the Phase 11 grader fix. An unexpected pass fails this checkpoint.
+false_confirmation = pytest.mark.xfail(
+    strict=True,
+    raises=FalseConfirmation,
+    reason="Incomplete or contradictory GPIO8 accounting still earns 600 s confirmation",
+)
+
+
+@false_confirmation
+@pytest.mark.parametrize("fault", ["wire", "frames", "index"])
+def test_contradictory_gpio8_accounting(capture, fault):
+    def contradict(case, summary, raw):
+        if fault == "wire":
+            raw["end"]["wire_bytes"] = raw["begin"]["wire_bytes"] + 1
+        elif fault == "frames":
+            raw["final_status"]["gpio_frames_produced"] = 1
+            raw["final_reader"]["gpio_frames_received"] = 1
+            raw["final_decoded"]["gpio"]["frames"] = 1
+        else:
+            raw["end"]["streams"]["gpio"]["index"] = (
+                raw["begin"]["streams"]["gpio"]["index"] - 1
+            )
+
+    assert_excluded(capture, contradict, "FAIL")
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "end.wire_bytes",
+        "final_reader.gpio_frames_received",
+        pytest.param("begin.reader", marks=false_confirmation),
+        pytest.param("end.reader.gpio_wire_bytes_received", marks=false_confirmation),
+        pytest.param("end.streams.gpio.index", marks=false_confirmation),
+        pytest.param("final_status.gpio_items_per_frame", marks=false_confirmation),
+    ],
+)
+def test_omitted_gpio8_accounting(capture, path):
+    def omit(case, summary, raw):
+        *parents, key = path.split(".")
+        for name in parents:
+            raw = raw[name]
+        del raw[key]
+
+    assert_excluded(capture, omit, "UNVERIFIED")
 
 
 def test_full_campaign_and_missing_soak(capture):
@@ -114,7 +257,7 @@ def test_evidence_scopes(capture):
             case["stimulus"] = "walking"
             raw["applied_timing"] = {"timestamp_hz": 8000000}
             for k in ("begin", "end"):
-                raw[k]["checked"] = {"gpio": raw[k]["streams"]["gpio"]["items"]}
+                raw[k]["checked"] = {"gpio": raw[k]["streams"]["gpio"]["index"]}
                 raw[k]["mismatches"] = {"gpio": 0}
             summary["reference"] = {
                 "request_id": "request",
