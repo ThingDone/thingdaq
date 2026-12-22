@@ -45,6 +45,15 @@ PROGRAMS = {
 }
 
 
+PROBES = {
+    "stall": (2000000, 0),
+    "underrun": (3072, 1),
+    "dma": (2049, 2),
+    "acquisition": (3333, 3),
+    "restart": (12289, 0),
+}
+
+
 def compile_peer(path):
     subprocess.run(
         [
@@ -182,7 +191,12 @@ def check(case, record):
     name = case["pattern"]
     program = PROGRAMS[name]
     ticks = (case["duration"] + case["warmup"]) * 1000000
+    return check_trace(program, ticks, record)
+
+
+def check_trace(program, ticks, record, fault=0):
     trace, expected = oracle(program, ticks)
+    expected["fault"] = fault
     sim = record["simulator"]
     reg = record["registers"]
     if (
@@ -262,24 +276,12 @@ def main():
                 raise ValueError("offline screen failed")
         stress = PROGRAMS["every"]
         probes = {}
-        for name, ticks, mode in [
-            ("stall", 2000000, 0),
-            ("underrun", 3072, 1),
-            ("dma", 2049, 2),
-            ("acquisition", 3333, 3),
-            ("restart", 12289, 0),
-        ]:
-            sim = simulate(stress, ticks, fault=mode)
-            reg = registers(peer, stress, ticks, mode)
-            trace, expected = oracle(stress, ticks)
-            expected["fault"] = mode
-            if (
-                sim["trace"] != trace
-                or not sim["released"]
-                or any(sim[k] != v or reg[k] != v for k, v in expected.items())
-            ):
-                raise ValueError("negative probe mismatch")
-            probes[name] = {"registers": reg, "simulator": sim}
+        for name, (ticks, mode) in PROBES.items():
+            probes[name] = {
+                "simulator": simulate(stress, ticks, fault=mode),
+                "registers": registers(peer, stress, ticks, mode),
+            }
+            check_trace(stress, ticks, probes[name], mode)
         write_once(args.working / "pattern-probes.json", probes)
 
 

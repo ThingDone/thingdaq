@@ -201,3 +201,57 @@ def test_gpio16_rejects_pattern_arm(peer):
     )
     assert replies[4].ok and not replies[5].ok
     assert replies[6].value.direction == 0
+
+
+def test_probe_regrade_rejects_changed_fault_or_release(peer):
+    from firmware.tools.stream131_pattern import check_trace
+
+    program = PROGRAMS["every"]
+    record = {
+        "simulator": simulate(program, 3072, fault=1),
+        "registers": registers(peer, program, 3072, 1),
+    }
+    assert check_trace(program, 3072, record, 1)["held"] == 0xAA
+    record["registers"]["fault"] = 0
+    with pytest.raises(ValueError):
+        check_trace(program, 3072, record, 1)
+    record["registers"]["fault"] = 1
+    record["simulator"]["released"] = False
+    with pytest.raises(ValueError):
+        check_trace(program, 3072, record, 1)
+
+
+def test_pattern_report_regrades_saved_attempt(tmp_path, peer):
+    import json
+
+    from firmware.tools import stream131_cases as cases
+    from firmware.tools.stream131_grade import fixture, save_grade
+    from firmware.tools.stream131_report import read_attempt
+
+    program = PROGRAMS["finite"]
+    case = cases.plan()[0]
+    del case["case_id"]
+    case.update(
+        experiment="pattern",
+        pattern="finite",
+        cell=CELL,
+        settings_hex=case_settings(CELL).to_bytes().hex(),
+    )
+    case["case_id"] = cases.fingerprint(case)
+    path = cases.attempt_dir(tmp_path, case)
+    summary = fixture(case, "unassigned")
+    record = {
+        "simulator": simulate(program, 15000000),
+        "registers": registers(peer, program, 15000000),
+    }
+    summary["evidence"][0]["raw"]["pattern"] = record
+    source = path / "fixture.json"
+    cases.write_once(source, summary)
+    save_grade(path, case, summary)
+    row = read_attempt(path, "pattern")
+    assert row["fixture_check"] == "PASS" and not row["rankable"]
+    assert row["metrics"]["pattern"]["emitted"] == 70
+    record["simulator"]["trace"][0][1] ^= 1
+    source.write_text(json.dumps(summary))
+    with pytest.raises(ValueError, match="grade changed"):
+        read_attempt(path, "pattern")

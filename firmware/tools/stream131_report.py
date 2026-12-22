@@ -74,6 +74,11 @@ def read_attempt(path, experiment):
             expected["evidence"][0]["raw"]["bank"] = summary["evidence"][0]["raw"][
                 "bank"
             ]
+        if experiment == "pattern":
+            # The independent replay is validated by grade(), not fixture().
+            expected["evidence"][0]["raw"]["pattern"] = summary["evidence"][0]["raw"][
+                "pattern"
+            ]
         if (path / "job").exists() or summary != expected:
             raise ValueError("fixture changed")
         row.update(kind="simulation", reason=summary["fixture_reason"])
@@ -166,12 +171,20 @@ def collect(working, experiment):
             "snapshots": 480037824,
             "seconds": 60.0044,
         }
+    if experiment == "pattern":
+        from firmware.tools.stream131_pattern_report import add_results
+
+        add_results(working, report)
     evidence.validate_content_policy(report)
     return report
 
 
 def markdown(report):
     name = report["experiment"]
+    if name == "pattern":
+        from firmware.tools.stream131_pattern_report import markdown as pattern_markdown
+
+        return pattern_markdown(report)
     title = f"Stream131 USB {name}"
     links = ["[[protocol-v3]]", "[[release-1.3.1]]", "[[gpio8-8msps-20261209]]"]
     if name != "control":
