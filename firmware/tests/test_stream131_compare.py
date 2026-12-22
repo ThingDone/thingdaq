@@ -70,14 +70,29 @@ def campaign(seed, fault=None, *, experiment="control"):
     return rows, summaries
 
 
-def matched_campaign(capture, fault):
-    control, summaries = campaign(capture)
+def compare_gpio8(capture, fault, control_setup=None):
+    control, summaries = campaign(capture, control_setup)
     rows, candidate = campaign(capture, fault, experiment="gpio8")
     groups, matches = ranking.series(control + rows, summaries | candidate)
     arms = {g["profile"]["experiment"]: g for g in groups}
     assert arms["control"]["bounds_hz"]["confirmed_600s"] == 8000000
-    assert len(matches) == len(rows) == 4
     return rows, arms["gpio8"], matches
+
+
+def matched_campaign(capture, fault):
+    rows, group, matches = compare_gpio8(capture, fault)
+    assert len(matches) == len(rows) == 4
+    return rows, group, matches
+
+
+def test_gpio8_worker_totals_bounds(capture):
+    def complete(case, summary, raw):
+        test_stream131_campaign.gpio8_worker_totals(raw)
+
+    rows, group, matches = matched_campaign(capture, complete)
+    assert all(r["rankable"] and r["delivery"] == "PASS" for r in rows)
+    assert group["bounds_hz"]["confirmed_600s"] == 8000000
+    assert all(m["last_minus_first"] is not None for m in matches)
 
 
 def test_consistent_gpio8_accounting(capture):
@@ -119,7 +134,36 @@ def test_contradictory_reader_bounds(capture, fault):
         test_stream131_campaign.contradict_reader(raw, fault)
 
     rows, group, matches = matched_campaign(capture, contradict)
+    if group["bounds_hz"]["confirmed_600s"] == 8000000:
+        assert all(m["last_minus_first"] is not None for m in matches)
+        assert all(r["delivery"] == "PASS" and r["rankable"] for r in rows)
+        raise test_stream131_campaign.FalseDelivery(fault)
     assert_windows_excluded(rows, group, matches, "FAIL")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=pytest.fail.Exception,
+    reason="D11: tail mismatch earns independent coverage",
+)
+def test_tail_mismatch_excludes_independent_bounds(capture):
+    def mismatch(case, summary, raw):
+        test_stream131_campaign.add_reference(case, summary, raw)
+        raw["final_mismatches"]["gpio"] = 1
+
+    rows, group, pairs = compare_gpio8(
+        capture, mismatch, test_stream131_campaign.add_reference
+    )
+    assert all(r["delivery"] == r["cadence"] == "PASS" for r in rows)
+    bounds = group["bounds_hz"]
+    if group["profile"]["coverage"] == "independent":
+        assert bounds["confirmed_600s"] == 8000000
+        assert len(pairs) == 4 and all(p["last_minus_first"] is not None for p in pairs)
+        pytest.fail("tail mismatch confirmed with four matched deltas")
+    assert group["profile"]["coverage"] == "unverified"
+    assert all(r["pin_values"] == "FAIL" for r in rows)
+    assert bounds["screened"] is bounds["repeated"] is bounds["confirmed_600s"] is None
+    assert all(p["last_minus_first"] is None for p in pairs)
 
 
 @pytest.mark.parametrize("fault", ["wire", "frames", "index"])
