@@ -228,7 +228,25 @@ def test_offline_counterbalance_and_regeneration(tmp_path, monkeypatch):
         assert case.pop("case_id") == cases.fingerprint(case)
     pairs = result["zero"]["pairs"]
     assert all(p["status"] == "matched" and p["delta"] is None for p in pairs)
-    assert pairs[1]["order"] == pairs[2]["order"][::-1]
+    expected_order = [*paired.MODES, *reversed(paired.MODES)] * 4
+    assert [
+        r["case"]["cell"]["checksum_mode"] for r in result["attempts"]
+    ] == expected_order
+    assert [arm for pair in pairs for arm in pair["order"]] == expected_order
+    partial = tmp_path / "partial"
+    partial.mkdir()
+    for pair in paired.schedule(dict(zip(paired.MODES, paired.MODES, strict=True))):
+        for case in reversed(pair):
+            cases.attempt_dir(partial, case)
+    interrupted = report.collect(partial, "zero")
+    assert [
+        r["case"]["cell"]["checksum_mode"] for r in interrupted["attempts"]
+    ] == expected_order
+    assert all(
+        p["status"] == "unmatched" and p["delta"] is None
+        for p in interrupted["zero"]["pairs"]
+    )
+    assert report.markdown(interrupted).count("Missing completed evidence") == 16
     assert all(
         a["delivery"] == "UNVERIFIED" and a["fixture_check"] == "PASS"
         for a in result["attempts"]

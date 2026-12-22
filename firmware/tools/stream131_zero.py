@@ -11,7 +11,6 @@ from firmware.tools.stream131_cases import (
     FLAGS,
     attempt_dir,
     digest,
-    load_json_object,
     plan,
     write_once,
 )
@@ -91,16 +90,19 @@ def paired(args):
     work.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (work / "stream131.lock").open("a+b") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        reason = campaign.prerequisites(args)
-        host = {}
+        reason = campaign.prerequisites(args, tracking=True)
         if not reason:
             service = os.environ["FW_RIG_SERVICE"]
             previous = campaign.retained_jobs(work, service)
-            for attempt, summary in previous.values():
-                if not save_grade(
-                    attempt, load_json_object(attempt / "case.json"), summary
-                )["recovered"]:
-                    raise ValueError("unresolved restoration")
+            campaign.check_recovery(previous, "zero")
+            if not any(paths.values()):
+                # Explicit status-only invocation, with no new schedule.
+                return 0
+            reason = campaign.prerequisites(args)
+        if not all(paths.values()):
+            raise ValueError("paired schedule requires both build manifests")
+        host = {}
+        if not reason:
             owner = campaign.assignment(work, service)
             cpus, _ = campaign.native.cpu_limit(service)
             host = {
@@ -129,9 +131,9 @@ def paired(args):
                         and campaign.assignment(work, service) != owner
                     ):
                         raise ValueError("assignment changed")
-                    attempt, summary = previous.get(
-                        case["case_id"]
-                    ) or campaign.live_case(work, case, service, owner, paths[mode])
+                    attempt, summary = campaign.live_case(
+                        work, case, service, owner, paths[mode], previous=previous
+                    )
                     result = save_grade(attempt, case, summary)
                     if not result["recovered"]:
                         raise ValueError("unresolved restoration")
@@ -163,7 +165,11 @@ def comparisons(rows):
             if any(len(arms.get(mode, [])) != 1 for mode in MODES):
                 continue
             a, b = (arms[mode][0] for mode in MODES)
-            if not matched(a["case"], b["case"]) or a["kind"] != b["kind"]:
+            if (
+                a["kind"] == "incomplete"
+                or a["kind"] != b["kind"]
+                or not matched(a["case"], b["case"])
+            ):
                 continue
             entry["status"] = "matched"
             if a["rankable"] and b["rankable"]:

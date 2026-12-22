@@ -289,10 +289,14 @@ def commands(sub):
     from firmware.tools.stream131_zero import paired
 
     pair = sub.add_parser("paired", help="compare two matched indexed GPIO8 builds")
-    pair.add_argument("--manifest", type=Path, required=True, help="Adler control")
-    pair.add_argument("--zero-manifest", type=Path, required=True)
+    pair.add_argument("--manifest", type=Path, help="Adler control")
+    pair.add_argument("--zero-manifest", type=Path)
     pair.add_argument("--working", type=Path, required=True)
-    pair.add_argument("--live", action="store_true")
+    pair.add_argument(
+        "--live",
+        action="store_true",
+        help="omit both manifests to track retained jobs only",
+    )
     pair.set_defaults(handler=paired)
     cmd = sub.add_parser(
         "run", help="exercise fixtures or explicitly request an assigned rig"

@@ -5,6 +5,7 @@ import json
 import os
 import pwd
 import re
+import subprocess
 import time
 import zipfile
 from pathlib import Path
@@ -23,6 +24,19 @@ from firmware.tools.stream131_cases import (
     sha256_file,
     write_once,
 )
+
+LIVE_ERRORS = (
+    ValueError,
+    KeyError,
+    RuntimeError,
+    OSError,
+    subprocess.SubprocessError,
+    zipfile.BadZipFile,
+)
+
+
+class UnacceptedSubmission(RuntimeError):
+    """The journal confirmed absence. Only a matching new plan may retry."""
 
 
 def assignment(working, service):
@@ -145,7 +159,7 @@ def restored(case, summary):
     )
 
 
-def follow(work, attempt, case, service):
+def follow(work, attempt, case, service, *, allow_start=False):
     job = attempt / "job"
     seal = load_json_object(attempt / "seal.json")
     if seal != {
@@ -154,20 +168,35 @@ def follow(work, attempt, case, service):
     }:
         raise ValueError("retained job changed")
     retained = any((job / n).exists() for n in ("submission.json", "start.json"))
-    request_id = verify_job(job, case, service, fresh=not retained)
+    request_id = verify_job(job, case, service, fresh=allow_start)
     if not (job / "summary.json").exists():
-        if not (job / "start.json").exists():
+        if (attempt / "grade.json").exists():
+            raise ValueError("graded evidence removed")
+        if not retained and not allow_start:
+            raise ValueError("missing submission receipt")
+
+        def authorize_start():
+            if not allow_start:
+                raise UnacceptedSubmission("saved tag absent from journal")
             owner = assignment(work, service)
             if (
                 digest(owner["hardware_serial"].encode()) != case["board"]
                 or owner["original_serial"] != case["recovery"]
             ):
                 raise ValueError("assignment changed")
+
         mode = "--resume" if retained else "--submit-prepared"
-        native.main([mode, "--output", str(job), "--service", service])
+        try:
+            native.main(
+                [mode, "--output", str(job), "--service", service],
+                authorize_start=authorize_start,
+            )
+        except UnacceptedSubmission:
+            return None
     summary = load_json_object(job / "summary.json")
     if (
-        not summary.get("test_id")
+        "fixture_reason" in summary
+        or not summary.get("test_id")
         or summary["test_id"] != load_json_object(job / "start.json")["test_id"]
     ):
         raise ValueError("job identity mismatch")
@@ -181,7 +210,12 @@ def follow(work, attempt, case, service):
     return summary
 
 
-def live_case(work, case, service, owner, manifest):
+def live_case(work, case, service, owner, manifest, *, previous=None):
+    if previous and case["case_id"] in previous:
+        attempt, summary = previous[case["case_id"]]
+        if summary is None:
+            summary = follow(work, attempt, case, service, allow_start=True)
+        return attempt, summary
     attempt = attempt_dir(work, case)
     job = attempt / "job"
     native.main(
@@ -209,41 +243,83 @@ def live_case(work, case, service, owner, manifest):
             "provenance": sha256_file(job / "provenance.json"),
         },
     )
-    return attempt, follow(work, attempt, case, service)
+    return attempt, follow(work, attempt, case, service, allow_start=True)
 
 
 def retained_jobs(work, service):
-    """Resolve earlier ownership across experiments before admitting any new job."""
-    completed = {}
-    for job in sorted(work.glob("runs/*/*/attempt-*/job")):
-        if not any(
+    """Track only. A None summary means the journal confirmed no acceptance."""
+    previous = {}
+    failure = None
+    for attempt in sorted(work.glob("runs/*/*/attempt-*")):
+        job = attempt / "job"
+        fixture = (attempt / "fixture.json").exists()
+        if fixture and not job.exists():
+            continue
+        if not (attempt / "grade.json").exists() and not any(
             (job / name).exists()
             for name in ("submission.json", "start.json", "summary.json")
         ):
             continue
-        attempt = job.parent
+        try:
+            if fixture or job.resolve() != work.resolve() / job.relative_to(work):
+                raise ValueError("unsafe retained job directory")
+            case = load_json_object(attempt / "case.json")
+            ident = case["case_id"]
+            if (
+                ident != attempt.parent.name
+                or case["experiment"] != attempt.parent.parent.name
+                or ident
+                != fingerprint({k: v for k, v in case.items() if k != "case_id"})
+            ):
+                raise ValueError("changed retained case")
+            summary = follow(work, attempt, case, service)
+            if ident in previous:
+                raise ValueError("duplicate live case requires reconciliation")
+            previous[ident] = (attempt, summary)
+        except LIVE_ERRORS as error:
+            # One unreadable receipt must not strand other accepted jobs.
+            failure = failure or error
+    if failure:
+        raise failure
+    return previous
+
+
+def check_recovery(previous, experiment):
+    from firmware.tools.stream131_grade import save_grade
+
+    for attempt, summary in previous.values():
+        if summary is None:
+            continue
         case = load_json_object(attempt / "case.json")
-        ident = case["case_id"]
-        if ident != attempt.parent.name or ident != fingerprint(
-            {k: v for k, v in case.items() if k != "case_id"}
+        if case["experiment"] == experiment and case["branch"] == git(
+            "branch", "--show-current"
         ):
-            raise ValueError("changed retained case")
-        summary = follow(work, attempt, case, service)
-        if ident in completed:
-            raise ValueError("duplicate live case requires reconciliation")
-        completed[ident] = (attempt, summary)
-    return completed
+            result = save_grade(attempt, case, summary)
+        else:
+            # Only the owning experiment can attest to its STOP and drain.
+            result = load_json_object(attempt / "grade.json")
+            if (
+                result["case_id"] != case["case_id"]
+                or result["evidence_sha256"]
+                != sha256_file(attempt / "job/summary.json")
+                or not restored(case, summary)
+            ):
+                raise ValueError("unverified recovery from another experiment")
+        if result["recovered"] is not True:
+            raise ValueError("unresolved restoration")
 
 
-def prerequisites(args):
+def prerequisites(args, *, tracking=False):
     if not args.live:
         return "offline mode selected"
-    if not (args.working / "assignment.json").is_file():
-        return "no authorized board assignment"
     if not os.getenv("FW_RIG_SERVICE"):
         return "rig service unavailable"
     if not (os.getenv("FW_RIG_AUTH") or (Path.home() / ".fw_api_key").is_file()):
         return "rig credentials unavailable"
+    if tracking:
+        return None
+    if not (args.working / "assignment.json").is_file():
+        return "no authorized board assignment"
     if not args.manifest:
         return "verified Composite image unavailable"
     if git("status", "--porcelain"):
@@ -255,21 +331,23 @@ def campaign(args):
     from firmware.tools.stream131_grade import fixture, save_grade
 
     work = args.working
-    cell = load_json_object(args.cell) if args.cell else None
-    offline = cases = plan(args.experiment, args.manifest, cell=cell)
     work.mkdir(mode=0o700, parents=True, exist_ok=True)
-    reason = prerequisites(args)
     with (work / "stream131.lock").open("a+b") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        reason = prerequisites(args, tracking=True)
         if not reason:
             service = os.environ["FW_RIG_SERVICE"]
             try:
                 previous = retained_jobs(work, service)
-                for attempt, summary in previous.values():
-                    case = load_json_object(attempt / "case.json")
-                    result = save_grade(attempt, case, summary)
-                    if not result["recovered"]:
-                        raise ValueError("unresolved restoration")
+                check_recovery(previous, args.experiment)
+                reason = prerequisites(args)
+            except LIVE_ERRORS as error:
+                reason = f"live recovery unresolved ({type(error).__name__})"
+
+        cell = load_json_object(args.cell) if args.cell else None
+        offline = plan(args.experiment, args.manifest, cell=cell)
+        if not reason:
+            try:
                 owner = assignment(work, service)
                 cpus, _ = native.cpu_limit(service)
                 cases = plan(
@@ -281,28 +359,21 @@ def campaign(args):
                     serial=owner["original_serial"],
                 )
                 for case in cases:
-                    pair = previous.get(case["case_id"]) or live_case(
-                        work, case, service, owner, args.manifest
+                    attempt, summary = live_case(
+                        work, case, service, owner, args.manifest, previous=previous
                     )
-                    result = save_grade(pair[0], case, pair[1])
+                    result = save_grade(attempt, case, summary)
                     if not result["recovered"]:
                         raise ValueError("unresolved restoration")
                     if result["delivery"] != "PASS":
                         return 1
                 return 0
-            except (
-                ValueError,
-                KeyError,
-                RuntimeError,
-                OSError,
-                zipfile.BadZipFile,
-            ) as error:
+            except LIVE_ERRORS as error:
                 reason = (
                     f"live admission or recovery unresolved ({type(error).__name__})"
                 )
-                cases = offline
         print("UNVERIFIED", reason)
-        for case in cases:
+        for case in offline:
             attempt = attempt_dir(work, case)
             summary = fixture(case, reason)
             write_once(attempt / "fixture.json", summary)
