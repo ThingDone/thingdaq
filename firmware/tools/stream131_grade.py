@@ -53,7 +53,7 @@ def streams(case):
 
 
 def width(case, s):
-    return 4 if s == "adc" else case["cell"]["width"] // 8
+    return 4 if s == "adc" else (case["cell"]["width"] + 7) // 8
 
 
 def rate(case, s):

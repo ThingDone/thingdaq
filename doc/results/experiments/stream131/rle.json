@@ -1,0 +1,4093 @@
+{
+  "attempts": [
+    {
+      "attempt": "attempt-8gvo173k",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "15fa799318b7eefad35ab56878a9fad1937534e9ad10cf84e0871d1f1bfbc59d",
+        "cell": {
+          "codecs": "compressed",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030106000801000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "15fa799318b7eefad35ab56878a9fad1937534e9ad10cf84e0871d1f1bfbc59d",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "1577b78ed8766a4e9768fa1a0b8b4b6bd6b8c600e3acf39ad8af17700252c522",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 80000000,
+        "gpio_items": 80000000,
+        "gpio_items_s": 8000000.0,
+        "logical_MB_s": 8.0,
+        "seconds": 10.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 8.119046
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "compressed",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 29762,
+            "dropped": 0,
+            "produced": 29762,
+            "received": 29762
+          },
+          "items": {
+            "decoded": 120000032,
+            "dropped": 0,
+            "produced": 120000032,
+            "received": 120000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-pky654yz",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "80819d834a5b25a49e2dabe2735123331ac72556b9642c2f89e5233783d7857f",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030106000800000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "80819d834a5b25a49e2dabe2735123331ac72556b9642c2f89e5233783d7857f",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "21d41a37d492c8a90c98ce18a76898ba2d0743f0d746537ed20d31d9c5130d9a",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 80000000,
+        "gpio_items": 80000000,
+        "gpio_items_s": 8000000.0,
+        "logical_MB_s": 8.0,
+        "seconds": 10.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 8.119046
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 29762,
+            "dropped": 0,
+            "produced": 29762,
+            "received": 29762
+          },
+          "items": {
+            "decoded": 120000032,
+            "dropped": 0,
+            "produced": 120000032,
+            "received": 120000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-5bqp043v",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "98dcd396fc5ebc752f06aa5b0598c177e7d86934e11c06ac53a0f4da66632b81",
+        "cell": {
+          "codecs": "compressed",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030106000801000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "98dcd396fc5ebc752f06aa5b0598c177e7d86934e11c06ac53a0f4da66632b81",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "d2311c9648a400bac3c3ef0b5d31a1c57092daac48320205e0f3b4fdce09f84a",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 480000000,
+        "gpio_items": 480000000,
+        "gpio_items_s": 8000000.0,
+        "logical_MB_s": 8.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 8.119048
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "compressed",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 128969,
+            "dropped": 0,
+            "produced": 128969,
+            "received": 128969
+          },
+          "items": {
+            "decoded": 520000032,
+            "dropped": 0,
+            "produced": 520000032,
+            "received": 520000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-fanit791",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "8f1eb9395d471236c3d697b8b56dc42d1b02bd93673e14ca7a1e686425612e78",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030106000800000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "8f1eb9395d471236c3d697b8b56dc42d1b02bd93673e14ca7a1e686425612e78",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "6c5c0aae51e11507ce3bcadea2621ecba3728e8557059692447955ea8d5bf77b",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 480000000,
+        "gpio_items": 480000000,
+        "gpio_items_s": 8000000.0,
+        "logical_MB_s": 8.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 8.119048
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 128969,
+            "dropped": 0,
+            "produced": 128969,
+            "received": 128969
+          },
+          "items": {
+            "decoded": 520000032,
+            "dropped": 0,
+            "produced": 520000032,
+            "received": 520000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-8t_4nr8z",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "06245b99ccf68712e985fd374e052fadec06310198d60c6ca29c33abb0810348",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030106000800000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "06245b99ccf68712e985fd374e052fadec06310198d60c6ca29c33abb0810348",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "6631358168732455d59f314a385c98c1c546606df4fcbcf6dfdc46720d53bcf2",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 480000000,
+        "gpio_items": 480000000,
+        "gpio_items_s": 8000000.0,
+        "logical_MB_s": 8.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 8.119048
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 128969,
+            "dropped": 0,
+            "produced": 128969,
+            "received": 128969
+          },
+          "items": {
+            "decoded": 520000032,
+            "dropped": 0,
+            "produced": 520000032,
+            "received": 520000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-soqj1dxn",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "7c1ca970dcdedd31ef1b1abdbf1ec38783e681d294aa604bf88b0185ff0be891",
+        "cell": {
+          "codecs": "compressed",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030106000801000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "7c1ca970dcdedd31ef1b1abdbf1ec38783e681d294aa604bf88b0185ff0be891",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "a29047e243edd4e87d35ac47e9f37713e213eb81acfd5da0c7e1cf3aeee468c2",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 480000000,
+        "gpio_items": 480000000,
+        "gpio_items_s": 8000000.0,
+        "logical_MB_s": 8.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 8.119048
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "compressed",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 128969,
+            "dropped": 0,
+            "produced": 128969,
+            "received": 128969
+          },
+          "items": {
+            "decoded": 520000032,
+            "dropped": 0,
+            "produced": 520000032,
+            "received": 520000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-24bmelkj",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "d23536e63254fc45e239f335a6a9889b76d967a100000be36c0a35545bbfd05e",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 600,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030106000800000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "d23536e63254fc45e239f335a6a9889b76d967a100000be36c0a35545bbfd05e",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "ab42cec2952ddc0216bfd1d0b756884b280fb7ccae1f67196f9e62ec27f7d96b",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 4800000000,
+        "gpio_items": 4800000000,
+        "gpio_items_s": 8000000.0,
+        "logical_MB_s": 8.0,
+        "seconds": 600.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 8.119047599999998
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "600",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 1200397,
+            "dropped": 0,
+            "produced": 1200397,
+            "received": 1200397
+          },
+          "items": {
+            "decoded": 4840000032,
+            "dropped": 0,
+            "produced": 4840000032,
+            "received": 4840000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-kyjq2kxv",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "debeecc5475bb7ec53f6ba4d70bb62511105e8ce23e9135cc9b62c8bd4731b0d",
+        "cell": {
+          "codecs": "compressed",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 600,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030106000801000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "debeecc5475bb7ec53f6ba4d70bb62511105e8ce23e9135cc9b62c8bd4731b0d",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "e075a9094c8be867a583bfef11ec499fd378341dbe0bb9f75845f42fa13de6b9",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 4800000000,
+        "gpio_items": 4800000000,
+        "gpio_items_s": 8000000.0,
+        "logical_MB_s": 8.0,
+        "seconds": 600.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 8.119047599999998
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "compressed",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "600",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 1200397,
+            "dropped": 0,
+            "produced": 1200397,
+            "received": 1200397
+          },
+          "items": {
+            "decoded": 4840000032,
+            "dropped": 0,
+            "produced": 4840000032,
+            "received": 4840000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-p9m6kjmd",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "7987dc5baea48b0096ab49cb119040b197882d0300cf6b6c6a70bdba205d5fad",
+        "cell": {
+          "codecs": "compressed",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030107000801000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "7987dc5baea48b0096ab49cb119040b197882d0300cf6b6c6a70bdba205d5fad",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "6629007f53dd84796240f24c14399d1cea54eb004d9bfc90c5daa8321fe29798",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 120000000,
+        "gpio_items": 120000000,
+        "gpio_items_s": 12000000.0,
+        "logical_MB_s": 12.0,
+        "seconds": 10.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 12.178571999999999
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "compressed",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 44643,
+            "dropped": 0,
+            "produced": 44643,
+            "received": 44643
+          },
+          "items": {
+            "decoded": 180000032,
+            "dropped": 0,
+            "produced": 180000032,
+            "received": 180000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-t83_rd_c",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "e00fb30ecb051998338a0a168e5e6c21c2b7b218d493ddc5d182f37f4deac4f5",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030107000800000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "e00fb30ecb051998338a0a168e5e6c21c2b7b218d493ddc5d182f37f4deac4f5",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "84a15b4281d1ffaf959d3daa033dab527527065ad570e9042ea3f93f541d4108",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 120000000,
+        "gpio_items": 120000000,
+        "gpio_items_s": 12000000.0,
+        "logical_MB_s": 12.0,
+        "seconds": 10.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 12.178571999999999
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 44643,
+            "dropped": 0,
+            "produced": 44643,
+            "received": 44643
+          },
+          "items": {
+            "decoded": 180000032,
+            "dropped": 0,
+            "produced": 180000032,
+            "received": 180000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-dov7ymkc",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "36163a031edd34b24dc9653d2a89530cc5e41f9a2252ae1b593a652beabc34dc",
+        "cell": {
+          "codecs": "compressed",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030107000801000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "36163a031edd34b24dc9653d2a89530cc5e41f9a2252ae1b593a652beabc34dc",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "e8253e4af69a0d20341378613305ad39dd178600b3297ab713267291414274c7",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 720000000,
+        "gpio_items": 720000000,
+        "gpio_items_s": 12000000.0,
+        "logical_MB_s": 12.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 12.178571999999999
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "compressed",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 193453,
+            "dropped": 0,
+            "produced": 193453,
+            "received": 193453
+          },
+          "items": {
+            "decoded": 780000032,
+            "dropped": 0,
+            "produced": 780000032,
+            "received": 780000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-qn9tx6p5",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "649af2e488207402d3ea9f4fe46a5034966831da776e5dbe0d2dc8ee80874e8f",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030107000800000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "649af2e488207402d3ea9f4fe46a5034966831da776e5dbe0d2dc8ee80874e8f",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "c6019907d0b30d1b9fe9a0b2cd2057c1b45aaf210a754a3fed57943f29cc0228",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 720000000,
+        "gpio_items": 720000000,
+        "gpio_items_s": 12000000.0,
+        "logical_MB_s": 12.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 12.178571999999999
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 193453,
+            "dropped": 0,
+            "produced": 193453,
+            "received": 193453
+          },
+          "items": {
+            "decoded": 780000032,
+            "dropped": 0,
+            "produced": 780000032,
+            "received": 780000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-0x9n07zc",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "35c6ce0007adc3823c8d9deade379bbacf11faeaa6924039c75acd071271e9db",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030107000800000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "35c6ce0007adc3823c8d9deade379bbacf11faeaa6924039c75acd071271e9db",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "739d6b84bde9d95f34336f3d256acf10128c751e23cd5eebe2fcae6114930415",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 720000000,
+        "gpio_items": 720000000,
+        "gpio_items_s": 12000000.0,
+        "logical_MB_s": 12.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 12.178571999999999
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 193453,
+            "dropped": 0,
+            "produced": 193453,
+            "received": 193453
+          },
+          "items": {
+            "decoded": 780000032,
+            "dropped": 0,
+            "produced": 780000032,
+            "received": 780000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-gnb1n7lh",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "17c0841bce4f37777c9c2dbaf937e1bd0c538cbaddf2d256d8a118f4f8a7af65",
+        "cell": {
+          "codecs": "compressed",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030107000801000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "17c0841bce4f37777c9c2dbaf937e1bd0c538cbaddf2d256d8a118f4f8a7af65",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "8937ca6d8c82a04bdcd8d974a161d3262ff0ed06e0a5f9f235610e5bd57c4c27",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 720000000,
+        "gpio_items": 720000000,
+        "gpio_items_s": 12000000.0,
+        "logical_MB_s": 12.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 12.178571999999999
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "compressed",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 193453,
+            "dropped": 0,
+            "produced": 193453,
+            "received": 193453
+          },
+          "items": {
+            "decoded": 780000032,
+            "dropped": 0,
+            "produced": 780000032,
+            "received": 780000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-_cq6qz8s",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "3c6e07af931d3e6a68683a175267c5fbfce21a61aa5303251ca64a3497f284c8",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 600,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030107000800000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "3c6e07af931d3e6a68683a175267c5fbfce21a61aa5303251ca64a3497f284c8",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "41e9722f5682e3290049e319324ce52bafcc6ddb651492873bcc2c347b59ac3b",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 7200000000,
+        "gpio_items": 7200000000,
+        "gpio_items_s": 12000000.0,
+        "logical_MB_s": 12.0,
+        "seconds": 600.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 12.1785715
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "600",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 1800596,
+            "dropped": 0,
+            "produced": 1800596,
+            "received": 1800596
+          },
+          "items": {
+            "decoded": 7260000032,
+            "dropped": 0,
+            "produced": 7260000032,
+            "received": 7260000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-utzx6vhb",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-rle",
+        "branch_sha": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "build": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "case_id": "bbb74bde224d415f846bb8fc5837d33f56ec5e29faf0237abeb200a6893aa169",
+        "cell": {
+          "codecs": "compressed",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 600,
+        "experiment": "rle",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "aeabde8d314691d52d9f15812ed4deba0b1effb2",
+        "schema_version": 1,
+        "sdk_tree": "10717fd4ce1f9e8ad8cdb8b575c125600295a813",
+        "settings_hex": "020001030107000801000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "31ce35e73d2210ba3a16e1272bccc6643fa4b9a2"
+      },
+      "case_id": "bbb74bde224d415f846bb8fc5837d33f56ec5e29faf0237abeb200a6893aa169",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "918a05519a7e5e212dd83166855ad69abdf625e8d1127ac98ed0af5a2a6dd514",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_codec_deadline_drops": 0,
+        "gpio_codec_resource_drops": 0,
+        "gpio_index_span": 7200000000,
+        "gpio_items": 7200000000,
+        "gpio_items_s": 12000000.0,
+        "logical_MB_s": 12.0,
+        "seconds": 600.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 12.1785715
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "compressed",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "600",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 1800596,
+            "dropped": 0,
+            "produced": 1800596,
+            "received": 1800596
+          },
+          "items": {
+            "decoded": 7260000032,
+            "dropped": 0,
+            "produced": 7260000032,
+            "received": 7260000032
+          }
+        }
+      }
+    }
+  ],
+  "commands": [
+    "python -m firmware.tools.stream131 build --gpio8-index --gpio8-rle",
+    "python -m firmware.tools.stream131 rle-matrix --output \"$WORKING/rle-matrix.json\"",
+    "python -m firmware.tools.stream131 plan --experiment rle --manifest \"$MANIFEST\" --cell \"$CELL\"",
+    "python -m firmware.tools.stream131 run --experiment rle --manifest \"$MANIFEST\" --cell \"$CELL\" --working \"$WORKING\"",
+    "python -m firmware.tools.stream131 report --experiment rle --working \"$WORKING\""
+  ],
+  "created": "2026-12-21",
+  "experiment": "rle",
+  "recommendation": "defer",
+  "rle": {
+    "burst_summary": [
+      {
+        "first_loss_us": 172032,
+        "last_clean_cycle": {
+          "after_pages": 115,
+          "before_pages": 82,
+          "cumulative_lost": 0,
+          "dense_end_pages": 113,
+          "drain_us": null,
+          "peak_pages": 116
+        },
+        "longest_clean_us": 86016,
+        "recovery_us": 5376
+      },
+      {
+        "first_loss_us": 344064,
+        "last_clean_cycle": {
+          "after_pages": 0,
+          "before_pages": 0,
+          "cumulative_lost": 0,
+          "dense_end_pages": 93,
+          "drain_us": 38640,
+          "peak_pages": 113
+        },
+        "longest_clean_us": 172032,
+        "recovery_us": 43008
+      },
+      {
+        "first_loss_us": 344064,
+        "last_clean_cycle": {
+          "after_pages": 0,
+          "before_pages": 0,
+          "cumulative_lost": 0,
+          "dense_end_pages": 93,
+          "drain_us": 38640,
+          "peak_pages": 113
+        },
+        "longest_clean_us": 172032,
+        "recovery_us": 172032
+      }
+    ],
+    "matrix": {
+      "bursts": {
+        "assumed_service_Bps": 10000000.0,
+        "dense_Bps": 12178571.42857143,
+        "hz": 12000000,
+        "measured_service_Bps": null,
+        "packet_pages": 200,
+        "physical_bound_seconds": null,
+        "points": [
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 1,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 1,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 1,
+                "drain_us": 672,
+                "peak_pages": 2
+              }
+            ],
+            "dense_frames": 1,
+            "dense_us": 336,
+            "high_clock_us": 18480,
+            "lost_items": 0,
+            "recovery_us": 5376,
+            "resource_drops": 0,
+            "wire_bytes": 15552
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              }
+            ],
+            "dense_frames": 2,
+            "dense_us": 672,
+            "high_clock_us": 19488,
+            "lost_items": 0,
+            "recovery_us": 5376,
+            "resource_drops": 0,
+            "wire_bytes": 27828
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              }
+            ],
+            "dense_frames": 4,
+            "dense_us": 1344,
+            "high_clock_us": 21504,
+            "lost_items": 0,
+            "recovery_us": 5376,
+            "resource_drops": 0,
+            "wire_bytes": 52380
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 3,
+                "drain_us": 1008,
+                "peak_pages": 3
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 3,
+                "drain_us": 1008,
+                "peak_pages": 3
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 3,
+                "drain_us": 1008,
+                "peak_pages": 3
+              }
+            ],
+            "dense_frames": 8,
+            "dense_us": 2688,
+            "high_clock_us": 25536,
+            "lost_items": 0,
+            "recovery_us": 5376,
+            "resource_drops": 0,
+            "wire_bytes": 101484
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 4,
+                "drain_us": 1680,
+                "peak_pages": 5
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 4,
+                "drain_us": 1680,
+                "peak_pages": 5
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 4,
+                "drain_us": 1680,
+                "peak_pages": 5
+              }
+            ],
+            "dense_frames": 16,
+            "dense_us": 5376,
+            "high_clock_us": 33600,
+            "lost_items": 0,
+            "recovery_us": 5376,
+            "resource_drops": 0,
+            "wire_bytes": 199692
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 7,
+                "drain_us": 3024,
+                "peak_pages": 8
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 7,
+                "drain_us": 3024,
+                "peak_pages": 8
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 7,
+                "drain_us": 3024,
+                "peak_pages": 8
+              }
+            ],
+            "dense_frames": 32,
+            "dense_us": 10752,
+            "high_clock_us": 49728,
+            "lost_items": 0,
+            "recovery_us": 5376,
+            "resource_drops": 0,
+            "wire_bytes": 396108
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 13,
+                "drain_us": 5376,
+                "peak_pages": 15
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 13,
+                "drain_us": 5376,
+                "peak_pages": 15
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 13,
+                "drain_us": 5376,
+                "peak_pages": 15
+              }
+            ],
+            "dense_frames": 64,
+            "dense_us": 21504,
+            "high_clock_us": 81984,
+            "lost_items": 0,
+            "recovery_us": 5376,
+            "resource_drops": 0,
+            "wire_bytes": 788940
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 26,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 24,
+                "drain_us": null,
+                "peak_pages": 27
+              },
+              {
+                "after_pages": 36,
+                "before_pages": 26,
+                "cumulative_lost": 0,
+                "dense_end_pages": 34,
+                "drain_us": null,
+                "peak_pages": 37
+              },
+              {
+                "after_pages": 46,
+                "before_pages": 36,
+                "cumulative_lost": 0,
+                "dense_end_pages": 44,
+                "drain_us": null,
+                "peak_pages": 47
+              }
+            ],
+            "dense_frames": 128,
+            "dense_us": 43008,
+            "high_clock_us": 146496,
+            "lost_items": 0,
+            "recovery_us": 5376,
+            "resource_drops": 0,
+            "wire_bytes": 1574604
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 49,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 47,
+                "drain_us": null,
+                "peak_pages": 50
+              },
+              {
+                "after_pages": 82,
+                "before_pages": 49,
+                "cumulative_lost": 0,
+                "dense_end_pages": 80,
+                "drain_us": null,
+                "peak_pages": 83
+              },
+              {
+                "after_pages": 115,
+                "before_pages": 82,
+                "cumulative_lost": 0,
+                "dense_end_pages": 113,
+                "drain_us": null,
+                "peak_pages": 116
+              }
+            ],
+            "dense_frames": 256,
+            "dense_us": 86016,
+            "high_clock_us": 275520,
+            "lost_items": 0,
+            "recovery_us": 5376,
+            "resource_drops": 0,
+            "wire_bytes": 3145932
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 95,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 93,
+                "drain_us": null,
+                "peak_pages": 96
+              },
+              {
+                "after_pages": 174,
+                "before_pages": 95,
+                "cumulative_lost": 0,
+                "dense_end_pages": 172,
+                "drain_us": null,
+                "peak_pages": 174
+              },
+              {
+                "after_pages": 198,
+                "before_pages": 174,
+                "cumulative_lost": 217728,
+                "dense_end_pages": 200,
+                "drain_us": null,
+                "peak_pages": 200
+              }
+            ],
+            "dense_frames": 512,
+            "dense_us": 172032,
+            "high_clock_us": 533568,
+            "lost_items": 217728,
+            "recovery_us": 5376,
+            "resource_drops": 4,
+            "wire_bytes": 6083736
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 1,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 1,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 1,
+                "drain_us": 672,
+                "peak_pages": 2
+              }
+            ],
+            "dense_frames": 1,
+            "dense_us": 336,
+            "high_clock_us": 131376,
+            "lost_items": 0,
+            "recovery_us": 43008,
+            "resource_drops": 0,
+            "wire_bytes": 36720
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              }
+            ],
+            "dense_frames": 2,
+            "dense_us": 672,
+            "high_clock_us": 132384,
+            "lost_items": 0,
+            "recovery_us": 43008,
+            "resource_drops": 0,
+            "wire_bytes": 48996
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              }
+            ],
+            "dense_frames": 4,
+            "dense_us": 1344,
+            "high_clock_us": 134400,
+            "lost_items": 0,
+            "recovery_us": 43008,
+            "resource_drops": 0,
+            "wire_bytes": 73548
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 3,
+                "drain_us": 1008,
+                "peak_pages": 3
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 3,
+                "drain_us": 1008,
+                "peak_pages": 3
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 3,
+                "drain_us": 1008,
+                "peak_pages": 3
+              }
+            ],
+            "dense_frames": 8,
+            "dense_us": 2688,
+            "high_clock_us": 138432,
+            "lost_items": 0,
+            "recovery_us": 43008,
+            "resource_drops": 0,
+            "wire_bytes": 122652
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 4,
+                "drain_us": 1680,
+                "peak_pages": 5
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 4,
+                "drain_us": 1680,
+                "peak_pages": 5
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 4,
+                "drain_us": 1680,
+                "peak_pages": 5
+              }
+            ],
+            "dense_frames": 16,
+            "dense_us": 5376,
+            "high_clock_us": 146496,
+            "lost_items": 0,
+            "recovery_us": 43008,
+            "resource_drops": 0,
+            "wire_bytes": 220860
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 7,
+                "drain_us": 3024,
+                "peak_pages": 8
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 7,
+                "drain_us": 3024,
+                "peak_pages": 8
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 7,
+                "drain_us": 3024,
+                "peak_pages": 8
+              }
+            ],
+            "dense_frames": 32,
+            "dense_us": 10752,
+            "high_clock_us": 162624,
+            "lost_items": 0,
+            "recovery_us": 43008,
+            "resource_drops": 0,
+            "wire_bytes": 417276
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 13,
+                "drain_us": 5376,
+                "peak_pages": 15
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 13,
+                "drain_us": 5376,
+                "peak_pages": 15
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 13,
+                "drain_us": 5376,
+                "peak_pages": 15
+              }
+            ],
+            "dense_frames": 64,
+            "dense_us": 21504,
+            "high_clock_us": 194880,
+            "lost_items": 0,
+            "recovery_us": 43008,
+            "resource_drops": 0,
+            "wire_bytes": 810108
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 24,
+                "drain_us": 10080,
+                "peak_pages": 29
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 24,
+                "drain_us": 10080,
+                "peak_pages": 29
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 24,
+                "drain_us": 10080,
+                "peak_pages": 29
+              }
+            ],
+            "dense_frames": 128,
+            "dense_us": 43008,
+            "high_clock_us": 259392,
+            "lost_items": 0,
+            "recovery_us": 43008,
+            "resource_drops": 0,
+            "wire_bytes": 1595772
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 47,
+                "drain_us": 19488,
+                "peak_pages": 57
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 47,
+                "drain_us": 19488,
+                "peak_pages": 57
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 47,
+                "drain_us": 19488,
+                "peak_pages": 57
+              }
+            ],
+            "dense_frames": 256,
+            "dense_us": 86016,
+            "high_clock_us": 388416,
+            "lost_items": 0,
+            "recovery_us": 43008,
+            "resource_drops": 0,
+            "wire_bytes": 3167100
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 93,
+                "drain_us": 38640,
+                "peak_pages": 113
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 93,
+                "drain_us": 38640,
+                "peak_pages": 113
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 93,
+                "drain_us": 38640,
+                "peak_pages": 113
+              }
+            ],
+            "dense_frames": 512,
+            "dense_us": 172032,
+            "high_clock_us": 646464,
+            "lost_items": 0,
+            "recovery_us": 43008,
+            "resource_drops": 0,
+            "wire_bytes": 6309756
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 199,
+                "before_pages": 0,
+                "cumulative_lost": 32256,
+                "dense_end_pages": 184,
+                "drain_us": null,
+                "peak_pages": 199
+              },
+              {
+                "after_pages": 198,
+                "before_pages": 199,
+                "cumulative_lost": 387072,
+                "dense_end_pages": 200,
+                "drain_us": null,
+                "peak_pages": 200
+              },
+              {
+                "after_pages": 198,
+                "before_pages": 198,
+                "cumulative_lost": 806400,
+                "dense_end_pages": 200,
+                "drain_us": null,
+                "peak_pages": 200
+              }
+            ],
+            "dense_frames": 1024,
+            "dense_us": 344064,
+            "high_clock_us": 1162560,
+            "lost_items": 806400,
+            "recovery_us": 43008,
+            "resource_drops": 55,
+            "wire_bytes": 12002292
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 1,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 1,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 1,
+                "drain_us": 672,
+                "peak_pages": 2
+              }
+            ],
+            "dense_frames": 1,
+            "dense_us": 336,
+            "high_clock_us": 518448,
+            "lost_items": 0,
+            "recovery_us": 172032,
+            "resource_drops": 0,
+            "wire_bytes": 109296
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              }
+            ],
+            "dense_frames": 2,
+            "dense_us": 672,
+            "high_clock_us": 519456,
+            "lost_items": 0,
+            "recovery_us": 172032,
+            "resource_drops": 0,
+            "wire_bytes": 121572
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 2,
+                "drain_us": 672,
+                "peak_pages": 2
+              }
+            ],
+            "dense_frames": 4,
+            "dense_us": 1344,
+            "high_clock_us": 521472,
+            "lost_items": 0,
+            "recovery_us": 172032,
+            "resource_drops": 0,
+            "wire_bytes": 146124
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 3,
+                "drain_us": 1008,
+                "peak_pages": 3
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 3,
+                "drain_us": 1008,
+                "peak_pages": 3
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 3,
+                "drain_us": 1008,
+                "peak_pages": 3
+              }
+            ],
+            "dense_frames": 8,
+            "dense_us": 2688,
+            "high_clock_us": 525504,
+            "lost_items": 0,
+            "recovery_us": 172032,
+            "resource_drops": 0,
+            "wire_bytes": 195228
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 4,
+                "drain_us": 1680,
+                "peak_pages": 5
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 4,
+                "drain_us": 1680,
+                "peak_pages": 5
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 4,
+                "drain_us": 1680,
+                "peak_pages": 5
+              }
+            ],
+            "dense_frames": 16,
+            "dense_us": 5376,
+            "high_clock_us": 533568,
+            "lost_items": 0,
+            "recovery_us": 172032,
+            "resource_drops": 0,
+            "wire_bytes": 293436
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 7,
+                "drain_us": 3024,
+                "peak_pages": 8
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 7,
+                "drain_us": 3024,
+                "peak_pages": 8
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 7,
+                "drain_us": 3024,
+                "peak_pages": 8
+              }
+            ],
+            "dense_frames": 32,
+            "dense_us": 10752,
+            "high_clock_us": 549696,
+            "lost_items": 0,
+            "recovery_us": 172032,
+            "resource_drops": 0,
+            "wire_bytes": 489852
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 13,
+                "drain_us": 5376,
+                "peak_pages": 15
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 13,
+                "drain_us": 5376,
+                "peak_pages": 15
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 13,
+                "drain_us": 5376,
+                "peak_pages": 15
+              }
+            ],
+            "dense_frames": 64,
+            "dense_us": 21504,
+            "high_clock_us": 581952,
+            "lost_items": 0,
+            "recovery_us": 172032,
+            "resource_drops": 0,
+            "wire_bytes": 882684
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 24,
+                "drain_us": 10080,
+                "peak_pages": 29
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 24,
+                "drain_us": 10080,
+                "peak_pages": 29
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 24,
+                "drain_us": 10080,
+                "peak_pages": 29
+              }
+            ],
+            "dense_frames": 128,
+            "dense_us": 43008,
+            "high_clock_us": 646464,
+            "lost_items": 0,
+            "recovery_us": 172032,
+            "resource_drops": 0,
+            "wire_bytes": 1668348
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 47,
+                "drain_us": 19488,
+                "peak_pages": 57
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 47,
+                "drain_us": 19488,
+                "peak_pages": 57
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 47,
+                "drain_us": 19488,
+                "peak_pages": 57
+              }
+            ],
+            "dense_frames": 256,
+            "dense_us": 86016,
+            "high_clock_us": 775488,
+            "lost_items": 0,
+            "recovery_us": 172032,
+            "resource_drops": 0,
+            "wire_bytes": 3239676
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 93,
+                "drain_us": 38640,
+                "peak_pages": 113
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 93,
+                "drain_us": 38640,
+                "peak_pages": 113
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 0,
+                "dense_end_pages": 93,
+                "drain_us": 38640,
+                "peak_pages": 113
+              }
+            ],
+            "dense_frames": 512,
+            "dense_us": 172032,
+            "high_clock_us": 1033536,
+            "lost_items": 0,
+            "recovery_us": 172032,
+            "resource_drops": 0,
+            "wire_bytes": 6382332
+          },
+          {
+            "cycles": [
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 104832,
+                "dense_end_pages": 184,
+                "drain_us": 76608,
+                "peak_pages": 199
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 209664,
+                "dense_end_pages": 184,
+                "drain_us": 76608,
+                "peak_pages": 199
+              },
+              {
+                "after_pages": 0,
+                "before_pages": 0,
+                "cumulative_lost": 314496,
+                "dense_end_pages": 184,
+                "drain_us": 76608,
+                "peak_pages": 199
+              }
+            ],
+            "dense_frames": 1024,
+            "dense_us": 344064,
+            "high_clock_us": 1549632,
+            "lost_items": 314496,
+            "recovery_us": 172032,
+            "resource_drops": 78,
+            "wire_bytes": 12662730
+          }
+        ],
+        "projected_seconds": 0.3719024262295081,
+        "source": "simulated",
+        "usable_wire_bytes": 810216
+      },
+      "counts": [
+        4032,
+        4032,
+        4032,
+        37
+      ],
+      "dirty": false,
+      "physical": "UNVERIFIED",
+      "post_overflow_raw": {
+        "clock": "simulated",
+        "host_elapsed_ns": 2851981,
+        "host_stage_ns": {
+          "codec": 90,
+          "framing": 5350,
+          "promotion": 1580,
+          "verification": 1166524
+        },
+        "hz": 12000000,
+        "logical_bytes": 12133,
+        "max_queue_pages": 1,
+        "pattern": "alternating",
+        "policy": "RAW",
+        "python_cpu_ns": 1954480,
+        "python_cpu_percent": 68.5306108280525,
+        "raw_frames": 4,
+        "rle_frames": 0,
+        "settings_hex": "020101030107000800000c0040420f00001bb700",
+        "source": "synthetic",
+        "source_sha256": "1928831d09c038fdfd83e32522a52017b369e20f27231b57d8bdd8b18b483881",
+        "transition_count": 12132,
+        "transition_density": 1.0,
+        "virtual_seconds": "12133/12000000",
+        "wire_bytes": 12373
+      },
+      "revision": "e5e3e9138798686be5a234754cfa84749bd173c0",
+      "rows": [
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 3118134,
+          "host_stage_ns": {
+            "codec": 280,
+            "framing": 8300,
+            "promotion": 2950,
+            "verification": 1169663
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "constant",
+          "policy": "RAW",
+          "python_cpu_ns": 1435801,
+          "python_cpu_percent": 46.04680235038007,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030106000800000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "2cf74c2061235f7c0bbea12d344f6cb3db0df4cd1e9cf3e49fa01dcf3c63cc1a",
+          "transition_count": 0,
+          "transition_density": 0.0,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2887761,
+          "host_stage_ns": {
+            "codec": 14551,
+            "framing": 7410,
+            "promotion": 3660,
+            "verification": 934600
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "constant",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1113201,
+          "python_cpu_percent": 38.54893116154695,
+          "raw_frames": 0,
+          "rle_frames": 4,
+          "settings_hex": "020101030106000801000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "2cf74c2061235f7c0bbea12d344f6cb3db0df4cd1e9cf3e49fa01dcf3c63cc1a",
+          "transition_count": 0,
+          "transition_density": 0.0,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 252
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2949672,
+          "host_stage_ns": {
+            "codec": 110,
+            "framing": 7390,
+            "promotion": 2030,
+            "verification": 927210
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "long",
+          "policy": "RAW",
+          "python_cpu_ns": 1697451,
+          "python_cpu_percent": 57.54711032277487,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030106000800000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "d1dd21a2e812597349c3bfa51295bbb487839f3c8ae52f9c5688d5c777f2a160",
+          "transition_count": 11,
+          "transition_density": 0.0009066930431915595,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2918442,
+          "host_stage_ns": {
+            "codec": 35680,
+            "framing": 5631,
+            "promotion": 1970,
+            "verification": 926880
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "long",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1667322,
+          "python_cpu_percent": 57.130551163942954,
+          "raw_frames": 0,
+          "rle_frames": 4,
+          "settings_hex": "020101030106000801000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "d1dd21a2e812597349c3bfa51295bbb487839f3c8ae52f9c5688d5c777f2a160",
+          "transition_count": 11,
+          "transition_density": 0.0009066930431915595,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 285
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2775271,
+          "host_stage_ns": {
+            "codec": 120,
+            "framing": 6380,
+            "promotion": 2010,
+            "verification": 863710
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-2",
+          "policy": "RAW",
+          "python_cpu_ns": 1662160,
+          "python_cpu_percent": 59.8918087639009,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030106000800000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "3172a03c9be9a7c0e4fde7fc3e1857bd1093a18f0ec6ace49ae8a26f1625e355",
+          "transition_count": 6066,
+          "transition_density": 0.5,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2819541,
+          "host_stage_ns": {
+            "codec": 7360,
+            "framing": 6360,
+            "promotion": 1940,
+            "verification": 874050
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-2",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1661452,
+          "python_cpu_percent": 58.92632878897665,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030106000801000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "3172a03c9be9a7c0e4fde7fc3e1857bd1093a18f0ec6ace49ae8a26f1625e355",
+          "transition_count": 6066,
+          "transition_density": 0.5,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2794301,
+          "host_stage_ns": {
+            "codec": 110,
+            "framing": 6990,
+            "promotion": 1960,
+            "verification": 884040
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-3",
+          "policy": "RAW",
+          "python_cpu_ns": 1685670,
+          "python_cpu_percent": 60.32528349665981,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030106000800000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "599b738fe4d6ac3ca3dd5dec5231a18148a902edf2e7532d8d5d7d8dd10b9aab",
+          "transition_count": 4044,
+          "transition_density": 0.3333333333333333,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2824911,
+          "host_stage_ns": {
+            "codec": 10800,
+            "framing": 6460,
+            "promotion": 2030,
+            "verification": 873230
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-3",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1686242,
+          "python_cpu_percent": 59.69186285868829,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030106000801000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "599b738fe4d6ac3ca3dd5dec5231a18148a902edf2e7532d8d5d7d8dd10b9aab",
+          "transition_count": 4044,
+          "transition_density": 0.3333333333333333,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2756750,
+          "host_stage_ns": {
+            "codec": 120,
+            "framing": 6580,
+            "promotion": 2000,
+            "verification": 868359
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-4",
+          "policy": "RAW",
+          "python_cpu_ns": 1662210,
+          "python_cpu_percent": 60.29600072549197,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030106000800000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "08c20fdc1f6babb29020809b33202ad9aba9424cde5e111ba9bc963d376caae9",
+          "transition_count": 3033,
+          "transition_density": 0.25,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 6808414,
+          "host_stage_ns": {
+            "codec": 48740,
+            "framing": 6220,
+            "promotion": 1900,
+            "verification": 4890023
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-4",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 5742833,
+          "python_cpu_percent": 84.34905691692661,
+          "raw_frames": 0,
+          "rle_frames": 4,
+          "settings_hex": "020101030106000801000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "08c20fdc1f6babb29020809b33202ad9aba9424cde5e111ba9bc963d376caae9",
+          "transition_count": 3033,
+          "transition_density": 0.25,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 9342
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2747110,
+          "host_stage_ns": {
+            "codec": 130,
+            "framing": 7210,
+            "promotion": 1970,
+            "verification": 857558
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-32",
+          "policy": "RAW",
+          "python_cpu_ns": 1607641,
+          "python_cpu_percent": 58.5211731601574,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030106000800000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "384ec73024bf45d4e007a30384ded3ee48dcc96c6ef28d45bee7977527fd6f45",
+          "transition_count": 379,
+          "transition_density": 0.03123969666996373,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 3271435,
+          "host_stage_ns": {
+            "codec": 37150,
+            "framing": 6480,
+            "promotion": 1930,
+            "verification": 1302296
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-32",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 2049451,
+          "python_cpu_percent": 62.64685069396152,
+          "raw_frames": 0,
+          "rle_frames": 4,
+          "settings_hex": "020101030106000801000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "384ec73024bf45d4e007a30384ded3ee48dcc96c6ef28d45bee7977527fd6f45",
+          "transition_count": 379,
+          "transition_density": 0.03123969666996373,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 1380
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2705019,
+          "host_stage_ns": {
+            "codec": 130,
+            "framing": 6900,
+            "promotion": 1960,
+            "verification": 865169
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "sparse",
+          "policy": "RAW",
+          "python_cpu_ns": 1582911,
+          "python_cpu_percent": 58.51755569923908,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030106000800000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "aaad8bc781d8931cf7930d185d1a1638f97ca08bf14c3fac89fdb9a4381fbbc3",
+          "transition_count": 26,
+          "transition_density": 0.0021430926475436863,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2793530,
+          "host_stage_ns": {
+            "codec": 35300,
+            "framing": 6390,
+            "promotion": 1950,
+            "verification": 902569
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "sparse",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1619200,
+          "python_cpu_percent": 57.96250621972916,
+          "raw_frames": 0,
+          "rle_frames": 4,
+          "settings_hex": "020101030106000801000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "aaad8bc781d8931cf7930d185d1a1638f97ca08bf14c3fac89fdb9a4381fbbc3",
+          "transition_count": 26,
+          "transition_density": 0.0021430926475436863,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 330
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2705319,
+          "host_stage_ns": {
+            "codec": 140,
+            "framing": 7081,
+            "promotion": 1950,
+            "verification": 882480
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "alternating",
+          "policy": "RAW",
+          "python_cpu_ns": 1497531,
+          "python_cpu_percent": 55.35506163968094,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030106000800000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "1928831d09c038fdfd83e32522a52017b369e20f27231b57d8bdd8b18b483881",
+          "transition_count": 12132,
+          "transition_density": 1.0,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2620039,
+          "host_stage_ns": {
+            "codec": 3240,
+            "framing": 6430,
+            "promotion": 1920,
+            "verification": 851298
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "alternating",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1461650,
+          "python_cpu_percent": 55.78733751673162,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030106000801000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "1928831d09c038fdfd83e32522a52017b369e20f27231b57d8bdd8b18b483881",
+          "transition_count": 12132,
+          "transition_density": 1.0,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2391246,
+          "host_stage_ns": {
+            "codec": 120,
+            "framing": 7140,
+            "promotion": 2020,
+            "verification": 872620
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "noise",
+          "policy": "RAW",
+          "python_cpu_ns": 1081752,
+          "python_cpu_percent": 45.23800562551908,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030106000800000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "38919ce497d17892709273ca56339202ea037431771e286755e671239340d4f7",
+          "transition_count": 12078,
+          "transition_density": 0.9955489614243324,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2735360,
+          "host_stage_ns": {
+            "codec": 3440,
+            "framing": 5430,
+            "promotion": 1660,
+            "verification": 1140881
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "noise",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1389261,
+          "python_cpu_percent": 50.788963792700045,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030106000801000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "38919ce497d17892709273ca56339202ea037431771e286755e671239340d4f7",
+          "transition_count": 12078,
+          "transition_density": 0.9955489614243324,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2664380,
+          "host_stage_ns": {
+            "codec": 110,
+            "framing": 7190,
+            "promotion": 1990,
+            "verification": 1050111
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "last-edge",
+          "policy": "RAW",
+          "python_cpu_ns": 1258111,
+          "python_cpu_percent": 47.21965335274999,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030106000800000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "ddc0752af0fe5d8676574c84b15600308a028845e96013b658a66b4c8f0d684d",
+          "transition_count": 7,
+          "transition_density": 0.0005769864820309924,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2556248,
+          "host_stage_ns": {
+            "codec": 31160,
+            "framing": 5800,
+            "promotion": 1830,
+            "verification": 983620
+          },
+          "hz": 8000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "last-edge",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1165401,
+          "python_cpu_percent": 45.590294838372486,
+          "raw_frames": 0,
+          "rle_frames": 4,
+          "settings_hex": "020101030106000801000c0040420f0000127a00",
+          "source": "synthetic",
+          "source_sha256": "ddc0752af0fe5d8676574c84b15600308a028845e96013b658a66b4c8f0d684d",
+          "transition_count": 7,
+          "transition_density": 0.0005769864820309924,
+          "virtual_seconds": "12133/8000000",
+          "wire_bytes": 264
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2694789,
+          "host_stage_ns": {
+            "codec": 110,
+            "framing": 6270,
+            "promotion": 1770,
+            "verification": 1193813
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "constant",
+          "policy": "RAW",
+          "python_cpu_ns": 1392701,
+          "python_cpu_percent": 51.68126335679714,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030107000800000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "2cf74c2061235f7c0bbea12d344f6cb3db0df4cd1e9cf3e49fa01dcf3c63cc1a",
+          "transition_count": 0,
+          "transition_density": 0.0,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2498297,
+          "host_stage_ns": {
+            "codec": 11291,
+            "framing": 5820,
+            "promotion": 1790,
+            "verification": 970540
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "constant",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1153871,
+          "python_cpu_percent": 46.18630210899665,
+          "raw_frames": 0,
+          "rle_frames": 4,
+          "settings_hex": "020101030107000801000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "2cf74c2061235f7c0bbea12d344f6cb3db0df4cd1e9cf3e49fa01dcf3c63cc1a",
+          "transition_count": 0,
+          "transition_density": 0.0,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 252
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2996353,
+          "host_stage_ns": {
+            "codec": 100,
+            "framing": 6380,
+            "promotion": 1820,
+            "verification": 1002871
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "long",
+          "policy": "RAW",
+          "python_cpu_ns": 1820151,
+          "python_cpu_percent": 60.74554633582892,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030107000800000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "d1dd21a2e812597349c3bfa51295bbb487839f3c8ae52f9c5688d5c777f2a160",
+          "transition_count": 11,
+          "transition_density": 0.0009066930431915595,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 3031263,
+          "host_stage_ns": {
+            "codec": 31340,
+            "framing": 5670,
+            "promotion": 1760,
+            "verification": 1025852
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "long",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1836421,
+          "python_cpu_percent": 60.58270100614826,
+          "raw_frames": 0,
+          "rle_frames": 4,
+          "settings_hex": "020101030107000801000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "d1dd21a2e812597349c3bfa51295bbb487839f3c8ae52f9c5688d5c777f2a160",
+          "transition_count": 11,
+          "transition_density": 0.0009066930431915595,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 285
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 3136504,
+          "host_stage_ns": {
+            "codec": 120,
+            "framing": 7291,
+            "promotion": 2180,
+            "verification": 972770
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-2",
+          "policy": "RAW",
+          "python_cpu_ns": 1857932,
+          "python_cpu_percent": 59.235760579294656,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030107000800000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "3172a03c9be9a7c0e4fde7fc3e1857bd1093a18f0ec6ace49ae8a26f1625e355",
+          "transition_count": 6066,
+          "transition_density": 0.5,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 3170334,
+          "host_stage_ns": {
+            "codec": 7740,
+            "framing": 6850,
+            "promotion": 1920,
+            "verification": 1045922
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-2",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1948211,
+          "python_cpu_percent": 61.4512855743275,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030107000801000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "3172a03c9be9a7c0e4fde7fc3e1857bd1093a18f0ec6ace49ae8a26f1625e355",
+          "transition_count": 6066,
+          "transition_density": 0.5,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2941262,
+          "host_stage_ns": {
+            "codec": 120,
+            "framing": 6140,
+            "promotion": 1830,
+            "verification": 968700
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-3",
+          "policy": "RAW",
+          "python_cpu_ns": 1838091,
+          "python_cpu_percent": 62.49327669551369,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030107000800000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "599b738fe4d6ac3ca3dd5dec5231a18148a902edf2e7532d8d5d7d8dd10b9aab",
+          "transition_count": 4044,
+          "transition_density": 0.3333333333333333,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2962733,
+          "host_stage_ns": {
+            "codec": 9600,
+            "framing": 5770,
+            "promotion": 1820,
+            "verification": 959252
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-3",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1849381,
+          "python_cpu_percent": 62.42145343505473,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030107000801000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "599b738fe4d6ac3ca3dd5dec5231a18148a902edf2e7532d8d5d7d8dd10b9aab",
+          "transition_count": 4044,
+          "transition_density": 0.3333333333333333,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 3274296,
+          "host_stage_ns": {
+            "codec": 110,
+            "framing": 6630,
+            "promotion": 2080,
+            "verification": 1028331
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-4",
+          "policy": "RAW",
+          "python_cpu_ns": 2012381,
+          "python_cpu_percent": 61.45995963712505,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030107000800000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "08c20fdc1f6babb29020809b33202ad9aba9424cde5e111ba9bc963d376caae9",
+          "transition_count": 3033,
+          "transition_density": 0.25,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 6356729,
+          "host_stage_ns": {
+            "codec": 49812,
+            "framing": 6610,
+            "promotion": 2240,
+            "verification": 4351787
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-4",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 5149652,
+          "python_cpu_percent": 81.01103570720099,
+          "raw_frames": 0,
+          "rle_frames": 4,
+          "settings_hex": "020101030107000801000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "08c20fdc1f6babb29020809b33202ad9aba9424cde5e111ba9bc963d376caae9",
+          "transition_count": 3033,
+          "transition_density": 0.25,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 9342
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2767870,
+          "host_stage_ns": {
+            "codec": 120,
+            "framing": 6880,
+            "promotion": 1970,
+            "verification": 870048
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-32",
+          "policy": "RAW",
+          "python_cpu_ns": 1611731,
+          "python_cpu_percent": 58.230010802530465,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030107000800000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "384ec73024bf45d4e007a30384ded3ee48dcc96c6ef28d45bee7977527fd6f45",
+          "transition_count": 379,
+          "transition_density": 0.03123969666996373,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 3195745,
+          "host_stage_ns": {
+            "codec": 51860,
+            "framing": 6340,
+            "promotion": 2000,
+            "verification": 1301564
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "run-32",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 2039441,
+          "python_cpu_percent": 63.817388433682915,
+          "raw_frames": 0,
+          "rle_frames": 4,
+          "settings_hex": "020101030107000801000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "384ec73024bf45d4e007a30384ded3ee48dcc96c6ef28d45bee7977527fd6f45",
+          "transition_count": 379,
+          "transition_density": 0.03123969666996373,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 1380
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2699999,
+          "host_stage_ns": {
+            "codec": 120,
+            "framing": 6860,
+            "promotion": 2020,
+            "verification": 864989
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "sparse",
+          "policy": "RAW",
+          "python_cpu_ns": 1561151,
+          "python_cpu_percent": 57.82042882238105,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030107000800000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "aaad8bc781d8931cf7930d185d1a1638f97ca08bf14c3fac89fdb9a4381fbbc3",
+          "transition_count": 26,
+          "transition_density": 0.0021430926475436863,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2802180,
+          "host_stage_ns": {
+            "codec": 35270,
+            "framing": 6550,
+            "promotion": 2000,
+            "verification": 923730
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "sparse",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1622000,
+          "python_cpu_percent": 57.88350498540422,
+          "raw_frames": 0,
+          "rle_frames": 4,
+          "settings_hex": "020101030107000801000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "aaad8bc781d8931cf7930d185d1a1638f97ca08bf14c3fac89fdb9a4381fbbc3",
+          "transition_count": 26,
+          "transition_density": 0.0021430926475436863,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 330
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2735369,
+          "host_stage_ns": {
+            "codec": 110,
+            "framing": 7260,
+            "promotion": 2000,
+            "verification": 890040
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "alternating",
+          "policy": "RAW",
+          "python_cpu_ns": 1500821,
+          "python_cpu_percent": 54.86722266721601,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030107000800000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "1928831d09c038fdfd83e32522a52017b369e20f27231b57d8bdd8b18b483881",
+          "transition_count": 12132,
+          "transition_density": 1.0,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2655569,
+          "host_stage_ns": {
+            "codec": 3270,
+            "framing": 6580,
+            "promotion": 2020,
+            "verification": 878859
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "alternating",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1489480,
+          "python_cpu_percent": 56.08892105609005,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030107000801000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "1928831d09c038fdfd83e32522a52017b369e20f27231b57d8bdd8b18b483881",
+          "transition_count": 12132,
+          "transition_density": 1.0,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2406666,
+          "host_stage_ns": {
+            "codec": 110,
+            "framing": 6700,
+            "promotion": 1920,
+            "verification": 870029
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "noise",
+          "policy": "RAW",
+          "python_cpu_ns": 1074221,
+          "python_cpu_percent": 44.63523397097894,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030107000800000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "38919ce497d17892709273ca56339202ea037431771e286755e671239340d4f7",
+          "transition_count": 12078,
+          "transition_density": 0.9955489614243324,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2685159,
+          "host_stage_ns": {
+            "codec": 3890,
+            "framing": 6050,
+            "promotion": 1910,
+            "verification": 1128471
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "noise",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1352530,
+          "python_cpu_percent": 50.3705739585626,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030107000801000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "38919ce497d17892709273ca56339202ea037431771e286755e671239340d4f7",
+          "transition_count": 12078,
+          "transition_density": 0.9955489614243324,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2568257,
+          "host_stage_ns": {
+            "codec": 120,
+            "framing": 5940,
+            "promotion": 1840,
+            "verification": 1087232
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "last-edge",
+          "policy": "RAW",
+          "python_cpu_ns": 1262311,
+          "python_cpu_percent": 49.15049389527606,
+          "raw_frames": 4,
+          "rle_frames": 0,
+          "settings_hex": "020101030107000800000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "ddc0752af0fe5d8676574c84b15600308a028845e96013b658a66b4c8f0d684d",
+          "transition_count": 7,
+          "transition_density": 0.0005769864820309924,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 12373
+        },
+        {
+          "clock": "simulated",
+          "host_elapsed_ns": 2478717,
+          "host_stage_ns": {
+            "codec": 35130,
+            "framing": 6110,
+            "promotion": 2000,
+            "verification": 879240
+          },
+          "hz": 12000000,
+          "logical_bytes": 12133,
+          "max_queue_pages": 1,
+          "pattern": "last-edge",
+          "policy": "RLE_AUTO",
+          "python_cpu_ns": 1038631,
+          "python_cpu_percent": 41.901959763861704,
+          "raw_frames": 0,
+          "rle_frames": 4,
+          "settings_hex": "020101030107000801000c0040420f00001bb700",
+          "source": "synthetic",
+          "source_sha256": "ddc0752af0fe5d8676574c84b15600308a028845e96013b658a66b4c8f0d684d",
+          "transition_count": 7,
+          "transition_density": 0.0005769864820309924,
+          "virtual_seconds": "12133/12000000",
+          "wire_bytes": 264
+        }
+      ],
+      "seed": 1221
+    },
+    "matrix_sha256": "dc471d7489077cc06969c37db4ccf0cb62910ce1ad7e08c545adb11d2ef10225",
+    "physical_bound_seconds": null,
+    "sustained_physical_hz": {
+      "alternating": null,
+      "constant": null,
+      "last-edge": null,
+      "long": null,
+      "noise": null,
+      "run-2": null,
+      "run-3": null,
+      "run-32": null,
+      "run-4": null,
+      "sparse": null
+    }
+  },
+  "schema_version": 1
+}

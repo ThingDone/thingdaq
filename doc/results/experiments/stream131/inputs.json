@@ -1,0 +1,1047 @@
+{
+  "branches": {
+    "control": {
+      "branch": "experiment/stream131-lab",
+      "builds": {
+        "thingdaq-786d3f00aba010c3": {
+          "build_id": "thingdaq-786d3f00aba010c3",
+          "git_commit": "fddfd6ad15d01d004cd3942965784223f531aa91",
+          "hex_sha256": "c1a832ebb988abad187f063a0b0b110c9e10db9cad54b0ff596d88e034a56d7a",
+          "manifest_sha256": "3a65aa9a0fbdba59a28543c23a35cee890f540afffda3fc0915d06c0c8b78c30"
+        }
+      },
+      "commands": [
+        "python -m firmware.tools.stream131 plan --experiment control",
+        "python -m firmware.tools.stream131 run --experiment control --working \"$WORKING\"",
+        "python -m firmware.tools.stream131 report --experiment control --working \"$WORKING\""
+      ],
+      "evidence_index_sha256": "72de0a0bcb260e6aeebd021d02ea8798459a332457c0e7f0ffa918b9e0b2c7c8",
+      "parent": "c50731f6c8378a04e3018b18d33b7e77ebf0d5c5",
+      "planned": [
+        "1166239b3211f38bf2e4680f9b30616b190dd281a3e5f239fea0d121e973593c",
+        "997522e39eafe523a0bbb8f857ace574e221e974c98b7fff38984b599f1f0f03",
+        "c36bfe7c653946e9c61c18d081a2333347ac760e6e52e066077010268813cf79"
+      ],
+      "plans_sha256": [
+        "b5f2d873a7d032b400a9e3d81c84aef9b959826ae14dbea98a7f7f1349950242"
+      ],
+      "records": {
+        "attempt-8x9dj404": {
+          "case.json": "b8e0710447db9a568f7a3175b248ea2c6d56de316443012f95c6622cb654728e",
+          "fixture.json": "aca059c1c249a166d39d54b46f25321f0a9fcd8d14830c7972b2cf58ea94b017",
+          "grade.json": "6c177bb1a466cc05b4fcee7d1046f7b3511afd4a9a49aadfd074b744d3836b1a"
+        },
+        "attempt-hr2iamkq": {
+          "case.json": "d73ba6006fb6c78188acb510e5098039fae8bed0e80c655c4212bb69aeb7b1d6",
+          "fixture.json": "4fcde7f2ccf7de6dfe639981802cf4d87da4951cd6789403d0968b63d3fb8e2f",
+          "grade.json": "8b5522ea878c29f7e13f1e64d13b7ac5dbf54b6e4f372f71f3678aa6f151c3ca"
+        },
+        "attempt-j1f27__7": {
+          "case.json": "8abce9c73ebb7404774b2fb462617d3f3a99e3d5b2a1968ac59b241d057bce8a",
+          "fixture.json": "df922d6465b87b1697b00b0ca0fc6b5a981f54ea3bc7f6a9e3841f5dc36ab200",
+          "grade.json": "faa5564a3ad4216cb7a24d2cc0b3012b4c2d6232a23277d160b0a83a02142b90"
+        }
+      },
+      "report_commit": "d7e4c9192d94276dcf2cf937f8a86f0439d74f5e",
+      "reports": {
+        "json": {
+          "path": "doc/results/experiments/stream131/control.json",
+          "sha256": "775e6da24b099cf8ec3efcc6b772a71e97a81172545ba82689b01ea84f654454"
+        },
+        "md": {
+          "path": "doc/results/experiments/stream131/control.md",
+          "sha256": "09fad4e0de750e4b0268db2813aff1e9703c883ba3aa6e6208834ac18ab8621c"
+        }
+      },
+      "source": "c50731f6c8378a04e3018b18d33b7e77ebf0d5c5"
+    },
+    "flexio4": {
+      "branch": "experiment/stream131-flexio4",
+      "builds": {
+        "thingdaq-6c1efea6bf962696": {
+          "build_id": "thingdaq-6c1efea6bf962696",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "0d7387f10cded32caaf0b122c9b859b8d5aab889374b58f8854ae3620a56dca5",
+          "manifest_sha256": "0716572d998cc84556d31eac9f0a0bfa4a97cc8eeb074c78cd997fa8008d3eb7"
+        },
+        "thingdaq-76c271dba52aca38": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        }
+      },
+      "commands": [
+        "python -m firmware.tools.stream131 build --gpio8-index --gpio4-packed",
+        "python -m firmware.tools.stream131 build --gpio8-index --gpio4-packed --flexio4",
+        "python -m firmware.tools.stream131 flexio4-pairs --output \"$WORKING/flexio4-pairs.json\"",
+        "python -m firmware.tools.stream131 plan --experiment flexio4 --manifest \"$MANIFEST\" --cell \"$CELL\"",
+        "python -m firmware.tools.stream131 run --experiment flexio4 --manifest \"$MANIFEST\" --cell \"$CELL\" --working \"$WORKING\"",
+        "python -m firmware.tools.stream131 report --experiment flexio4 --working \"$WORKING\""
+      ],
+      "evidence_index_sha256": "9f1ef8cc0eb0a7d8f04d4a64fbdf53955ac4327df7f9e781feeb8294c6a214f3",
+      "parent": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+      "planned": [
+        "046bbc7817710fce42fa8d58506ecb7e254f683ddb4397b0a330350e82f9691b",
+        "0a81d983a6b8511675c90fffcf8e729d981cecbb8ed41ebde298c718ee056718",
+        "0cddcdd025e8d177f06a52b8b369d85d742d73f3b51bea44411e4de7976a8d95",
+        "268601236d782866ea6f2bb7524485c0d23a1ed77bfafecf5ca65697b7d31e43",
+        "2890e151bedc0c21d32d2009015b9a58a10263cacb298ce1d0b14d62ddbf9436",
+        "3800884187142ebbbbfb8401487c197a39087df6110f4630bb2a8b6c5d428ad2",
+        "4224bce356edfd6a42b308f7b7d9ee84bed4f5e0170f8c7ff7415f46272aca65",
+        "49a767d9b8182f86c688a2f33f1c2b18aa7bbd6be20f8056af16095293f089bd",
+        "4b59e7c0371a15e4f9f7ecb4d754aea7fd2755f8a705b2c23d17ef08d8931a42",
+        "65455f96a7a3afcdb76f8dc31895a5a68c20178370731889602a7e8a6b21ba5f",
+        "73326fe056a479b57b4ce58c8b732c2e3fe895550dd5c0bd589ad9143f6217d5",
+        "774690e4537e682628b3a544d2a5eeea0d2bbce2bf05356f74055439a8ae673a",
+        "7892f5a9322b641e66549973b676f7248366aa15fe945ee69924cda987cbd984",
+        "78dc15bcc6584bdb566e916843b19fe56c3a0e425fd0c6f3fd2972a6eb650b0b",
+        "80b911bae49a7e0438c732c024dab69e3dbfff4c9584cd10fe585c4cf21148c4",
+        "838c6ab3c6db4212cb49865e71aee9c1ed107f37802c712169d0e75ea6cae56d",
+        "83918b32c367906d211958bc1d1dc8f7f4e706733776ac6e5aa105b35654fe33",
+        "890405d4bc4aa507e4dd939c493c6717b5d48a65aa89c41a9271204f0b4897d6",
+        "9513e2c418fbb5cf2aae4c5e96dc9e9d59547cc7603280d966c3f038cc1e13fd",
+        "9f51b4e7747cded0dd69bb289d7d3a7d7b5efa032db703c8605c8b959f786771",
+        "a88736d0cd1c9bb8a52726010bb7b07721f2a02fddaedfe7f0d8da40ce5880b8",
+        "add8c5a7c5aa29ec2c69b939a91fdd3f389627ffad844f1c47804052d897b813",
+        "b63db8f1066f2ad5917b2e417731d357eb10c941b84e8621c1273e7f1e878e2e",
+        "dbf7769af2d8de30897a2295683294348c236f0438175d1b981e7c403b4c156b",
+        "eac5663ffbab111503d7ec52324752cf30cbb04914f71562ecaf255fc98f8c37",
+        "eb876b84ede6d6d87797a21a52d28ad4fd776c41be0c8608d3d7e21b6d1118cd",
+        "ec8e87bb7011b2fc234caa16000fd64224ce6a5d43281211ce2b413eb3944201",
+        "ff70a79ceaf29e72b4ac960fa8b33aca7b268bb2701ccba48b2e78b3cf2beea8"
+      ],
+      "plans_sha256": [
+        "de9407a9aef1121b33d1e058a80e5024dce73f24dd05387d39f930fcb8925abf"
+      ],
+      "records": {
+        "attempt-1czd9zby": {
+          "case.json": "6280e702b5690104737c5a8a1d09c5bbdc9c7aa5420600c3e68959ffdaf021f1",
+          "fixture.json": "c79c218e46dded1c5b82f9afba4c806e005ddf3fc106668d843a2d4a93abe139",
+          "grade.json": "a293706b8d5d9f43a270ada6655fc4c58ef72c23f1a8b89446a296450fb062bf"
+        },
+        "attempt-1u3zuj8e": {
+          "case.json": "9ff5f9b2dcdfae6263c3685e0a6744222f6d11bbb5c9bf21d0d9d7b8ad5fd5e7",
+          "fixture.json": "e754f7990ea5c9c53cdc296299e031b13e45ea55fae45a39419fb22fce4b3fa6",
+          "grade.json": "bf47f0b73b93cfe50b6c81cea9c2cd5edac1cf6c26206bbae7444eece940360e"
+        },
+        "attempt-21ks0dqg": {
+          "case.json": "ce1c3de08bba3463807a4e68e04132ad63736e1700dfda5fef2215043e913b06",
+          "fixture.json": "7d9c6f7830437afb71df8dcfcf377641e090ab67b2f2644e97ba6456a3062853",
+          "grade.json": "dadf2f91d03a3f11ad88d87473b6b7fb926b24de4ce0815e38308b3e34288271"
+        },
+        "attempt-4fk10n0e": {
+          "case.json": "f2dc82a453e1699d83918144c73a38612cfd82c04a6bd1a9fbef1106ec46b92e",
+          "fixture.json": "657fb9af748b8f82ea8607ad94e3b61e49713e3f39e909e812bd29e310f5dc34",
+          "grade.json": "8ca49f6442990ad9e869465fedf4d16d39e717886e2774135c2c19b4f2a37e6b"
+        },
+        "attempt-4o1jpw9e": {
+          "case.json": "9bf847ede7e7804242b8f9a95a4a6ae1b2af8f40006738ed40338330002ac331",
+          "fixture.json": "0967b724753f349b606f281b0b76a30a52356e31de5c85035ee2a47aa12419a4",
+          "grade.json": "279d89b33fed21ff73fd94a41033a4f2c4283f8e768e0253ed10c0840aaf7c99"
+        },
+        "attempt-7dzy_bpk": {
+          "case.json": "9ca265ceedfb2346cf7a0a1aaf76e62dac044c0a32c251b9755d1ffa0ed209dc",
+          "fixture.json": "e1787bd03c680e2235464f6e30ed1a56a96c475840fbaece86444578805220d1",
+          "grade.json": "0c9661a3c2baa2716bbb56472af643f656156ec5a1c2f8b0560de5f7b6996d93"
+        },
+        "attempt-b4iqwhqd": {
+          "case.json": "551e5dcafb080d46688efbb4658d7e60bd03db4a32b1acfb3af4d15c998298c4",
+          "fixture.json": "83d331cddbae8722473d145ccb91dedf742fb615ddf168efcc35307238138941",
+          "grade.json": "30bccc77cb8f6b55ee032d86f0b22ae2ab95fe8028cedc06959a64da67283080"
+        },
+        "attempt-br1y110b": {
+          "case.json": "a58f97a6b54e30e9ef60c9bd155d504db5f69389f7e622db5ce8ad0e099662a2",
+          "fixture.json": "0fccca9e15733889feaa49f1b22961216b542f6992d826cbfe43661cebefafaf",
+          "grade.json": "57fb967a5ec5ebf624dec33cded55492f5f3625ec67dc64b621a9f1d4eac9506"
+        },
+        "attempt-ckfiqcj4": {
+          "case.json": "44530fbb02b4db99544f3744333c50ed08c234edce921588e31578a84d2a14d1",
+          "fixture.json": "382f80fdb840e7e0ee2db466f71bcfa5ab911d41b2252835e81b68a1000c71be",
+          "grade.json": "6f663d8df0d6a5b2c57518649a7fb2e5edf197a7c22c9135fde738f7ccb1e921"
+        },
+        "attempt-d4e0sgth": {
+          "case.json": "15835c5c68d781a3b9fe1455cf50076254f8bcda2c5042321d6586b7943d8885",
+          "fixture.json": "b62722b9ee73c22edc18a3cee136de621e73ec95ea13035d194b8637352c401a",
+          "grade.json": "d2b5dcf7a2c2e0e826517e0c6b8b5b90537b359eb56eaf587d47aaad432373d0"
+        },
+        "attempt-dxcpb4w_": {
+          "case.json": "ae625c2ceebde85250ec981117599acda7e1a5e8d0525d3ec94f08bf13242611",
+          "fixture.json": "cbf901837cb7e8687d6aee55a8fa9990dd8b21407f8fb6a1d59deb24b1184bdd",
+          "grade.json": "8988d2f401dbe2b10cb82020bdf3d469992b329347d25dd8f55f05b33cb13dc3"
+        },
+        "attempt-evnulp5x": {
+          "case.json": "28524346e81acdc96a1780d4ed2f4dff759b31b96a881a38fb4a03734f6ea54a",
+          "fixture.json": "b32215744e619eef6634626b44d18f1251cb7ba722ba7bba5fd9e13e2d5dd2bd",
+          "grade.json": "bcf0f06b0a361495f5030545bb120b05d0a5fb4a11e8829112b1f44400718403"
+        },
+        "attempt-gul6fpj5": {
+          "case.json": "70a09f0641dc6647d0641530f160dac8afb6596d659ab0e511dbbbce40f0b826",
+          "fixture.json": "1d2944f873654cef3ce56e5c339bae5a290e95b67ef305160c2792ca51c122eb",
+          "grade.json": "e237a67334a80066f74e57305f1c62ec8cf3272555125918efb27ef1b5a7fb53"
+        },
+        "attempt-kfmdlodn": {
+          "case.json": "0212378d669765e29e15e50f839c266eea51b4dcf962f65cc0e2eb90c5a933f0",
+          "fixture.json": "10a036c5f99429c45ed8d069a9b6d61869db278a5e2570b7a71551a0ed32e8ea",
+          "grade.json": "6d2b5980498cbf093df09538f0d6b5b35e53407c8909fc5a7228c4a228c8f92c"
+        },
+        "attempt-kh29fe25": {
+          "case.json": "eee63af120294598da5eede6612ef2de3c5346298842e28f55317975947304b5",
+          "fixture.json": "b8f4c09ad1f79f5c6caf158045099c7bdc10eec7b4658f0a9d42eae8c43b433c",
+          "grade.json": "50ecbd296940a3d395e6620bcd1f63f84299d00ec14a5ca009088480b0132e53"
+        },
+        "attempt-kygohicm": {
+          "case.json": "26a8d0fc225caa602d90d154ed52fe3e8a4446079eec2b1f1f7baec16ed196e4",
+          "fixture.json": "33a4a51eebd1699bbaf881d37336816b48b1014c23a223b2da8a15ee68f3ffc0",
+          "grade.json": "a1810cb6d627c5de9a62d97add959a94409f52b52c3628a4bc0ea3baf67bcf6a"
+        },
+        "attempt-mutduare": {
+          "case.json": "133b54f1656df1e77c0b079e4c94e3d5533dc48b8fdcfc9c15e069c2e8efd1e6",
+          "fixture.json": "8ec308106c260586846c997a79799c327738f2e456b79f990a537e669cde680c",
+          "grade.json": "f9187477585fd9d2b55b10cd47b7fb3c43f5acb98dcdb3ab1dc2cc3434b1cf84"
+        },
+        "attempt-n3tpllyb": {
+          "case.json": "aace210c7316055ba12e6fe9b7226d92cd9751c0d08421c445297d17bddacb23",
+          "fixture.json": "93ad315c8f76401c24dcd8e0f9ea98a789fb042cf9ab93a0f42c0196cd8edb81",
+          "grade.json": "4aae1149942ddf745557d92f1a1b74b91c1511cad15abc5b35e70e00d76b92b7"
+        },
+        "attempt-p8d3802p": {
+          "case.json": "5d806fac1677c69eabc67a616a7e193dc9afcab5aaad5c26b133b0869c9b4b58",
+          "fixture.json": "cbe1c08460b920aadc237f57d731882b3bd9e312320bd22f15ee63e0f42394ed",
+          "grade.json": "4237aa6eb29ce0e4410cd304f2c8bfea4f704dd08046c8223ffba59f28aead05"
+        },
+        "attempt-sli_wpcn": {
+          "case.json": "7daf729dbf7dc344d1bc65255ec904a5e95603ae83e9538a67a37b89ed3fe8de",
+          "fixture.json": "00f8943933cd9267ef881e46c18e5f82bf269db28f52ccaaac4fe5c666f0d77b",
+          "grade.json": "91ba20e930b95ce17e39cc6a8fd54187edecae7ca38fae2ef1be3d8840c9dcb2"
+        },
+        "attempt-tng0m_yo": {
+          "case.json": "728e23243f6f9b495d5c3cfcec8228c85c43d37eacd6626580455c366c033bde",
+          "fixture.json": "41d9263a6374e4741e462dff3b67f88300db2de8d14488d42e6f489e8772b5af",
+          "grade.json": "64fa57eea3ec617cb5224b3a9551c85488c8fa19cd60519282aa23ee415f7741"
+        },
+        "attempt-v1_sl6qe": {
+          "case.json": "7482d90c4275736da5312fe47f08fbfb67e0ebe4219dbcdea80af8755ee4ef0a",
+          "fixture.json": "60c91584abc72efc331a3e535659e209c85d51def346cf659d8036b575f796b9",
+          "grade.json": "fb3c071ceb5f1f9c24030b56cd3471077fa525b696f059acf748c4df56113df7"
+        },
+        "attempt-vnlw4e4f": {
+          "case.json": "1495f6b249928c7f850eb6ca3ce15635cca47d9b3fb5c53b89fa14d68a4abfc0",
+          "fixture.json": "6dbc4ec709db339c9d9804e6daf7c8e1b972206e097bfb53a5774029443b85f4",
+          "grade.json": "bff4c9c78c67ba1ab6d91ea9715996da6640ad9cf6ab892421795a3666802450"
+        },
+        "attempt-wtch3oyf": {
+          "case.json": "731a7c20d3fde84a16ac494109f2af469f96677938d01162c4e87e548900d447",
+          "fixture.json": "181525a3b0bec370e65aa173f691176ba853f58add511adf292dbbfccb0d3a9f",
+          "grade.json": "70d13eaa0c235a12503e740534999732725b61ae79860339e84340f4a7a058d7"
+        },
+        "attempt-xaw8y064": {
+          "case.json": "88b19471b92ae88e7cd331831f8b7e1cf274e028949cf84633f16fc6a79488d3",
+          "fixture.json": "678961dc61f902e5f91896c3b85f2df8ed935aed2813f5dd267bebcb08aa1f81",
+          "grade.json": "ee363feaeb312bf46f7174e4af10c97d0a90ed240d3df0cbba6483ff4e470c38"
+        },
+        "attempt-yd1qvc1p": {
+          "case.json": "78dce31109930f96c7489435337d4e3f06898dae76b7230084137b63afca3421",
+          "fixture.json": "366e55e83dc683ed806f73db620509dc718d4f129c33030be16df3da199acaac",
+          "grade.json": "f35ec6f3110cd07145bd29e3d9de6d9de6bf053c4fff2ca7b35aa9a6182f9309"
+        },
+        "attempt-zl66b6zs": {
+          "case.json": "f6afc92c76442b8418634830c9ae76a4fc5edaaa2a370f2b4ffa5a586714e1eb",
+          "fixture.json": "858fc9d90491d63b61af10a93feb19eaf165947cc5613ebfd15ee13ae6c07f00",
+          "grade.json": "edfdfb27d4bf152fa81bffe61e2cc4341f9a037ec12b64e1a0b81f611e365760"
+        },
+        "attempt-ztb7b6mv": {
+          "case.json": "3cc0a077dada1413966b89ca1cb70b0a81620a932a0874d63d6daa0c6b93401b",
+          "fixture.json": "0de37779b649d290af83b342203336440d8b501263279965cee9b179900f3abf",
+          "grade.json": "db05cf9ba48167a389d46e9bc984ec5f73d9805ef928367002466ec06f718895"
+        }
+      },
+      "report_commit": "73b39782a9737febc3889a9cef736d6da88c0824",
+      "reports": {
+        "json": {
+          "path": "doc/results/experiments/stream131/flexio4.json",
+          "sha256": "cc4f6818b07442db862a7975d599e14c5d8e945be0da9f2e9ab854f459cdc18b"
+        },
+        "md": {
+          "path": "doc/results/experiments/stream131/flexio4.md",
+          "sha256": "37494a506c9e54faa1be19dbf70704dde0d43948648ef48ec83844bae956e971"
+        }
+      },
+      "source": "4a2275d3841d9054ea0989ec63e17fd5f8b36820"
+    },
+    "gpio4": {
+      "branch": "experiment/stream131-gpio4",
+      "builds": {
+        "thingdaq-8209f988e207bb1c": {
+          "build_id": "thingdaq-8209f988e207bb1c",
+          "git_commit": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+          "hex_sha256": "0d4074c6905f871526fb766597e898cd67297adaa47bda7b6de3c34b48f7f7c2",
+          "manifest_sha256": "f7f56807e6d28b11078202ce9566735d687c283239c5c9f1629de9bc90d9aac9"
+        }
+      },
+      "commands": [
+        "python -m firmware.tools.stream131 build --gpio8-index --gpio4-packed",
+        "python -m firmware.tools.stream131 gpio4-pairs --output \"$WORKING/gpio4-pairs.json\"",
+        "python -m firmware.tools.stream131 plan --experiment gpio4 --manifest \"$MANIFEST\" --cell \"$CELL\"",
+        "python -m firmware.tools.stream131 run --experiment gpio4 --manifest \"$MANIFEST\" --cell \"$CELL\" --working \"$WORKING\"",
+        "python -m firmware.tools.stream131 report --experiment gpio4 --working \"$WORKING\""
+      ],
+      "evidence_index_sha256": "62774a2960d053cb80c7284f5e350acde192f10cf073740c723aef3565c6c2db",
+      "parent": "a5e317be546cf7fbf6b6d8c1348c87d8c5952e33",
+      "planned": [
+        "02c1620fc3424073b28732d881aa6fafa8ec0b2874f5b11f79703581373596e5",
+        "03bf321e654450135bbb6624ceed176d5d730a8ceaf4a1491f3daa5b4944b360",
+        "1c40ac5fe60f06b18d93e2a3f9524d78d6c964eee8cea14e65ff6a170dd35af8",
+        "4e19e86a7a4cffc42996f06afe7bd49e1133b47b82057231de155bcb55b9f46f",
+        "64781ef228429a243a04551c29cff592a16f236ff5a6598d565aaf5ef57d29fc",
+        "64bceb232c647a887f62fead22becf718280f7921a54971b06200f0664f6feba",
+        "862caa964b6b10c943e72cd6ddcaec11a1ef2e4d6ac2d88ff9dbba25e236e633",
+        "88a375596b6dfd631724d629ab224ffeacdb669c36989b6b868cdd00052c515f",
+        "8dfb51cacf6a32020326492a60a310fbcf3c1b8af2944b4e501f5ca337c01725",
+        "979d9faea8f9a665e05b334d9dca3731e867b20a97cfcd50b7cf155e11665451",
+        "a66fe12b193a721a8db586f274fa3d531908c8ac4cef14f06ff92b55bdce9ac2",
+        "a969f871882e38181b58883c7e5e9cd31315e883fc0f63ac19dbaa0a41b05b87",
+        "c6be2bc0881af037118a2f955c1f6e84e9ecddce1ea59da6983b6667758fb0a0",
+        "d1d2ac8cf39fc6ca381a0ca997007cf777899508e26244a966d76a258faceaf9",
+        "d9da6dd2d9e609c625187db97291cfdb8c4dd3eaabbb26ff1acbb2db5f3600ee",
+        "db6ca12af3621326f9ac6b6f7cdd1637030c6f6e573c2e79e94cd86a9db7ccd7"
+      ],
+      "plans_sha256": [
+        "959988a59504b02624f7df12478b55111d16801a8beeb76f186af90dfb79fbc4"
+      ],
+      "records": {
+        "attempt-14te018s": {
+          "case.json": "ba174bbd678bfb20125b48f4c0e816d051a00d1e1016cdf4faf1b59ec11b37af",
+          "fixture.json": "09ad6e727b2c0fc82608f752fad664ff1166f3437197bf5527b3e0e2bac4dce5",
+          "grade.json": "de42ec0138a0c62d02a72c6d33b509b2cb6cc15e77b6bfc22924b86b881de21d"
+        },
+        "attempt-5xoua6jw": {
+          "case.json": "573b7d570e0e10567d56249405992f8123b9546b5a57c2f216d6843035b94b11",
+          "fixture.json": "fbaefc135e00bac7ffd97fddad65a4fb27bebc7a5d986186af6345782d7cab18",
+          "grade.json": "1237f762a5a897c04d1231dfd872bffd81f3a2ad63b4e1e47cf6e634883f08da"
+        },
+        "attempt-8a_lts4r": {
+          "case.json": "1ca517b66d2ebd460e8e1d92fc49c8dd83e6867d4fadc482ea1edecbd404a5f4",
+          "fixture.json": "3a0eb062c608832e2a81c1f4707f331aff42aad0fa18579cc891727c067dc076",
+          "grade.json": "7ac799cfc0ca7238111cbc8ecffb3961148a25bc4267bdbc043188a7155dd35c"
+        },
+        "attempt-8ecbobwc": {
+          "case.json": "7bbee3d169c3ecb7c2f286a4c60f839d553795a85ac396b526ec12e745000716",
+          "fixture.json": "01c18948b191810ec06b4b20ffe59cf5f684add900337b5f2adb9e138c3df735",
+          "grade.json": "afaa716fb185c7b12a897a01ca494ee26d68e29ab9c28e9f3b6bb465c440a3a3"
+        },
+        "attempt-9v2ho2r9": {
+          "case.json": "3abe06c49eecafbf1f37e2698abda3d187a7a08b52f7025fce7169666afe0187",
+          "fixture.json": "fe8c54c89deb233aa037e210255429c6fd88ee7f6baa55b31e1ab08d3bf72ea6",
+          "grade.json": "a174615d36d242e3b24053cd335c385beca7005e79affa5c0b97ccba3ca0709a"
+        },
+        "attempt-_0w6r1dh": {
+          "case.json": "c350679346c99e975b04d9ce72b745df7a37b4c457727d553bc160b833c082c5",
+          "fixture.json": "c42e6858a107ee3ecc1234be2c3f162f6705f1e62fae41d616a9ef44cbe049b4",
+          "grade.json": "3e773a7b7a5ed540664df315d6ebe603813c86121aebd43d9c5aa7ee71d1a28d"
+        },
+        "attempt-_57_n3fr": {
+          "case.json": "a0f46f056ef5c2fc74b4da26ebce9d7519b359de20607a60946590fb6925cb7a",
+          "fixture.json": "711ad2bc0c9d6d82bb7c4ee4c8f0b3758adec2773afcf2f822617d64da368c9b",
+          "grade.json": "5f2c6c35bdb86cd924518bcf40871bd4b58e11da4d773866b12771c36fc0b956"
+        },
+        "attempt-_yq3c4jd": {
+          "case.json": "85eeda729642fb2298f95c48d09c1fb26bdcb114331f30d72167f6d301161bc5",
+          "fixture.json": "33d3f243f4e7e7c54fcd7d4df8333a5b4740ff78e5c7433eb4b74fd295c95323",
+          "grade.json": "649082d40d57ce4c2473191493c11fc150273224d1037c3a6ca3aef3fda1c912"
+        },
+        "attempt-bsvsnhjc": {
+          "case.json": "3d820e92d4b57de4d90a8eeb0b6e5dc36916c81f2fa0f2807b290e51bc737fb3",
+          "fixture.json": "f5824b56eae90cc56dbcfe2c8685de2fb53e70fb0ec704b944a0a7f82bd424df",
+          "grade.json": "dcf4416c86d5482320fb211dbe2f927c4d7a1db76c40717c26a2db91fdcd1e91"
+        },
+        "attempt-d3h3b1b0": {
+          "case.json": "174be9fe57320009f7ef455f15b8ff99353f9cf7b762905e2ca2fdb183e7cf28",
+          "fixture.json": "265c9f39bbd9cc26729161abbb28e1277271b2ce19c63b764c26b34f4761fed6",
+          "grade.json": "4fdb839326169443c5c67119b06821b28693981723104ea008c755f793282bc6"
+        },
+        "attempt-jfzyczgc": {
+          "case.json": "1b21cee1634e76cb2227b16533efbee0a9ee038b3a779428c4f7bc1cd1d61abb",
+          "fixture.json": "bddf774c90e3056e168e754e1da6e2814c2b4e45b847c97a3103ccdede136a4e",
+          "grade.json": "c566bfcac6c611d7001dfb41416d1d10e540d1f37379b009c9274a190fcf07b7"
+        },
+        "attempt-k1c0js43": {
+          "case.json": "02fb7fb3d776bad619a145c789f3198f9361d4c4f9348ca290be7901f9ec36bd",
+          "fixture.json": "f34f0d0ad16802a8b0207ae3b5c372bd3661ade60207811881f14ce35d1ca5e0",
+          "grade.json": "d1983c8786beda0c62c61e04f04f33c62ef92bd5b0fd85e53a3a9b54592fdbea"
+        },
+        "attempt-mxpx461g": {
+          "case.json": "c1e47aea2b584375f31573dc84753e6dd584a998bc3ad2cd2640da74ed509f23",
+          "fixture.json": "ea9d0efb60133bb247a7a8c06b39e84367b7e65b7323021726f8e91914ed053b",
+          "grade.json": "3df919ab479431c83646a9ee48509f346ced5883f909f6958c0e58029fe9d506"
+        },
+        "attempt-p28ynypu": {
+          "case.json": "8ecb8ced9e50ef9ea9626ac40c43aaf3aa9633dfc33de9f3fb71bb398f23757f",
+          "fixture.json": "ef6a8e47a5fbafc9b28a27c51ec81676c8a3de35486dc4076818e51595c2596f",
+          "grade.json": "caf19de2321f51a13290570d7e7a798ead9b220a828641670295b7b09107d8ea"
+        },
+        "attempt-yq2dp4o5": {
+          "case.json": "79a36301b604a7c6a79b158f4e20d792a870976b1e773c990bdda26073f10e6e",
+          "fixture.json": "e9bb80266b3a20276b96f199f73ed092375e65c4ea61ed6379c4c8f8b6c11845",
+          "grade.json": "6da54b807de2c601b3fc4b3a7d97b1d3ed9f78317002508c59525e19b7a6d659"
+        },
+        "attempt-zt92pt18": {
+          "case.json": "4b852771dc76d97b05b823737bd85e74ae92812bc61fa7044cd471b513cc8e3e",
+          "fixture.json": "4df35117064b76a09993cbe89d441a415689441e28765198bc7513ceb5f0b783",
+          "grade.json": "e56139b9bc39e3ad1a4c489b962c866352a7a56ffc537b3abbd27564b4e72201"
+        }
+      },
+      "report_commit": "4361b31490fbaa0e5bd27b08203550919788f25b",
+      "reports": {
+        "json": {
+          "path": "doc/results/experiments/stream131/gpio4.json",
+          "sha256": "563ca25758c287d6511df1659e28de58abed130eec54294c6553434dbbe9c427"
+        },
+        "md": {
+          "path": "doc/results/experiments/stream131/gpio4.md",
+          "sha256": "5b989cb654cbd7864b596bf8df3902ef900910fcec837032656759b90d10596b"
+        }
+      },
+      "source": "62f991e002722a4aea7fa39030ad8b1311bdc9f4"
+    },
+    "gpio8": {
+      "branch": "experiment/stream131-gpio8",
+      "builds": {
+        "thingdaq-073ab87b5d29e944": {
+          "build_id": "thingdaq-073ab87b5d29e944",
+          "git_commit": "a5e317be546cf7fbf6b6d8c1348c87d8c5952e33",
+          "hex_sha256": "3a9ac8a345e7caf4bd0cbd5e978eea19ff7589997b45433aba4077e3bdee9605",
+          "manifest_sha256": "ebc9ad3deb01705c011dd92558d807bc9580f7104462e9c34e0dcac8c7fa680f"
+        },
+        "thingdaq-dc1f87b341d87300": {
+          "build_id": "thingdaq-dc1f87b341d87300",
+          "git_commit": "a5e317be546cf7fbf6b6d8c1348c87d8c5952e33",
+          "hex_sha256": "8eb862699195c5d44872d8b5d6c34a91c1ebf1c8ad0567f54317fa9439a91d7b",
+          "manifest_sha256": "b550e188df37f91d19ff958ab0a51657f096c6825fe1c952db804892be7f56f5"
+        }
+      },
+      "commands": [
+        "python -m firmware.tools.stream131 rates",
+        "python -m firmware.tools.stream131 build",
+        "python -m firmware.tools.stream131 build --gpio8-index",
+        "python -m firmware.tools.stream131 plan --experiment gpio8 --manifest \"$MANIFEST\" --cell \"$CELL\"",
+        "python -m firmware.tools.stream131 run --experiment gpio8 --manifest \"$MANIFEST\" --cell \"$CELL\" --working \"$WORKING\"",
+        "python -m firmware.tools.stream131 report --experiment gpio8 --working \"$WORKING\""
+      ],
+      "evidence_index_sha256": "467526c2df6eab81719fb09e0bc6a807fe8e7446c2c17d0368671491569255a3",
+      "parent": "c50731f6c8378a04e3018b18d33b7e77ebf0d5c5",
+      "planned": [
+        "2db30ca190e75276872bb65c01ff3105efd112f82b19844dfe1bc297e4488f98",
+        "5d8f6d0640875dccfc9329cd10caa05e0ba900d738894f2c317924254d115b68",
+        "64957dbad68ac6399da196e17f24e54606784eadb9859e7bfb555f41d7f9b6e0",
+        "88847dbf1ce4e7e5ef304826c3f0dbd59552652828b807da0cb7606ee25677d8",
+        "8d1af851dbf3c9eb5d12984eaca0f3ac2ad5316f235bf22ccceeefd12833cd78",
+        "ca1f099f9257eab887238a1ae34a072f0634566f991a6cba21a9861631023820",
+        "d7e7ac3c3701c29bd78381bee7a6e4e7b69bb93e8a297a1822f4ca09fc3e6bd9",
+        "fcd7c52af3d548e74c4704d5bf2015420e60e2574be31bd5615b9aaa99c5283e"
+      ],
+      "plans_sha256": [
+        "7b057de78088417d074574c88667a62e2607d9dfe4b8b38f29916e04f2574bfc",
+        "a7f67a3c6e83ab1ea355d94b5e075601eee6b67e124fcde5a8352b9e5e880126"
+      ],
+      "records": {
+        "attempt-1gof325x": {
+          "case.json": "7722109687e39811f666e7b6afb7c530d5cfa65d159aaed665c8b234038ae55e",
+          "fixture.json": "7c5376d1c5cc185482eaf6016ef919a052a3eaf7bb57e6be009dddc04bcb1498",
+          "grade.json": "e79f57540b9da20653c4c5265e2043d8a3b27815e674854a5844af01e9e1af23"
+        },
+        "attempt-9t3u2mk4": {
+          "case.json": "e9e16b1b91849eadbf4a85a5f508b2f8a7e3fabfbbdbd6ca68d8078f306204d8",
+          "fixture.json": "b37b8de0531bba66c9399938015a93edb7dc49e21ec2b5d8cc897cbf00da2b77",
+          "grade.json": "6d238f97d5ea63784c02fd9243bedc99b31cbf4ce4fac412587640a4101e0827"
+        },
+        "attempt-arod_45a": {
+          "case.json": "81ccf78aa7e033e21fda220e428fdd8b2e5b6be3c374b3d9a44708c297b35e6d",
+          "fixture.json": "66e3c625bc69460784a13f95c77919bc05d4724209e213bfebe0fcfdccadc705",
+          "grade.json": "f950e61179f8ba0ce44f2e54978e105d444e7e7eda3f32571da1d7354894bdcf"
+        },
+        "attempt-f5kreanx": {
+          "case.json": "1d0d38eed2342b0ea5f17837b6e1fbf9870365250314eee25b5b615c963ed417",
+          "fixture.json": "05da35f6d72d3507e0be29ca52593c338fb6ad26c9557be056e18f0b1efcd4cb",
+          "grade.json": "6915245279842f6182959eaf4a0931ddec86cd0ca1573a886a5f0da291bc9f53"
+        },
+        "attempt-o1nbyjpc": {
+          "case.json": "9c0c700f8c9ea54b54637683ee681711247443e8e997e029bfe38381ad21ebf5",
+          "fixture.json": "55299a7868b5146ab3e46e05b117908f008719a3836a2454cad8d7a6fe48a3d3",
+          "grade.json": "d27e8015aa97a3fa0cbc6076895e0b51a3ae77e76e01d401c14057ca2223236f"
+        },
+        "attempt-qb3zcrrz": {
+          "case.json": "84026854a969f05d371177f09b25c6e1b63503cf87704fc0653cf3aaba0df06a",
+          "fixture.json": "5e7d2cb775f3d3b81e559b62b041b171a159ac741ac35727db7ec68ade3d5798",
+          "grade.json": "6d03163ffcad33a3e6edd5f920ee576329605e8fd134d4b2ead58bc986834fd4"
+        },
+        "attempt-rqi3dh6b": {
+          "case.json": "8eb785cf34cde6f938487be4a177353510a2dfbfadd8be5b09dbfc071ce5034c",
+          "fixture.json": "3ddcee2ba3b5285195db9a093b0476c8972361fd66c53db09a6412566188667a",
+          "grade.json": "30fd9713b804d38fbdf3ffacad874d990528b8b6b19e08826a00d0cee20790da"
+        },
+        "attempt-yrut4s1y": {
+          "case.json": "436940a77d2b957766bc4dc6d15f60fbcd8994825c2cb6aa89ed762a8c588fed",
+          "fixture.json": "61d1bad98a748b55742cca893738a40e378971a1c45945ead6007adfd615a046",
+          "grade.json": "6b487eafac5f9b30b078c2ea32e781aeab4e32a83f1c7f21bd227119c5f852dd"
+        }
+      },
+      "report_commit": "e64ccaa8ba990d5328428e792bef0fa3a71bd612",
+      "reports": {
+        "json": {
+          "path": "doc/results/experiments/stream131/gpio8.json",
+          "sha256": "4c230bd74347df1f7e4728f0fc94e264415818b864bfa57f15b613a88667e900"
+        },
+        "md": {
+          "path": "doc/results/experiments/stream131/gpio8.md",
+          "sha256": "2e698b2a3e960f43d3863bd6b9c70cbc09db7cfb165a7c662642ec0a5e677c2a"
+        }
+      },
+      "source": "a5e317be546cf7fbf6b6d8c1348c87d8c5952e33"
+    },
+    "pattern": {
+      "branch": "experiment/stream131-pattern",
+      "builds": {
+        "thingdaq-d5bdfd02854ae298": {
+          "build_id": "thingdaq-d5bdfd02854ae298",
+          "git_commit": "54e49a52ae82e37420d14a17b9cd18d848e34bb3",
+          "hex_sha256": "9d770326a815457ac4ae5b95c7722ff4b46b6e7474d326b9df0c105cdd20cdf9",
+          "manifest_sha256": "bd5c3e8b7d3fcebdbd4f20602a2d4a2ccd21d59c65feb24c3ca0bc00a6b46656"
+        },
+        "thingdaq-ddbce6a9a6cad337": {
+          "build_id": "thingdaq-ddbce6a9a6cad337",
+          "git_commit": "54e49a52ae82e37420d14a17b9cd18d848e34bb3",
+          "hex_sha256": "dde70c835e9bd83d6d263ec9643e541293a8f51afb86c8dc35321bc5d71bd921",
+          "manifest_sha256": "5bf55467bd3b3453b07e8fb4f09a878c49e5e9ce15d0563748df60b5c353b7fd"
+        }
+      },
+      "commands": [
+        "python -m firmware.tools.stream131 build --pattern --static-bank 0 0",
+        "python -m firmware.tools.stream131 build",
+        "python -m firmware.tools.stream131_pattern --working \"$WORKING\" --manifest \"$MANIFEST\"",
+        "python -m firmware.tools.stream131_pattern_report --working \"$WORKING\" --manifest \"$MANIFEST\" --ordinary \"$ORDINARY\"",
+        "python -m firmware.tools.stream131 report --experiment pattern --working \"$WORKING\""
+      ],
+      "evidence_index_sha256": "bd3f6b1d01aaf004bb3172ae6cf92b80a68dd0531a249dcb59bbaa0af25147e6",
+      "memory_bytes": {
+        "thingdaq-d5bdfd02854ae298": {
+          "heap": 4128,
+          "itcm": 32200,
+          "locals": 33024
+        },
+        "thingdaq-ddbce6a9a6cad337": {
+          "heap": 4128,
+          "itcm": 32184,
+          "locals": 32832
+        }
+      },
+      "parent": "d85fff859cc144c57bdf99145639aede3b1a05cd",
+      "planned": [
+        "082f00c41d71c42f4d45b0f3f7c618ea4fec9f793b533b053f0e2f6f87b67168",
+        "090957462d3039742208e4d381e6e6e59517276e1acda87dfa35ad4d59725f3e",
+        "24cdf66fba12445571b90b13b1894dccaa92579a3be496a84c2fed943fbe555b",
+        "3751bf0f9b13d40ee4df8c51fea9a01dc005db982b33c9bc406687c2ed23f362",
+        "3adaffd7d41fef022e2bd891564cf4fc3deae9d6bf0dcd497e3b3474eb769abe",
+        "4cff71cd3d2cc8fcb1da2a9bf4a29c6c3e9f3cf36ae90b7b1267bce8e7fbd34f",
+        "509aa8322590df357e7d5d63a5f421164c8a8dc2a4dbf6f5a45f0f76dffecef4",
+        "631b11bab4ec2fd57027449622a254ead91da893556b4694e5774bf0e40de9f0",
+        "7ce456bed39071af8cee1a9b201c877955287feb68823ae9c36c943009ea7659",
+        "7d77a9641ae4dc686a84636eba1e1d9a886b431bfa8d60f378af204ec2db895d",
+        "96ace0549be30c3a6c9d91bd0571d138f674417f29bce4728492e50f69ad8833",
+        "9d79f0ecfadc66e97082fe330be9fae4f0cbf75ef470f217cd79bb344e009955",
+        "a1c3dee25bbcc0dba3480074609bbacde2a937c4b67325b987057f41ecad9050",
+        "b148b4bbd486253c8544b5f7b39526cd48237c551fc8dade6ebc6d029225bf51",
+        "b28add9747684db7dffb23ea931bef9d5ccca19624db7453699297f628a9e3fe",
+        "cef50674f124c40f00f54a50f6b38fc34c450731d17822ceac5de9ae962dff8b",
+        "e51763e343aca221f54ff17417d4e5319038640fa318a1a80fcd640e10a9dece",
+        "f41088b787872859edf3a1ca9a96c0adc02f7fd48d56f484e92689f7230b0644",
+        "f76185f59dc99f55bc7f1d8de97f340781069d5f739cd85036e8b0ed318ade0b"
+      ],
+      "plans_sha256": [
+        "4b3c881918f61a75b5142be309570ffed1612514776562cbd3123c7cd5cba090"
+      ],
+      "records": {
+        "attempt-3g5nh3md": {
+          "case.json": "540a165cd8b28504343196d05c0009413c938cdcab99f2c43b91bf216e53b632",
+          "fixture.json": "34dc518c57956385535de7926513f9425ca8762dbaf172703c224edf3f8c4e4a",
+          "grade.json": "0874f8129f28d2cfa2b12718f8c9baa991edbe1c2e66a7f61bdab5cff54c0147"
+        },
+        "attempt-3irqg9x6": {
+          "case.json": "e8bb117b054ce0b3e79a248f17499b2bfe0bec98f56abf6ab6f41fbf7c662728",
+          "fixture.json": "6f53cc11f532ef5acdd498a6be9214b43e56230194c9ce9132c02452e4b509ec",
+          "grade.json": "7585a2e162a249d3da7b46bd5612f40211307c80476a6084d70df77657dc2ade"
+        },
+        "attempt-63mrdid6": {
+          "case.json": "2d73528d0df8e98d46435bc831510b36246b47c6fd71f680ae3e4795fd877fea",
+          "fixture.json": "ffb082f4c6fe411fdb82fad264126058cc23d30c8b735d4765063f1a4927217a",
+          "grade.json": "9392cd47258dd56128411e63c6e5658e6f18ece7dcf4425a1d8c55949843a55d"
+        },
+        "attempt-82kz7m55": {
+          "case.json": "37dd3945e0942d2aa269801d8a07e7113280723839d8655c23fc094709406acc",
+          "fixture.json": "2cf1cc143fb73aa99476a00658ed13ba10e7e155a9375e685d0887cac269cec0",
+          "grade.json": "df30dc6b21a6a5603859b0f7d0ffc9a06e1de3b3339691d998f828dfa9fa8a69"
+        },
+        "attempt-9f_tz753": {
+          "case.json": "0b3298e5f6f9c41e61f802427ec496185e575af0b35424c0368c03957a04a413",
+          "fixture.json": "279f912cb3b4c96a87b227c2559a0e69540bdd82f3ffa80a6faae14d12a5b347",
+          "grade.json": "c2823672fdf9e79dba59242211ab6112eeab4fc36e9fdfade9476a3854afe602"
+        },
+        "attempt-_57pmeth": {
+          "case.json": "5903df8b04983add968be542aa152fcdb99f7d5940c9d72f6a5d584b3121d0b6",
+          "fixture.json": "fa98a2d5faa25b27e17eb6117f6445e8ca116306f5abb27840ffef89954f9b15",
+          "grade.json": "3a9b8115a5990d05236c5860c4b01c875ad07df27c3ab1d4df3cf8da913748cf"
+        },
+        "attempt-_fitg4nq": {
+          "case.json": "e8bb7fbb003e984c80b838d5d2d3f260ae8252f8d2befbaa1cfb155b9deaf79e",
+          "fixture.json": "59a330837fadb783dca2ff939bbdd12e2e2c52a06a1b91486c2713fd25f8f063",
+          "grade.json": "434199710c4e60dfef7044ac7be4ce0c8aed7f7d9908d89e944a3c9b950e5858"
+        },
+        "attempt-au9ezhem": {
+          "case.json": "69ec2db2705fddfdcca4dc1a27b8485c064e41d9623c991c65b82628ff3b0dc8",
+          "fixture.json": "aff7b986b3e500728666c37eae1713ecab43116189b7072b9cac983cf327d93a",
+          "grade.json": "dff6dfdd9549d88fa21268b59667ed5ea228c1694fc386fea4de656e2af7caec"
+        },
+        "attempt-c28attwr": {
+          "case.json": "7d7b968fa524a24af2e6c03f2a1eeba6e1b6735195d41d126ffb6511bbaa14c5",
+          "fixture.json": "290a0d32f6203718acaee07152f14e9e3c88ff7de4f6fe5be6b3bd1b4de95e5c",
+          "grade.json": "df6ee0a70ca80f58c752279f812f402d54670e25140ae11e1258c016947ffcd0"
+        },
+        "attempt-e3uz17xm": {
+          "case.json": "7f3e0972baf291710ff3f2037b5d5924b2bceeb3f6eee1ed402bcd1dc1ef8e90",
+          "fixture.json": "e4167fc9d78d7165ef9ea474f390d4d89d282326fb40f01274924feda22c02f2",
+          "grade.json": "5778e9b442ff8a23ceac9adf87f801fadcea0dc28249d3c7cade2a04da93e038"
+        },
+        "attempt-eijp6z5i": {
+          "case.json": "8315284adf718b6f0c06e26c5d3dadc3fa1a00c89d9913a951e46eeb8413124f",
+          "fixture.json": "1442ecea55e01b249f707c0e425e5e151ebb42d11c9300efb06b8fb4fdf1fbad",
+          "grade.json": "6c038cb059583c7bc18067442a338c173b51f560daae0c1e72f549a14b26f179"
+        },
+        "attempt-jovyocak": {
+          "case.json": "dc4402dfb8e3af26314bf282740f50c3a589e525da8688675740d5e18f2b64c1",
+          "fixture.json": "eb15ca0cd56214d36c4639b59b3437b2fe5a00d0739ad3ce8742820a69c7eb1d",
+          "grade.json": "584c2540ec310dc81b52be735199adcfcdf51bad659e53af27b95346356f08f2"
+        },
+        "attempt-ltjfr2ot": {
+          "case.json": "f1a4555506ea8c6af71b90e415e0296d380254dd24f26d8a6407b5c3f3f286db",
+          "fixture.json": "7918933fc02b1f27b7f7fbcde45c91f1bbafd281744a13e36127f3a4f582189d",
+          "grade.json": "ff73084010d4ace0e18a681917b5d564f279e01470c0a33b81b4350adbfbb066"
+        },
+        "attempt-q7pojv3b": {
+          "case.json": "1f62ac29dab9a14cadddab9397ae9c22ec4c822e75db51351f74feebad8944f1",
+          "fixture.json": "6ac7e91afa0d6f8a3465c3d3534893c026849051b91424636bf1bb3d3b871bee",
+          "grade.json": "3a273f35a01f38af9175a1a4c0d23255b48e481cd80077ee589839bfb0229d57"
+        },
+        "attempt-rf3hpdtm": {
+          "case.json": "568cd6154f504628e7dc421f3253f67cfcae7935bfe65fe8bfd230db667b583d",
+          "fixture.json": "1a53fca22da7ef61ab481fb95b6816cdf84dcb0001b59dbdc3515318de91808a",
+          "grade.json": "a5ebcb7e938be6b95e0b850bfc9484e97f31b1c27a5ca4879d025d2de220ed96"
+        },
+        "attempt-rtr0w0x5": {
+          "case.json": "88ac93a5566530751db34d1d350fa15152020f1ccc2f16f9b86ee9c2a13fa948",
+          "fixture.json": "7196f2ce7372494e378ef860f4626ae4ad341657010017529395544cf0a6540c",
+          "grade.json": "8c699c923358f453fca062d08509b0a9f5be66c4915b8c0adfe24e1ab17f94aa"
+        },
+        "attempt-sq9uttg3": {
+          "case.json": "f3a31d09b0ef68b3ef29ef1d2d08079983ed3dd58b33dbf69dbdbb143bb68b15",
+          "fixture.json": "9fd115a2bfd57a8177c2916ec21d26bb7c519419bfc8da3a8cfa758fa921845e",
+          "grade.json": "4bda97649d10901fdcd22773a76d1ce3e7f2d75784d8cbbf43402f96f51a68d3"
+        },
+        "attempt-u0lmdzus": {
+          "case.json": "ccd5545e0325c39f7899b74c45678070c9a57eb90576a4550766ef52176b2eed",
+          "fixture.json": "262f4e6782a919701ff5a88319ee4f2996fdd51aab10c8946c226e0fe9f17388",
+          "grade.json": "8ed4a2ac9a70c3931d82b5febff50ffd77232aa57b36681eac7d3831fe740164"
+        },
+        "attempt-uictjlve": {
+          "case.json": "efd64ad75c20ed5346bdd703b937307ccc9e49c0543ea70580fae3a3509be58a",
+          "fixture.json": "f72e49ddac9ef5697c8d36a4129141e3ded8baf9ecf43a0ca605af5e0e60f88f",
+          "grade.json": "8a1266ed9dccac02bd1566be403011f171a63eccf3225e25f943f0ad9e787f40"
+        }
+      },
+      "report_commit": "b6d0ee0fbede213ba5d0fbf65f1b679235e95eee",
+      "reports": {
+        "json": {
+          "path": "doc/results/experiments/stream131/pattern.json",
+          "sha256": "a7612fafbce9626cbbee24c542874f70ddec78ac4fc853e9c28a8e282e7e66a4"
+        },
+        "md": {
+          "path": "doc/results/experiments/stream131/pattern.md",
+          "sha256": "ffdf836ef5c756e409254a4c8809b7cdc4c2423e41f255e94893af78f1569f6b"
+        }
+      },
+      "source": "54e49a52ae82e37420d14a17b9cd18d848e34bb3"
+    },
+    "rle": {
+      "branch": "experiment/stream131-rle",
+      "builds": {
+        "thingdaq-887a769da8926c36": {
+          "build_id": "thingdaq-887a769da8926c36",
+          "git_commit": "e5e3e9138798686be5a234754cfa84749bd173c0",
+          "hex_sha256": "60ba5205613664539d8960318624fcfb08d618c8369d4e708b96831e3d497caa",
+          "manifest_sha256": "763152b41e2dd967b9ea6532af7e443b6e75d146461cb28665f4d2481a41948e"
+        }
+      },
+      "commands": [
+        "python -m firmware.tools.stream131 build --gpio8-index --gpio8-rle",
+        "python -m firmware.tools.stream131 rle-matrix --output \"$WORKING/rle-matrix.json\"",
+        "python -m firmware.tools.stream131 plan --experiment rle --manifest \"$MANIFEST\" --cell \"$CELL\"",
+        "python -m firmware.tools.stream131 run --experiment rle --manifest \"$MANIFEST\" --cell \"$CELL\" --working \"$WORKING\"",
+        "python -m firmware.tools.stream131 report --experiment rle --working \"$WORKING\""
+      ],
+      "evidence_index_sha256": "7f566906157045aa4fcc5a8d62a1082d5c1b7a2ed3348b9fec13ef755e79c23d",
+      "parent": "a5e317be546cf7fbf6b6d8c1348c87d8c5952e33",
+      "planned": [
+        "06245b99ccf68712e985fd374e052fadec06310198d60c6ca29c33abb0810348",
+        "15fa799318b7eefad35ab56878a9fad1937534e9ad10cf84e0871d1f1bfbc59d",
+        "17c0841bce4f37777c9c2dbaf937e1bd0c538cbaddf2d256d8a118f4f8a7af65",
+        "35c6ce0007adc3823c8d9deade379bbacf11faeaa6924039c75acd071271e9db",
+        "36163a031edd34b24dc9653d2a89530cc5e41f9a2252ae1b593a652beabc34dc",
+        "3c6e07af931d3e6a68683a175267c5fbfce21a61aa5303251ca64a3497f284c8",
+        "649af2e488207402d3ea9f4fe46a5034966831da776e5dbe0d2dc8ee80874e8f",
+        "7987dc5baea48b0096ab49cb119040b197882d0300cf6b6c6a70bdba205d5fad",
+        "7c1ca970dcdedd31ef1b1abdbf1ec38783e681d294aa604bf88b0185ff0be891",
+        "80819d834a5b25a49e2dabe2735123331ac72556b9642c2f89e5233783d7857f",
+        "8f1eb9395d471236c3d697b8b56dc42d1b02bd93673e14ca7a1e686425612e78",
+        "98dcd396fc5ebc752f06aa5b0598c177e7d86934e11c06ac53a0f4da66632b81",
+        "bbb74bde224d415f846bb8fc5837d33f56ec5e29faf0237abeb200a6893aa169",
+        "d23536e63254fc45e239f335a6a9889b76d967a100000be36c0a35545bbfd05e",
+        "debeecc5475bb7ec53f6ba4d70bb62511105e8ce23e9135cc9b62c8bd4731b0d",
+        "e00fb30ecb051998338a0a168e5e6c21c2b7b218d493ddc5d182f37f4deac4f5"
+      ],
+      "plans_sha256": [
+        "e61f2436fad5ca821414d8c1f0eb3efe512c7a44afc62d568d4f68c1b2cabcde"
+      ],
+      "records": {
+        "attempt-0x9n07zc": {
+          "case.json": "768bea6fd11add8cf17d75e45310624309fc01809933dc419b81bc95ffc9db91",
+          "fixture.json": "739d6b84bde9d95f34336f3d256acf10128c751e23cd5eebe2fcae6114930415",
+          "grade.json": "e9a47260b677c552d22929975c533df7fe6a9946438c7d6171e1bf4bdc3709b2"
+        },
+        "attempt-24bmelkj": {
+          "case.json": "8a2e69ac630e7f82bb28da56fb0ca70b89983794a7608faf678441e090a8d3d0",
+          "fixture.json": "ab42cec2952ddc0216bfd1d0b756884b280fb7ccae1f67196f9e62ec27f7d96b",
+          "grade.json": "f3c3dcaba2c4952cbde5f33930755cc7bbdf57187b068e33169c9cf60609591e"
+        },
+        "attempt-5bqp043v": {
+          "case.json": "1a3c11e98399ba24c3fbb801391ce06c1459fe7db4c843f60d8a82a8bd56fe8b",
+          "fixture.json": "d2311c9648a400bac3c3ef0b5d31a1c57092daac48320205e0f3b4fdce09f84a",
+          "grade.json": "408d87ccd1c485f842bae99c0dd3f16df6c94b2f6183643f7dbacce32ec8af59"
+        },
+        "attempt-8gvo173k": {
+          "case.json": "82088fb57c8271bd990a24a7f5faa7c00efae0b768cf3f3570120863c28be6d2",
+          "fixture.json": "1577b78ed8766a4e9768fa1a0b8b4b6bd6b8c600e3acf39ad8af17700252c522",
+          "grade.json": "eaa6aaacf484e9c88d34b6d891bda18f1546c17cfdb0f59e61025690a88db26d"
+        },
+        "attempt-8t_4nr8z": {
+          "case.json": "e153d531c542f7350439453e45b739173dc6a15099d9f84a9840eab8e429a676",
+          "fixture.json": "6631358168732455d59f314a385c98c1c546606df4fcbcf6dfdc46720d53bcf2",
+          "grade.json": "5826e91cefa2a43aa1b3f387ea01392aaf348e20aaf0a77757b1f029b521172c"
+        },
+        "attempt-_cq6qz8s": {
+          "case.json": "2e5c649ab71a06bc066d9eb8d239b1b661db62b1fe378aa165d126a9fd15059e",
+          "fixture.json": "41e9722f5682e3290049e319324ce52bafcc6ddb651492873bcc2c347b59ac3b",
+          "grade.json": "d39b4c5fb4f554621aa22a449685bf29872dfb99610512adb83536a9b6b47466"
+        },
+        "attempt-dov7ymkc": {
+          "case.json": "d4b760ef4d8d805c40f79cbb10e215838fb8872369f7e0129e165332a7cd8f13",
+          "fixture.json": "e8253e4af69a0d20341378613305ad39dd178600b3297ab713267291414274c7",
+          "grade.json": "67837529a101295642eed8613c38abac5bc0a3916eeca94830da877a9a8b0a98"
+        },
+        "attempt-fanit791": {
+          "case.json": "c9903daf055520bb3bbc978a897d8f962895cc9f06f384bba09372a93f4e3078",
+          "fixture.json": "6c5c0aae51e11507ce3bcadea2621ecba3728e8557059692447955ea8d5bf77b",
+          "grade.json": "be1aa5d4bc87e9f771c3d94a3c7ac5a3b5cb03af9ecdf8e4ecfda85628c91ac1"
+        },
+        "attempt-gnb1n7lh": {
+          "case.json": "6ae6af23ee4987c235dc4b1a9048fef6ea54be1dbd214f52836f2c33459e2e1e",
+          "fixture.json": "8937ca6d8c82a04bdcd8d974a161d3262ff0ed06e0a5f9f235610e5bd57c4c27",
+          "grade.json": "26f1a0278ad2f11fc583c040109b9d44a44c2e552f3d887edf664103e9f4073b"
+        },
+        "attempt-kyjq2kxv": {
+          "case.json": "052e23da22f34010855488ef4e7e77fd12eeaec8df360b9b49ebc93543db442e",
+          "fixture.json": "e075a9094c8be867a583bfef11ec499fd378341dbe0bb9f75845f42fa13de6b9",
+          "grade.json": "1e111d2dda668154df45a33376ef21747799d1f09d6386b0215e291236e13405"
+        },
+        "attempt-p9m6kjmd": {
+          "case.json": "2c89e2c4eddabff2de600307b04b5abd1d305b47368631bb07876165f64617db",
+          "fixture.json": "6629007f53dd84796240f24c14399d1cea54eb004d9bfc90c5daa8321fe29798",
+          "grade.json": "4f1f4e5b85c4025a7f0d4e17df15680fabdbb306a5d3ae52e742a5f73871142c"
+        },
+        "attempt-pky654yz": {
+          "case.json": "18b0988684f1bfdef9e022e591d163e5740e6fea2f065fd692671286be67005d",
+          "fixture.json": "21d41a37d492c8a90c98ce18a76898ba2d0743f0d746537ed20d31d9c5130d9a",
+          "grade.json": "fb2244c867953f5b35f243037fe595b97f9a27af51ac023643d48ae30e534281"
+        },
+        "attempt-qn9tx6p5": {
+          "case.json": "55b11ddbcd78a40e47399e15607e0a437b6027805159c9d4569b52809b962645",
+          "fixture.json": "c6019907d0b30d1b9fe9a0b2cd2057c1b45aaf210a754a3fed57943f29cc0228",
+          "grade.json": "3e07f5e011f7f31b39bab7580b62449189591ffa99ddc65110f22f7e943790e0"
+        },
+        "attempt-soqj1dxn": {
+          "case.json": "219656d83affdcb6eff208f37bf78a17634eed3995e6533a595b16a8e725796e",
+          "fixture.json": "a29047e243edd4e87d35ac47e9f37713e213eb81acfd5da0c7e1cf3aeee468c2",
+          "grade.json": "c04bc55a2b5e678496476572a5ab47ed7dfdbc6d9f7de7366142a6a20aefd0f8"
+        },
+        "attempt-t83_rd_c": {
+          "case.json": "6e0cfef69e234ec2ca0c02825eea9c6b05c3feb09353c2f2cfd7c80712a6da0b",
+          "fixture.json": "84a15b4281d1ffaf959d3daa033dab527527065ad570e9042ea3f93f541d4108",
+          "grade.json": "7b05865598a9972eeea724fa7cc18a2f0de226f149e46b184461c1208758571e"
+        },
+        "attempt-utzx6vhb": {
+          "case.json": "a0d07689be1d50f282a25630b4a0b7806eecc9dae0df35c7c8fd9c5c5728414d",
+          "fixture.json": "918a05519a7e5e212dd83166855ad69abdf625e8d1127ac98ed0af5a2a6dd514",
+          "grade.json": "584b5069e5a7dbe3e0e19b14494df8c3b0fae9b2970ca71dbed98f94d85433d5"
+        }
+      },
+      "report_commit": "41cf991deba016267f0f035ed5953a6bcc2df6cb",
+      "reports": {
+        "json": {
+          "path": "doc/results/experiments/stream131/rle.json",
+          "sha256": "a35df126cabcdf98811d196555e50e65d640b47ee076b987caf34f07fe459ea0"
+        },
+        "md": {
+          "path": "doc/results/experiments/stream131/rle.md",
+          "sha256": "bd3089a7b9c1605a447467e97f775b89444f221eba318d1e06d17e5e5a841be5"
+        }
+      },
+      "source": "e5e3e9138798686be5a234754cfa84749bd173c0"
+    },
+    "static": {
+      "branch": "experiment/stream131-static",
+      "builds": {
+        "thingdaq-6a19023605d7bc18": {
+          "build_id": "thingdaq-6a19023605d7bc18",
+          "git_commit": "d85fff859cc144c57bdf99145639aede3b1a05cd",
+          "hex_sha256": "0e3da08cd410f5d665437dab5988d66b62a2278268fd2e1390c9b1221f043f2f",
+          "manifest_sha256": "f25eca68ab148f8f4ad215b03b8d0182c929f0f783988655c1f85f8e66e18d5c"
+        },
+        "thingdaq-c60be61c6a9814d7": {
+          "build_id": "thingdaq-c60be61c6a9814d7",
+          "git_commit": "d85fff859cc144c57bdf99145639aede3b1a05cd",
+          "hex_sha256": "faf3f5fd3cfb45de1a4cf8fe11b53510af102b2b916fd5ca5e20d790b6e670b6",
+          "manifest_sha256": "eefde244539595b49072e809e497ad21b165a57b7e576aef046a157cc9d4bdf5"
+        }
+      },
+      "commands": [
+        "export PYTHONPATH=daq_api/src:.",
+        "python daq_api/examples/static_bank.py",
+        "for mode in control walk; do",
+        "  CELL=\"$WORKING/static-$mode.json\"",
+        "  python -m firmware.tools.stream131 plan --experiment static --manifest \"$MANIFEST\" --cell \"$CELL\"",
+        "  python -m firmware.tools.stream131 run --experiment static --manifest \"$MANIFEST\" --cell \"$CELL\" --working \"$WORKING\"",
+        "done",
+        "python -m firmware.tools.stream131 report --experiment static --working \"$WORKING\""
+      ],
+      "evidence_index_sha256": "746a91dd5f48ff59e9177fe480f47f4feb9f8af1df42e20a171d42834408ed8d",
+      "memory_bytes": {
+        "thingdaq-6a19023605d7bc18": {
+          "heap": 4128,
+          "itcm": 32344,
+          "locals": 32832
+        },
+        "thingdaq-c60be61c6a9814d7": {
+          "heap": 4128,
+          "itcm": 32200,
+          "locals": 32832
+        }
+      },
+      "parent": "c50731f6c8378a04e3018b18d33b7e77ebf0d5c5",
+      "planned": [
+        "285be4ffbc2fe18c832c043e4af3c1dba1f317eae8f28d9a7f978fe54b079361",
+        "4217f84d38d85d0ad3f3ef40beb5efd1ba7c1dec3365c1c3393f5237d47b009a",
+        "5410432bf3523c15b83be40692cb640df6b77e7672ca024a6bb80f7a37076572",
+        "86c4f989fb1fa3879a5e75449df709cc6b9aefc461aa3e31f21549311152c9eb",
+        "98efc65c59a305d845006aba0865ff6e4f045e17201b8dc19131a1955e2d2748",
+        "f3c1495bb5b18907d38190b989baf68200f80d4146f851cf33a1b3e47aac6375"
+      ],
+      "plans_sha256": [
+        "2e312fcf9741fb503848bc3ce2ecaa9083142b7c6791274545020d787556df9b"
+      ],
+      "records": {
+        "attempt-3wqtl5w7": {
+          "case.json": "78e545afca4af56e158dce905cfea410430c17e984551acee3cec10408e5d878",
+          "fixture.json": "13aab84e50f637be73a5ee98089c5be5c592c4b191fcc946b81968ae7b8b1764",
+          "grade.json": "9314c07eedcf944d5e81e3e01009360d3229c30cc73fee045a7a8bc0f1dc0eeb"
+        },
+        "attempt-4mjcscj7": {
+          "case.json": "ed8f81afaaec42a57430d457c84751f0a4138aa23431e49407c1027482d6b4a7",
+          "fixture.json": "48e802cf849abdf04495d43327322d8811021286ba213a9aa3db611be58ebff7",
+          "grade.json": "20d4a6c74b39ab24db68d74a6419d8bf519408448b488285f7c7238367419744"
+        },
+        "attempt-8rx4f19i": {
+          "case.json": "21fdfae01386be77071562b0621e69ebc80032e32e409220676a92c738121d07",
+          "fixture.json": "9dd26c9eb14da6ee91a4785b317c9db1f15d44f189ebd48bd82afc9b47552f24",
+          "grade.json": "087f6c5db8eb8268a4a1e8374afe0b482d319435856f4bcb25b3bab2ee29dd2e"
+        },
+        "attempt-ic7bs7kt": {
+          "case.json": "ca029e792d70e8d74c25adcb0e8ad7e21a8b2b8d352af83ff249337d5e4ff732",
+          "fixture.json": "f69edbc5e2eb55e2dbca228a02bb2bdae8c3fc70b535418a7f77a64446926af1",
+          "grade.json": "aedb493a352eed8ad5c211bdb2f688d91fbe0c648a24585fe98014607f5a11bc"
+        },
+        "attempt-iqv70dk1": {
+          "case.json": "80c473e287fa3b23271ea9c09494b3b1d599a01fdeb3beba6c218ed80974190f",
+          "fixture.json": "f5ef53766463fb4efc5b2d0026bd54bb8e9c3eb2559e4dd6b9d4ffa48c72cf75",
+          "grade.json": "f047848b77fae15b8a589f3bbe9db65a1e1518a3063cd7adcbf7ebcdc9cc6210"
+        },
+        "attempt-jy3x_hz3": {
+          "case.json": "de9a6843c65cc3bb5cb6e2910be7444fd59d7036add78d581e2bf23faa7e383f",
+          "fixture.json": "d7487bbd323a08651be612f7239752bf0bdee13410f98d281a821041c89cc6cb",
+          "grade.json": "e7dcf6c640963e4bc22b46de7e7cd50a8334bcec2e6d132c94c315360f3da7fe"
+        }
+      },
+      "report_commit": "f20d156f22c58dd35a2541684eb8dd92f79efcc5",
+      "reports": {
+        "json": {
+          "path": "doc/results/experiments/stream131/static.json",
+          "sha256": "c87e84561bb1c23a1c0f791795c505a917b0edf998fb661056a4530702060b0c"
+        },
+        "md": {
+          "path": "doc/results/experiments/stream131/static.md",
+          "sha256": "dcbbaa514e3f7e93f5c9ed57e3da8f54d66920d10c7677f453046016000d41b1"
+        }
+      },
+      "source": "d85fff859cc144c57bdf99145639aede3b1a05cd"
+    },
+    "zero": {
+      "branch": "experiment/stream131-zero",
+      "builds": {
+        "thingdaq-74a45a973dcaeb7a": {
+          "build_id": "thingdaq-74a45a973dcaeb7a",
+          "git_commit": "adbbcd01791dc2e42604a747fff2e57e2f65319b",
+          "hex_sha256": "021b961f171d1868e69b741fdd448874f7eed17530e83327b0648a2a3b913b53",
+          "manifest_sha256": "f5cf2cef18d95fa51823eea584f1bda6f92f62f672e1685d10e5d9c8966c7a38"
+        },
+        "thingdaq-8bf363eed2f5802d": {
+          "build_id": "thingdaq-8bf363eed2f5802d",
+          "git_commit": "adbbcd01791dc2e42604a747fff2e57e2f65319b",
+          "hex_sha256": "1c9ceba24913716190c51a6d30ccd1ed68995acedd4d5eddea81a6f2d247e9d0",
+          "manifest_sha256": "c8bda5a74735a68a17a5f0e268df1fea09f241486c856378af19beca666e9ca5"
+        }
+      },
+      "commands": [
+        "python -m firmware.tools.stream131 build --gpio8-index",
+        "python -m firmware.tools.stream131 build --gpio8-index --gpio8-zero",
+        "python -m firmware.tools.stream131 paired --manifest \"$ADLER\" --zero-manifest \"$ZERO\" --working \"$WORKING\" --live",
+        "python -m firmware.tools.stream131 report --experiment zero --working \"$WORKING\""
+      ],
+      "evidence_index_sha256": "348ef32d520613572dad8242cbdd04c6466ed6cfb722134eddd7acd42a8372e3",
+      "parent": "a5e317be546cf7fbf6b6d8c1348c87d8c5952e33",
+      "planned": [
+        "03b3c7880964a630bd994383197036a001b8bec5b8e95cb4ab5621a843d85e27",
+        "06b8d43abb196ca3f10eb3a92969d54a4d996cf8b78e671d7efc5f721e1616eb",
+        "0c64dd769f941a9772cf8df23fd98b92e2e2dcec60327db5caac8618a683e7a9",
+        "13625f8af95c5e743bcf79830b6a66168fce2b4e43b4336bc4a0850e2fdc4a35",
+        "16ce99a7ef6786ce2028095977bb904ecc794fea339adacc05f6c0da7159b401",
+        "410bd537ad25a11e6eb00bda96c036da9962f3d917fcf9854279cb35cfb80e93",
+        "5f578c2dfc39073e8223769340dc11eed8540e541207ffc71c1617c9c0956bbd",
+        "a10c8e83f6b984eea0b4bb26b799c8eb9fd956b38ec56ca84045d50fa09ddd64",
+        "aa24f88276eae1853898a0b1bcd39a85af4a3374c8ef00eea45acc92d9b6b7ae",
+        "b26839d8535173d33a1596590f594ef46fd2425b129dd84a49683fde4faefe66",
+        "b3075109a706246eb6b9e9bcdd4302aae8b14e6a10c1c1459c57b5a232c281bc",
+        "b3a1868d297d6c43a4b8c0a24dd098f45c55c97a6687eea350d14c94cb2b08bf",
+        "ca360e0439a8cc71f652249ea72e427a30e9f5e1cb57254bc3ec80ffe34400db",
+        "d87ac846bf6f529f8070f5c520c1b2bebb82dbeefb15697182785ca57b0a9862",
+        "eda2f4fa9cede4ac17b535debf7c23ac1232e3d14277a11a7d72594e43d20c86",
+        "f1a386c471621dee86654d7cb3ee5e8ce849221ad955dd3129643cc56d8d7a14"
+      ],
+      "plans_sha256": [
+        "9ecffd49c796132c8439cd706530a8c7d12f80eaedf9e40770cc72d997e02534"
+      ],
+      "records": {
+        "attempt-0ov73ox4": {
+          "case.json": "fad0b5b2535097aa108aa422d3b68081db84508d7d061e5b8e93a5993dd72851",
+          "fixture.json": "4dacb19e796f6c1044602f347b577ceace38cdbf447e95066437734dac78c9ab",
+          "grade.json": "fd930f0c5f9aff7bef98f7192762cfea63ac3b5ad0d3c4c90da54a17fb6650d0"
+        },
+        "attempt-1uvptl22": {
+          "case.json": "20c201b930bbeee1863f64286e12234c43b4def2bd4ee27dd2f0999b3a6a07f7",
+          "fixture.json": "8fa48a6de1b670061b32a53f959758de0c47c76bd18561997c33a95b004b2107",
+          "grade.json": "85eba9414507820809975e3e10b4c657537b372b1a876a0dea53c30a81656cd0"
+        },
+        "attempt-3yjeun8d": {
+          "case.json": "077143094a2e5c7c7a70cb8da898fdc51273e3141914207c6f62c13d2d31b472",
+          "fixture.json": "63ac2646362141dcd1fb7e6ef82355107a7fc0546e3241bfc86281fd6d1fbe3f",
+          "grade.json": "a584de3b936657cb40bc4d953ae0d987ff88236c93c29e8dda30e602d8543395"
+        },
+        "attempt-4oji30wk": {
+          "case.json": "353f9f835f40343eb6522959e03ea1fa562a55dc339ebadb5f07462c895ae0b4",
+          "fixture.json": "58fdfad50b48e9c008dc33462a4a02442e8c36ecd008d0d070f4bf3567ed833c",
+          "grade.json": "9abd7a64ace2cd9a86ba6cd30c6186dbe88e19e6f966594583384674990ee73b"
+        },
+        "attempt-9ftomsku": {
+          "case.json": "8a78b401c0a136a6515611ae6fa2de00d5b31c6b390e4470d943eec1164d7cbf",
+          "fixture.json": "4e3688b504afa0e7b42ccc8b6b6465baedf762a227408a8b3fcf2f463545dafd",
+          "grade.json": "3fa19189f1d9125b832e013ce3d384e83b5be0c696546739649b5adb607210f0"
+        },
+        "attempt-_h3a_01h": {
+          "case.json": "d3220c3e45fb7ea8d53207943d1b14d21ada7793dabe435b3227c6e1e45a026a",
+          "fixture.json": "ee753090243256293cc8ec857355c9b04999be7a5eca45ba0cc083a1f7ce6de0",
+          "grade.json": "4c8eb0d6c1a0f21b57a0b0c9b5cd9c0bed1eedfa8467b360f3523a2fbe8d7686"
+        },
+        "attempt-biaehlp0": {
+          "case.json": "2f7e1dd15335275c7703a940cd240a45bd882c7ee21225fd107769ce8f269db7",
+          "fixture.json": "a09471ee58b3015f56da762fad71add953926d4994d723538d03c5ddf29e2af4",
+          "grade.json": "610edf45a1d0e4f17155e3a21a324a5e445c72874cfd47095b1b374229c334dd"
+        },
+        "attempt-bl3mduho": {
+          "case.json": "96142cac14a56421378cf38685bbc4f0f6cdd0265fc161b05804f41e2c80eb38",
+          "fixture.json": "a7b25ea489e86f342d721c7b5c5603d9540208200ef4fed02665361e56a12ca4",
+          "grade.json": "69f27a9bedb33b7a26ef4ca75d9a93cb2c3dd1e2645b5e5feb0d09d1528dec5f"
+        },
+        "attempt-bwo4j_o0": {
+          "case.json": "1d4d4ab527436f9287c55eb67f3ed2f6e867f261dd76c84c6707618f04d91ebe",
+          "fixture.json": "7fe3baafcf50f962fc7796a03d39685db275bf31cc4c7a13055230a1601d99a8",
+          "grade.json": "fd8f7087e655779ddeaf44725a4b85b4de9d4eb74046fde24c935d0e57da5869"
+        },
+        "attempt-eqltq4jy": {
+          "case.json": "f971cdac6ff345811c17fde6bc1950d1dc91062569a79e844ab3f57a08d82cfb",
+          "fixture.json": "a49bd5bf33a405cbf7c5bf4bfb3735f85b3aab5388a8a926fc5cca3497cd085b",
+          "grade.json": "089951dc84e4fddf9326a1723d8724b9ee8dc89a240aa913def5a257d3d58cb7"
+        },
+        "attempt-fq91z_f5": {
+          "case.json": "cec2cc4f7ae12d0671902005d880e991e110e421dcef57516301dc8e8afccc38",
+          "fixture.json": "e443730d96d2ed945d777952156155356a1d8f322766481921f5535685d014c4",
+          "grade.json": "c5543765c75d5c0d8ffcefadf5a5aab90e43a054ac8446e1305916351ad2e414"
+        },
+        "attempt-iipfqz5i": {
+          "case.json": "9afd475ef33483088eb83d9fa4bd68b0d0d3b41abdcc4633ec5b1f750be0afe1",
+          "fixture.json": "01665c16cdcceb3fa7182430dfc37b55e872dd2a9ea523bae19b7cf6a2f10cff",
+          "grade.json": "3b726c14ac842d08d305a32fafb364d3cfd259cff26b29cf11059de846daa762"
+        },
+        "attempt-k_pwk1tv": {
+          "case.json": "ec26607a2e12ef4832c2ba83339f2ee5331ecf06133db8ae2c56911e40191c91",
+          "fixture.json": "0da3e1e64462eec18ca8696325a21340a292c5e82f868c96b9ef86b18cefe515",
+          "grade.json": "dfddb6781e37c18eab74eee0f16e290a769d8d3a34553b62d48078f7e74e71ca"
+        },
+        "attempt-nvv4m3nq": {
+          "case.json": "d6fc753a016e0a49eb15730a08ce806dca888364158a2271ae793b1bd5325d39",
+          "fixture.json": "1e72611a81fd5b2b5457206decf6549158d830ad257ba03cb8da7ce83ccccce0",
+          "grade.json": "150e118afc75074fb8ca580ed65e6c6741781f53f83046fa46cc40f01a43b62e"
+        },
+        "attempt-y21pheg_": {
+          "case.json": "5dce515c284df85b380afbe6b407333ec4487cbbf4d2c9a0139e7c5c7b0445bf",
+          "fixture.json": "8893716bdd2b654600f0394e00591cb38e241d1438bb1d443d44f2cf6a1b14f8",
+          "grade.json": "082d5893a8e2d305b74d152b630e73f55f9040a754a80a466691f42c5e0b00d2"
+        },
+        "attempt-zemxh8r7": {
+          "case.json": "30034c8365c366fc0c27d3e7297d2acedfc8047e6494ba5fecc51fc871ba035d",
+          "fixture.json": "e7217f2dccd3a91d162a70feafe777582015ea768473429ff9ae06cb186cf172",
+          "grade.json": "6fb873b1664bee3795c1689614968142335fbdcb411bc5ab9bffbe30b42d797f"
+        }
+      },
+      "report_commit": "dbb36983ba5a8525eb7d37a3975505a58d14b307",
+      "reports": {
+        "json": {
+          "path": "doc/results/experiments/stream131/zero.json",
+          "sha256": "5992dc893be9c2d4211d063ec418b35317327aeb96a2bf7aa31941a6dc047e45"
+        },
+        "md": {
+          "path": "doc/results/experiments/stream131/zero.md",
+          "sha256": "72112db1ba4a2afd390bd8231d1404eadec1651528be628658bcac2e92dfb43c"
+        }
+      },
+      "source": "adbbcd01791dc2e42604a747fff2e57e2f65319b"
+    }
+  },
+  "lab_base": "c50731f6c8378a04e3018b18d33b7e77ebf0d5c5",
+  "release": "fddfd6ad15d01d004cd3942965784223f531aa91"
+}

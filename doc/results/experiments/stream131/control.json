@@ -1,0 +1,342 @@
+{
+  "attempts": [
+    {
+      "attempt": "attempt-j1f27__7",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-lab",
+        "branch_sha": "c50731f6c8378a04e3018b18d33b7e77ebf0d5c5",
+        "build": {
+          "build_id": "thingdaq-786d3f00aba010c3",
+          "git_commit": "fddfd6ad15d01d004cd3942965784223f531aa91",
+          "hex_sha256": "c1a832ebb988abad187f063a0b0b110c9e10db9cad54b0ff596d88e034a56d7a",
+          "manifest_sha256": "3a65aa9a0fbdba59a28543c23a35cee890f540afffda3fc0915d06c0c8b78c30"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail"
+        ],
+        "case_id": "997522e39eafe523a0bbb8f857ace574e221e974c98b7fff38984b599f1f0f03",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "control",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "7e3f93c47269262c5be2a733f028d3cb16d3285f",
+        "schema_version": 1,
+        "sdk_tree": "23af487517f0cd896bd26c83330f1c3a9a63efc5",
+        "settings_hex": "020001030106000800000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "269d7e4fbe38b593af460cab823bf218e9b6597d"
+      },
+      "case_id": "997522e39eafe523a0bbb8f857ace574e221e974c98b7fff38984b599f1f0f03",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "df922d6465b87b1697b00b0ca0fc6b5a981f54ea3bc7f6a9e3841f5dc36ab200",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_items": 80000000,
+        "gpio_items_s": 8000000.0,
+        "logical_MB_s": 8.0,
+        "seconds": 10.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 8.119046
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 29762,
+            "dropped": 0,
+            "produced": 29762,
+            "received": 29762
+          },
+          "items": {
+            "decoded": 120000032,
+            "dropped": 0,
+            "produced": 120000032,
+            "received": 120000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-hr2iamkq",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-lab",
+        "branch_sha": "c50731f6c8378a04e3018b18d33b7e77ebf0d5c5",
+        "build": {
+          "build_id": "thingdaq-786d3f00aba010c3",
+          "git_commit": "fddfd6ad15d01d004cd3942965784223f531aa91",
+          "hex_sha256": "c1a832ebb988abad187f063a0b0b110c9e10db9cad54b0ff596d88e034a56d7a",
+          "manifest_sha256": "3a65aa9a0fbdba59a28543c23a35cee890f540afffda3fc0915d06c0c8b78c30"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail"
+        ],
+        "case_id": "1166239b3211f38bf2e4680f9b30616b190dd281a3e5f239fea0d121e973593c",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "control",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "7e3f93c47269262c5be2a733f028d3cb16d3285f",
+        "schema_version": 1,
+        "sdk_tree": "23af487517f0cd896bd26c83330f1c3a9a63efc5",
+        "settings_hex": "020001030106000800000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "269d7e4fbe38b593af460cab823bf218e9b6597d"
+      },
+      "case_id": "1166239b3211f38bf2e4680f9b30616b190dd281a3e5f239fea0d121e973593c",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "4fcde7f2ccf7de6dfe639981802cf4d87da4951cd6789403d0968b63d3fb8e2f",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_items": 480000000,
+        "gpio_items_s": 8000000.0,
+        "logical_MB_s": 8.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 8.119048
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 128969,
+            "dropped": 0,
+            "produced": 128969,
+            "received": 128969
+          },
+          "items": {
+            "decoded": 520000032,
+            "dropped": 0,
+            "produced": 520000032,
+            "received": 520000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-8x9dj404",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-lab",
+        "branch_sha": "c50731f6c8378a04e3018b18d33b7e77ebf0d5c5",
+        "build": {
+          "build_id": "thingdaq-786d3f00aba010c3",
+          "git_commit": "fddfd6ad15d01d004cd3942965784223f531aa91",
+          "hex_sha256": "c1a832ebb988abad187f063a0b0b110c9e10db9cad54b0ff596d88e034a56d7a",
+          "manifest_sha256": "3a65aa9a0fbdba59a28543c23a35cee890f540afffda3fc0915d06c0c8b78c30"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail"
+        ],
+        "case_id": "c36bfe7c653946e9c61c18d081a2333347ac760e6e52e066077010268813cf79",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 8
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "control",
+        "in_transfers": 8,
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "7e3f93c47269262c5be2a733f028d3cb16d3285f",
+        "schema_version": 1,
+        "sdk_tree": "23af487517f0cd896bd26c83330f1c3a9a63efc5",
+        "settings_hex": "020001030106000800000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "269d7e4fbe38b593af460cab823bf218e9b6597d"
+      },
+      "case_id": "c36bfe7c653946e9c61c18d081a2333347ac760e6e52e066077010268813cf79",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "aca059c1c249a166d39d54b46f25321f0a9fcd8d14830c7972b2cf58ea94b017",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "cpu_percent": 50.0,
+        "gpio_items": 480000000,
+        "gpio_items_s": 8000000.0,
+        "logical_MB_s": 8.0,
+        "seconds": 60.0,
+        "throttled_periods": 0,
+        "wire_MB_s": 8.119048
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "8",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 128969,
+            "dropped": 0,
+            "produced": 128969,
+            "received": 128969
+          },
+          "items": {
+            "decoded": 520000032,
+            "dropped": 0,
+            "produced": 520000032,
+            "received": 520000032
+          }
+        }
+      }
+    }
+  ],
+  "commands": [
+    "python -m firmware.tools.stream131 plan --experiment control",
+    "python -m firmware.tools.stream131 run --experiment control --working \"$WORKING\"",
+    "python -m firmware.tools.stream131 report --experiment control --working \"$WORKING\""
+  ],
+  "created": "2026-12-21",
+  "experiment": "control",
+  "historical_only": {
+    "release": "1.3.1",
+    "seconds": 60.0044,
+    "snapshots": 480037824
+  },
+  "recommendation": "defer",
+  "schema_version": 1
+}

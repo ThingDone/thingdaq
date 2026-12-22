@@ -1,0 +1,297 @@
+"""Offline integrity, qualification and rendering for the eight pinned reports."""
+
+import json
+import re
+from copy import deepcopy
+
+import pytest
+
+from firmware.tests import test_stream131_campaign
+from firmware.tools import stream131_compare as compare
+from firmware.tools import stream131_series as ranking
+from firmware.tools.stream131 import main
+from firmware.tools.stream131_cases import ROOT, fingerprint
+from firmware.tools.stream131_grade import fixture, grade
+from firmware.tools.stream131_report import RESULTS
+
+capture = test_stream131_campaign.capture
+
+
+def retained(name):
+    return json.loads((RESULTS / f"{name}.json").read_text())
+
+
+def campaign(seed, fault=None):
+    base, template, _ = seed
+    rows = []
+    summaries = {}
+    for seconds, rep in ((10, 1), (60, 1), (60, 2), (600, 1)):
+        case = dict(base, duration=seconds, repetition=rep)
+        case.pop("case_id")
+        case["case_id"] = fingerprint(case)
+        summary = deepcopy(template)
+        job = f"job-{seconds}-{rep}"
+        summary["test_id"] = job
+        raw = summary["evidence"][0]["raw"]
+        fresh = fixture(case, "test")["evidence"][0]["raw"]
+        for key in (
+            "begin",
+            "end",
+            "final_status",
+            "final_reader",
+            "final_decoded",
+            "request",
+        ):
+            raw[key] = fresh[key]
+        if fault:
+            fault(case, summary, raw)
+        row = dict(
+            case=case,
+            case_id=case["case_id"],
+            kind="physical",
+            job_id=job,
+            request_sha256="request",
+            attempt="attempt-" + job,
+            **grade(case, summary, summary.get("reference")),
+        )
+        rows.append(row)
+        summaries[case["case_id"], row["attempt"]] = summary
+    return rows, summaries
+
+
+def test_full_campaign_and_missing_soak(capture):
+    rows, summaries = campaign(capture)
+    groups, _ = ranking.series(rows, summaries)
+    bounds = groups[0]["bounds_hz"]
+    assert (
+        bounds["screened"] == bounds["repeated"] == bounds["confirmed_600s"] == 8000000
+    )
+    window = groups[0]["rates"][8000000]["windows"][60]
+    assert window["statistics"]["cpu_percent"] == {
+        "minimum": 50,
+        "maximum": 50,
+        "median": 50,
+    }
+    assert ranking.series(rows[::-1], summaries)[0] == groups
+    truncated, _ = ranking.series(rows[:-1], summaries)
+    assert truncated[0]["bounds_hz"]["confirmed_600s"] is None
+    assert truncated[0]["bounds_hz"]["repeated"] == 8000000
+    assert not ranking.assess(rows[0])["metrics"]
+
+
+@pytest.mark.parametrize("fault", ["stop", "counts", "rate", "repeat", "both"])
+def test_no_false_confirmation(capture, fault):
+    def break_counter(case, summary, raw):
+        if case["duration"] != 60 or (case["repetition"] != 2 and fault != "both"):
+            return
+        if fault == "stop":
+            raw.pop("stop_counters")
+        elif fault == "counts":
+            raw["final_decoded"]["gpio"]["items"] -= 1
+        elif fault == "rate":
+            raw["end"]["streams"]["gpio"]["items"] *= 100
+        else:
+            raw["sequence_errors"] = 1
+
+    groups, _ = ranking.series(*campaign(capture, break_counter))
+    bounds = groups[0]["bounds_hz"]
+    assert bounds["repeated"] is bounds["confirmed_600s"] is None
+    assert bounds["first_reproducible_failure"] == (
+        8000000 if fault == "both" else None
+    )
+    w = groups[0]["rates"][8000000]["windows"][60]
+    assert w["excluded"] == (2 if fault == "both" else 1)
+    assert w["verdict"] == ("UNVERIFIED" if fault == "stop" else "FAIL")
+
+
+def test_evidence_scopes(capture):
+    def mixed(case, summary, raw):
+        if case["duration"] == 10:
+            raw["end"]["throttled_periods"] = 1
+        elif case["duration"] == 600:
+            case["stimulus"] = "synthetic"
+        elif case["repetition"] == 2:
+            case["stimulus"] = "walking"
+            raw["applied_timing"] = {"timestamp_hz": 8000000}
+            for k in ("begin", "end"):
+                raw[k]["checked"] = {"gpio": raw[k]["streams"]["gpio"]["items"]}
+                raw[k]["mismatches"] = {"gpio": 0}
+            summary["reference"] = {
+                "request_id": "request",
+                "v3_settings_hex": case["settings_hex"],
+                "gpio_measured_hz": 8000000,
+                "periodic_words_from_sample_zero": {"gpio": [1, 2]},
+            }
+
+    rows, summaries = campaign(capture, mixed)
+    groups, _ = ranking.series(rows + retained("control")["attempts"], summaries)
+    profiles = [g["profile"] for g in groups]
+    assert len(profiles) == 5
+    assert {p["kind"] for p in profiles} == {"synthetic", "physical", "simulation"}
+    assert {p["coverage"] for p in profiles} >= {"independent", "unstimulated"}
+    assert sum(p["throttled"] for p in profiles) == 1
+    assert all(g["bounds_hz"]["screened"] is None for g in groups)
+
+
+def test_missing_output_observation(capture):
+    rows, summaries = campaign(capture)
+    for name in ("pattern", "static"):
+        rows[0]["case"]["experiment"] = name
+        result = ranking.assess(rows[0], next(iter(summaries.values())))
+        assert (
+            not result["metrics"]
+            and "missing independent output observations" in result["exclusions"]
+        )
+
+
+def test_fabricated_metrics_and_duplicate_job(capture):
+    rows, summaries = campaign(capture)
+    first = deepcopy(rows[0])
+    first["attempt"] = "attempt-copy"
+    reports = {"control": {"attempts": [first, *rows]}}
+    assert len(compare.unique_rows(reports)) == 4
+    first["metrics"]["gpio_items_s"] = 1e12
+    with pytest.raises(ValueError, match="conflicting job"):
+        compare.unique_rows(reports)
+    with pytest.raises(ValueError, match="conflicting metrics"):
+        ranking.assess(first, next(iter(summaries.values())))
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "cpus",
+        "transfer_bytes",
+        "board",
+        "duration",
+        "warmup",
+        "build_flags",
+        "transport",
+    ],
+)
+def test_only_declared_changes_match(key):
+    arms = retained("zero")["attempts"][:2]
+    assert len(ranking.series(arms, {})[1]) == 1
+    arms[1]["case"][key] = "changed"
+    assert ranking.series(arms, {})[1] == []
+
+
+def test_sealed_zero_and_burst_data():
+    result = retained("comparison")
+    assert result["decisions"]["zero"]["branch_recommendation"] == "defer"
+    assert result["decisions"]["zero"]["decision"] == "reject"
+    zero = result["offline"]["checksum"]
+    assert (
+        zero["corruption"]["zero"] == "accepted"
+        and zero["corruption"]["adler32"] == "rejected"
+    )
+    pairs = [p for p in result["matches"] if p["contrast"] == "zero"]
+    assert len(pairs) == 8 and all(p["last_minus_first"] is None for p in pairs)
+    codec = result["offline"]["codec"]
+    assert codec["wire_bytes"]["constant"]["RLE_AUTO"] == 252
+    assert codec["wire_bytes"]["noise"]["RLE_AUTO"] == 12373
+    assert {b["longest_clean_us"] for b in codec["bursts"]} == {86016, 172032}
+    assert codec["assumed_service_Bps"] == 10_000_000
+
+
+@pytest.mark.parametrize("field", ["parent", "sha256", "build", "grade"])
+def test_bad_identity(tmp_path, field):
+    manifest = retained("inputs")
+    pin = manifest["branches"]["control"]
+    if field == "parent":
+        pin["parent"] = manifest["release"]
+    elif field == "sha256":
+        pin["reports"]["json"]["sha256"] = "0" * 64
+    elif field == "build":
+        pin["builds"] = {}
+    else:
+        next(iter(pin["records"].values()))["grade.json"] = "0" * 64
+    path = tmp_path / "inputs.json"
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="wrong parent|stale report|index drift"):
+        compare.load_inputs(path)
+
+
+def test_relocation_and_stale_local_file(tmp_path):
+    pin = retained("inputs")["branches"]["control"]
+    index = {
+        "lab_base": compare.LAB,
+        "lab_branch": pin["branch"],
+        "control": {
+            "report_commit": pin["report_commit"],
+            "reports": {
+                k: dict(v, path=str(tmp_path / v["path"]))
+                for k, v in pin["reports"].items()
+            },
+            "evidence_index": {
+                "path": str(tmp_path / "absent.json"),
+                "sha256": pin["evidence_index_sha256"],
+            },
+        },
+    }
+    assert compare.import_branch(index, "control", pin) == pin
+    (tmp_path / "absent.json").write_text("{}")
+    with pytest.raises(ValueError, match="stale"):
+        compare.import_branch(index, "control", pin)
+
+
+def test_missing_cases(tmp_path):
+    manifest = retained("inputs")
+    del manifest["branches"]["gpio4"]
+    path = tmp_path / "partial.json"
+    path.write_text(json.dumps(manifest))
+    output = tmp_path / "partial"
+    main(["compare", "--index", str(path), "--output-dir", str(output)])
+    data = json.loads((output / "comparison.json").read_text())
+    assert data["missing"] == [
+        {"experiment": "gpio4", "delivery": "UNVERIFIED", "reason": "missing report"}
+    ]
+    gaps = compare.missing_cases(manifest, [])
+    assert any(
+        g["reason"] == "missing attempt" and g["delivery"] == "UNVERIFIED" for g in gaps
+    )
+
+
+def test_all_attempts_links_and_headlines(tmp_path):
+    manifest = retained("inputs")
+    path = tmp_path / "portable.json"
+    manifest["branches"] = dict(reversed(manifest["branches"].items()))
+    path.write_text(json.dumps(manifest))
+    assert main(["compare", "--index", str(path), "--check"]) == 0
+    result = retained("comparison")
+    rows = [
+        a
+        for g in result["groups"]
+        for rate in g["rates"].values()
+        for window in rate["windows"].values()
+        for a in window["attempts"]
+    ]
+    expected = {
+        a["case_id"]: a for n in compare.PARENTS for a in retained(n)["attempts"]
+    }
+    assert len(rows) == len(expected) == 112
+    assert {a["case_id"] for a in rows} == set(expected)
+    assert all(
+        a["exclusions"] and not a["metrics"] and a["delivery"] == "UNVERIFIED"
+        for a in rows
+    )
+    for model in result["offline"]["modeled_full_frames"]:
+        cell = expected[model["case_id"]]["case"]["cell"]
+        assert model["target_hz"] == cell["gpio_rate_hz"]
+        assert model["useful_bits_s"] == cell["gpio_rate_hz"] * cell["width"]
+        assert model["wire_MB_s"] == pytest.approx(
+            (60 + 504 * cell["width"]) * cell["gpio_rate_hz"] / 4032e6
+        )
+    for n in compare.PARENTS:
+        assert (
+            result["decisions"][n]["branch_recommendation"]
+            == retained(n)["recommendation"]
+        )
+    for md in RESULTS.glob("*.md"):
+        text = md.read_text()
+        for link in re.findall(r"\]\(([^)]+)\)", text):
+            if not link.startswith("https://"):
+                assert (RESULTS / link).is_file()
+        for name in re.findall(r"\[\[([^\]]+)\]\]", text):
+            assert any((ROOT / "doc").rglob(name + ".md"))
+        assert "/home/" not in text

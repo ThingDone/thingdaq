@@ -331,10 +331,11 @@ def main(argv=None) -> int:
     command = commands.add_parser("replay", help="round-trip synthetic GPIO8 frames")
     command.add_argument("--output-dir", type=Path, required=True)
     command.add_argument("--fault", choices=FAULTS, default="none")
-    from firmware.tools import stream131_cases
+    from firmware.tools import stream131_cases, stream131_compare
 
     command.set_defaults(handler=run_replay)
     stream131_cases.commands(commands)
+    stream131_compare.command(commands)
     args = parser.parse_args(argv)
     return args.handler(args) or 0
 

@@ -1,0 +1,4960 @@
+{
+  "created": "2026-12-21",
+  "decisions": {
+    "control": {
+      "active_builds": [
+        "thingdaq-786d3f00aba010c3"
+      ],
+      "attempts": 3,
+      "branch_recommendation": "defer",
+      "decision": "defer",
+      "finding": "Retain the v1.3.1 baseline. The earlier Composite run is historical.",
+      "follow_up": "Screen 8 MS/s for 10 s through STOP and Serial restore.",
+      "report_commit": "d7e4c9192d94276dcf2cf937f8a86f0439d74f5e",
+      "risk": "Current board and USB service unknown."
+    },
+    "flexio4": {
+      "active_builds": [
+        "thingdaq-6c1efea6bf962696",
+        "thingdaq-76c271dba52aca38"
+      ],
+      "attempts": 28,
+      "branch_recommendation": "defer",
+      "decision": "defer",
+      "finding": "Eight snapshots per request reduce modeled DMA traffic.",
+      "follow_up": "Compare GPIO2 and FlexIO2 at 8 MS/s against one independent four-bit counter.",
+      "report_commit": "73b39782a9737febc3889a9cef736d6da88c0824",
+      "risk": "Lane order, missed edges and shared clock contention."
+    },
+    "gpio4": {
+      "active_builds": [
+        "thingdaq-8209f988e207bb1c"
+      ],
+      "attempts": 16,
+      "branch_recommendation": "defer",
+      "decision": "defer",
+      "finding": "Packing halves payload while retaining a page and one DMA read per snapshot.",
+      "follow_up": "Compare both widths at 8 MS/s on identical upper bits and record host CPU.",
+      "report_commit": "4361b31490fbaa0e5bd27b08203550919788f25b",
+      "risk": "Unpack cost and loss of four lanes."
+    },
+    "gpio8": {
+      "active_builds": [
+        "thingdaq-073ab87b5d29e944",
+        "thingdaq-dc1f87b341d87300"
+      ],
+      "attempts": 8,
+      "branch_recommendation": "defer",
+      "decision": "defer",
+      "finding": "PIT admits 8 and 12 MS/s. The 12 MS/s replay uses sample indices.",
+      "follow_up": "After the matched 8 MS/s control, screen 12 MS/s with a clocked counter.",
+      "report_commit": "e64ccaa8ba990d5328428e792bef0fa3a71bd612",
+      "risk": "Trigger rearm and service margin at 12 MS/s."
+    },
+    "pattern": {
+      "active_builds": [
+        "thingdaq-d5bdfd02854ae298"
+      ],
+      "attempts": 19,
+      "branch_recommendation": "defer",
+      "decision": "defer",
+      "finding": "Register replay exercised wrap, STOP and refill faults.",
+      "follow_up": "Trace two 35 µs plays against START with both ADCs and GPIO8 active.",
+      "report_commit": "b6d0ee0fbede213ba5d0fbf65f1b679235e95eee",
+      "risk": "Jitter, START phase, bus contention and reduced buffering."
+    },
+    "rle": {
+      "active_builds": [
+        "thingdaq-887a769da8926c36"
+      ],
+      "attempts": 16,
+      "branch_recommendation": "defer",
+      "decision": "defer",
+      "finding": "Long runs shrink. Dense frames fall back to RAW.",
+      "follow_up": "Measure one alternating burst and drain at 12 MS/s after a constant background.",
+      "report_commit": "41cf991deba016267f0f035ed5953a6bcc2df6cb",
+      "risk": "Selection cost and backlog across bursts."
+    },
+    "static": {
+      "active_builds": [
+        "thingdaq-6a19023605d7bc18"
+      ],
+      "attempts": 6,
+      "branch_recommendation": "defer",
+      "decision": "defer",
+      "finding": "Masked updates and release passed in simulation.",
+      "follow_up": "Trace a walking bit through STOP and release against a no-drive control.",
+      "report_commit": "f20d156f22c58dd35a2541684eb8dd92f79efcc5",
+      "risk": "Pin levels, write latency and input loss under load."
+    },
+    "zero": {
+      "active_builds": [
+        "thingdaq-74a45a973dcaeb7a",
+        "thingdaq-8bf363eed2f5802d"
+      ],
+      "attempts": 16,
+      "branch_recommendation": "defer",
+      "decision": "reject",
+      "finding": "The zero trailer accepted an altered byte and saved no wire bytes.",
+      "follow_up": "Keep Adler. Measure checksum cycles on identical full frames before pursuing optimization.",
+      "report_commit": "dbb36983ba5a8525eb7d37a3975505a58d14b307",
+      "risk": "Silent payload corruption."
+    }
+  },
+  "groups": [
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 8000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 0,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-8209f988e207bb1c",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "gpio4",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": null,
+        "pins": 4,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": null,
+        "revision": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "gpio",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "8000000": {
+          "clock": null,
+          "page": 6,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-jfzyczgc",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "02c1620fc3424073b28732d881aa6fafa8ec0b2874f5b11f79703581373596e5",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-_yq3c4jd",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "03bf321e654450135bbb6624ceed176d5d730a8ceaf4a1491f3daa5b4944b360",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-bsvsnhjc",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "db6ca12af3621326f9ac6b6f7cdd1637030c6f6e573c2e79e94cd86a9db7ccd7",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-d3h3b1b0",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "c6be2bc0881af037118a2f955c1f6e84e9ecddce1ea59da6983b6667758fb0a0",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        },
+        "12000000": {
+          "clock": null,
+          "page": 7,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-8ecbobwc",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "a969f871882e38181b58883c7e5e9cd31315e883fc0f63ac19dbaa0a41b05b87",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-k1c0js43",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "4e19e86a7a4cffc42996f06afe7bd49e1133b47b82057231de155bcb55b9f46f",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-14te018s",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "979d9faea8f9a665e05b334d9dca3731e867b20a97cfcd50b7cf155e11665451",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-zt92pt18",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "8dfb51cacf6a32020326492a60a310fbcf3c1b8af2944b4e501f5ca337c01725",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 8000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 0,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-74a45a973dcaeb7a",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "zero",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index"
+        ],
+        "geometry": {
+          "cpu_hz": 600000000,
+          "frame_bytes": 4092,
+          "items_per_frame": 4032,
+          "layout_sha256": "2d863d02c68eda2f4da04e3ba8d78f851e07add3b7ad709db0396b956d1868eb",
+          "link_mbps": 480
+        },
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": null,
+        "pins": 8,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": null,
+        "revision": "adbbcd01791dc2e42604a747fff2e57e2f65319b",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "gpio",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "8000000": {
+          "clock": null,
+          "page": 6,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-bl3mduho",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "5f578c2dfc39073e8223769340dc11eed8540e541207ffc71c1617c9c0956bbd",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-9ftomsku",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "06b8d43abb196ca3f10eb3a92969d54a4d996cf8b78e671d7efc5f721e1616eb",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-iipfqz5i",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "a10c8e83f6b984eea0b4bb26b799c8eb9fd956b38ec56ca84045d50fa09ddd64",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-1uvptl22",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "16ce99a7ef6786ce2028095977bb904ecc794fea339adacc05f6c0da7159b401",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        },
+        "12000000": {
+          "clock": null,
+          "page": 7,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-zemxh8r7",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "aa24f88276eae1853898a0b1bcd39a85af4a3374c8ef00eea45acc92d9b6b7ae",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-4oji30wk",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "03b3c7880964a630bd994383197036a001b8bec5b8e95cb4ab5621a843d85e27",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-bwo4j_o0",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "f1a386c471621dee86654d7cb3ee5e8ce849221ad955dd3129643cc56d8d7a14",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-_h3a_01h",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "ca360e0439a8cc71f652249ea72e427a30e9f5e1cb57254bc3ec80ffe34400db",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 8000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 0,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-6c1efea6bf962696",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "flexio4",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": null,
+        "pins": 4,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": null,
+        "revision": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "gpio",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "8000000": {
+          "clock": {
+            "gpio_capture_compare": 2,
+            "gpio_capture_id": 4,
+            "gpio_capture_root_hz": 24000000
+          },
+          "page": 6,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-ckfiqcj4",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "890405d4bc4aa507e4dd939c493c6717b5d48a65aa89c41a9271204f0b4897d6",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-p8d3802p",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "4224bce356edfd6a42b308f7b7d9ee84bed4f5e0170f8c7ff7415f46272aca65",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-vnlw4e4f",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "65455f96a7a3afcdb76f8dc31895a5a68c20178370731889602a7e8a6b21ba5f",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-v1_sl6qe",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "73326fe056a479b57b4ce58c8b732c2e3fe895550dd5c0bd589ad9143f6217d5",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        },
+        "12000000": {
+          "clock": {
+            "gpio_capture_compare": 1,
+            "gpio_capture_id": 4,
+            "gpio_capture_root_hz": 24000000
+          },
+          "page": 7,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-7dzy_bpk",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "2890e151bedc0c21d32d2009015b9a58a10263cacb298ce1d0b14d62ddbf9436",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-kygohicm",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "046bbc7817710fce42fa8d58506ecb7e254f683ddb4397b0a330350e82f9691b",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-kh29fe25",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "ec8e87bb7011b2fc234caa16000fd64224ce6a5d43281211ce2b413eb3944201",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-ztb7b6mv",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "dbf7769af2d8de30897a2295683294348c236f0438175d1b981e7c403b4c156b",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 8000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 0,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-887a769da8926c36",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "rle",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": null,
+        "pins": 8,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": null,
+        "revision": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "gpio",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "8000000": {
+          "clock": null,
+          "page": 6,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-pky654yz",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "80819d834a5b25a49e2dabe2735123331ac72556b9642c2f89e5233783d7857f",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-8t_4nr8z",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "06245b99ccf68712e985fd374e052fadec06310198d60c6ca29c33abb0810348",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-fanit791",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "8f1eb9395d471236c3d697b8b56dc42d1b02bd93673e14ca7a1e686425612e78",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-24bmelkj",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "d23536e63254fc45e239f335a6a9889b76d967a100000be36c0a35545bbfd05e",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        },
+        "12000000": {
+          "clock": null,
+          "page": 7,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-t83_rd_c",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "e00fb30ecb051998338a0a168e5e6c21c2b7b218d493ddc5d182f37f4deac4f5",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-0x9n07zc",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "35c6ce0007adc3823c8d9deade379bbacf11faeaa6924039c75acd071271e9db",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-qn9tx6p5",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "649af2e488207402d3ea9f4fe46a5034966831da776e5dbe0d2dc8ee80874e8f",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-_cq6qz8s",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "3c6e07af931d3e6a68683a175267c5fbfce21a61aa5303251ca64a3497f284c8",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 4000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 1000000,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-d5bdfd02854ae298",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "pattern",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--carrier",
+          "bare",
+          "--static-bank",
+          "0",
+          "0",
+          "--pattern"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": "every",
+        "pins": 8,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": [
+          0,
+          0,
+          [
+            [
+              1,
+              85
+            ],
+            [
+              1,
+              170
+            ]
+          ]
+        ],
+        "revision": "54e49a52ae82e37420d14a17b9cd18d848e34bb3",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "combined",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "4000000": {
+          "clock": null,
+          "page": 0,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-ltjfr2ot",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "a1c3dee25bbcc0dba3480074609bbacde2a937c4b67325b987057f41ecad9050",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-u0lmdzus",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "082f00c41d71c42f4d45b0f3f7c618ea4fec9f793b533b053f0e2f6f87b67168",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-sq9uttg3",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "3751bf0f9b13d40ee4df8c51fea9a01dc005db982b33c9bc406687c2ed23f362",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-3irqg9x6",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "7d77a9641ae4dc686a84636eba1e1d9a886b431bfa8d60f378af204ec2db895d",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 4000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 1000000,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-d5bdfd02854ae298",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "pattern",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--carrier",
+          "bare",
+          "--static-bank",
+          "0",
+          "0",
+          "--pattern"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": "walk",
+        "pins": 8,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": [
+          0,
+          0,
+          [
+            [
+              16,
+              1
+            ],
+            [
+              16,
+              2
+            ],
+            [
+              16,
+              4
+            ],
+            [
+              16,
+              8
+            ],
+            [
+              16,
+              16
+            ],
+            [
+              16,
+              32
+            ],
+            [
+              16,
+              64
+            ],
+            [
+              16,
+              128
+            ]
+          ]
+        ],
+        "revision": "54e49a52ae82e37420d14a17b9cd18d848e34bb3",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "combined",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "4000000": {
+          "clock": null,
+          "page": 0,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-uictjlve",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "7ce456bed39071af8cee1a9b201c877955287feb68823ae9c36c943009ea7659",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-rtr0w0x5",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "090957462d3039742208e4d381e6e6e59517276e1acda87dfa35ad4d59725f3e",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-jovyocak",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "24cdf66fba12445571b90b13b1894dccaa92579a3be496a84c2fed943fbe555b",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 8000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 0,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "FLEXIO2_SHIFTBUF3_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-76c271dba52aca38",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "flexio4",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": null,
+        "pins": 4,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": null,
+        "revision": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "gpio",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "8000000": {
+          "clock": {
+            "gpio_capture_compare": 3845,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 96000000
+          },
+          "page": 6,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-1czd9zby",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "b63db8f1066f2ad5917b2e417731d357eb10c941b84e8621c1273e7f1e878e2e",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-n3tpllyb",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "80b911bae49a7e0438c732c024dab69e3dbfff4c9584cd10fe585c4cf21148c4",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-d4e0sgth",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "9f51b4e7747cded0dd69bb289d7d3a7d7b5efa032db703c8605c8b959f786771",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-21ks0dqg",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "ff70a79ceaf29e72b4ac960fa8b33aca7b268bb2701ccba48b2e78b3cf2beea8",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        },
+        "12000000": {
+          "clock": {
+            "gpio_capture_compare": 3844,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 120000000
+          },
+          "page": 7,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-4o1jpw9e",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "0cddcdd025e8d177f06a52b8b369d85d742d73f3b51bea44411e4de7976a8d95",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-sli_wpcn",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "49a767d9b8182f86c688a2f33f1c2b18aa7bbd6be20f8056af16095293f089bd",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-b4iqwhqd",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "4b59e7c0371a15e4f9f7ecb4d754aea7fd2755f8a705b2c23d17ef08d8931a42",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-mutduare",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "3800884187142ebbbbfb8401487c197a39087df6110f4630bb2a8b6c5d428ad2",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        },
+        "16000000": {
+          "clock": {
+            "gpio_capture_compare": 3842,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 96000000
+          },
+          "page": 8,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-kfmdlodn",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "eac5663ffbab111503d7ec52324752cf30cbb04914f71562ecaf255fc98f8c37",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-br1y110b",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "0a81d983a6b8511675c90fffcf8e729d981cecbb8ed41ebde298c718ee056718",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-tng0m_yo",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "83918b32c367906d211958bc1d1dc8f7f4e706733776ac6e5aa105b35654fe33",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-zl66b6zs",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "a88736d0cd1c9bb8a52726010bb7b07721f2a02fddaedfe7f0d8da40ce5880b8",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        },
+        "20000000": {
+          "clock": {
+            "gpio_capture_compare": 3842,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 120000000
+          },
+          "page": 9,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-4fk10n0e",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "268601236d782866ea6f2bb7524485c0d23a1ed77bfafecf5ca65697b7d31e43",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-gul6fpj5",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "78dc15bcc6584bdb566e916843b19fe56c3a0e425fd0c6f3fd2972a6eb650b0b",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-wtch3oyf",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "838c6ab3c6db4212cb49865e71aee9c1ed107f37802c712169d0e75ea6cae56d",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-1u3zuj8e",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "7892f5a9322b641e66549973b676f7248366aa15fe945ee69924cda987cbd984",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        },
+        "24000000": {
+          "clock": {
+            "gpio_capture_compare": 3841,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 96000000
+          },
+          "page": 10,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-yd1qvc1p",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "9513e2c418fbb5cf2aae4c5e96dc9e9d59547cc7603280d966c3f038cc1e13fd",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-xaw8y064",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "774690e4537e682628b3a544d2a5eeea0d2bbce2bf05356f74055439a8ae673a",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-dxcpb4w_",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "add8c5a7c5aa29ec2c69b939a91fdd3f389627ffad844f1c47804052d897b813",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-evnulp5x",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "eb876b84ede6d6d87797a21a52d28ad4fd776c41be0c8608d3d7e21b6d1118cd",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 8000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 0,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-8bf363eed2f5802d",
+        "checksum": "zero",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "zero",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-zero"
+        ],
+        "geometry": {
+          "cpu_hz": 600000000,
+          "frame_bytes": 4092,
+          "items_per_frame": 4032,
+          "layout_sha256": "2d863d02c68eda2f4da04e3ba8d78f851e07add3b7ad709db0396b956d1868eb",
+          "link_mbps": 480
+        },
+        "kind": "simulation",
+        "marker": 90,
+        "pattern": null,
+        "pins": 8,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": null,
+        "revision": "adbbcd01791dc2e42604a747fff2e57e2f65319b",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "gpio",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "8000000": {
+          "clock": null,
+          "page": 6,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-k_pwk1tv",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "b26839d8535173d33a1596590f594ef46fd2425b129dd84a49683fde4faefe66",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "unchecked",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-y21pheg_",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "b3a1868d297d6c43a4b8c0a24dd098f45c55c97a6687eea350d14c94cb2b08bf",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "unchecked",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-biaehlp0",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "d87ac846bf6f529f8070f5c520c1b2bebb82dbeefb15697182785ca57b0a9862",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "unchecked",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-nvv4m3nq",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "0c64dd769f941a9772cf8df23fd98b92e2e2dcec60327db5caac8618a683e7a9",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "unchecked",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        },
+        "12000000": {
+          "clock": null,
+          "page": 7,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-0ov73ox4",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "13625f8af95c5e743bcf79830b6a66168fce2b4e43b4336bc4a0850e2fdc4a35",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "unchecked",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-3yjeun8d",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "410bd537ad25a11e6eb00bda96c036da9962f3d917fcf9854279cb35cfb80e93",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "unchecked",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-fq91z_f5",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "eda2f4fa9cede4ac17b535debf7c23ac1232e3d14277a11a7d72594e43d20c86",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "unchecked",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-eqltq4jy",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "b3075109a706246eb6b9e9bcdd4302aae8b14e6a10c1c1459c57b5a232c281bc",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "unchecked",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 8000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 0,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-786d3f00aba010c3",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "control",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": null,
+        "pins": 8,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": null,
+        "revision": "c50731f6c8378a04e3018b18d33b7e77ebf0d5c5",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "gpio",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "8000000": {
+          "clock": null,
+          "page": 6,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-j1f27__7",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "997522e39eafe523a0bbb8f857ace574e221e974c98b7fff38984b599f1f0f03",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-hr2iamkq",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "1166239b3211f38bf2e4680f9b30616b190dd281a3e5f239fea0d121e973593c",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-8x9dj404",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "c36bfe7c653946e9c61c18d081a2333347ac760e6e52e066077010268813cf79",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 8000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 0,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-887a769da8926c36",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "rle",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio8-rle"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": null,
+        "pins": 8,
+        "policy": "compressed",
+        "policy_code": 1,
+        "precision": 12,
+        "program": null,
+        "revision": "e5e3e9138798686be5a234754cfa84749bd173c0",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "gpio",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "8000000": {
+          "clock": null,
+          "page": 6,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-8gvo173k",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "15fa799318b7eefad35ab56878a9fad1937534e9ad10cf84e0871d1f1bfbc59d",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-soqj1dxn",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "7c1ca970dcdedd31ef1b1abdbf1ec38783e681d294aa604bf88b0185ff0be891",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-5bqp043v",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "98dcd396fc5ebc752f06aa5b0598c177e7d86934e11c06ac53a0f4da66632b81",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-kyjq2kxv",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "debeecc5475bb7ec53f6ba4d70bb62511105e8ce23e9135cc9b62c8bd4731b0d",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        },
+        "12000000": {
+          "clock": null,
+          "page": 7,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-p9m6kjmd",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "7987dc5baea48b0096ab49cb119040b197882d0300cf6b6c6a70bdba205d5fad",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-gnb1n7lh",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "17c0841bce4f37777c9c2dbaf937e1bd0c538cbaddf2d256d8a118f4f8a7af65",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-dov7ymkc",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "36163a031edd34b24dc9653d2a89530cc5e41f9a2252ae1b593a652beabc34dc",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-utzx6vhb",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "bbb74bde224d415f846bb8fc5837d33f56ec5e29faf0237abeb200a6893aa169",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 8000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 0,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-8209f988e207bb1c",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "gpio4",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": null,
+        "pins": 8,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": null,
+        "revision": "62f991e002722a4aea7fa39030ad8b1311bdc9f4",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "gpio",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "8000000": {
+          "clock": null,
+          "page": 6,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-yq2dp4o5",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "d9da6dd2d9e609c625187db97291cfdb8c4dd3eaabbb26ff1acbb2db5f3600ee",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-5xoua6jw",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "1c40ac5fe60f06b18d93e2a3f9524d78d6c964eee8cea14e65ff6a170dd35af8",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-9v2ho2r9",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "d1d2ac8cf39fc6ca381a0ca997007cf777899508e26244a966d76a258faceaf9",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-8a_lts4r",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "64bceb232c647a887f62fead22becf718280f7921a54971b06200f0664f6feba",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        },
+        "12000000": {
+          "clock": null,
+          "page": 7,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-mxpx461g",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "64781ef228429a243a04551c29cff592a16f236ff5a6598d565aaf5ef57d29fc",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-p28ynypu",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "862caa964b6b10c943e72cd6ddcaec11a1ef2e4d6ac2d88ff9dbba25e236e633",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-_57_n3fr",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "88a375596b6dfd631724d629ab224ffeacdb669c36989b6b868cdd00052c515f",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-_0w6r1dh",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "a66fe12b193a721a8db586f274fa3d531908c8ac4cef14f06ff92b55bdce9ac2",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 4000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 1000000,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": "control",
+        "board": "unassigned",
+        "build": "thingdaq-6a19023605d7bc18",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "static",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--carrier",
+          "bare",
+          "--static-bank",
+          "0",
+          "0"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": null,
+        "pins": 8,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": null,
+        "revision": "d85fff859cc144c57bdf99145639aede3b1a05cd",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "combined",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "4000000": {
+          "clock": null,
+          "page": 0,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-iqv70dk1",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "285be4ffbc2fe18c832c043e4af3c1dba1f317eae8f28d9a7f978fe54b079361",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-3wqtl5w7",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "86c4f989fb1fa3879a5e75449df709cc6b9aefc461aa3e31f21549311152c9eb",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-8rx4f19i",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "98efc65c59a305d845006aba0865ff6e4f045e17201b8dc19131a1955e2d2748",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 12000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 0,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-dc1f87b341d87300",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "gpio8",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": null,
+        "pins": 8,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": null,
+        "revision": "a5e317be546cf7fbf6b6d8c1348c87d8c5952e33",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "gpio",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "12000000": {
+          "clock": null,
+          "page": 7,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-o1nbyjpc",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "8d1af851dbf3c9eb5d12984eaca0f3ac2ad5316f235bf22ccceeefd12833cd78",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-1gof325x",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "2db30ca190e75276872bb65c01ff3105efd112f82b19844dfe1bc297e4488f98",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-rqi3dh6b",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "fcd7c52af3d548e74c4704d5bf2015420e60e2574be31bd5615b9aaa99c5283e",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-yrut4s1y",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "ca1f099f9257eab887238a1ae34a072f0634566f991a6cba21a9861631023820",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 4000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 1000000,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-d5bdfd02854ae298",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "pattern",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--carrier",
+          "bare",
+          "--static-bank",
+          "0",
+          "0",
+          "--pattern"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": "off",
+        "pins": 8,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": [
+          0,
+          1,
+          []
+        ],
+        "revision": "54e49a52ae82e37420d14a17b9cd18d848e34bb3",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "combined",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "4000000": {
+          "clock": null,
+          "page": 0,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-e3uz17xm",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "3adaffd7d41fef022e2bd891564cf4fc3deae9d6bf0dcd497e3b3474eb769abe",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-q7pojv3b",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "96ace0549be30c3a6c9d91bd0571d138f674417f29bce4728492e50f69ad8833",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-rf3hpdtm",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "f76185f59dc99f55bc7f1d8de97f340781069d5f739cd85036e8b0ed318ade0b",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 4000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 1000000,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": "walk",
+        "board": "unassigned",
+        "build": "thingdaq-6a19023605d7bc18",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "static",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--carrier",
+          "bare",
+          "--static-bank",
+          "0",
+          "0"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": null,
+        "pins": 8,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": null,
+        "revision": "d85fff859cc144c57bdf99145639aede3b1a05cd",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "combined",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "4000000": {
+          "clock": null,
+          "page": 0,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-4mjcscj7",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "5410432bf3523c15b83be40692cb640df6b77e7672ca024a6bb80f7a37076572",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-jy3x_hz3",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "4217f84d38d85d0ad3f3ef40beb5efd1ba7c1dec3365c1c3393f5237d47b009a",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-ic7bs7kt",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "f3c1495bb5b18907d38190b989baf68200f80d4146f851cf33a1b3e47aac6375",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 4000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 1000000,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-d5bdfd02854ae298",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "pattern",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--carrier",
+          "bare",
+          "--static-bank",
+          "0",
+          "0",
+          "--pattern"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": "finite",
+        "pins": 8,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": [
+          0,
+          2,
+          [
+            [
+              10,
+              1
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              20,
+              0
+            ]
+          ]
+        ],
+        "revision": "54e49a52ae82e37420d14a17b9cd18d848e34bb3",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "combined",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "4000000": {
+          "clock": null,
+          "page": 0,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-82kz7m55",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "e51763e343aca221f54ff17417d4e5319038640fa318a1a80fcd640e10a9dece",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-eijp6z5i",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "4cff71cd3d2cc8fcb1da2a9bf4a29c6c3e9f3cf36ae90b7b1267bce8e7fbd34f",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-_57pmeth",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "f41088b787872859edf3a1ca9a96c0adc02f7fd48d56f484e92689f7230b0644",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 4000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 1000000,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-d5bdfd02854ae298",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "pattern",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--carrier",
+          "bare",
+          "--static-bank",
+          "0",
+          "0",
+          "--pattern"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": "indefinite",
+        "pins": 8,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": [
+          15,
+          0,
+          [
+            [
+              10,
+              1
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              20,
+              0
+            ]
+          ]
+        ],
+        "revision": "54e49a52ae82e37420d14a17b9cd18d848e34bb3",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "combined",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "4000000": {
+          "clock": null,
+          "page": 0,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-c28attwr",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "509aa8322590df357e7d5d63a5f421164c8a8dc2a4dbf6f5a45f0f76dffecef4",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-au9ezhem",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "b28add9747684db7dffb23ea931bef9d5ccca19624db7453699297f628a9e3fe",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-9f_tz753",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "cef50674f124c40f00f54a50f6b38fc34c450731d17822ceac5de9ae962dff8b",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 8000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 0,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-073ab87b5d29e944",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "gpio8",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": null,
+        "pins": 8,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": null,
+        "revision": "a5e317be546cf7fbf6b6d8c1348c87d8c5952e33",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "gpio",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "8000000": {
+          "clock": null,
+          "page": 6,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-f5kreanx",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "d7e7ac3c3701c29bd78381bee7a6e4e7b69bb93e8a297a1822f4ca09fc3e6bd9",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-arod_45a",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "64957dbad68ac6399da196e17f24e54606784eadb9859e7bfb555f41d7f9b6e0",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-qb3zcrrz",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "88847dbf1ce4e7e5ef304826c3f0dbd59552652828b807da0cb7606ee25677d8",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "600": {
+              "attempts": [
+                {
+                  "attempt": "attempt-9t3u2mk4",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "5d8f6d0640875dccfc9329cd10caa05e0ba900d738894f2c317924254d115b68",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    },
+    {
+      "bounds_hz": {
+        "confirmed_600s": null,
+        "first_reproducible_failure": null,
+        "next_untested": 4000000,
+        "repeated": null,
+        "screened": null
+      },
+      "profile": {
+        "adc_hz": 1000000,
+        "adc_policy": 0,
+        "aux": 0,
+        "backend": "GPIO2_PSR_DMA",
+        "bank": null,
+        "board": "unassigned",
+        "build": "thingdaq-d5bdfd02854ae298",
+        "checksum": "adler32",
+        "checksum_algorithm": 1,
+        "coverage": "unstimulated",
+        "cpu_hz": 600000000,
+        "cpus": null,
+        "experiment": "pattern",
+        "flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--carrier",
+          "bare",
+          "--static-bank",
+          "0",
+          "0",
+          "--pattern"
+        ],
+        "geometry": null,
+        "kind": "simulation",
+        "marker": 0,
+        "pattern": "long",
+        "pins": 8,
+        "policy": "raw",
+        "policy_code": 0,
+        "precision": 12,
+        "program": [
+          128,
+          0,
+          [
+            [
+              1000003,
+              1
+            ],
+            [
+              2000011,
+              255
+            ]
+          ]
+        ],
+        "revision": "54e49a52ae82e37420d14a17b9cd18d848e34bb3",
+        "source": "hardware",
+        "source_id": 0,
+        "stimulus": "unstimulated",
+        "streams": "combined",
+        "throttled": false,
+        "transfers": [
+          8,
+          16384,
+          65536
+        ],
+        "transport": "usb",
+        "warmup": 5,
+        "wire_version": 3
+      },
+      "rates": {
+        "4000000": {
+          "clock": null,
+          "page": 0,
+          "windows": {
+            "10": {
+              "attempts": [
+                {
+                  "attempt": "attempt-63mrdid6",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "631b11bab4ec2fd57027449622a254ead91da893556b4694e5774bf0e40de9f0",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                }
+              ],
+              "excluded": 1,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            },
+            "60": {
+              "attempts": [
+                {
+                  "attempt": "attempt-_fitg4nq",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "9d79f0ecfadc66e97082fe330be9fae4f0cbf75ef470f217cd79bb344e009955",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 1,
+                  "throttled": false
+                },
+                {
+                  "attempt": "attempt-3g5nh3md",
+                  "cadence": "UNVERIFIED",
+                  "case_id": "b148b4bbd486253c8544b5f7b39526cd48237c551fc8dade6ebc6d029225bf51",
+                  "delivery": "UNVERIFIED",
+                  "exclusions": [
+                    "no authorized board assignment"
+                  ],
+                  "failed": false,
+                  "integrity": "Adler-32",
+                  "job_id": null,
+                  "kind": "simulation",
+                  "metrics": {},
+                  "pin_values": "UNVERIFIED",
+                  "repetition": 2,
+                  "throttled": false
+                }
+              ],
+              "excluded": 2,
+              "failures": 0,
+              "statistics": {},
+              "verdict": "UNVERIFIED"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "inputs_sha256": "542cafc177357dbd0d2f2b0d0ab92fb3ebda65331c5570ac22499aead5e3f402",
+  "matches": [
+    {
+      "arms": [
+        {
+          "arm": "FLEXIO2_SHIFTBUF3_DMA",
+          "attempt": "attempt-b4iqwhqd"
+        },
+        {
+          "arm": "GPIO2_PSR_DMA",
+          "attempt": "attempt-kygohicm"
+        }
+      ],
+      "contrast": "flexio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "FLEXIO2_SHIFTBUF3_DMA",
+          "attempt": "attempt-sli_wpcn"
+        },
+        {
+          "arm": "GPIO2_PSR_DMA",
+          "attempt": "attempt-kh29fe25"
+        }
+      ],
+      "contrast": "flexio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "FLEXIO2_SHIFTBUF3_DMA",
+          "attempt": "attempt-n3tpllyb"
+        },
+        {
+          "arm": "GPIO2_PSR_DMA",
+          "attempt": "attempt-vnlw4e4f"
+        }
+      ],
+      "contrast": "flexio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "FLEXIO2_SHIFTBUF3_DMA",
+          "attempt": "attempt-d4e0sgth"
+        },
+        {
+          "arm": "GPIO2_PSR_DMA",
+          "attempt": "attempt-p8d3802p"
+        }
+      ],
+      "contrast": "flexio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "FLEXIO2_SHIFTBUF3_DMA",
+          "attempt": "attempt-mutduare"
+        },
+        {
+          "arm": "GPIO2_PSR_DMA",
+          "attempt": "attempt-ztb7b6mv"
+        }
+      ],
+      "contrast": "flexio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "FLEXIO2_SHIFTBUF3_DMA",
+          "attempt": "attempt-21ks0dqg"
+        },
+        {
+          "arm": "GPIO2_PSR_DMA",
+          "attempt": "attempt-v1_sl6qe"
+        }
+      ],
+      "contrast": "flexio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "FLEXIO2_SHIFTBUF3_DMA",
+          "attempt": "attempt-4o1jpw9e"
+        },
+        {
+          "arm": "GPIO2_PSR_DMA",
+          "attempt": "attempt-7dzy_bpk"
+        }
+      ],
+      "contrast": "flexio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "FLEXIO2_SHIFTBUF3_DMA",
+          "attempt": "attempt-1czd9zby"
+        },
+        {
+          "arm": "GPIO2_PSR_DMA",
+          "attempt": "attempt-ckfiqcj4"
+        }
+      ],
+      "contrast": "flexio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": 4,
+          "attempt": "attempt-8ecbobwc"
+        },
+        {
+          "arm": 8,
+          "attempt": "attempt-mxpx461g"
+        }
+      ],
+      "contrast": "gpio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": 4,
+          "attempt": "attempt-zt92pt18"
+        },
+        {
+          "arm": 8,
+          "attempt": "attempt-_0w6r1dh"
+        }
+      ],
+      "contrast": "gpio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": 4,
+          "attempt": "attempt-d3h3b1b0"
+        },
+        {
+          "arm": 8,
+          "attempt": "attempt-8a_lts4r"
+        }
+      ],
+      "contrast": "gpio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": 4,
+          "attempt": "attempt-jfzyczgc"
+        },
+        {
+          "arm": 8,
+          "attempt": "attempt-yq2dp4o5"
+        }
+      ],
+      "contrast": "gpio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": 4,
+          "attempt": "attempt-bsvsnhjc"
+        },
+        {
+          "arm": 8,
+          "attempt": "attempt-5xoua6jw"
+        }
+      ],
+      "contrast": "gpio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": 4,
+          "attempt": "attempt-_yq3c4jd"
+        },
+        {
+          "arm": 8,
+          "attempt": "attempt-9v2ho2r9"
+        }
+      ],
+      "contrast": "gpio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": 4,
+          "attempt": "attempt-14te018s"
+        },
+        {
+          "arm": 8,
+          "attempt": "attempt-p28ynypu"
+        }
+      ],
+      "contrast": "gpio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": 4,
+          "attempt": "attempt-k1c0js43"
+        },
+        {
+          "arm": 8,
+          "attempt": "attempt-_57_n3fr"
+        }
+      ],
+      "contrast": "gpio4",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "control",
+          "attempt": "attempt-j1f27__7"
+        },
+        {
+          "arm": "gpio8",
+          "attempt": "attempt-f5kreanx"
+        }
+      ],
+      "contrast": "gpio8",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "control",
+          "attempt": "attempt-hr2iamkq"
+        },
+        {
+          "arm": "gpio8",
+          "attempt": "attempt-arod_45a"
+        }
+      ],
+      "contrast": "gpio8",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "control",
+          "attempt": "attempt-8x9dj404"
+        },
+        {
+          "arm": "gpio8",
+          "attempt": "attempt-qb3zcrrz"
+        }
+      ],
+      "contrast": "gpio8",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "every",
+          "attempt": "attempt-sq9uttg3"
+        },
+        {
+          "arm": "finite",
+          "attempt": "attempt-_57pmeth"
+        },
+        {
+          "arm": "indefinite",
+          "attempt": "attempt-9f_tz753"
+        },
+        {
+          "arm": "long",
+          "attempt": "attempt-_fitg4nq"
+        },
+        {
+          "arm": "off",
+          "attempt": "attempt-q7pojv3b"
+        },
+        {
+          "arm": "walk",
+          "attempt": "attempt-rtr0w0x5"
+        }
+      ],
+      "contrast": "pattern",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "every",
+          "attempt": "attempt-u0lmdzus"
+        },
+        {
+          "arm": "finite",
+          "attempt": "attempt-eijp6z5i"
+        },
+        {
+          "arm": "indefinite",
+          "attempt": "attempt-au9ezhem"
+        },
+        {
+          "arm": "long",
+          "attempt": "attempt-3g5nh3md"
+        },
+        {
+          "arm": "off",
+          "attempt": "attempt-rf3hpdtm"
+        },
+        {
+          "arm": "walk",
+          "attempt": "attempt-jovyocak"
+        }
+      ],
+      "contrast": "pattern",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "every",
+          "attempt": "attempt-ltjfr2ot"
+        },
+        {
+          "arm": "finite",
+          "attempt": "attempt-82kz7m55"
+        },
+        {
+          "arm": "indefinite",
+          "attempt": "attempt-c28attwr"
+        },
+        {
+          "arm": "long",
+          "attempt": "attempt-63mrdid6"
+        },
+        {
+          "arm": "off",
+          "attempt": "attempt-e3uz17xm"
+        },
+        {
+          "arm": "walk",
+          "attempt": "attempt-uictjlve"
+        }
+      ],
+      "contrast": "pattern",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "compressed",
+          "attempt": "attempt-8gvo173k"
+        },
+        {
+          "arm": "raw",
+          "attempt": "attempt-pky654yz"
+        }
+      ],
+      "contrast": "rle",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "compressed",
+          "attempt": "attempt-dov7ymkc"
+        },
+        {
+          "arm": "raw",
+          "attempt": "attempt-qn9tx6p5"
+        }
+      ],
+      "contrast": "rle",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "compressed",
+          "attempt": "attempt-gnb1n7lh"
+        },
+        {
+          "arm": "raw",
+          "attempt": "attempt-0x9n07zc"
+        }
+      ],
+      "contrast": "rle",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "compressed",
+          "attempt": "attempt-p9m6kjmd"
+        },
+        {
+          "arm": "raw",
+          "attempt": "attempt-t83_rd_c"
+        }
+      ],
+      "contrast": "rle",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "compressed",
+          "attempt": "attempt-kyjq2kxv"
+        },
+        {
+          "arm": "raw",
+          "attempt": "attempt-24bmelkj"
+        }
+      ],
+      "contrast": "rle",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "compressed",
+          "attempt": "attempt-utzx6vhb"
+        },
+        {
+          "arm": "raw",
+          "attempt": "attempt-_cq6qz8s"
+        }
+      ],
+      "contrast": "rle",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "compressed",
+          "attempt": "attempt-5bqp043v"
+        },
+        {
+          "arm": "raw",
+          "attempt": "attempt-fanit791"
+        }
+      ],
+      "contrast": "rle",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "compressed",
+          "attempt": "attempt-soqj1dxn"
+        },
+        {
+          "arm": "raw",
+          "attempt": "attempt-8t_4nr8z"
+        }
+      ],
+      "contrast": "rle",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "control",
+          "attempt": "attempt-8rx4f19i"
+        },
+        {
+          "arm": "walk",
+          "attempt": "attempt-ic7bs7kt"
+        }
+      ],
+      "contrast": "static",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "control",
+          "attempt": "attempt-3wqtl5w7"
+        },
+        {
+          "arm": "walk",
+          "attempt": "attempt-jy3x_hz3"
+        }
+      ],
+      "contrast": "static",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "control",
+          "attempt": "attempt-iqv70dk1"
+        },
+        {
+          "arm": "walk",
+          "attempt": "attempt-4mjcscj7"
+        }
+      ],
+      "contrast": "static",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "adler32",
+          "attempt": "attempt-9ftomsku"
+        },
+        {
+          "arm": "zero",
+          "attempt": "attempt-y21pheg_"
+        }
+      ],
+      "contrast": "zero",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "adler32",
+          "attempt": "attempt-iipfqz5i"
+        },
+        {
+          "arm": "zero",
+          "attempt": "attempt-biaehlp0"
+        }
+      ],
+      "contrast": "zero",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "adler32",
+          "attempt": "attempt-4oji30wk"
+        },
+        {
+          "arm": "zero",
+          "attempt": "attempt-fq91z_f5"
+        }
+      ],
+      "contrast": "zero",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "adler32",
+          "attempt": "attempt-bwo4j_o0"
+        },
+        {
+          "arm": "zero",
+          "attempt": "attempt-3yjeun8d"
+        }
+      ],
+      "contrast": "zero",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "adler32",
+          "attempt": "attempt-zemxh8r7"
+        },
+        {
+          "arm": "zero",
+          "attempt": "attempt-0ov73ox4"
+        }
+      ],
+      "contrast": "zero",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "adler32",
+          "attempt": "attempt-1uvptl22"
+        },
+        {
+          "arm": "zero",
+          "attempt": "attempt-nvv4m3nq"
+        }
+      ],
+      "contrast": "zero",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "adler32",
+          "attempt": "attempt-_h3a_01h"
+        },
+        {
+          "arm": "zero",
+          "attempt": "attempt-eqltq4jy"
+        }
+      ],
+      "contrast": "zero",
+      "last_minus_first": null
+    },
+    {
+      "arms": [
+        {
+          "arm": "adler32",
+          "attempt": "attempt-bl3mduho"
+        },
+        {
+          "arm": "zero",
+          "attempt": "attempt-k_pwk1tv"
+        }
+      ],
+      "contrast": "zero",
+      "last_minus_first": null
+    }
+  ],
+  "missing": [],
+  "offline": {
+    "checksum": {
+      "corruption": {
+        "adler32": "rejected",
+        "changed_sample": 17,
+        "expected": 87,
+        "observed": 86,
+        "wire_bytes": 4092,
+        "wire_offset": 73,
+        "zero": "accepted"
+      },
+      "pairs": 8,
+      "rates": [
+        {
+          "eligible_repeats": 0,
+          "hz": 8000000,
+          "repeat_range": null,
+          "trailer_bytes_per_second": 7936.507936507936
+        },
+        {
+          "eligible_repeats": 0,
+          "hz": 12000000,
+          "repeat_range": null,
+          "trailer_bytes_per_second": 11904.761904761905
+        }
+      ]
+    },
+    "codec": {
+      "assumed_service_Bps": 10000000.0,
+      "bursts": [
+        {
+          "first_loss_us": 172032,
+          "last_clean_cycle": {
+            "after_pages": 115,
+            "before_pages": 82,
+            "cumulative_lost": 0,
+            "dense_end_pages": 113,
+            "drain_us": null,
+            "peak_pages": 116
+          },
+          "longest_clean_us": 86016,
+          "recovery_us": 5376
+        },
+        {
+          "first_loss_us": 344064,
+          "last_clean_cycle": {
+            "after_pages": 0,
+            "before_pages": 0,
+            "cumulative_lost": 0,
+            "dense_end_pages": 93,
+            "drain_us": 38640,
+            "peak_pages": 113
+          },
+          "longest_clean_us": 172032,
+          "recovery_us": 43008
+        },
+        {
+          "first_loss_us": 344064,
+          "last_clean_cycle": {
+            "after_pages": 0,
+            "before_pages": 0,
+            "cumulative_lost": 0,
+            "dense_end_pages": 93,
+            "drain_us": 38640,
+            "peak_pages": 113
+          },
+          "longest_clean_us": 172032,
+          "recovery_us": 172032
+        }
+      ],
+      "hz": 12000000,
+      "wire_bytes": {
+        "alternating": {
+          "RAW": 12373,
+          "RLE_AUTO": 12373
+        },
+        "constant": {
+          "RAW": 12373,
+          "RLE_AUTO": 252
+        },
+        "last-edge": {
+          "RAW": 12373,
+          "RLE_AUTO": 264
+        },
+        "long": {
+          "RAW": 12373,
+          "RLE_AUTO": 285
+        },
+        "noise": {
+          "RAW": 12373,
+          "RLE_AUTO": 12373
+        },
+        "run-2": {
+          "RAW": 12373,
+          "RLE_AUTO": 12373
+        },
+        "run-3": {
+          "RAW": 12373,
+          "RLE_AUTO": 12373
+        },
+        "run-32": {
+          "RAW": 12373,
+          "RLE_AUTO": 1380
+        },
+        "run-4": {
+          "RAW": 12373,
+          "RLE_AUTO": 9342
+        },
+        "sparse": {
+          "RAW": 12373,
+          "RLE_AUTO": 330
+        }
+      }
+    },
+    "historical_only": {
+      "release": "1.3.1",
+      "seconds": 60.0044,
+      "snapshots": 480037824
+    },
+    "host_decode_only": {
+      "4": 314535630,
+      "8": 1014850987
+    },
+    "linked_pages": {
+      "ordinary": 200,
+      "pattern": 192
+    },
+    "modeled_full_frames": [
+      {
+        "case_id": "b63db8f1066f2ad5917b2e417731d357eb10c941b84e8621c1273e7f1e878e2e",
+        "dma_MB_s": 4.0,
+        "experiment": "flexio4",
+        "target_hz": 8000000,
+        "useful_bits_s": 32000000,
+        "wire_MB_s": 4.119047619047619
+      },
+      {
+        "case_id": "0cddcdd025e8d177f06a52b8b369d85d742d73f3b51bea44411e4de7976a8d95",
+        "dma_MB_s": 6.0,
+        "experiment": "flexio4",
+        "target_hz": 12000000,
+        "useful_bits_s": 48000000,
+        "wire_MB_s": 6.178571428571429
+      },
+      {
+        "case_id": "eac5663ffbab111503d7ec52324752cf30cbb04914f71562ecaf255fc98f8c37",
+        "dma_MB_s": 8.0,
+        "experiment": "flexio4",
+        "target_hz": 16000000,
+        "useful_bits_s": 64000000,
+        "wire_MB_s": 8.238095238095237
+      },
+      {
+        "case_id": "268601236d782866ea6f2bb7524485c0d23a1ed77bfafecf5ca65697b7d31e43",
+        "dma_MB_s": 10.0,
+        "experiment": "flexio4",
+        "target_hz": 20000000,
+        "useful_bits_s": 80000000,
+        "wire_MB_s": 10.297619047619047
+      },
+      {
+        "case_id": "9513e2c418fbb5cf2aae4c5e96dc9e9d59547cc7603280d966c3f038cc1e13fd",
+        "dma_MB_s": 12.0,
+        "experiment": "flexio4",
+        "target_hz": 24000000,
+        "useful_bits_s": 96000000,
+        "wire_MB_s": 12.357142857142858
+      },
+      {
+        "case_id": "02c1620fc3424073b28732d881aa6fafa8ec0b2874f5b11f79703581373596e5",
+        "dma_MB_s": 32.0,
+        "experiment": "gpio4",
+        "target_hz": 8000000,
+        "useful_bits_s": 32000000,
+        "wire_MB_s": 4.119047619047619
+      },
+      {
+        "case_id": "a969f871882e38181b58883c7e5e9cd31315e883fc0f63ac19dbaa0a41b05b87",
+        "dma_MB_s": 48.0,
+        "experiment": "gpio4",
+        "target_hz": 12000000,
+        "useful_bits_s": 48000000,
+        "wire_MB_s": 6.178571428571429
+      },
+      {
+        "case_id": "d7e7ac3c3701c29bd78381bee7a6e4e7b69bb93e8a297a1822f4ca09fc3e6bd9",
+        "dma_MB_s": 32.0,
+        "experiment": "gpio8",
+        "target_hz": 8000000,
+        "useful_bits_s": 64000000,
+        "wire_MB_s": 8.119047619047619
+      },
+      {
+        "case_id": "8d1af851dbf3c9eb5d12984eaca0f3ac2ad5316f235bf22ccceeefd12833cd78",
+        "dma_MB_s": 48.0,
+        "experiment": "gpio8",
+        "target_hz": 12000000,
+        "useful_bits_s": 96000000,
+        "wire_MB_s": 12.178571428571429
+      }
+    ],
+    "register_ticks": 1185000210,
+    "simulator_latency": {
+      "count": 27,
+      "maximum_seconds": 0.001180333,
+      "minimum_seconds": 0.001078902,
+      "p50_seconds": 0.001104802,
+      "p95_seconds": 0.001130303,
+      "p99_seconds": 0.001180333
+    }
+  },
+  "schema_version": 1
+}
