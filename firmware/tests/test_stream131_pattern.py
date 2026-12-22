@@ -1,6 +1,8 @@
 """Generated v3 bytes through the actual dispatch and fake i.MX RT adapter."""
 
+import signal
 import struct
+import subprocess
 import zlib
 
 import pytest
@@ -143,6 +145,30 @@ def test_retirement_and_rejection(peer, mode, ticks):
         assert result["fault"] == (mode if mode <= 3 else 0)
         assert result["emitted"] == ticks
         assert result["completion"] == (8200 if mode == 7 else 0)
+
+
+class WrongRetirement(AssertionError):
+    """The peer observed a different transfer count from the engine."""
+
+
+@pytest.mark.parametrize(
+    "mode,ticks", [(9, 2048), (10, 1536)], ids=["terminal", "dma-error"]
+)
+@pytest.mark.xfail(
+    strict=True, raises=WrongRetirement, reason="P1: pending major at STOP"
+)
+def test_pending_major_at_stop(peer, capfd, mode, ticks):
+    try:
+        result = registers(peer, (0, 1, [(3072, 123)]), ticks, mode)
+    except subprocess.CalledProcessError as error:
+        assert error.returncode == -signal.SIGABRT
+        diagnostic = capfd.readouterr().err
+        assert (
+            "observed=2048 retired=3072" if mode == 9 else "observed=1536 retired=512"
+        ) in diagnostic
+        raise WrongRetirement(diagnostic) from error
+    assert (result["emitted"], result["held"], result["completion"]) == (ticks, 123, 0)
+    assert result["fault"] == (1 if mode == 9 else 2)
 
 
 @pytest.mark.parametrize("name", PROGRAMS)

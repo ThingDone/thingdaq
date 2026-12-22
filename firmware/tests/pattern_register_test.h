@@ -90,12 +90,14 @@ int trace() {
       t.CITER_ELINKNO=t.BITER_ELINKNO;
     }
     DMA_INT |= 8;
+    // Defer all major IRQs until STOP, including a terminal successor.
+    if (mode==9 || mode==10) continue;
     if (mode==7 && (DMA_ERQ & 8)) continue;
     if (mode==8 && tick==stopAt) break;
     interrupt_vectors[3]();
     if (mode!=1) assert(service());
   }
-  if (mode==2) { DMA_ERR|=8; assert(!service()); }
+  if (mode==2 || mode==10) { DMA_ERR|=8; assert(!service()); }
   if (mode==1) assert(!IMXRT_PIT_CHANNELS[0].TCTRL);
   IMXRT_PIT_CHANNELS[0].TCTRL=0;
   if (mode==3) {
@@ -106,7 +108,9 @@ int trace() {
   assert(stop(mode==3?3:0));
   assert(!cpu().routed && XBARA1_SEL0==0xaa38 && (XBARA1_CTRL0&255)==peer);
   assert(!dmamux_chcfg[3] && !(DMA_ERQ&8) && pins.direction()==255);
-  assert(e.emitted==tick && e.held==pins.latch() && !e.advance(1,0));
+  assert(e.held==pins.latch());
+  if (e.emitted!=tick) std::cerr<<"observed="<<tick<<" retired="<<e.emitted<<std::endl;
+  assert(e.emitted==tick && !e.advance(1,0));
   assert(tick==(repeat?std::min(stopAt,Count(total)*repeat):stopAt));
   std::cout<<"["<<tick<<","<<unsigned(e.held)<<","<<e.completion<<","
            <<unsigned(e.fault)<<","<<digest<<"]";
