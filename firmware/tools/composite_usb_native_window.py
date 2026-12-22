@@ -1,22 +1,24 @@
-"""Collect bounded counter snapshots using the public v3 acquisition SDK."""
+"""Collect bounded v3 snapshots, with a separate owned-worker STOP handoff."""
 
 import os
 import platform
 import struct
 import time
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict
 from operator import ne
 from pathlib import Path
 
 from thingdone_daq import ADCBlock, GPIOBlock, ThingDAQ, discovery, soak
 from thingdone_daq._generated import protocol_v2_constants as v2
+from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq.client import BlockTimeoutError
 from thingdone_daq.identity import ExpectedDeviceIdentity
 from thingdone_daq.models import HostQueueLoss
 from thingdone_daq.models_v3 import V3Rate, V3Settings
-from thingdone_daq.reader import RequestTimeoutError
+from thingdone_daq.reader import QueueWaitTimeoutError, RequestTimeoutError
 from thingdone_daq.simulator_v3 import SimulatedV3Device
-from thingdone_daq.synthetic import validate_synthetic_block
+from thingdone_daq.synthetic import SyntheticPatternError, validate_synthetic_block
 from thingdone_daq.usb_bulk import UsbBulkTransport
 
 from firmware.tests.rig_composite_preflight import linux_usb_node
@@ -89,13 +91,78 @@ def read_stop_tail(daq, raw):
             raw["errors"].append("post-STOP packet pool still owns frames")
 
 
+@contextmanager
+def _defer_stop_boundary(reader):
+    """Keep only this worker's bounded reader queue live through DRAINING.
+
+    The stock reader clears it inside STOP_RESPONSE dispatch. Defer that one
+    boundary under the same lock, leaving decoding, checksums, active run,
+    queue limits, loss reports and the SDK's STOP deadline intact.
+    """
+    with reader._condition:
+        if "_deactivate_stream_locked" in vars(reader):
+            raise RuntimeError("reader already has a STOP override")
+        reader._deactivate_stream_locked = lambda: None
+    try:
+        yield
+    finally:
+        with reader._condition:
+            del reader._deactivate_stream_locked
+            reader._deactivate_stream_locked()
+
+
+def _queued_items(reader, snapshot):
+    # Single consumer. Count reports too, so a duplicate or gap cannot make
+    # us wait for a replacement block or chase continuous production.
+    for _ in range(snapshot.queued_loss_reports + snapshot.queued_blocks):
+        yield reader.get_stream_item()
+
+
+def _stop_items(reader, final):
+    """Drain the bounded queues, then allow one second total for in-flight data."""
+    snapshot = reader.counters
+    yield from _queued_items(reader, snapshot)
+    # Arrivals only bound how many more transfers to wait for. Only consume()
+    # credits foreground deliveries. Any shortfall fails final reconciliation.
+    due = sum(
+        max(
+            0,
+            getattr(final, f"{s}_frames_produced")
+            - getattr(final, f"{s}_frames_dropped")
+            - getattr(snapshot, f"{s}_frames_received"),
+        )
+        for s in ("gpio", "adc")
+    )
+    deadline = time.perf_counter() + 1.0
+    for _ in range(due):
+        remaining = deadline - time.perf_counter()
+        if remaining <= 0:
+            break
+        try:
+            yield reader.get_stream_item(timeout=remaining)
+        except QueueWaitTimeoutError:
+            break
+
+
 def capture_native(req, raw):
     simulated = req["simulate"]
+    owned = req.get("owned_recovery", False)
+    workload = req["case"].get("workload")
+    deferred = False
+    if owned:
+        from firmware.tools.stream131_cases import CONTROL
+
+        # Preserve the sealed v1.3.1 control and lifecycle probe boundaries.
+        deferred = (
+            workload not in RECOVERY
+            and req.get("build", {}).get("build_id") != CONTROL["build_id"]
+        )
+        raw["stop_delivery"] = "owned-deferred-stop-v1" if deferred else "sdk-stop"
     serial = req["hardware_serial"]
     usb = req["transport"] == "usb"
     kwargs = req["controls"]["native"].copy()
-    workload = req["case"].get("workload")
     settings = V3Settings.from_bytes(bytes.fromhex(req["case"]["v3_settings_hex"]))
+    synthetic = owned and settings.source == v3.Source.SYNTHETIC
     if simulated and workload in RECOVERY[1:]:
         raw["unavailable"] = (
             "shared device lease and bus reset require a physical worker"
@@ -105,8 +172,8 @@ def capture_native(req, raw):
     if simulated:
         if workload == "capacity":
             device = CapacityDevice()
-        elif workload in RECOVERY:
-            device = SimulatedV3Device()
+        elif workload in RECOVERY or synthetic:
+            device = SimulatedV3Device(experimental_rates="sweep" in req["case"])
         else:
             device = SeededDevice(
                 req["case"]["fixture_seed"], experimental_rates="sweep" in req["case"]
@@ -221,6 +288,7 @@ def capture_native(req, raw):
             patterns[stream] = struct.pack(f"<{len(words)}{fmt}", *words)
         checked = {"gpio": 0, "adc": 0}
         mismatches = checked.copy()
+        synthetic_errors = checked.copy()
         if settings != applied.settings:
             raise ValueError("CONFIGURE echo differs from matrix")
         cursors = {s: {"index": None, "tick": None} for s in ("gpio", "adc")}
@@ -255,9 +323,7 @@ def capture_native(req, raw):
                 "checked": checked.copy(),
                 "mismatches": mismatches.copy(),
                 "cpu_ns": time.process_time_ns(),
-                "throttled_periods": throttled_periods()
-                if req.get("owned_recovery")
-                else None,
+                "throttled_periods": throttled_periods() if owned else None,
                 "rss_bytes": soak._current_rss_bytes(),
                 "load": host_load(),
                 "wire_bytes": reader.bytes_read,
@@ -311,23 +377,25 @@ def capture_native(req, raw):
                 if isinstance(item, (GPIOBlock, ADCBlock)):
                     adc = isinstance(item, ADCBlock)
                     stream = "adc" if adc else "gpio"
-                    if req.get("owned_recovery"):
+                    index = item.first_pair_index if adc else item.first_sample_index
+                    if owned:
                         counts = decoded[stream]
-                        index = (
-                            item.first_pair_index if adc else item.first_sample_index
-                        )
                         if (
-                            item.sequence != counts["frames"]
+                            item.run_id != raw["run_id"]
+                            or item.sequence != (counts["frames"] & 0xFFFFFFFF)
                             or index != counts["items"]
+                            or item.first_sample_ticks != (cursors[stream]["tick"] or 0)
+                            or bool(item.flags & v3.FrameFlag.EPOCH_START)
+                            != (counts["frames"] == 0)
+                            or item.flags & v3.FrameFlag.GAP_BEFORE
                         ):
                             sequence_errors += 1
+                            # Never credit an invalid block toward delivery.
+                            continue
                         counts["frames"] += 1
                         counts["items"] += item.item_count
                     if stream in patterns:
                         pattern = patterns[stream]
-                        index = (
-                            item.first_pair_index if adc else item.first_sample_index
-                        )
                         width = len(item.payload) // item.item_count
                         start = (index * width) % len(pattern)
                         end = start + len(item.payload)
@@ -345,6 +413,11 @@ def capture_native(req, raw):
                         capacity_frames += 1
                     elif workload in RECOVERY:
                         validate_synthetic_block(item)
+                    elif synthetic:
+                        try:
+                            validate_synthetic_block(item)
+                        except SyntheticPatternError:
+                            synthetic_errors[stream] += 1
                     if not adc and (
                         workload in PIN_WORKLOADS
                         or req["context"].get("input_condition") in PIN_WORKLOADS
@@ -367,11 +440,8 @@ def capture_native(req, raw):
                     if not adc and item.item_count >= 2:
                         transition_pairs += 1
                         changed_pairs += item.sample(0) != item.sample(1)
-                    cursors["adc" if adc else "gpio"] = {
-                        "index": (
-                            item.first_pair_index if adc else item.first_sample_index
-                        )
-                        + item.item_count,
+                    cursors[stream] = {
+                        "index": index + item.item_count,
                         "tick": item.end_tick_exclusive,
                     }
                 else:
@@ -414,19 +484,31 @@ def capture_native(req, raw):
         # The final STATUS can fill most of the host queue. Check exactly
         # that backlog before blocking on STOP, without chasing new arrivals
         # or extending the measured window. Gap events still fail the run.
-        raw["pre_stop_queued_blocks"] = daq.reader_counters.queued_blocks
-        consume(daq.blocks(raw["pre_stop_queued_blocks"]))
-        start = time.perf_counter()
-        state = daq.stop()
-        raw["stop_latency_seconds"] = time.perf_counter() - start
-        final = daq.status()
-        if (
-            final.state != state
-            or state.name != "STOPPED"
-            or final.run_id != raw["run_id"]
-            or final.pending_frames
-        ):
-            raise ValueError("incomplete STOP or mismatched run ID")
+        backlog = daq.reader_counters
+        raw["pre_stop_queued_blocks"] = backlog.queued_blocks
+        if owned:
+            # A gap returned at the deadline can leave its following block
+            # in the facade. STOP clears those pending items too.
+            consume(daq.read_block() for _ in range(len(daq._pending_items)))
+            consume(_queued_items(daq.reader, backlog))
+        else:
+            consume(daq.blocks(backlog.queued_blocks))
+        with _defer_stop_boundary(daq.reader) if deferred else nullcontext():
+            start = time.perf_counter()
+            state = daq.stop()
+            raw["stop_latency_seconds"] = time.perf_counter() - start
+            final = daq.status()
+            if (
+                final.state != state
+                or state.name != "STOPPED"
+                or final.run_id != raw["run_id"]
+                or final.pending_frames
+            ):
+                raise ValueError("incomplete STOP or mismatched run ID")
+            if owned:
+                read_stop_tail(daq, raw)
+            if deferred:
+                consume(_stop_items(daq.reader, final))
         raw.update(
             final_status=asdict(final),
             final_decoded=decoded,
@@ -436,16 +518,39 @@ def capture_native(req, raw):
             sequence_errors=sequence_errors,
             peak_process_rss_bytes=soak._peak_rss_bytes(),
         )
-        if req.get("qualification_role") or req.get("owned_recovery"):
+        if req.get("qualification_role") and not owned:
             read_stop_tail(daq, raw)
         if endurance:
             record_health()
         errors = []
+        if owned:
+            raw.update(final_checked=checked, final_mismatches=mismatches)
+            if any(mismatches.values()):
+                errors.append("samples disagree with the reference through STOP")
+            if any(synthetic_errors.values()):
+                raw["synthetic_bad_frames"] = synthetic_errors
+                errors.append("invalid synthetic payload")
+            if sequence_errors:
+                errors.append("run, sequence or position mismatch")
+            for key in (
+                "boundary_blocks_discarded",
+                "stale_blocks_discarded",
+                "queued_blocks",
+                "queued_loss_reports",
+            ):
+                if raw["final_reader"][key]:
+                    errors.append(f"{key} after STOP")
+            if any(raw.get("stop_tail_items", {}).values()):
+                errors.append("device discarded items at STOP")
         for s in ("adc", "gpio"):
             for unit in ("items", "frames"):
                 produced = getattr(final, f"{s}_{unit}_produced")
                 dropped = getattr(final, f"{s}_{unit}_dropped")
-                if dropped or produced != raw["final_reader"][f"{s}_{unit}_received"]:
+                if (
+                    dropped
+                    or produced != raw["final_reader"][f"{s}_{unit}_received"]
+                    or (owned and produced != decoded[s][unit])
+                ):
                     errors.append(f"{s} {unit} lost or unreconciled")
         if (
             gaps
@@ -456,3 +561,21 @@ def capture_native(req, raw):
         ):
             errors.append("parser, sequence or host queue loss")
         raw["errors"].extend(errors)
+
+    if owned:
+        # Context exit performs another STOP and joins the reader. An extra
+        # frame here must not disappear behind the earlier empty-queue sample.
+        closed = daq.reader_counters
+        if (
+            closed.stale_blocks_discarded
+            != raw["final_reader"]["stale_blocks_discarded"]
+            or closed.boundary_blocks_discarded
+            != raw["final_reader"]["boundary_blocks_discarded"]
+            or daq.parser_counters.corruption_events
+            != raw["final_parser"]["corruption_events"]
+            or daq.parser_counters.buffered_bytes
+        ):
+            raw.update(
+                closed_reader=asdict(closed), closed_parser=asdict(daq.parser_counters)
+            )
+            raw["errors"].append("data or corruption after STOP drain")
