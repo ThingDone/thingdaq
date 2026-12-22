@@ -9,7 +9,7 @@ from firmware.tools import experiment_evidence as evidence
 from firmware.tools.stream131_cases import BASE, CONTROL, ROOT, fingerprint, git
 from firmware.tools.stream131_decisions import decisions, markdown, navigation
 from firmware.tools.stream131_report import RECEIPTS, RESULTS
-from firmware.tools.stream131_series import series
+from firmware.tools.stream131_series import driven_output, series
 
 LAB = "c50731f6c8378a04e3018b18d33b7e77ebf0d5c5"
 PARENTS = {
@@ -42,6 +42,7 @@ GRADE_KEYS = [
     "recovered",
     "totals",
 ]
+OUTPUT_KEYS = ["output", "output_exclusions", "output_rankable"]
 DIRECTORY = RESULTS.relative_to(ROOT).as_posix()
 
 
@@ -126,9 +127,14 @@ def validate_row(name, pin, row, trees):
             )
         return
     source = "fixture.json" if row["kind"] == "simulation" else "job/summary.json"
+    # Driven physical grades seal the independent output verdict as well.
+    output = OUTPUT_KEYS if driven_output(case, row["kind"]) else []
+    keys = GRADE_KEYS + output
     require(
         hashes[source] == row["evidence_sha256"]
-        and hashes["grade.json"] == fingerprint({k: row[k] for k in GRADE_KEYS}),
+        and set(OUTPUT_KEYS).intersection(row) == set(output)
+        and all(k in row for k in keys)
+        and hashes["grade.json"] == fingerprint({k: row[k] for k in keys}),
         "stale evidence or grade",
     )
 

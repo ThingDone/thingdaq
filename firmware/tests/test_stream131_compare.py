@@ -114,20 +114,11 @@ def assert_windows_excluded(rows, group, matches, verdict):
 
 
 @pytest.mark.parametrize("fault", test_stream131_campaign.READER_CONTRADICTIONS)
-@pytest.mark.xfail(
-    strict=True,
-    raises=test_stream131_campaign.FalseDelivery,
-    reason="P2: false 600 s confirmation",
-)
 def test_contradictory_reader_bounds(capture, fault):
     def contradict(case, summary, raw):
         test_stream131_campaign.contradict_reader(raw, fault)
 
     rows, group, matches = matched_campaign(capture, contradict)
-    if group["bounds_hz"]["confirmed_600s"] == 8000000:
-        assert all(m["last_minus_first"] is not None for m in matches)
-        assert all(r["delivery"] == "PASS" and r["rankable"] for r in rows)
-        raise test_stream131_campaign.FalseDelivery(fault)
     assert_windows_excluded(rows, group, matches, "FAIL")
 
 
@@ -450,14 +441,8 @@ def assert_ineligible(row, summary, *, failed=None):
     return result
 
 
-class FalseRegrade(AssertionError):
-    """Invalid branch evidence retained metrics from a passing screen."""
-
-
 def assert_regrade_veto(row, summary, verdict):
     result = ranking.assess(row, summary)
-    if result["delivery"] == "PASS" and result["metrics"] and not result["exclusions"]:
-        raise FalseRegrade(row["job_id"], verdict)
     assert result["delivery"] == verdict
     assert result["failed"] == (verdict == "FAIL")
     assert result["exclusions"] and not result["metrics"]
@@ -473,9 +458,6 @@ def assert_regrade_veto(row, summary, verdict):
         ("flexio4", FLEX),
     ],
 )
-@pytest.mark.xfail(
-    strict=True, raises=FalseRegrade, reason="P5: missing foreground count"
-)
 def test_foreground_page_six(capture, experiment, arm):
     row, summary, raw = physical_screen(capture, experiment, arm, page=6)
     assert ranking.assess(row, summary)["metrics"]
@@ -485,7 +467,6 @@ def test_foreground_page_six(capture, experiment, arm):
 
 @pytest.mark.parametrize("page", [6, 7])
 @pytest.mark.parametrize("fault", ["absent", "backend", "permutation"])
-@pytest.mark.xfail(strict=True, raises=FalseRegrade, reason="P6: wrong GPIO4 profile")
 def test_packed_gpio4_evidence(capture, page, fault):
     row, summary, raw = physical_screen(capture, "gpio4", 4, page=page)
     assert ranking.assess(row, summary)["metrics"]
@@ -498,9 +479,8 @@ def test_packed_gpio4_evidence(capture, page, fault):
     assert_regrade_veto(row, summary, "UNVERIFIED" if fault == "absent" else "FAIL")
 
 
-@pytest.mark.parametrize("fault", ["ticket", "opcode", "binding", "missing"])
-@pytest.mark.xfail(
-    strict=True, raises=FalseRegrade, reason="P7: invalid no-drive STATUS"
+@pytest.mark.parametrize(
+    "fault", ["ticket", "opcode", "binding", "declaration", "missing"]
 )
 def test_no_drive_status(capture, fault):
     row, summary, raw = physical_screen(capture, "static", "control")
@@ -510,8 +490,8 @@ def test_no_drive_status(capture, fault):
         last["ticket"] += 1
     elif fault == "opcode":
         last["op"] = 2  # WRITE
-    elif fault == "binding":
-        raw["request"]["bank"]["binding"] = [123, 7]
+    elif fault in ("binding", "declaration"):
+        raw["request"]["bank"][fault] = [123, 7] if fault == "binding" else {}
         row["request_sha256"] = summary["evidence"][0]["request_sha256"] = fingerprint(
             raw["request"]
         )
@@ -520,13 +500,6 @@ def test_no_drive_status(capture, fault):
     assert_regrade_veto(row, summary, "UNVERIFIED" if fault == "missing" else "FAIL")
 
 
-class RejectedSeal(AssertionError):
-    """A complete, unchanged static walk grade was rejected as stale."""
-
-
-@pytest.mark.xfail(
-    strict=True, raises=RejectedSeal, reason="P8: incomplete static grade schema"
-)
 def test_walk_grade_seal(capture):
     row, summary, _ = physical_screen(capture, "static", "walk")
     case = row["case"]
@@ -557,16 +530,12 @@ def test_walk_grade_seal(capture):
     ):
         with pytest.raises(ValueError, match="stale evidence or grade"):
             compare.validate_row("static", pin, dict(row, **change), trees)
-    try:
-        compare.validate_row("static", pin, row, trees)
-    except ValueError as error:
-        assert str(error) == "stale evidence or grade"
-        assert set(record) - set(compare.GRADE_KEYS) == {
-            "output",
-            "output_exclusions",
-            "output_rankable",
-        }
-        raise RejectedSeal(row["attempt"]) from error
+    for key in ("output", "output_exclusions", "output_rankable"):
+        incomplete = row.copy()
+        del incomplete[key]
+        with pytest.raises(ValueError, match="stale evidence or grade"):
+            compare.validate_row("static", pin, incomplete, trees)
+    compare.validate_row("static", pin, row, trees)
 
 
 @pytest.mark.parametrize("experiment", ["static", "pattern"])

@@ -16,6 +16,7 @@ from firmware.tools.experiment_evidence import (
     validate_content_policy,
 )
 from firmware.tools.protocol_v3_qualification import valid_counter
+from firmware.tools.stream131 import FULL
 from firmware.tools.stream131_cases import fingerprint
 from firmware.tools.stream131_grade import grade
 
@@ -82,6 +83,21 @@ def dimensions(case):
     }
 
 
+def check_profile(raw, expected, failures, missing):
+    profile = raw.get("gpio4_profile")
+    if profile is None:
+        missing.append("gpio4_profile")
+    elif not isinstance(profile, dict):
+        failures.append("gpio4_profile")
+    else:
+        if expected.keys() - profile.keys():
+            missing.append("gpio4_profile")
+        # Preserve JSON types, including integer lane numbers (False == 0).
+        known = {k: v for k, v in expected.items() if k in profile}
+        if canonical_json_text(profile) != canonical_json_text(known):
+            failures.append("gpio4_profile")
+
+
 def check_capture(case, raw, failures, missing):
     """Apply the pinned Phase 07 planner rules without importing candidate code."""
     spec = case.get("capture") or {}
@@ -89,18 +105,7 @@ def check_capture(case, raw, failures, missing):
     if not spec.get("profile") or set(spec.get("clock") or {}) != set(fields):
         missing.append("GPIO4 capture specification")
         return
-    profile = raw.get("gpio4_profile")
-    if profile is None:
-        missing.append("gpio4_profile")
-    elif not isinstance(profile, dict):
-        failures.append("gpio4_profile")
-    else:
-        if spec["profile"].keys() - profile.keys():
-            missing.append("gpio4_profile")
-        # Preserve JSON types, including integer lane numbers (False == 0).
-        expected = {k: v for k, v in spec["profile"].items() if k in profile}
-        if canonical_json_text(profile) != canonical_json_text(expected):
-            failures.append("gpio4_profile")
+    check_profile(raw, spec["profile"], failures, missing)
 
     flex = "--flexio4" in case["build_flags"]
     batch = 8 if flex else 1
@@ -160,8 +165,16 @@ def check_bank(mode, raw, failures, missing):
     bank = raw.get("bank")
     if not isinstance(request, dict) or request.get("mode") is None:
         missing.append("bank request")
-    elif request["mode"] != mode:
+    elif request["mode"] != mode or mode not in ("control", "walk"):
         failures.append("bank mode")
+    if (
+        mode == "control"
+        and isinstance(request, dict)
+        and (
+            request.get("binding") is not None or request.get("declaration") is not None
+        )
+    ):
+        failures.append("unexpected output authorization")
     if not isinstance(bank, dict):
         missing.append("bank evidence")
         return
@@ -184,9 +197,28 @@ def check_bank(mode, raw, failures, missing):
         missing.append("bank commands")
     elif len(commands) > len(names):
         failures.append("bank sequence or release")
+    # Phase 08 BankOp values. Only mutations advance the lease ticket.
+    opcodes = {"status": 0, "enable": 1, "write": 2, "release": 3}
+    ticket = None
     for i, (cmd, name) in enumerate(zip(commands, names)):
+        if not isinstance(cmd, dict):
+            missing.append("bank readback")
+            continue
+        current = cmd.get("ticket")
+        if current is None:
+            missing.append("bank ticket")
+        elif (
+            not valid_counter(current)
+            or not 0 < current <= 0xFFFFFFFF
+            or ticket is not None
+            and current != ticket + (name != "status")
+        ):
+            failures.append("bank ticket")
+        else:
+            ticket = current
         expected = {
             "name": name,
+            "op": opcodes[name],
             "direction": 255 if drive and 1 <= i <= 11 else 0,
             "fault": 0,
             "hold_on_stop": True,
@@ -196,13 +228,13 @@ def check_bank(mode, raw, failures, missing):
             if i:
                 value = (0, 1, 2, 4, 8, 16, 32, 64, 128, 133)[min(i - 1, 9)]
                 expected.update(requested=value, latch=value)
-        if not isinstance(cmd, dict) or any(
-            cmd.get(k) is None for k in (*expected, "ns")
-        ):
+        if any(cmd.get(k) is None for k in (*expected, "ns", "requested", "latch")):
             missing.append("bank readback")
         elif (
             not valid_counter(cmd["ns"])
             or not cmd["ns"]
+            or not valid_counter(cmd["requested"])
+            or not valid_counter(cmd["latch"])
             or any(
                 type(cmd[k]) is not type(v) or cmd[k] != v for k, v in expected.items()
             )
@@ -216,6 +248,19 @@ def check_branch(case, raw, result):
     experiment = case["experiment"]
     if experiment == "flexio4":
         check_capture(case, raw, failures, missing)
+    elif experiment == "gpio4" and case["cell"]["width"] == 4:
+        check_profile(
+            raw,
+            {
+                "pins": [10, 11, 12, 13],
+                "gpio2_bits": [0, 2, 1, 3],
+                "backend": "GPIO2_PSR_DMA",
+                "max_samples": FULL,
+                "max_encoded_sample_bytes": FULL // 2,
+            },
+            failures,
+            missing,
+        )
     elif experiment == "zero":
         mode = case["cell"].get("checksum_mode")
         marker = bytes.fromhex(case["settings_hex"])[SETTINGS_RESERVED_OFFSET]
@@ -297,6 +342,13 @@ def output_observation(row, summary, raw, reasons):
     return "UNVERIFIED"
 
 
+def driven_output(case, kind):
+    return kind == "physical" and (
+        (case["experiment"] == "static" and case["cell"].get("bank") != "control")
+        or (case["experiment"] == "pattern" and case.get("pattern") != "off")
+    )
+
+
 def assess(row, summary=None):
     """Require a fresh Phase 02 grade for a hardware claim, including STOP and restoration."""
     case = row["case"]
@@ -305,10 +357,7 @@ def assess(row, summary=None):
     metrics = {}
     failed = False
     delivery = cadence = pins = "UNVERIFIED"
-    driven = kind == "physical" and (
-        (case["experiment"] == "static" and case["cell"].get("bank") != "control")
-        or (case["experiment"] == "pattern" and case.get("pattern") != "off")
-    )
+    driven = driven_output(case, kind)
     output = "UNVERIFIED"
     if summary is not None:
         result = grade(case, summary, summary.get("reference"))

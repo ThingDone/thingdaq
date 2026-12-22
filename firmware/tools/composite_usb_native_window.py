@@ -505,8 +505,6 @@ def capture_native(req, raw):
                 or final.pending_frames
             ):
                 raise ValueError("incomplete STOP or mismatched run ID")
-            if owned:
-                read_stop_tail(daq, raw)
             if deferred:
                 consume(_stop_items(daq.reader, final))
         raw.update(
@@ -518,7 +516,9 @@ def capture_native(req, raw):
             sequence_errors=sequence_errors,
             peak_process_rss_bytes=soak._peak_rss_bytes(),
         )
-        if req.get("qualification_role") and not owned:
+        # The legacy v2 diagnostic reply is outside the v3 STOP/STATUS
+        # byte accounting. Keep its loss checks and the close-time checks.
+        if owned or req.get("qualification_role"):
             read_stop_tail(daq, raw)
         if endurance:
             record_health()
