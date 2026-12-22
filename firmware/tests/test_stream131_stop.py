@@ -10,7 +10,7 @@ from thingdone_daq._generated import protocol_v2_constants as v2
 from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq.client import UnexpectedMessageError
 from thingdone_daq.protocol_v3 import decode_v3_frame, encode_v3_frame
-from thingdone_daq.reader import BackgroundReader
+from thingdone_daq.reader import BackgroundReader, StreamStoppedError
 from thingdone_daq.simulator import SimulatedDevice
 from thingdone_daq.simulator_v3 import SimulatedV3Device
 
@@ -25,12 +25,16 @@ FRAME_ITEMS = {"gpio": v3.MAX_LOGICAL_PAYLOAD_BYTES, "adc": v3.MAX_ADC_PAIRS}
 class StopPeer(window.SeededDevice):
     """Order wire bytes by command, independent of reader thread scheduling."""
 
-    def __init__(self, fault, combined):
+    def __init__(self):
         super().__init__(131, experimental_rates=True)
         self.legacy = SimulatedDevice(protocol_version=2)
-        self.fault = fault
-        self.streams = 2 if combined else 1
+        self.fault = None
+        self.streams = 1
         self.states = []
+
+    def begin_host_session(self):
+        super().begin_host_session()
+        self.legacy.begin_host_session()
         self.expired = False
 
     def _gpio_payload(self, first, count, sequence):
@@ -92,6 +96,8 @@ class StopPeer(window.SeededDevice):
         if data[v2.HEADER_VERSION_OFFSET] == v2.PROTOCOL_VERSION:
             return self.legacy.receive(data)
         kind = decode_v3_frame(data).header.kind
+        if kind == v3.FrameKind.START_REQUEST:
+            self.states.clear()  # Exclude the previous run's reconnect STATUS.
         if kind == v3.FrameKind.STOP_REQUEST:
             if self.state == v3.DeviceState.RUNNING and self.fault != "no-tail":
                 return self.stop_tail(data)
@@ -125,8 +131,19 @@ class StopPeer(window.SeededDevice):
         return super().receive(data)
 
 
-def capture(monkeypatch, fault=None, *, combined=False, control=False, synthetic=False):
-    peer = StopPeer(fault, combined)
+def capture(
+    monkeypatch,
+    fault=None,
+    *,
+    combined=False,
+    control=False,
+    synthetic=False,
+    peer=None,
+):
+    if peer is None:
+        peer = StopPeer()
+    peer.fault = fault
+    peer.streams = 2 if combined else 1
     cell = DEFAULT_CELL.copy()
     if combined:
         cell.update(streams="combined", rate_profile=4, gpio_rate_hz=1_000_000)
@@ -338,6 +355,60 @@ def test_owned_synthetic_tail(monkeypatch, fault):
         assert raw["synthetic_bad_frames"] == {"gpio": 1, "adc": 0}
 
 
-def test_owned_stop_drain_deadline(monkeypatch):
-    with pytest.raises(UnexpectedMessageError, match="STOP drain deadline exceeded"):
-        capture(monkeypatch, "timeout")
+@pytest.mark.parametrize("fault", ["timeout", "interrupted"])
+def test_owned_stop_restores_reader_and_reopens(monkeypatch, fault):
+    peer = StopPeer()
+    exit_daq = window.ThingDAQ.__exit__
+    readers = []
+
+    def observe_exit(daq, *exc):
+        # The SDK sends another STOP and clears the queue on close. Check
+        # restoration first, while the original reader is still running.
+        reader = daq.reader
+        try:
+            assert "_deactivate_stream_locked" not in vars(reader)
+            with pytest.raises(StreamStoppedError):
+                reader.get_stream_item(timeout=0.1)
+            readers.append(reader)
+        finally:
+            exit_daq(daq, *exc)
+
+    monkeypatch.setattr(window.ThingDAQ, "__exit__", observe_exit)
+    with monkeypatch.context() as patch:
+        if fault == "timeout":
+            with pytest.raises(
+                UnexpectedMessageError, match="STOP drain deadline exceeded"
+            ):
+                capture(patch, fault, peer=peer)
+        else:
+            drain = window._stop_items
+
+            def interrupt(reader, final):
+                assert final.state == v3.DeviceState.STOPPED
+                yield next(drain(reader, final))
+                raise KeyboardInterrupt
+
+            patch.setattr(window, "_stop_items", interrupt)
+            with pytest.raises(KeyboardInterrupt):
+                capture(patch, peer=peer)
+
+    assert len(readers) == 1
+    assert readers[0].counters.gpio_boundary_blocks_discarded == 1
+    assert peer.state == v3.DeviceState.STOPPED
+    assert not peer.link.is_open
+
+    # Reconnect without rebooting. Each worker owns a fresh reader, while
+    # the peer retains its run ID and starts each sequence at zero.
+    for run_id, control in ((2, False), (3, False), (4, True)):
+        with monkeypatch.context() as patch:
+            raw = capture(patch, peer=peer, control=control)
+        assert raw["run_id"] == run_id
+        frames = 3 if control else 5  # Stock STOP still loses both tail blocks.
+        assert raw["final_decoded"]["gpio"] == {
+            "frames": frames,
+            "items": frames * FRAME_ITEMS["gpio"],
+        }
+        assert bool(raw["errors"]) == control
+        assert not peer.link.is_open
+    assert len(readers) == 4
+    assert all(not reader.is_running for reader in readers)
