@@ -2,6 +2,7 @@
 
 import getpass
 import json
+import re
 import shutil
 import time
 from types import SimpleNamespace
@@ -1544,6 +1545,7 @@ class RecoveryRig:
         self.clock = Clock()
         self.calls = []
         self.journal = "accepted"
+        self.damaged_tag = None
         self.statuses = iter(["done"])
 
     def expire(self):
@@ -1565,8 +1567,27 @@ class RecoveryRig:
         self.interrupt = None
         self.calls.clear()
 
+    def damage_submission(self, **changes):
+        path = self.job / "submission.json"
+        receipt = cases.load_json_object(path)
+        assert receipt["agent_name"] == self.tag
+        receipt.update(changes)
+        if "agent_name" in changes:
+            self.damaged_tag = changes["agent_name"]
+            assert self.damaged_tag != self.tag
+        # Keep the runner's serialization so only the specified fields differ.
+        native.rig.save_record(path, receipt)
+        return path.read_bytes()
+
     def lookup(self, command, **kwargs):
         assert command[0] == "ssh" and command[-2] == "bill@fixture"
+        # The original tag was accepted. Only the altered identity is absent.
+        if (
+            self.damaged_tag is not None
+            and f"--grep {self.damaged_tag} " in command[-1]
+        ):
+            self.calls.append("journal-miss")
+            return SimpleNamespace(returncode=1, stdout="", stderr="")
         assert f"--grep {self.tag} " in command[-1]
         self.calls.append("journal")
         if self.journal == "absent":
@@ -1590,12 +1611,13 @@ class RecoveryRig:
             owner = cases.load_json_object(assignment)
             assert time.time() + 900 < owner["expires_at"]
             assert owner == self.owner and owner["authorized"] is True
-            assert self.job is None, "second start"
-            (self.job,) = self.work.glob("runs/*/*/attempt-*/job")
+            assert self.job is None, f"second start: {self.calls}"
+            (self.job,) = self.work.glob(f"runs/*/{self.case['case_id']}/attempt-*/job")
             self.tag = cases.load_json_object(self.job / "submission.json")[
                 "agent_name"
             ]
             assert self.tag == fields["agent_name"]
+            assert re.fullmatch(r"teensy_daq-[0-9a-f]{32}", self.tag)
             if self.interrupt == "start":
                 raise requests.ConnectionError("interrupted start")
             if self.interrupt == "599":
@@ -1856,35 +1878,105 @@ def test_recovery_non_object_submission(recovery, bad):
     assert not (earlier / "job/summary.json").exists()
 
 
-def check_damaged_submission(recovery, reason, **damage):
-    recovery.retain("id")
-    earlier = recovery.job.parent.with_name("attempt-0")
-    shutil.copytree(
-        recovery.job.parent, earlier, ignore=shutil.ignore_patterns("start.json")
-    )
-    path = earlier / "job/submission.json"
-    receipt = cases.load_json_object(path)
-    receipt.update(damage)
-    path.write_text(json.dumps(receipt))
+@pytest.fixture
+def interrupted_control(candidate, prepared, capture, monkeypatch):
+    # Control sorts before gpio8. Use distinct cases so a duplicate case error
+    # cannot hide a gate that incorrectly accepted the damaged tag as absent.
+    control = RecoveryRig(candidate.work, prepared, capture)
+    control.test_id = "cafe0001-1111-2222-3333-444444444444"
+    control.clock = candidate.clock
+    with monkeypatch.context() as patch:
+        patch.setattr(requests, "post", control.post)
+        control.retain("tag")
+    monkeypatch.setattr(native.rig.subprocess, "run", control.lookup)
+    return control
+
+
+def check_damaged_submission(recovery, reason, *, candidate=None, **damage):
+    if candidate:
+        candidate.retain("id")
+        receipts = {
+            name: (candidate.job / name).read_bytes()
+            for name in ("submission.json", "start.json")
+        }
+    saved = recovery.damage_submission(**damage)
     recovery.expire()
-    with pytest.raises(ValueError, match=reason):
-        campaign.retained_jobs(recovery.work, SERVICE)
-    assert not recovery.clock.sleeps
-    recovery.check_tracking(["status", "results"])
-    assert not (earlier / "job/summary.json").exists()
+    try:
+        with pytest.raises(ValueError, match=reason):
+            previous = campaign.retained_jobs(recovery.work, SERVICE)
+            campaign.check_recovery(
+                previous, (candidate or recovery).case["experiment"]
+            )
+            pytest.fail(f"admission cleared after {recovery.calls}")
+    finally:
+        assert (recovery.job / "submission.json").read_bytes() == saved
+        assert not (recovery.job / "start.json").exists()
+        assert not (recovery.job / "summary.json").exists()
+        assert "start" not in recovery.calls
+        assert not recovery.clock.sleeps
+        if candidate:
+            candidate.check_tracking(["status", "results"])
+            for name, original in receipts.items():
+                assert (candidate.job / name).read_bytes() == original
 
 
-def test_recovery_null_submission_time(recovery):
+def test_recovery_null_submission_time(interrupted_control, candidate):
     check_damaged_submission(
-        recovery,
+        interrupted_control,
         "submission timestamp",
-        agent_name="teensy_daq-" + "b" * 32,
+        candidate=candidate,
         created_at=None,
     )
+    assert not interrupted_control.calls
 
 
-def test_recovery_non_string_submission_tag(recovery):
-    check_damaged_submission(recovery, "submission", agent_name=7)
+def test_recovery_non_string_submission_tag(interrupted_control, candidate):
+    check_damaged_submission(
+        interrupted_control, "submission", candidate=candidate, agent_name=7
+    )
+    assert not interrupted_control.calls
+
+
+@pytest.fixture(
+    params=[
+        pytest.param(lambda tag: tag + "x", id="suffix"),
+        pytest.param(lambda tag: tag[:-1], id="truncated"),
+        pytest.param(lambda tag: "T" + tag[1:], id="wrong-prefix"),
+        pytest.param(
+            lambda tag: tag[:-1] + ("1" if tag[-1] == "0" else "0"), id="digit"
+        ),
+    ]
+)
+def damaged_tag(request, interrupted_control):
+    return request.param(interrupted_control.tag)
+
+
+@pytest.mark.parametrize("other_id", [False, True], ids=["alone", "with-id"])
+def test_recovery_damaged_tag(interrupted_control, candidate, damaged_tag, other_id):
+    check_damaged_submission(
+        interrupted_control,
+        "submission",
+        candidate=candidate if other_id else None,
+        agent_name=damaged_tag,
+    )
+
+
+@pytest.mark.parametrize("experiment", ["control", "gpio8"])
+def test_recovery_damaged_tag_blocks_fresh_plan(
+    interrupted_control, candidate, damaged_tag, experiment, monkeypatch
+):
+    # Keep the lease valid for both a retry and an unrelated fresh candidate.
+    interrupted_control.damage_submission(agent_name=damaged_tag)
+    manifest = (
+        candidate.manifest if experiment == "gpio8" else interrupted_control.manifest
+    )
+    monkeypatch.setattr(requests, "post", interrupted_control.post)
+    assert interrupted_control.run(
+        "--experiment", experiment, "--manifest", str(manifest)
+    )
+    assert "start" not in interrupted_control.calls
+    assert not (interrupted_control.job / "start.json").exists()
+    assert not (interrupted_control.job / "summary.json").exists()
 
 
 @pytest.mark.parametrize("accepted_late", [False, True])
@@ -1914,6 +2006,9 @@ def test_recovery_absent_tag_rechecked_under_fresh_plan(
     assert recovery.run("--manifest", str(recovery.manifest))
     posts = [] if accepted_late else ["start"]
     recovery.check_tracking(["journal", "journal", *posts, "status", "results"])
+    start = cases.load_json_object(recovery.job / "start.json")
+    assert start["test_id"] == recovery.test_id
+    assert start.get("recovered_from") == ("journal" if accepted_late else None)
 
 
 def test_recovery_no_retry_for_absent_tag_without_manifest(recovery, monkeypatch):
@@ -1922,6 +2017,109 @@ def test_recovery_no_retry_for_absent_tag_without_manifest(recovery, monkeypatch
     monkeypatch.setattr(native.rig, "service_preflight", lambda _: pytest.fail("start"))
     assert recovery.run()
     recovery.check_tracking(["journal"])
+
+
+def test_recovery_identity_sealed_before_start(recovery, monkeypatch):
+    def preflight(service):
+        (job,) = recovery.work.glob("runs/*/*/attempt-*/job")
+        request = cases.load_json_object(job / "request.json")
+        receipt = cases.load_json_object(job / "submission.json")
+        assert request["submission"] == {
+            key: receipt[key] for key in ("agent_name", "created_at")
+        }
+        assert report.sealed_request(job.parent, recovery.case)
+        return {}
+
+    monkeypatch.setattr(native.rig, "service_preflight", preflight)
+    recovery.retain("tag")
+
+
+def test_recovery_substituted_time(recovery):
+    recovery.retain("tag")
+    receipt = cases.load_json_object(recovery.job / "submission.json")
+    recovery.journal = "absent"
+    check_damaged_submission(
+        recovery, "sealed request", created_at=receipt["created_at"] + 120
+    )
+    assert not recovery.calls
+
+
+def test_recovery_id_survives_tag_damage(recovery):
+    recovery.retain("id")
+    saved = recovery.damage_submission(agent_name=recovery.tag + "x")
+    recovery.expire()
+    campaign.retained_jobs(recovery.work, SERVICE)
+    recovery.check_tracking(["status", "results"])
+    assert (recovery.job / "submission.json").read_bytes() == saved
+
+
+@pytest.mark.parametrize(
+    "receipt,journal", [("id", "absent"), ("tag", "accepted"), ("tag", "absent")]
+)
+def test_recovery_legacy_submission(recovery, monkeypatch, receipt, journal):
+    # Prepare and interrupt a real native job in the old, unbound format.
+    run = native.main
+
+    def legacy(argv, **kwargs):
+        kwargs.pop("bind_submission", None)
+        return run(argv, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(native, "main", legacy)
+        recovery.retain(receipt)
+    assert "submission" not in cases.load_json_object(recovery.job / "request.json")
+    saved = (recovery.job / "submission.json").read_bytes()
+    recovery.journal = journal
+    recovery.expire()
+    if receipt == "tag" and journal == "absent":
+        with pytest.raises(native.rig.InvalidSubmission, match="unsealed"):
+            campaign.retained_jobs(recovery.work, SERVICE)
+        with pytest.raises(native.rig.InvalidSubmission, match="unsealed"):
+            native.main(["--resume", "--output", str(recovery.job)])
+        recovery.check_tracking(["journal", "journal"])
+        assert not (recovery.job / "start.json").exists()
+    else:
+        campaign.retained_jobs(recovery.work, SERVICE)
+        lookup = ["journal"] if receipt == "tag" else []
+        recovery.check_tracking([*lookup, "status", "results"])
+    assert (recovery.job / "submission.json").read_bytes() == saved
+
+
+def test_recovery_missing_receipt_after_preflight(recovery):
+    recovery.retain("tag")
+    path = recovery.job / "submission.json"
+    path.rename(path.with_suffix(".saved"))
+    with pytest.raises(ValueError, match="missing submission"):
+        campaign.retained_jobs(recovery.work, SERVICE)
+    with pytest.raises(ValueError, match="missing submission"):
+        native.main(["--submit-prepared", "--output", str(recovery.job)])
+    assert not recovery.calls and not path.exists()
+
+
+def test_recovery_torn_start_preserved(recovery, monkeypatch):
+    recovery.retain("tag")
+    path = recovery.job / "start.json"
+    path.write_bytes(b"{")
+
+    def status(url, **kwargs):
+        assert url == SERVICE + "/status"
+        assert kwargs["json"]["test_id"] == recovery.test_id
+        raise requests.ConnectionError("interrupted status")
+
+    monkeypatch.setattr(requests, "post", status)
+    with pytest.raises(requests.ConnectionError, match="interrupted status"):
+        campaign.retained_jobs(recovery.work, SERVICE)
+    recovery.check_tracking(["journal"])
+    assert path.read_bytes() == b"{"
+
+
+def test_recovery_native_rejects_damaged_tag(interrupted_control, damaged_tag):
+    saved = interrupted_control.damage_submission(agent_name=damaged_tag)
+    job = interrupted_control.job
+    with pytest.raises(native.rig.InvalidSubmission, match="submission"):
+        native.main(["--resume", "--output", str(job), "--service", SERVICE])
+    assert not interrupted_control.calls
+    assert (job / "submission.json").read_bytes() == saved
 
 
 def test_recovery_before_candidate_planning(candidate):
