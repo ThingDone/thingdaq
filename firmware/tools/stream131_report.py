@@ -19,6 +19,23 @@ from firmware.tools.stream131_cases import (
 from firmware.tools.stream131_grade import fixture, grade
 
 RESULTS = ROOT / "doc/results/experiments/stream131"
+RECEIPTS = {
+    "job/submission.json": ("agent_name", "submission_tag"),
+    "job/start.json": ("test_id", "job_id"),
+}
+
+
+def sealed_request(path, case):
+    from firmware.tools.stream131_campaign import verify_job
+
+    job = path / "job"
+    proof = load_json_object(job / "provenance.json")
+    if load_json_object(path / "seal.json") != {
+        "case_id": case["case_id"],
+        "provenance": sha256_file(job / "provenance.json"),
+    }:
+        raise ValueError("unrelated job")
+    return verify_job(job, case, proof["service"])
 
 
 def read_attempt(path, experiment):
@@ -53,11 +70,17 @@ def read_attempt(path, experiment):
     if not source.exists():
         if (path / "grade.json").exists():
             raise ValueError("graded evidence removed")
-        receipt = path / "job/start.json"
-        if receipt.is_file():
-            row["job_id"] = load_json_object(receipt)["test_id"]
+        if (path / "seal.json").exists():
+            row["request_sha256"] = sealed_request(path, case)
+        receipts = {}
+        for filename, (field, key) in RECEIPTS.items():
+            receipt = path / filename
+            if receipt.is_file():
+                row[key] = load_json_object(receipt)[field]
+                receipts[filename] = sha256_file(receipt)
         return dict(
             row,
+            case_id=ident,
             kind="incomplete",
             delivery="UNVERIFIED",
             cadence="UNVERIFIED",
@@ -66,6 +89,7 @@ def read_attempt(path, experiment):
             missing=["completed evidence"],
             failures=[],
             evidence_sha256=sha256_file(path / "case.json"),
+            receipt_sha256=receipts,
         )
     summary = load_json_object(source)
     if simulated:
@@ -83,16 +107,10 @@ def read_attempt(path, experiment):
             raise ValueError("fixture changed")
         row.update(kind="simulation", reason=summary["fixture_reason"])
     else:
-        from firmware.tools.stream131_campaign import verify_job
-
-        job = path / "job"
-        proof = load_json_object(job / "provenance.json")
-        request = verify_job(job, case, proof["service"])
-        if (
-            load_json_object(path / "seal.json")
-            != {"case_id": ident, "provenance": sha256_file(job / "provenance.json")}
-            or summary["test_id"] != load_json_object(job / "start.json")["test_id"]
-            or any(r["request_sha256"] != request for r in summary["evidence"])
+        request = sealed_request(path, case)
+        receipt = load_json_object(path / "job/start.json")
+        if summary["test_id"] != receipt["test_id"] or any(
+            r["request_sha256"] != request for r in summary["evidence"]
         ):
             raise ValueError("unrelated job")
         row.update(
@@ -124,13 +142,16 @@ def collect(working, experiment):
     )
     decision = (
         "revise"
-        if any(r["failures"] or "FAIL" in (r["cadence"], r["pin_values"]) for r in rows)
+        if any(
+            r["failures"] or "FAIL" in (r["cadence"], r["pin_values"], r.get("output"))
+            for r in rows
+        )
         else "defer"
     )
     # Only compare a complete screen and repeats with identical build, stimulus and host settings.
     comparable = {}
     for row in rows:
-        if row["rankable"]:
+        if row["rankable"] and row.get("output_rankable", True):
             case = row["case"]
             group = fingerprint(
                 {
@@ -165,6 +186,25 @@ def collect(working, experiment):
             for cmd in ("plan", "run", "report")
         ],
     }
+    if experiment == "static":
+        planned = {
+            (mode, d, rep)
+            for mode in ("control", "walk")
+            for d, rep in ((10, 1), (60, 1), (60, 2))
+        }
+        complete = {
+            (
+                r["case"]["cell"].get("bank"),
+                r["case"]["duration"],
+                r["case"]["repetition"],
+            )
+            for r in rows
+            if r["kind"] != "incomplete"
+        }
+        if planned - complete:
+            report["missing_windows"] = len(planned - complete)
+        if report["recommendation"] == "adopt":
+            report["recommendation"] = "defer"
     if experiment == "control":
         report["historical_only"] = {
             "release": "1.3.1",
@@ -179,15 +219,41 @@ def collect(working, experiment):
     return report
 
 
+def evidence_lines(row):
+    lines = [
+        f"- Case `{row['case_id']}`",
+        f"- Evidence SHA-256 `{row['evidence_sha256']}`",
+    ]
+    if "native_arguments" in row:
+        lines.append(f"- Native arguments `{' '.join(row['native_arguments'])}`")
+    if row.get("job_id"):
+        lines.append(f"- Job `{row['job_id']}`")
+    if row["kind"] == "incomplete":
+        if "submission_tag" in row:
+            lines.append(f"- Submission `{row['submission_tag']}`")
+        if "request_sha256" in row:
+            lines.append(f"- Request SHA-256 `{row['request_sha256']}`")
+        for name, digest in sorted(row.get("receipt_sha256", {}).items()):
+            lines.append(f"- `{name}` SHA-256 `{digest}`")
+    return lines
+
+
 def markdown(report):
     name = report["experiment"]
-    if name == "pattern":
+    if name == "pattern" and "missing_windows" not in report:
         from firmware.tools.stream131_pattern_report import markdown as pattern_markdown
 
         return pattern_markdown(report)
     title = f"Stream131 USB {name}"
     links = ["[[protocol-v3]]", "[[release-1.3.1]]", "[[gpio8-8msps-20261209]]"]
-    if name != "control":
+    if name == "pattern":
+        links = [
+            "[[static]]",
+            "[[output_idea]]",
+            "[[hardware-safety]]",
+            "[[protocol-v3]]",
+        ]
+    elif name != "control":
         links.append("[[control]]")
     lines = [
         "---",
@@ -203,6 +269,11 @@ def markdown(report):
         f"**Recommendation — {report['recommendation']}.**",
         "",
     ]
+    if "missing_windows" in report:
+        lines += [
+            f"Incomplete campaign. {report['missing_windows']} planned windows lack completed evidence.",
+            "",
+        ]
     if report.get("historical_only"):
         first = report["attempts"][0]["case"]
         lines += [
@@ -215,7 +286,12 @@ def markdown(report):
             "The v1.3.1 release delivered 480,037,824 GPIO snapshots in 60.0044 s. This historical window is excluded from the campaign.",
             "",
         ]
-    if all(r["kind"] == "simulation" for r in report["attempts"]):
+    if name == "pattern":
+        lines += [
+            "Playback is simulation-only. Physical output remains UNVERIFIED.",
+            "",
+        ]
+    elif all(r["kind"] == "simulation" for r in report["attempts"]):
         lines += [
             "Only offline counter fixtures ran. They exercise accounting and cannot establish hardware throughput. No physical result is available for comparison. An authorized board assignment and a rig service are required for the live screen and both repeats.",
             "",
@@ -228,28 +304,26 @@ def markdown(report):
     ]
     for r in report["attempts"]:
         c = r["case"]
+        rankable = r["rankable"] and r.get("output_rankable", True)
         lines.append(
-            f"| {r['attempt']} | {r['kind']} | {c['duration']} s | {c['repetition']} | {r.get('fixture_check') or '—'} | {r['delivery']} | {r['cadence']} | {r['pin_values']} | {r['rankable']} |"
+            f"| {r['attempt']} | {r['kind']} | {c['duration']} s | {c['repetition']} | {r.get('fixture_check') or '—'} | {r['delivery']} | {r['cadence']} | {r['pin_values']} | {rankable} |"
         )
     lines += ["", "## Evidence", ""]
     for r in report["attempts"]:
-        c = r["case"]
-        lines += [
-            f"### {r['attempt']}",
-            "",
-            f"- Case `{c['case_id']}`",
-            f"- Evidence SHA-256 `{r['evidence_sha256']}`",
-            f"- Native arguments `{' '.join(r['native_arguments'])}`",
-        ]
-        if "job_id" in r:
-            lines.append(f"- Job `{r['job_id']}`")
+        lines += [f"### {r['attempt']}", "", *evidence_lines(r)]
         if r["kind"] == "physical" and r.get("metrics", {}).get("gpio_items_s"):
             lines.append(
                 f"- Host delivery {r['metrics']['gpio_items_s']:,.0f} snapshots/s"
             )
-        for item in [r.get("reason"), *r["failures"], *r["missing"]]:
+        if "output" in r:
+            lines.append(f"- Independent output {r['output']}")
+        for item in [r.get("reason"), *r["failures"], *r.get("output_exclusions", [])]:
             if item:
                 lines.append(f"- {item}")
+        for item in r["missing"]:
+            lines.append(
+                f"- Missing {item}" if r["kind"] == "incomplete" else f"- {item}"
+            )
         lines.append("")
     lines += [
         "## Reproduction",

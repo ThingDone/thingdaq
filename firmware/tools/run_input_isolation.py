@@ -52,11 +52,18 @@ def reconcile_start(recover, first_failure=None):
 
 
 def request_json(
-    service, endpoint, *, fields=None, recover_start=None, on_retry_recovered=None
+    service,
+    endpoint,
+    *,
+    fields=None,
+    recover_start=None,
+    authorize_start=None,
+    on_retry_recovered=None,
 ):
     """Retry every HTTP 5xx for this request, including non-JSON edge replies.
 
     A /start retry requires positive reconciliation with the rig journal.
+    If supplied, authorize_start must raise to veto a POST, including retries.
     Transport exceptions and 4xx keep their existing semantics.
     """
     import requests
@@ -69,6 +76,9 @@ def request_json(
         if fields is None:
             response = requests.get(f"{service}/{endpoint}", timeout=10)
         else:
+            # Preflight and journal retries can outlive a board assignment.
+            if endpoint == "start" and authorize_start is not None:
+                authorize_start()
             response = requests.post(f"{service}/{endpoint}", json=fields, timeout=30)
         if not 500 <= getattr(response, "status_code", 200) < 600:
             response.raise_for_status()
@@ -246,6 +256,7 @@ def submit_program(
     timeout_seconds: float,
     *,
     on_active=None,
+    authorize_start=None,
     folder: bytes | None = None,
     cpus: float | None = None,
     usb: bool | None = None,
@@ -275,6 +286,8 @@ def submit_program(
         ):
             raise ValueError("saved submission does not match this request")
     elif not start_path.exists():
+        if authorize_start is not None:
+            authorize_start()
         submission = {
             **identity,
             "agent_name": f"teensy_daq-{uuid.uuid4().hex}",
@@ -307,6 +320,9 @@ def submit_program(
     else:
         started = reconcile_start(recover) if resumed else None
         if started is None:
+            # Tracking an accepted job never requires permission to start one.
+            if resumed and authorize_start is not None:
+                authorize_start()
             save_record(evidence_dir / "preflight.json", service_preflight(service))
             archive_bytes = io.BytesIO()
             with zipfile.ZipFile(archive_bytes, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -318,6 +334,7 @@ def submit_program(
                 service,
                 "start",
                 recover_start=recover,
+                authorize_start=authorize_start,
                 fields={
                     "auth": auth,
                     "python": program,

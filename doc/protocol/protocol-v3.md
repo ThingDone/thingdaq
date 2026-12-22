@@ -446,10 +446,13 @@ allocation/expansion. RAW payload length is `12 + item_count*item_bytes`,
 PACK12 is `12 + 3*item_count`, RLE is `12 + run_count*(2+item_bytes)`.
 Encoding is chosen from the **prefix**, never inferred from payload size.
 
-Timestamps do not depend on encoding: first_sample_ticks is aligned to eight
-ticks and must not wrap during a run. ADC0/GPIO advance eight ticks per item;
-ADC1 follows ADC0 by four ticks. Sequence counters are per stream and include
-dropped frames; timestamps advance across missing logical samples. JSON defines
+Encoding does not change the timestamp units. `first_sample_ticks` uses the
+8 MHz clock, aligns to the stream's item period and must not wrap during a run.
+ADC pairs advance eight ticks, with ADC1 four ticks after ADC0. GPIO advances
+eight ticks on profile 4, four on profile 5, two on profile 0 and one on
+profile 6 (8 MS/s). Use only profiles advertised by the active build.
+Sequence counters are per stream and include dropped frames. Timestamps advance
+across missing logical samples. JSON defines
 loss flags, epoch rules, status counters and STOP/drain ordering. Frames across
 streams need not cover equal durations.
 

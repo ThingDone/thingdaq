@@ -255,3 +255,119 @@ def test_pattern_report_regrades_saved_attempt(tmp_path, peer):
     source.write_text(json.dumps(summary))
     with pytest.raises(ValueError, match="grade changed"):
         read_attempt(path, "pattern")
+
+
+def test_pattern_stays_offline(tmp_path, monkeypatch):
+    from firmware.tools import stream131_campaign as campaign
+    from firmware.tools.stream131 import main
+    from firmware.tools.stream131_pattern import cases
+
+    monkeypatch.setattr(
+        campaign.native, "main", lambda *a, **kw: pytest.fail("submission")
+    )
+    monkeypatch.delenv("FW_RIG_SERVICE", raising=False)
+    with pytest.raises(ValueError, match="simulation-only"):
+        main(["run", "--experiment", "pattern", "--live", "--working", str(tmp_path)])
+    with pytest.raises(ValueError, match="simulation-only"):
+        campaign.live_case(tmp_path, {"experiment": "pattern"}, None, None, None)
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('{"usb_profile":{"pattern":true,"static_bank":[123,7]}}')
+    with pytest.raises(ValueError, match="no-drive"):
+        list(cases(manifest))
+    assert not (tmp_path / "runs").exists()
+
+
+def test_interrupted_pattern_report(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from firmware.tools import stream131_cases as cases
+    from firmware.tools import stream131_report as report
+    from firmware.tools.stream131_grade import fixture, save_grade
+    from firmware.tools.stream131_pattern import TOLERANCE
+
+    case = cases.plan()[0]
+    del case["case_id"]
+    case.update(
+        experiment="pattern",
+        pattern="off",
+        program=PROGRAMS["off"],
+        cell=CELL,
+        tolerance=TOLERANCE,
+        settings_hex=case_settings(CELL).to_bytes().hex(),
+    )
+    case["case_id"] = cases.fingerprint(case)
+    first = cases.attempt_dir(tmp_path, case)
+    job = first / "job"
+    job.mkdir()
+    cases.write_once(job / "submission.json", {"agent_name": "test-tag"})
+    cases.write_once(job / "start.json", {"test_id": "test-id"})
+    args = SimpleNamespace(experiment="pattern", working=tmp_path, check=False)
+    monkeypatch.setattr(report, "RESULTS", tmp_path / "out")
+    report.render(args)
+    data = cases.load_json_object(report.RESULTS / "pattern.json")
+    (row,) = data["attempts"]
+    assert (
+        row["kind"] == "incomplete" and not row["rankable"] and not row.get("metrics")
+    )
+    assert data["missing_windows"] == 19 and data["physical"] == "UNVERIFIED"
+    assert data["recommendation"] == "defer"
+    text = (report.RESULTS / "pattern.md").read_text()
+    assert all(
+        token in text
+        for token in [
+            case["case_id"],
+            first.name,
+            "test-tag",
+            "test-id",
+            "Missing completed evidence",
+            *row["receipt_sha256"].values(),
+        ]
+    )
+    second = cases.attempt_dir(tmp_path, case)
+    summary = fixture(case, "offline")
+    summary["evidence"][0]["raw"]["pattern"] = {
+        "simulator": simulate(PROGRAMS["off"], 15_000_000),
+        "registers": None,
+    }
+    cases.write_once(second / "fixture.json", summary)
+    save_grade(second, case, summary)
+    data = report.collect(tmp_path, "pattern")
+    assert data["missing_windows"] == 18 and len(data["attempts"]) == 2
+    assert not any(row["rankable"] for row in data["attempts"])
+    assert second.name in report.markdown(data)
+    cases.write_once(tmp_path / "pattern-probes.json", {})
+    with pytest.raises(ValueError, match="probe set"):
+        report.collect(tmp_path, "pattern")
+
+
+def test_disconnect_during_indefinite_combined_playback():
+    from thingdone_daq import ADCBlock, GPIOBlock, ThingDAQ
+    from thingdone_daq.client import ThingDAQError
+    from thingdone_daq.transport import InMemoryTransport
+
+    device = SimulatedV3Device(pattern=True, experimental_rates=True)
+    link = InMemoryTransport(device=device)
+    with ThingDAQ.open(link) as daq:
+        settings = case_settings(CELL)
+        daq.get_capabilities(settings.rate_profile)
+        daq.configure(settings)
+        bank = daq.outputs
+        bank.upload(bank.program(repeat=0).add(1, 0x55).add(1, 0xAA))
+        bank.arm()
+        daq.start()
+        assert {type(daq.read_block()) for _ in range(2)} == {ADCBlock, GPIOBlock}
+        before = bank.progress()
+        assert before.direction == 255 and before.emitted > 0
+        link.close()  # Drop the lease without STOP or CLEAR.
+        assert not device.playback.generation and not device.playback.driving
+        daq.reader.close()
+
+    with ThingDAQ.open(InMemoryTransport(device=device)) as reopened:
+        state = reopened.outputs.progress()
+        assert (
+            not state.generation
+            and not state.direction
+            and state.ticket > before.ticket
+        )
+        with pytest.raises(ThingDAQError):
+            reopened.outputs.arm()

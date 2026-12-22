@@ -59,13 +59,17 @@ def build_record(path, revision, enabled):
     }
 
 
-def index(working, plan, builds):
+def index(working, plan, builds, *, pending=()):
     attempts = []
     for case in plan["cases"]:
         ident = case["case_id"]
         if ident != fingerprint({k: v for k, v in case.items() if k != "case_id"}):
             raise ValueError("invalid plan identity")
-        (path,) = (working / "runs/pattern" / ident).glob("attempt-*")
+        (path,) = (
+            p
+            for p in (working / "runs/pattern" / ident).glob("attempt-*")
+            if (ident, p.name) not in pending
+        )
         if not path.resolve().is_relative_to(working.resolve()):
             raise ValueError("redirected attempt")
         attempts.append(
@@ -113,27 +117,94 @@ def main():
         write_once(dest, record)
 
 
+def checked_probes(path):
+    probes = load_json_object(path)
+    if probes.keys() != PROBES.keys():
+        raise ValueError("unexpected probe set")
+    return {
+        name: check_trace(PROGRAMS["every"], ticks, probes[name], mode)
+        for name, (ticks, mode) in PROBES.items()
+    }
+
+
 def add_results(working, report):
-    plan = load_json_object(working / "pattern-plan.json")
+    """An interrupted replay can predate the probes and sealed index."""
     source = working / "pattern-evidence.json"
-    saved = load_json_object(source)
-    builds = saved["builds"]
-    if index(working, plan, builds) != saved:
-        raise ValueError("changed pattern evidence")
-    cases = plan["cases"]
+    plan_path = working / "pattern-plan.json"
+    probes_path = working / "pattern-probes.json"
     schedule = [
         (name, duration, rep)
         for name in PROGRAMS
         for duration, rep in [(10, 1), (60, 1), (60, 2), (600, 1)]
         if duration != 600 or name == "every"
     ]
-    rows = {r["case_id"]: r for r in report["attempts"]}
+    report.update(
+        physical="UNVERIFIED",
+        commands=[
+            "python -m firmware.tools.stream131 build --pattern --static-bank 0 0",
+            "python -m firmware.tools.stream131 build",
+            'python -m firmware.tools.stream131_pattern --working "$WORKING" --manifest "$MANIFEST"',
+            'python -m firmware.tools.stream131_pattern_report --working "$WORKING" --manifest "$MANIFEST" --ordinary "$ORDINARY"',
+            'python -m firmware.tools.stream131 report --experiment pattern --working "$WORKING"',
+        ],
+    )
+    if report["recommendation"] == "adopt":
+        report["recommendation"] = "defer"
+
+    def window(case):
+        return case["pattern"], case["duration"], case["repetition"]
+
+    pending = set()
+    rows = {}
+    for row in report["attempts"]:
+        case = row["case"]
+        if (
+            window(case) not in schedule
+            or case["cell"] != CELL
+            or case["warmup"] != 5
+            or fingerprint(case.get("program"))
+            != fingerprint(PROGRAMS[case["pattern"]])
+            or case.get("tolerance") != TOLERANCE
+        ):
+            raise ValueError("inconsistent pattern window")
+        if row["kind"] == "incomplete":
+            pending.add((row["case_id"], row["attempt"]))
+        elif row["kind"] != "simulation" or row["case_id"] in rows:
+            raise ValueError("expected unique simulated pattern windows")
+        else:
+            rows[row["case_id"]] = row
+
+    missing = set(schedule) - {window(r["case"]) for r in rows.values()}
+    if pending or missing:
+        report["missing_windows"] = len(missing)
+    if missing and not source.exists() and not source.is_symlink():
+        if plan_path.exists() or plan_path.is_symlink():
+            plan = load_json_object(plan_path)
+            if [window(c) for c in plan["cases"]] != schedule or any(
+                r["case"] not in plan["cases"]
+                or r.get("reason", plan["reason"]) != plan["reason"]
+                for r in report["attempts"]
+            ):
+                raise ValueError("changed pattern plan")
+            report["plan_sha256"] = sha256_file(plan_path)
+        if probes_path.exists() or probes_path.is_symlink():
+            report["probes"] = checked_probes(probes_path)
+            report["probes_sha256"] = sha256_file(probes_path)
+        return
+
+    # A supplied index always binds every original attempt and probe. A
+    # subsequent interrupted retry must not hide missing or changed evidence.
+    plan = load_json_object(plan_path)
+    saved = load_json_object(source)
+    builds = saved["builds"]
+    cases = plan["cases"]
     if (
-        [(c["pattern"], c["duration"], c["repetition"]) for c in cases] != schedule
-        or len(cases) != len(report["attempts"])
-        or len(rows) != len(cases)
+        [window(c) for c in cases] != schedule
+        or set(rows) != {c["case_id"] for c in cases}
+        or any(r["case"] not in cases for r in report["attempts"])
+        or index(working, plan, builds, pending=pending) != saved
     ):
-        raise ValueError("incomplete pattern schedule")
+        raise ValueError("changed pattern evidence")
     candidate = builds["pattern"]
     for c in cases:
         row = rows[c["case_id"]]
@@ -143,10 +214,6 @@ def add_results(working, report):
             or row["fixture_check"] != "PASS"
             or row["rankable"]
             or row["reason"] != plan["reason"]
-            or c["warmup"] != 5
-            or c["cell"] != CELL
-            or fingerprint(c["program"]) != fingerprint(PROGRAMS[c["pattern"]])
-            or c["tolerance"] != TOLERANCE
             or c["branch_sha"] != saved["tested_sha"]
             or c["build"]
             != {
@@ -157,27 +224,14 @@ def add_results(working, report):
             }
         ):
             raise ValueError("inconsistent pattern window")
-    probes = load_json_object(working / "pattern-probes.json")
-    if probes.keys() != PROBES.keys():
-        raise ValueError("unexpected probe set")
+    if not pending:
+        report["attempts"] = [rows[c["case_id"]] for c in cases]
     report.update(
-        attempts=[rows[c["case_id"]] for c in cases],
         builds=builds,
         evidence_index_sha256=sha256_file(source),
         plan_sha256=saved["plan_sha256"],
         probes_sha256=saved["probes_sha256"],
-        probes={
-            name: check_trace(PROGRAMS["every"], ticks, probes[name], mode)
-            for name, (ticks, mode) in PROBES.items()
-        },
-        physical="UNVERIFIED",
-        commands=[
-            "python -m firmware.tools.stream131 build --pattern --static-bank 0 0",
-            "python -m firmware.tools.stream131 build",
-            'python -m firmware.tools.stream131_pattern --working "$WORKING" --manifest "$MANIFEST"',
-            'python -m firmware.tools.stream131_pattern_report --working "$WORKING" --manifest "$MANIFEST" --ordinary "$ORDINARY"',
-            'python -m firmware.tools.stream131 report --experiment pattern --working "$WORKING"',
-        ],
+        probes=checked_probes(probes_path),
     )
 
 

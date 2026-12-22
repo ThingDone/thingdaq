@@ -335,7 +335,7 @@ def reseal_schedule(args):
     )
 
 
-def follow(directory, service):
+def follow(directory, service, *, authorize_start=None):
     import fcntl
 
     with (directory / "client.lock").open("a+b") as lock:
@@ -366,9 +366,14 @@ def follow(directory, service):
             (directory / n).exists() for n in ("submission.json", "start.json")
         ):
             raise ValueError("legacy prepared job must be re-sealed before admission")
-        if any(c.get("bank") == "walk" for c in request.get("cases", [])) and not any(
-            (directory / n).exists() for n in ("submission.json", "start.json")
-        ):
+
+        def check_start():
+            # Check the campaign gate first. A lookup after expiry can still
+            # recover an accepted job, but every actual POST needs both leases.
+            if authorize_start is not None:
+                authorize_start()
+            if not any(c.get("bank") == "walk" for c in request.get("cases", [])):
+                return
             from firmware.tools.stream131_campaign import assignment
             from firmware.tools.stream131_static import authorization
 
@@ -383,6 +388,7 @@ def follow(directory, service):
                 != request["declaration"]
             ):
                 raise ValueError("assignment changed before submission")
+
         auth = (
             os.environ.get("FW_RIG_AUTH")
             or (Path.home() / ".fw_api_key").read_text().strip()
@@ -394,6 +400,7 @@ def follow(directory, service):
             program.decode(),
             directory,
             saved["planned_program_seconds"] + 90,
+            authorize_start=check_start,
             **options,
         )
         summary = rig.classify_result(result, expected_cells=len(request["cases"]))
@@ -448,7 +455,7 @@ def follow(directory, service):
         return 0 if summary["outcome"] == "PASS" else 1
 
 
-def main(argv=None):
+def main(argv=None, *, authorize_start=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bank", choices=("control", "walk"))
     parser.add_argument("--assignment-dir", type=Path)
@@ -541,7 +548,7 @@ def main(argv=None):
         prepare(args)
         if args.prepare_only:
             return 0
-    return follow(args.output, args.service)
+    return follow(args.output, args.service, authorize_start=authorize_start)
 
 
 if __name__ == "__main__":
