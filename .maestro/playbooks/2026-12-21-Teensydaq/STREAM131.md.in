@@ -1,0 +1,118 @@
+# Stream131 follow-up to Phases 01–10
+
+The December 21 campaign completed 88 tasks across nine experiment refs.
+All eight reports and both comparison checks reproduced at the original
+tips. The 112 retained attempts are simulations. The following tasks fix
+issues found in offline review before any hardware campaign.
+
+Keep this template in Git. Materialize the six editable documents beside
+it in the existing dated playbook folder. Never overwrite prior run notes.
+Launch only 11–16 once on `auto-run-experiments-1221`, without a loop or
+checkbox reset. Reviews 2 and 3 are conditional on the preceding outcome.
+
+```bash
+python3 - <<'PYTHON'
+import re
+from pathlib import Path
+
+text = Path("STREAM131.md.in").read_text()
+blocks = re.split(r"^<!-- (STREAM131-[0-9]{2}\.md) -->\n", text, flags=re.M)
+rules = blocks[0].split("<!-- Shared instructions -->\n")[-1].strip()
+review = blocks[-1]
+for number in (15, 16):
+    blocks.extend([f"STREAM131-{number}.md", review])
+for name, body in zip(blocks[1::2], blocks[2::2], strict=True):
+    n = int(name[-5:-3])
+    body = body.replace("{{rules}}", rules).replace("{{pass}}", str(n - 13))
+    body = body.replace("{{previous}}", "phase13" if n == 14 else f"review-{n - 14}")
+    if not Path(name).exists():
+        with open(name, "x", encoding="utf-8") as output:
+            output.write(body.rstrip() + "\n")
+PYTHON
+```
+
+<!-- Shared instructions -->
+Use the dated playbook's `Working/stream131.json` to locate the campaign, interpreter and existing Maestro worktrees. Read `AGENTS.md` and the original phase for each affected branch. Use the branch's SDK with `PYTHONPATH=daq_api/src:.`. Check branch, ancestry, remote and status before editing. The results checkout is `benchmark-scratch/stream131/results` in the experiment agent. Its original tip is `68014c12475dba31e361ae3fa769ef43ce29232c`. Its pinned `doc/results/experiments/stream131/inputs.json` identifies the eight other tips. Preserve their independent histories and pre-existing edits.
+
+Work offline. Use temporary cases, fake services and register peers. No physical job, flash, drive, archived client or new board assignment. Preserve the frozen reports, builds, pins, receipts, grades and campaign index. Write new proof and handoffs under this playbook's `Working/review/`. Keep simulation, host delivery and independent measurements separate. Maintain all release, toolchain, memory, recovery, output and evidence gates.
+
+For each completed change run relevant tests, Ruff and format checks for changed Python, and `git diff --check` before committing. Check generated files and enabled and stock builds if their inputs change. Reuse the pinned tools in private scratch. Push only validated commits to the matching `origin/experiment/stream131-*` ref, verify the remote SHA, and record the tested commands, revisions and any unresolved findings in this document. No merges, force pushes, main changes or releases. Do not mark a failing gate passed.
+
+Use `$PY` for the recorded interpreter and `$WORKING` for the absolute
+dated `Working` path. Each task reads this document and the preceding
+task notes from disk. Continue independent checks if any fix is blocked.
+Keep local paths, secrets and raw traces out of Git.
+
+<!-- STREAM131-11.md -->
+# Phase 11 — Grade the evidence behind a rate claim
+
+{{rules}}
+
+## Tasks
+
+- [ ] On `experiment/stream131-results`, add regression cases in `firmware/tests/test_stream131_compare.py` using its existing `campaign(capture, fault)` helper. Independently try `raw["end"]["wire_bytes"] = raw["begin"]["wire_bytes"] + 1`, set all three final GPIO frame totals to 1 while retaining the item totals, and regress the end index. Each currently passes the common grader. A one-byte delta in every window even earns an 8 MS/s 600 s confirmation. Require no qualifying window or matched delta on contradictions. Exercise a genuine consistent positive path and omitted counters separately.
+
+- [ ] Fix the accounting in `firmware/tools/stream131_grade.py` and the use of grades in `stream131_series.py` on results. Use the actual worker's per-stream reader snapshots, measured item counts, final frame capacities and payload rules. Account for control traffic, queue lag, partial frames, packed nibbles, RLE fallback and both ADCs. Never equate a consumer cursor with the instantaneous reader count. Reject impossible or regressing values, exclude missing proof and preserve independent timing as a separate verdict. Treat simulated legacy records as fixtures only. Preserve their exact checks and hashes.
+
+- [ ] On results test the physical output eligibility path in `stream131_series.assess`. A truthy `output_observations` such as `{"verdict": "FAIL"}` currently clears the missing-observer exclusion. Cover failed, stale, unrelated, incomplete and latch-only evidence for static and pattern, and a no-drive control. Check the comparison regrade against branch-specific conditions including FlexIO clock identity, DMA faults, shifter overflow and the zero-trailer integrity flag. A generic delivery PASS cannot override these checks.
+
+- [ ] On results enforce those evidence requirements in the comparison. Reuse existing schemas and checks where possible. Require case and job linkage and a successful independent observation for output claims. Where no verifier or measurement exists, leave claims unverified and ineligible. Keep no-drive input delivery separate. Preserve failure reasons. Do not enable physical pattern playback.
+
+- [ ] Validate results with `"$PY" -m pytest -q firmware/tests/test_stream131*.py`, then `"$PY" -m firmware.tools.stream131 compare --check` both with default inputs and with `--index` pointing to the dated `Working/stream131.json`. Check all 112 original attempts stay excluded, all eight reports reproduce, and the new negative and positive controls behave correctly. Publish the verified results tooling per the rules above.
+
+<!-- STREAM131-12.md -->
+# Phase 12 — Retain interrupted attempts and reconcile ownership
+
+{{rules}}
+
+## Tasks
+
+- [ ] In `experiment/stream131-lab` and `experiment/stream131-results`, test a real interrupted case using `stream131_cases.attempt_dir(work, plan()[0])` in existing empty scratch. Call `stream131_report.collect(work, "control")` and pass its output to `stream131_compare.unique_rows` on results. It currently raises `KeyError('case_id')`. Include an interruption with a saved job ID, an incomplete case followed by a completed attempt, a duplicate receipt and a conflicting completed job. Verify through comparison rendering, not just isolated dictionaries.
+
+- [ ] Correct `stream131_report.read_attempt` on lab and results and the incomplete row handling in `stream131_compare.py` on results. Preserve the validated case ID, attempt, receipt identity, available evidence hashes and missing reason. Verify the case seal for incomplete rows. A missing summary must stay visible and unranked through JSON and Markdown. Keep conflicting results and deleted graded evidence as errors. Avoid a second submission.
+
+- [ ] On lab add offline recovery tests for an already accepted submission with only `submission.json` when the assignment has expired, and a saved job ID with no current candidate manifest. Trace `stream131_campaign.prerequisites`, `follow` and `retained_jobs` through the native runner. Today a missing prerequisite can select fixtures before reconciliation, and an expired assignment can block journal lookup. Cover a tag absent from the journal, uncertain recovery, cross-experiment receipts, queued time and a transient 599 after acceptance. Assert no fresh start without an authorized assignment.
+
+- [ ] On lab separate tracking of accepted work from permission to start a new job. Use the current runner and `run_input_isolation.py` reconciliation with the original service, saved tag or ID and sealed directory. Allow status and recovery tracking without fresh admission, never retry a start on stale authorization, and keep new jobs inhibited on uncertain recovery. Preserve the 30 s / 10 min 5xx policy and exclude queue time. Keep offline evidence distinct. Do not regrade another experiment's saved result with an incompatible branch grader.
+
+- [ ] On each affected checkout run the interrupted-attempt and recovery regressions plus `"$PY" -m pytest -q firmware/tests/test_stream131*.py firmware/tests/test_{rig_http_retry,native_usb_benchmark,rig_board_adapter}.py`. Verify `report --check` for the control using the original Working directory and `compare --check` on results. Commit and push verified fixes. Record reusable commit IDs for Phase 13.
+
+<!-- STREAM131-13.md -->
+# Phase 13 — Check STOP delivery through the worker and apply shared fixes
+
+{{rules}}
+
+## Tasks
+
+- [ ] In `experiment/stream131-lab` test the real `firmware/tools/composite_usb_native_window.py` worker and SDK reader together with a deterministic fake transport. Inject a valid same-run frame after the pre-STOP backlog snapshot, another during DRAINING, and the final STOPPED status. Include separate missing, duplicate, late wrong-run and corrupt frames, a combined stream and a timeout. In the old path `daq.stop()` deactivates the reader, discards queued blocks and classifies later frames as stale. `final_decoded` counts only foreground consumption. Archived 8 MS/s short and long summaries recorded 5+2 and 2+2 boundary plus stale blocks. They are historical context only.
+
+- [ ] On lab implement bounded end-of-run accounting through STOPPED and host drain for the owned benchmark worker. Keep the measured window fixed. Verify each delivered frame exactly once against sequence, run, item position, content checks and final totals. Do not infer decoded counts from received totals, ignore discards or weaken the grader. Preserve normal SDK semantics and the stock control SDK pin. If the stock API prevents a lossless handoff, document and retain the failure for the control and isolate any instrumented path under its true identity.
+
+- [ ] On lab verify the STOP tests against the new path, including repeated runs and restoration after failure. Run `"$PY" -m pytest -q firmware/tests/test_stream131*.py firmware/tests/test_{composite_usb_window,native_usb_benchmark,rig_http_retry}.py` and relevant SDK reader and client tests. Verify the frozen control report with `report --experiment control --working "$WORKING" --check`. Commit and push the validated changes.
+
+- [ ] Apply the verified results grader fixes from Phase 11 to lab. Apply the lab ownership and STOP patches to results. Preserve the control SDK identity, compare inputs and original report bytes. Reuse the focused tests on both checkouts, including incomplete rows and fake-service resume. Verify control and comparison checks before publishing each branch.
+
+- [ ] Adapt the verified Phase 11–13 grader, interruption, recovery and STOP patches and tests on gpio8, zero and rle. Exercise indexed positions beyond 32 bits, paired order, checksum negotiation and RLE fallback. Ensure missing rows cannot raise in branch renderers. Run branch-specific regressions, Stream131 tests and frozen report checks before publishing each branch.
+
+- [ ] Apply the reviewed Phase 11–13 changes and tests for grading, incomplete rows, ownership and STOP on gpio4 and flexio4. Check odd nibble padding, decoded byte counts, exact backend identity, clock readback, overflow and last-word handling. Run the packed and register regressions, Stream131 tests and frozen report checks before publishing each branch.
+
+- [ ] Apply the verified Phase 11–13 grading, incomplete-row, recovery and STOP fixes and tests on static and pattern. Verify no-drive and failed-observation exclusions, combined stream accounting, fixture expiry and lease loss. Keep playback simulation-only. Run the SDK output, register and Stream131 suites and frozen report checks before publishing each branch.
+
+- [ ] Verify every affected branch with its local SDK, focused Stream131 tests, affected native/SDK suites and original `report --check` for each slug (lab uses control). Recheck both results indexes. Check unchanged v1.3.1, the eight original report pairs, 112 simulated attempts, no new jobs and matching remote heads. Save a disposition per finding with the exact fixes and test results in `Working/review/phase13.md` for the next review. Distinguish the fixture-only pattern runner in `stream131_pattern.py` from an authorized live adapter. Record any remaining gaps without creating live authorization.
+
+<!-- STREAM131-14.md -->
+# Stream131 re-review {{pass}} of 3
+
+{{rules}}
+
+## Tasks
+
+- [ ] Read `Working/review/{{previous}}.md` and the current branch heads. For pass {{pass}}, skip the rest of this document only if a previous re-review recorded CLEAN and its verified SHAs are unchanged. In that case record SKIPPED with the prior proof in `Working/review/review-{{pass}}.md` and mark remaining items skipped. Otherwise independently re-review the changes against the original Phase 01–10 requirements and the Phase 11–13 reproducers. A missing handoff is never a pass.
+  - Inspect common replay and loss accounting, live admission and receipt recovery, timing and continuity, Adler versus zero trailers, RLE selection and pressure, GPIO4 packing, FlexIO2 resource claims, STOP races, output ownership and pattern DMA retirement. Compare the actual native worker and evidence schema with test fixtures. Trace negative paths as well as positive ones.
+  - Challenge the final comparison with inconsistent frame counts, impossible byte rates, missing evidence, a failed repeat, duplicate IDs, a bad observation and an interrupted attempt. Check original reports against pinned Git objects and local hashes. Keep unsupported physical claims UNVERIFIED. Record any concrete defects with path, line, reproducer, severity and affected branches in `Working/review/review-{{pass}}.md`.
+
+- [ ] Unless this pass was skipped, add a minimal failing regression for each newly confirmed or still-open defect in `Working/review/review-{{pass}}.md`. Reuse the owning branch's existing tests. If there are no defects, proceed to verification. Do not modify tests or evidence just to obtain a pass.
+
+- [ ] Unless skipped, on the affected Stream131 branches only, correct reproduced defects from pass {{pass}} if any, then validate and publish per the shared rules. Keep unrelated improvements out of scope. Record unresolved issues, exact fixes and the old and new SHAs. A missing hardware fixture by itself requires no software change.
+
+- [ ] Unless skipped, independently verify pass {{pass}} with the affected suites and the nine branch-local `"$PY" -m pytest -q firmware/tests/test_stream131*.py` runs. Check each original `report --experiment <slug> --working "$WORKING" --check` using `"$PY" -m firmware.tools.stream131` and run `compare --check` with and without `--index "$WORKING/stream131.json"` on results. Verify all matching remote refs and no release or frozen evidence changes. Write the final disposition and SHAs in `Working/review/review-{{pass}}.md`. Use CLEAN only for a verified pass with no remaining defects and no new corrections during this pass. Use RECHECK after changes or unresolved findings. Pass 3 is final even if issues remain. Summarize the remaining risks and stop without scheduling further work.
