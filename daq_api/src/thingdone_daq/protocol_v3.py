@@ -561,7 +561,9 @@ def decode_v3_block(frame: V3Frame, settings: V3Settings) -> ADCBlock | GPIOBloc
         or data.encoding in (c.Encoding.RAW, c.Encoding.GPIO4_PACKED),
         "GPIO encoding differs from policy",
     )
-    indexed = settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
+    from .models_v3 import V3Rate
+
+    indexed = V3Rate.for_profile(settings.rate_profile).gpio_indexed
     return GPIOBlock(
         run_id=header.run_id,
         sequence=header.sequence,

@@ -112,13 +112,14 @@ struct RunLayout {
         aux_bank_mode != protocol_v2::AuxBankMode::kDisabled ||
         gpio_policy != protocol_v3::GpioPolicy::kRaw || adc_policy != protocol_v3::AdcPolicy::kRaw ||
         streams[1].item_count > settings::kGpio4Samples ||
-        (static_cast<unsigned>(rate_profile) != 6U && static_cast<unsigned>(rate_profile) != 7U))) return false;
+        (static_cast<unsigned>(rate_profile) != 6U && !board_profile::indexed(static_cast<std::uint8_t>(rate_profile))))) return false;
     if (protocol_version == protocol_v3::kProtocolVersion) {
       // FrameLayout describes decoded samples. The public wire envelope also
       // carries a prefix; keep it inside the existing packet page.
       const bool input = aux_bank_mode == protocol_v2::AuxBankMode::kInput;
       const auto rate = board_profile::rateFor(static_cast<protocol_v3::RateProfile>(rate_profile));
       return !legacy_v2 && rate.valid() &&
+          (!board_profile::flexOnly(static_cast<std::uint8_t>(rate_profile)) || gpio4()) &&
           (input || aux_bank_mode == protocol_v2::AuxBankMode::kDisabled) &&
           (gpio_policy == protocol_v3::GpioPolicy::kRaw ||
            gpio_policy == protocol_v3::GpioPolicy::kRleAuto) &&

@@ -229,6 +229,7 @@ class StagedUsbProfile:
     experimental_rates: bool = False
     gpio8_index: bool = False
     gpio4_packed: bool = False
+    flexio4: bool = False
 
 
 def run_command(
@@ -1179,7 +1180,7 @@ def auxiliary_input_resource_contract(
     }
 
 
-def enabled_rate_pages(indexed):
+def enabled_rate_pages(indexed, flexio4=False):
     pages = V3_CONTRACT["experimental_rate_pages"]
     if not indexed:
         return pages
@@ -1188,19 +1189,31 @@ def enabled_rate_pages(indexed):
     base = next(r for r in pages["rate_profiles"] if r["rate_profile"] == source)
     rate = {k: extension.get(k, v) for k, v in base.items()}
     filters = pages["configuration_filters"]
+    extra = (
+        [
+            dict(rate, rate_profile=r["page"], gpio_sample_rate_hz=r["hz"])
+            for r in V3_CONTRACT["flexio4_research"]["rates"][2:]
+        ]
+        if flexio4
+        else []
+    )
     return dict(
         pages,
-        rate_profiles=[*pages["rate_profiles"], rate],
+        rate_profiles=[*pages["rate_profiles"], rate, *extra],
         configuration_filters={
             **filters,
             str(rate["rate_profile"]): filters[str(source)],
+            **{
+                str(r["rate_profile"]): dict(filters[str(source)], gpio_width_bits=4)
+                for r in extra
+            },
         },
         gpio8_research=extension,
     )
 
 
 def experimental_capture_budgets(
-    packet, gpio_raw, resources, *, indexed=False, packed=False
+    packet, gpio_raw, resources, *, indexed=False, packed=False, flexio4=False
 ):
     """Compute RAW deadlines and shared-pool retention for the linked image."""
     pages = packet["total_frames"]
@@ -1220,12 +1233,15 @@ def experimental_capture_budgets(
     layouts = V3_CONTRACT["data_layouts"]
     depth = resources["raw_ring_depth_per_bank"]
     rows = []
-    rate_pages = enabled_rate_pages(indexed)
+    rate_pages = enabled_rate_pages(indexed, flexio4)
     for rate in rate_pages["rate_profiles"]:
         limits = rate_pages["configuration_filters"].get(str(rate["rate_profile"]), {})
         gpio_hz, adc_hz = rate["gpio_sample_rate_hz"], rate["adc_pair_rate_hz"]
         modes = [("DISABLED", 8), ("INPUT", 16)]
-        if packed and rate["rate_profile"] in V3_CONTRACT["gpio4_research"]["pages"]:
+        if packed and (
+            rate["rate_profile"] in V3_CONTRACT["gpio4_research"]["pages"]
+            or limits.get("gpio_width_bits") == 4
+        ):
             modes.append(("DISABLED", 4))
         for mode, width in modes:
             if width != 4 and limits.get("gpio_width_bits", width) != width:
@@ -1253,7 +1269,13 @@ def experimental_capture_budgets(
                     continue
                 combined = bool(mask & 1)
                 # Each channel needs at least one peripheral read and memory write.
-                dma_beats = 2 * len(banks) * gpio_hz + (4 * adc_hz if combined else 0)
+                batch = (
+                    V3_CONTRACT["flexio4_research"]["snapshots_per_request"]
+                    if flexio4 and width == 4
+                    else 1
+                )
+                requests = gpio_hz // batch
+                dma_beats = 2 * len(banks) * requests + (4 * adc_hz if combined else 0)
                 if dma_beats > BOARD_CLOCKS["ipg_clock_hz"]:
                     raise BuildError("minimum DMA bus demand exceeds the IPG clock")
                 # Integer arithmetic through the last division. Count aggregate
@@ -1268,7 +1290,9 @@ def experimental_capture_budgets(
                         "gpio_width_bits": width,
                         "stream_mask": mask,
                         "gpio_raw_block_samples": gpio_samples,
-                        "raw_dma_bytes_per_second": gpio_hz * len(banks) * 4,
+                        "raw_dma_bytes_per_second": requests * len(banks) * 4,
+                        "gpio_dma_requests_per_second": requests * len(banks),
+                        "gpio_dma_words_per_block_per_bank": gpio_samples // batch,
                         "encoded_frame_bytes": overhead + gpio_samples * width // 8,
                         "ring_blocks_per_bank": depth,
                         "raw_retention_us": depth * gpio_samples * 1_000_000 // gpio_hz,
@@ -1839,6 +1863,10 @@ def profile_fingerprint(profile: StagedUsbProfile) -> str:
         fingerprint = hashlib.sha256(
             bytes.fromhex(fingerprint) + b"rate-pages-v1"
         ).hexdigest()
+    if profile.flexio4:
+        fingerprint = hashlib.sha256(
+            bytes.fromhex(fingerprint) + b"flexio2-shiftbuf3-v1"
+        ).hexdigest()
     if profile.gpio4_packed:
         fingerprint = hashlib.sha256(
             bytes.fromhex(fingerprint) + b"gpio4-packed-v1"
@@ -2042,6 +2070,10 @@ def build(
         compiler_flags += " -DTHINGDAQ_REQUIRE_REV_C=1"
     if profile and profile.experimental_rates:
         compiler_flags += " -DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1"
+    if profile and profile.flexio4:
+        if not profile.gpio4_packed:
+            raise BuildError("FlexIO2 requires packed GPIO4")
+        compiler_flags += " -DTHINGDAQ_FLEXIO4=1"
     if profile and profile.gpio4_packed:
         if not profile.gpio8_index or carrier != "bare":
             raise BuildError("GPIO4 needs indexed rates and a bare board")
@@ -2253,6 +2285,7 @@ def build(
                     auxiliary_resources,
                     indexed=profile.gpio8_index,
                     packed=profile.gpio4_packed,
+                    flexio4=profile.flexio4,
                 )
             )
             manifest["binary_inspection"]["experimental_capture_budgets"][
@@ -2264,7 +2297,7 @@ def build(
                 alignment=GPIO_RAW_DMA_BUFFER_ALIGNMENT,
             )["allocations"]["terminal"]
             manifest["usb_profile"]["experimental_rate_pages"] = enabled_rate_pages(
-                profile.gpio8_index
+                profile.gpio8_index, profile.flexio4
             )
             if profile.gpio8_index:
                 manifest["usb_profile"]["research_flags"] = ["--gpio8-index"]
@@ -2272,9 +2305,12 @@ def build(
                 manifest["usb_profile"]["research_flags"].extend(
                     ["--gpio4-packed", "--carrier", "bare"]
                 )
-                manifest["usb_profile"]["gpio4_research"] = V3_CONTRACT[
-                    "gpio4_research"
-                ]
+                usb = manifest["usb_profile"]
+                if profile.flexio4:
+                    usb["research_flags"].append("--flexio4")
+                    usb["flexio4_research"] = V3_CONTRACT["flexio4_research"]
+                else:
+                    usb["gpio4_research"] = V3_CONTRACT["gpio4_research"]
         if profile.name == "composite":
             settings = buffer_settings or BUFFER_CONTROL
             if buffer_settings:

@@ -19,7 +19,7 @@ from firmware.tools.stream131 import CHUNKS, FULL, SEED, chunks, source_bytes, v
 from firmware.tools.stream131_cases import DEFAULT_CELL, ROOT, git, write_once
 
 
-def compile_probe(dest):
+def compile_probe(dest, *, flexio4=False):
     sources = (
         "gpio_batch_packer",
         "gpio_raw_capture",
@@ -41,6 +41,11 @@ def compile_probe(dest):
             "-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1",
             "-DTHINGDAQ_GPIO8_INDEX=1",
             "-DTHINGDAQ_GPIO4_PACKED=1",
+            *(
+                ["-DTHINGDAQ_FLEXIO4=1", "-DTHINGDAQ_CARRIER_REV_C=0"]
+                if flexio4
+                else []
+            ),
             "-Ifirmware/src",
             "firmware/tools/stream131_gpio4.cpp",
             *(f"firmware/src/{s}.cpp" for s in sources),

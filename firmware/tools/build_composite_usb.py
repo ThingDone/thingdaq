@@ -277,7 +277,10 @@ def main() -> int:
         "--gpio8-index", action="store_true", help="add research page 7"
     )
     parser.add_argument("--gpio4-packed", action="store_true")
+    parser.add_argument("--flexio4", action="store_true")
     args = parser.parse_args()
+    if args.flexio4 and (not args.gpio4_packed or args.carrier != "bare"):
+        parser.error("--flexio4 requires --gpio4-packed --carrier bare")
     if args.gpio4_packed and not args.gpio8_index:
         parser.error("--gpio4-packed requires --gpio8-index")
     if args.gpio8_index and (
@@ -302,6 +305,7 @@ def main() -> int:
             experimental_rates=args.experimental_rates,
             gpio8_index=args.gpio8_index,
             gpio4_packed=args.gpio4_packed,
+            flexio4=args.flexio4,
             capacity=args.capacity,
         )
         base.build(

@@ -96,7 +96,8 @@ void FirmwareRuntime::populateQueryReadiness(const protocol::Request& request,
       auto retention = static_cast<std::uint64_t>(board::kPacketBufferCount) * layout.coverage_ticks;
 #if THINGDAQ_GPIO8_INDEX
       if (i == 1U && board_profile::indexed(static_cast<std::uint8_t>(packet_pipeline_.layout().rate_profile)))
-        retention = retention / 3U * 2U;  // Diagnostics retain 8 MHz units.
+        retention = retention * 8000000U / board_profile::rateFor(
+            static_cast<protocol_v3::RateProfile>(packet_pipeline_.layout().rate_profile)).gpio_hz;
 #endif
       readiness.v3_diagnostics[17U + i * 4U] = retention;
     }
@@ -124,6 +125,18 @@ void FirmwareRuntime::populateQueryReadiness(const protocol::Request& request,
   V3_DIAGNOSTIC(AdcEtcErrorEvents, health.adc_capture.adc_etc_error_events);
   // Controller::publishStatistics projects the paired bank into the logical
   // GPIO counters too. The auxiliary copy describes the same fault.
+#if THINGDAQ_GPIO4_PACKED
+  const auto &capture = health.gpio_raw_capture;
+  if (packet_pipeline_.layout().gpio4() && capture.capture_root_hz) {
+    // Explicitly tagged alternative to the idle ADC codec slots.
+    readiness.v3_diagnostic_validity |= std::uint64_t{1} << protocol_v3::kFlexio4Profile[0][2];
+    V3_DIAGNOSTIC(AdcCodecCompleted, settings::kGpio4Capability);
+    V3_DIAGNOSTIC(AdcCodecRaw, capture.capture_root_hz);
+    V3_DIAGNOSTIC(AdcCodecDeadlineDrops, capture.capture_compare);
+    V3_DIAGNOSTIC(AdcCodecResourceDrops, capture.shifter_overflows);
+    V3_DIAGNOSTIC(AdcCodecWorkTicks, capture.descriptor_errors);
+  }
+#endif
   V3_DIAGNOSTIC(GpioHardwareErrors, health.gpio_raw_capture.hardware_errors);
   V3_DIAGNOSTIC(AdcRawInvariantErrors, health.adc_capture.invariant_errors);
   V3_DIAGNOSTIC(GpioRawInvariantErrors, health.gpio_raw_capture.invariant_errors);

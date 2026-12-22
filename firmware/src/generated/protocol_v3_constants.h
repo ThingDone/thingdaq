@@ -1,6 +1,6 @@
 // Generated public protocol-v3 constants. Do not edit by hand.
 // Source: protocol/protocol-v3.json
-// Source SHA-256: 2a8c67bead122d52bfdf16579c33275584d4821bb31682fb9a107281e2761626
+// Source SHA-256: f7dfdc0067308c7ff2d03736f12556d5001f63b299639845986211bb0ab2dd0a
 #pragma once
 
 #include <cstdint>
@@ -16,7 +16,7 @@
 
 namespace thingdaq::protocol_v3 {
 
-inline constexpr char kSourceSha256[] = "2a8c67bead122d52bfdf16579c33275584d4821bb31682fb9a107281e2761626";
+inline constexpr char kSourceSha256[] = "f7dfdc0067308c7ff2d03736f12556d5001f63b299639845986211bb0ab2dd0a";
 inline constexpr bool kWireIsLittleEndian = true;
 inline constexpr std::uint32_t kMagic = 3735928559U;
 inline constexpr std::uint32_t kProtocolVersion = 3U;
@@ -355,6 +355,9 @@ enum class RateProfile : std::uint8_t {
   kAdc1mhzGpio4mhz = 0U,
   kAdc1mhzGpio8mhz = 6U,
   kGpio8Index12mhz = 7U,
+  kFlexio4Index16mhz = 8U,
+  kFlexio4Index20mhz = 9U,
+  kFlexio4Index24mhz = 10U,
 };
 
 enum class GpioPolicy : std::uint8_t {
@@ -586,6 +589,33 @@ inline constexpr std::uint8_t kGpio4Map[][4] THINGDAQ_V3_TABLE_DATA("GPIO4_MAP")
 
 inline constexpr std::uint8_t kIndexedRateProfiles[][20] THINGDAQ_V3_TABLE_DATA("INDEXED_RATE_PROFILES") = {
   {7U, 1U, 0U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U, 8U, 0U, 0U, 0U, 4U, 0U, 0U, 0U},
+};
+
+inline constexpr std::uint8_t kFlexio4Profile[][7] THINGDAQ_V3_TABLE_DATA("FLEXIO4_PROFILE") = {
+  {5U, 8U, 37U, 10U, 12U, 11U, 13U},
+};
+
+inline constexpr std::uint8_t kFlexio4Clocks[][11] THINGDAQ_V3_TABLE_DATA("FLEXIO4_CLOCKS") = {
+  {6U, 0U, 18U, 122U, 0U, 0U, 216U, 184U, 5U, 5U, 15U},
+  {7U, 0U, 27U, 183U, 0U, 0U, 14U, 39U, 7U, 4U, 15U},
+  {8U, 0U, 36U, 244U, 0U, 0U, 216U, 184U, 5U, 2U, 15U},
+  {9U, 0U, 45U, 49U, 1U, 0U, 14U, 39U, 7U, 2U, 15U},
+  {10U, 0U, 54U, 110U, 1U, 0U, 216U, 184U, 5U, 1U, 15U},
+};
+
+inline constexpr std::uint8_t kFlexio4RateProfiles[][20] THINGDAQ_V3_TABLE_DATA("FLEXIO4_RATE_PROFILES") = {
+  {8U, 1U, 0U, 0U, 64U, 66U, 15U, 0U, 0U, 36U, 244U, 0U, 8U, 0U, 0U, 0U, 4U, 0U, 0U, 0U},
+  {9U, 1U, 0U, 0U, 64U, 66U, 15U, 0U, 0U, 45U, 49U, 1U, 8U, 0U, 0U, 0U, 4U, 0U, 0U, 0U},
+  {10U, 1U, 0U, 0U, 64U, 66U, 15U, 0U, 0U, 54U, 110U, 1U, 8U, 0U, 0U, 0U, 4U, 0U, 0U, 0U},
+};
+
+inline constexpr std::uint8_t kFlexio4Configurations[][20] THINGDAQ_V3_TABLE_DATA("FLEXIO4_CONFIGURATIONS") = {
+  {2U, 0U, 1U, 3U, 1U, 8U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 36U, 244U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 8U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 36U, 244U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 9U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 45U, 49U, 1U},
+  {2U, 1U, 1U, 3U, 1U, 9U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 45U, 49U, 1U},
+  {2U, 0U, 1U, 3U, 1U, 10U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 54U, 110U, 1U},
+  {2U, 1U, 1U, 3U, 1U, 10U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 54U, 110U, 1U},
 };
 
 }  // namespace thingdaq::protocol_v3

@@ -162,9 +162,9 @@ latency, bus service and the lane map remain **UNVERIFIED**.
 
 `THINGDAQ_FLEXIO4=1` selects FlexIO2 for the Phase 06 `startGpio4` entry
 point only. It requires the bare Teensy 4.0 packed Composite configuration.
-With the switch omitted the same entry point uses GPIO2. The FlexIO2 image
-withholds the GPIO4 tuples because their current metadata describes GPIO2.
-No production build option enables this switch.
+With the switch omitted the same entry point uses GPIO2. The research builder requires
+`--gpio8-index --gpio4-packed --flexio4` for FlexIO2. The packed control
+omits the last switch. No production build option enables this switch.
 
 `flexio4_teensy.h` checks the stopped register image under the capture
 interrupt guard. Channel 2 must be unclaimed in the Teensy DMA allocator,
@@ -178,9 +178,10 @@ readback and SHIFTSDEN readback.
 The ring counts 4,032 snapshots per block. Its active and queued descriptors
 each transfer 504 words (2,016 bytes). The foreground expands completed
 blocks backwards in the leased buffer for the existing GPIO2 packer. This
-adds CPU work and must be included in throughput comparisons. Profiles 6
-and 7 reach the adapter directly in register tests. The higher exact rates
-have stopped register tests only. Delivery, physical timing, gate
+adds CPU work and must be included in throughput comparisons. Profiles 6 and 7 are matched
+controls. Only FlexIO2 exposes packed pages 8, 9 and 10 at 16, 20 and
+24 MS/s. These use the same sample-index time unit as page 7. The
+capture controller leaves PIT scheduling alone on this path. Delivery, physical timing, gate
 operation and pin order remain **UNVERIFIED**.
 
 ## STOP and DMA retirement
@@ -215,3 +216,28 @@ store for partial-word replay. Only those high nibbles are valid.
   The register fake exercises each functional clock position in a 96-cycle
   word. Confirm the final edge and coincident compare on the rig before
   making a physical claim.
+
+## Research metadata and matched comparison
+
+The generated capability byte at offset 7 distinguishes GPIO2 (4) from
+FlexIO2 (5). Both use identical settings bytes on the shared pages.
+Only a packed hardware run tags STATUS with validity bit 37. The first
+five inactive ADC codec fields then carry the capability ID, verified
+START root frequency and compare register, shifter overflows and descriptor
+errors. The SDK exposes these as separate GPIO fields through STOP.
+The PIT control reports 24 MHz and LDVAL. A reused FlexIO2 root may
+differ from the preferred generated clock. Verify its exact PLL3 division
+and TIMCMP against the requested rate. Readback cannot establish cadence.
+
+The minimum DMA traffic counts one peripheral read and one memory write
+per 32-bit word. Descriptor fetches, cache operations and foreground
+expansion are additional costs. The control transfers 4,032 words and
+FlexIO2 transfers 504 per full frame. Both have a 2,076-byte USB frame.
+The packed images keep the legacy rate table, synthetic generation and
+descriptor setup in flash to preserve ITCM for completion and packing.
+
+Run `python -m firmware.tools.stream131 flexio4-pairs --output pairs.json`
+with the branch SDK to compare three full frames and a partial model
+register through the C++ packer, packet pipeline and existing SDK decoder.
+Physical STOP still completes a full word. The modeled tail exercises
+the high-nibble validity rule without claiming it can be read on target.

@@ -93,17 +93,26 @@ def gpio_filters(manifest, page, width):
     )
     if width != 4:
         return filters
-    contract = json.loads((ROOT / "protocol/protocol-v3.json").read_text())[
-        "gpio4_research"
-    ]
+    flex = "flexio4_research" in usb
+    key = "flexio4_research" if flex else "gpio4_research"
+    contract = json.loads((ROOT / "protocol/protocol-v3.json").read_text())[key]
+    pages = [r["page"] for r in contract["rates"]] if flex else contract["pages"]
+    flags = ["--gpio8-index", "--gpio4-packed", "--carrier", "bare"]
+    if flex:
+        flags.append("--flexio4")
     if (
-        usb.get("gpio4_research") != contract
-        or page not in contract["pages"]
-        or usb.get("research_flags")
-        != ["--gpio8-index", "--gpio4-packed", "--carrier", "bare"]
+        usb.get(key) != contract
+        or (flex and "gpio4_research" in usb)
+        or page not in pages
+        or usb.get("research_flags") != flags
         or manifest["target"]["carrier"] != "bare"
         or filters
-        != {"stream_mask": 2, "gpio_width_bits": 8, "gpio_policy": 0, "adc_policy": 0}
+        != {
+            "stream_mask": 2,
+            "gpio_width_bits": 4 if flex and page in pages[2:] else 8,
+            "gpio_policy": 0,
+            "adc_policy": 0,
+        }
     ):
         raise ValueError("GPIO4 requires the advertised direct-input trial")
     return dict(filters, gpio_width_bits=4)

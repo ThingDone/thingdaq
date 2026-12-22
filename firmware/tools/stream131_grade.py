@@ -1,6 +1,7 @@
 """Separate measured deltas from acquisition-wide conservation and recovery."""
 
-from thingdone_daq._generated.protocol_v3_constants import DeviceState, RateProfile
+from thingdone_daq._generated.protocol_v3_constants import DeviceState
+from thingdone_daq.models_v3 import V3Rate
 
 from firmware.tools.composite_usb_rate_sweep import capture_checks, reference_patterns
 from firmware.tools.composite_usb_window_report import delta
@@ -86,11 +87,11 @@ def fixture(case, reason):
                 "index": seconds * rate(case, s),
                 **(
                     {"consumed": seconds * rate(case, s)}
-                    if case["experiment"] in ("gpio8", "gpio4")
+                    if case["experiment"] in ("gpio8", "gpio4", "flexio4")
                     else {}
                 ),
                 "tick": None
-                if case["cell"]["rate_profile"] == RateProfile.GPIO8_INDEX_12MHZ
+                if V3Rate.for_profile(case["cell"]["rate_profile"]).gpio_indexed
                 else seconds * 8000000,
             }
             for s in streams(case)
@@ -108,7 +109,7 @@ def fixture(case, reason):
             + 60 * ((logical + 4031) // 4032),
             **(
                 {"gpio_frames": (logical + 4031) // 4032}
-                if case["experiment"] == "gpio4"
+                if case["experiment"] in ("gpio4", "flexio4")
                 else {}
             ),
             "transfers": {k: case[k] for k in ("in_transfers", "transfer_bytes")},
@@ -161,6 +162,13 @@ def fixture(case, reason):
         "stop_counters": stop,
         "stop_tail_items": dict.fromkeys(streams(case), 0),
     }
+    if case["experiment"] == "flexio4":
+        spec = case["capture"]
+        raw["gpio4_profile"] = spec["profile"].copy()
+        for point in (a["status"], b["status"], status):
+            point.update(
+                spec["clock"], gpio_shifter_overflows=0, gpio_descriptor_errors=0
+            )
     return {
         "fixture_reason": reason,
         "case_id": case["case_id"],
@@ -194,7 +202,7 @@ def physical_checks(case, raw, reference, request_id):
         try:
             ticks = (
                 None
-                if case["cell"]["rate_profile"] == RateProfile.GPIO8_INDEX_12MHZ
+                if V3Rate.for_profile(case["cell"]["rate_profile"]).gpio_indexed
                 else delta(a, b, "tick")
             )
             span = delta(a, b, "index")
@@ -355,7 +363,7 @@ def grade(case, summary, reference=None):
         expect(raw.get("stop_tail_items", {}), s, 0)
         start, end = (point.get("streams", {}).get(s, {}) for point in (a, b))
         count = change(start, end, "items")
-        if case["experiment"] in ("gpio8", "gpio4"):
+        if case["experiment"] in ("gpio8", "gpio4", "flexio4"):
             span = change(start, end, "index")
             metrics[s + "_index_span"] = span
             if span != change(start, end, "consumed"):
@@ -365,10 +373,14 @@ def grade(case, summary, reference=None):
             hz = count / seconds
             metrics[s + "_items_s"] = hz
             metrics[s + "_items"] = count
-            if case["experiment"] == "gpio4":
+            if case["experiment"] in ("gpio4", "flexio4"):
                 bits = case["cell"]["width"]
                 metrics["useful_bits_s"] = hz * bits
-                metrics["raw_dma_MB_s"] = rate(case, s) * 4e-6
+                metrics["raw_dma_MB_s"] = (
+                    rate(case, s)
+                    * 4e-6
+                    / case.get("capture", {}).get("samples_per_request", 1)
+                )
                 metrics["packer_cycles"] = None
                 metrics["gpio_processing_cpu_basis_points"] = raw.get(
                     "gpio_processing_cpu_basis_points"
@@ -432,8 +444,28 @@ def grade(case, summary, reference=None):
         failures.append("window logical bytes")
     recovered = False
     cadence = pins = "UNVERIFIED"
+    if case["experiment"] == "flexio4":
+        from firmware.tools.stream131_flexio4 import valid_clock
+
+        spec = case["capture"]
+        expect(raw, "gpio4_profile", spec["profile"])
+        for point in (a.get("status", {}), b.get("status", {}), final):
+            zero(point, ("gpio_shifter_overflows", "gpio_descriptor_errors"))
+            if not valid_clock(point, spec):
+                failures.append("GPIO4 clock readback")
+            for key in spec["clock"]:
+                expect(point, key, final.get(key))
+        metrics.update(
+            clock_readback={key: final.get(key) for key in spec["clock"]},
+            shifter_overflows=final.get("gpio_shifter_overflows"),
+            descriptor_errors=final.get("gpio_descriptor_errors"),
+            minimum_dma_bus_beats_per_second=spec["minimum_dma_bus_beats_per_second"],
+            gpio_dma_requests_per_second=spec["gpio_dma_requests_per_second"],
+        )
+        if final.get("gpio_items_produced", 0) % spec["samples_per_request"]:
+            failures.append("incomplete DMA word")
     if not fixture_run:
-        if case["cell"]["width"] == 4:
+        if case["cell"]["width"] == 4 and case["experiment"] != "flexio4":
             profile = raw.get("gpio4_profile") or {}
             for key, value in {
                 "pins": [10, 11, 12, 13],

@@ -81,6 +81,9 @@ void SyntheticSource::stop() {
   running_ = false;
 }
 
+#if defined(__IMXRT1062__) && THINGDAQ_GPIO4_PACKED
+__attribute__((section(".flashmem.synthetic.service"), noinline, noipa))
+#endif
 ServiceReport SyntheticSource::service(
     std::uint64_t now_ticks, packet::PacketBufferPipeline &pipeline) {
   ServiceReport report{};
@@ -151,6 +154,9 @@ bool SyntheticSource::streamEnabled(packet::Stream stream) const {
   return packet::streamEnabled(configuration_.stream_mask, stream);
 }
 
+#if defined(__IMXRT1062__) && THINGDAQ_GPIO4_PACKED
+__attribute__((section(".flashmem.synthetic.due"), noinline, noipa))
+#endif
 bool SyntheticSource::frameDue(packet::Stream stream,
                                std::uint64_t elapsed_ticks) const {
   if (!streamEnabled(stream)) {
@@ -165,8 +171,12 @@ bool SyntheticSource::frameDue(packet::Stream stream,
   auto duration = source.coverage_ticks;
 #if THINGDAQ_GPIO8_INDEX
   if (board_profile::indexed(static_cast<std::uint8_t>(configuration_.rate_profile))) {
-    static_assert(stream_layout::kV3Gpio8Samples % 3U == 0U);
-    duration = duration / 3U * 2U;
+    // Compare without truncating fractional batch duration (20 MS/s).
+    const auto hz = board_profile::rateFor(
+        static_cast<protocol_v3::RateProfile>(configuration_.rate_profile)).gpio_hz;
+    const auto batches = elapsed_ticks / 8000000U * hz +
+                         elapsed_ticks % 8000000U * hz / 8000000U;
+    return source.logical_frames < batches / duration;
   }
 #endif
   const std::uint64_t completed_frames = elapsed_ticks / duration;
@@ -187,6 +197,9 @@ packet::Stream SyntheticSource::selectDueStream(
   return packet::Stream::kAdc;
 }
 
+#if defined(__IMXRT1062__) && THINGDAQ_GPIO4_PACKED
+__attribute__((section(".flashmem.synthetic.generate"), noinline, noipa))
+#endif
 bool SyntheticSource::generateFrame(
     packet::Stream stream, packet::PacketBufferPipeline &pipeline,
     ServiceReport &report) {

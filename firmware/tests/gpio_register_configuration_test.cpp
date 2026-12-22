@@ -820,7 +820,7 @@ void testPackedBackend() {
     pad[i] = 0x10838U;
   }
 #if THINGDAQ_FLEXIO4
-  static_assert(!thingdaq::settings::boardSupports(
+  static_assert(thingdaq::settings::boardSupports(
       thingdaq::settings::record(thingdaq::protocol_v3::kGpio4Trial[4])));
   flex.SHIFTSTAT.finish = finishCompare;
   flex.SHIFTSTAT.reset(0x80);
@@ -851,7 +851,7 @@ void testPackedBackend() {
   clearRegisterWrites();
   expect(raw.inspectGpio4(eight) == Status::kOk && !register_write_count,
          "read-only preflight ignores an unrelated running PIT");
-  // Test the higher-rate hardware images directly. They have no wire IDs yet.
+  // Check the higher-rate hardware images before enabling requests.
   thingdaq::flexio4::Route trial{};
   for (auto mhz : {16U, 20U, 24U}) {
     expect(trial.claim({mhz * 1000000U}) && trial.configureStopped() &&

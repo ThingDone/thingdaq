@@ -31,8 +31,8 @@ static_assert(kWords * Plan::shifts == settings::kGpio4Samples &&
 
 inline std::uint32_t sampleHz(protocol_v2::RateProfile profile) {
   const auto id = static_cast<std::uint8_t>(profile);
-  for (const auto &row : protocol_v3::kGpio4Configurations) {
-    if (row[protocol_v3::kSettingsRateProfileOffset] == id)
+  for (const auto &row : protocol_v3::kFlexio4Clocks) {
+    if (row[0] == id)
       return board_profile::rateFor(static_cast<protocol_v3::RateProfile>(id)).gpio_hz;
   }
   return 0;

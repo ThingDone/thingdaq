@@ -140,6 +140,7 @@ class V3Settings:
             and data not in c.EXPERIMENTAL_CONFIGURATIONS
             and data not in c.INDEXED_CONFIGURATIONS
             and data not in c.GPIO4_CONFIGURATIONS
+            and data not in c.FLEXIO4_CONFIGURATIONS
         ):
             raise V3FrameValidationError(
                 "unsupported settings tuple",
@@ -219,6 +220,7 @@ class V3Rate:
             *c.RATE_PROFILES,
             *c.EXPERIMENTAL_RATE_PROFILES,
             *c.INDEXED_RATE_PROFILES,
+            *c.FLEXIO4_RATE_PROFILES,
         ):
             rate = cls.from_bytes(raw)
             if rate.rate_profile == profile:
@@ -241,7 +243,8 @@ class V3Rate:
         _require(
             data in c.RATE_PROFILES
             or data in c.EXPERIMENTAL_RATE_PROFILES
-            or data in c.INDEXED_RATE_PROFILES,
+            or data in c.INDEXED_RATE_PROFILES
+            or data in c.FLEXIO4_RATE_PROFILES,
             "unknown or contradictory rate",
         )
         return data
@@ -252,7 +255,8 @@ class V3Rate:
         _require(
             data in c.RATE_PROFILES
             or data in c.EXPERIMENTAL_RATE_PROFILES
-            or data in c.INDEXED_RATE_PROFILES,
+            or data in c.INDEXED_RATE_PROFILES
+            or data in c.FLEXIO4_RATE_PROFILES,
             "unknown or contradictory rate record",
         )
         profile, unit, _, adc, gpio, adc_ticks, gpio_ticks, phase, _ = _RATE.unpack(
@@ -408,6 +412,13 @@ class V3Capabilities:
     max_adc_pairs: int = c.MAX_ADC_PAIRS
     max_gpio8_samples: int = c.MAX_GPIO8_SAMPLES
     max_gpio16_samples: int = c.MAX_GPIO16_SAMPLES
+    flexio4: bool = False
+
+    @property
+    def gpio_capability(self) -> int:
+        if self.flexio4:
+            return c.FLEXIO4_PROFILE[0][0]
+        return GPIO4_CAPABILITY if self.gpio4_supported else 0
 
     @property
     def gpio4_supported(self) -> bool:
@@ -419,8 +430,18 @@ class V3Capabilities:
             return None
         return {
             "pins": tuple(c.GPIO4_MAP[0]),
-            "gpio2_bits": tuple(c.GPIO4_MAP[1]),
-            "backend": "GPIO2_PSR_DMA",
+            **(
+                {
+                    "lane_pins": tuple(c.FLEXIO4_PROFILE[0][3:]),
+                    "backend": "FLEXIO2_SHIFTBUF3_DMA",
+                    "snapshots_per_request": c.FLEXIO4_PROFILE[0][1],
+                }
+                if self.flexio4
+                else {
+                    "gpio2_bits": tuple(c.GPIO4_MAP[1]),
+                    "backend": "GPIO2_PSR_DMA",
+                }
+            ),
             "max_samples": GPIO4_MAX_SAMPLES,
             "max_encoded_sample_bytes": GPIO4_MAX_BYTES,
         }
@@ -436,6 +457,16 @@ class V3Capabilities:
             self.max_gpio16_samples,
         )
         _validate_limits(limits)
+        _require(
+            (not self.flexio4 or self.gpio4_supported)
+            and (
+                self.flexio4
+                or not any(
+                    r.to_bytes() in c.FLEXIO4_RATE_PROFILES for r in self.rate_profiles
+                )
+            ),
+            "GPIO4 backend/tuple mismatch",
+        )
         if self.gpio4_supported:
             _require(
                 self.max_logical_payload_bytes >= GPIO4_MAX_SAMPLES
@@ -480,7 +511,7 @@ class V3Capabilities:
             0,
             0,
             *counts,
-            GPIO4_CAPABILITY if self.gpio4_supported else 0,
+            self.gpio_capability,
             *limits,
             self.defaults.to_bytes(),
             b"".join(cpus).ljust(c.MAX_CPU_PROFILES * _CLOCKS.size, b"\0"),
@@ -495,7 +526,10 @@ class V3Capabilities:
         data = _success(payload, c.CAPABILITIES_RESPONSE_PAYLOAD_SIZE)
         fields = struct.unpack(c.CAPABILITIES_RESPONSE_STRUCT_FORMAT, data)
         _, _, _, nc, nr, ns, reserved, *tail = fields
-        _require(reserved in (0, GPIO4_CAPABILITY), "nonzero capability reserved field")
+        _require(
+            reserved in (0, GPIO4_CAPABILITY, c.FLEXIO4_PROFILE[0][0]),
+            "nonzero capability reserved field",
+        )
         limits = tuple(tail[:7])
         _validate_limits(limits)
         default, cpus, rates, settings = tail[7:]
@@ -510,9 +544,10 @@ class V3Capabilities:
             tuple(V3Rate.from_bytes(record) for record in rate_records),
             tuple(V3Settings.from_bytes(record) for record in settings_records),
             *limits,
+            flexio4=reserved == c.FLEXIO4_PROFILE[0][0],
         )
         _require(
-            reserved == (GPIO4_CAPABILITY if result.gpio4_supported else 0),
+            reserved == result.gpio_capability,
             "GPIO4 capability/tuple mismatch",
         )
         result.to_payload()
@@ -736,6 +771,11 @@ class V3Status(V3Stop):
     gpio_raw_invariant_errors: int | None = None
     packet_invalid_operations: int | None = None
     packet_encoding_rejections: int | None = None
+    gpio_capture_id: int | None = None
+    gpio_capture_root_hz: int | None = None
+    gpio_capture_compare: int | None = None
+    gpio_shifter_overflows: int | None = None
+    gpio_descriptor_errors: int | None = None
 
     def to_payload(self) -> bytes:
         prefix = V3Stop.to_payload(self)
@@ -757,10 +797,27 @@ class V3Status(V3Stop):
             "dropped count exceeds produced",
         )
         # The generated field order defines validity bits as well as wire offsets.
-        diagnostics = tuple(getattr(self, field.name) for field in fields(self)[11:])
+        values = tuple(getattr(self, field.name) for field in fields(self)[11:])
+        diagnostics, capture = (
+            values[: c.STATUS_DIAGNOSTIC_COUNT],
+            values[c.STATUS_DIAGNOSTIC_COUNT :],
+        )
+        tagged = any(v is not None for v in capture)
+        if tagged:
+            _require(
+                not any(v is not None for v in diagnostics[:5])
+                and not self.adc_items_produced
+                and not self.adc_frames_produced
+                and capture[0] in (GPIO4_CAPABILITY, c.FLEXIO4_PROFILE[0][0])
+                and all(type(v) is int and 0 <= v <= 0xFFFFFFFF for v in capture),
+                "invalid GPIO4 capture readback",
+            )
+            diagnostics = capture + diagnostics[5:]
         validity = sum(
             1 << i for i, value in enumerate(diagnostics) if value is not None
         )
+        if tagged:
+            validity |= 1 << c.FLEXIO4_PROFILE[0][2]
         return prefix + _pack(
             f"<{8 + c.STATUS_DIAGNOSTIC_COUNT + 1}Q",
             *counts,
@@ -775,7 +832,8 @@ class V3Status(V3Stop):
         values = struct.unpack_from(
             f"<{8 + c.STATUS_DIAGNOSTIC_COUNT + 1}Q", data, c.STOP_RESPONSE_PAYLOAD_SIZE
         )
-        validity = values[-1]
+        tag = 1 << c.FLEXIO4_PROFILE[0][2]
+        validity = values[-1] & ~tag
         _require(
             validity < 1 << c.STATUS_DIAGNOSTIC_COUNT,
             "unknown diagnostic validity bits",
@@ -791,6 +849,9 @@ class V3Status(V3Stop):
             ),
             "unavailable diagnostic must have zero wire value",
         )
+        if values[-1] & tag:
+            _require(validity & 31 == 31, "incomplete GPIO4 readback")
+            diagnostics = (None,) * 5 + diagnostics[5:] + diagnostics[:5]
         result = cls(
             stop.state, stop.run_id, stop.pending_frames, *values[:8], *diagnostics
         )

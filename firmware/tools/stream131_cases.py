@@ -196,6 +196,44 @@ def plan(
         cell["width"] not in (4, 8) or "gpio4_research" not in manifest["usb_profile"]
     ):
         raise ValueError("expected paired GPIO8/GPIO4 image")
+    if experiment == "flexio4":
+        from firmware.tools.stream131_flexio4 import capture
+
+        if cell != dict(
+            DEFAULT_CELL,
+            width=4,
+            rate_profile=cell["rate_profile"],
+            gpio_rate_hz=cell["gpio_rate_hz"],
+        ):
+            raise ValueError("expected GPIO-only packed hardware")
+        flex = "--flexio4" in common["build_flags"]
+        spec = capture(cell["rate_profile"], flex)
+        (layout,) = (
+            r
+            for r in manifest["binary_inspection"]["experimental_capture_budgets"][
+                "layouts"
+            ]
+            if r["rate_profile"] == cell["rate_profile"] and r["gpio_width_bits"] == 4
+        )
+        if (
+            any(
+                layout[k] != spec[k]
+                for k in (
+                    "raw_dma_bytes_per_second",
+                    "minimum_dma_bus_beats_per_second",
+                    "gpio_dma_requests_per_second",
+                    "gpio_dma_words_per_block_per_bank",
+                )
+            )
+            or layout["gpio_raw_block_samples"] != 4032
+            or layout["encoded_frame_bytes"] != 2076
+            or layout["stream_mask"] != 2
+        ):
+            raise ValueError("wrong packed capture budget")
+        common.update(
+            capture=spec, memory=expected["memory"], irq_bytes=expected["irq_bytes"]
+        )
+        windows.append((600, 1))
     if experiment in ("gpio8", "gpio4"):
         from firmware.tools.stream131 import gpio8_budget
 
@@ -271,6 +309,7 @@ def commands(sub):
     )
     build_cmd.add_argument("--gpio8-index", action="store_true")
     build_cmd.add_argument("--gpio4-packed", action="store_true")
+    build_cmd.add_argument("--flexio4", action="store_true")
     build_cmd.set_defaults(handler=build)
     cmd = sub.add_parser("plan", help="print immutable cases without contacting a rig")
     cmd.add_argument("--experiment", default="control")

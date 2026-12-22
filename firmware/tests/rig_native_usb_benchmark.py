@@ -31,7 +31,7 @@ def case_settings(case):
         case["streams"] != "gpio"
         or case["codecs"] != "raw"
         or case["source"] not in ("synthetic", "hardware")
-        or case.get("rate_profile") not in (6, 7)
+        or case.get("rate_profile") not in {row[0] for row in v3.FLEXIO4_CLOCKS}
     ):
         raise ValueError("unadvertised GPIO4 request")
     rate = {}

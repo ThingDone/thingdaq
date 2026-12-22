@@ -365,7 +365,8 @@ bool Controller::start(const protocol::Configuration &configuration,
   physical_rate_profile_ = configuration.rate_profile;
   physical_start_pending_ = true;
 
-  if (rate_scheduler_ != nullptr) {
+  // The FlexIO2 owner alone programs its clock. Never apply a PIT schedule here.
+  if (rate_scheduler_ != nullptr && !(THINGDAQ_FLEXIO4 && packet_pipeline_.layout().gpio4())) {
     previous_rate_profile_ =
         rate_scheduler_->configured()
             ? rate_scheduler_->selected().profile

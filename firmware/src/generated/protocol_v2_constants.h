@@ -1423,7 +1423,11 @@ inline constexpr std::size_t kDisabledGpioSamplesPerFrame = 4048U;
 inline constexpr std::size_t kInputAdcPairsPerFrame = 506U;
 inline constexpr std::size_t kInputGpioSamplesPerFrame = 2024U;
 
-inline constexpr RateProfileTiming kRateProfiles[] = {
+inline constexpr RateProfileTiming kRateProfiles[]
+#if defined(__IMXRT1062__) && defined(THINGDAQ_GPIO4_PACKED) && THINGDAQ_GPIO4_PACKED
+    __attribute__((section(".progmem.thingdaq.legacy_rates")))
+#endif
+    = {
     {RateProfile::kAdc1mhzGpio4mhz, 1000000U, 4000000U, 8U, 4U, 2U, 6U, 5U, 4U, 3U, 75U, 300U, 8096U, 4048U},
     {RateProfile::kAdc500khzGpio2mhz, 500000U, 2000000U, 16U, 8U, 4U, 12U, 11U, 4U, 3U, 150U, 600U, 16192U, 8096U},
     {RateProfile::kAdc250khzGpio1mhz, 250000U, 1000000U, 32U, 16U, 8U, 24U, 23U, 4U, 3U, 300U, 1200U, 32384U, 16192U},

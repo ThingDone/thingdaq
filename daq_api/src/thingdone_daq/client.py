@@ -684,6 +684,7 @@ class ThingDAQ:
         experimental_rates: bool = False,
         gpio8_index: bool = False,
         gpio4_packed: bool = False,
+        flexio4: bool = False,
         control_only: bool = False,
         read_chunk_size: int | None = None,
         write_chunk_size: int | None = None,
@@ -723,6 +724,8 @@ class ThingDAQ:
             raise ValueError(
                 "v3 simulator uses its advertised streams, identity and patterns"
             )
+        if flexio4 and (not gpio4_packed or protocol_version != 3):
+            raise ValueError("FlexIO2 requires packed v3 GPIO4")
         if gpio4_packed and not gpio8_index:
             raise ValueError("packed GPIO4 requires indexed rates")
         if gpio8_index and not experimental_rates:
@@ -734,6 +737,7 @@ class ThingDAQ:
                 experimental_rates=True,
                 gpio8_index=gpio8_index,
                 gpio4_packed=gpio4_packed,
+                flexio4=flexio4,
             )
             if experimental_rates
             else SimulatedV3Device()

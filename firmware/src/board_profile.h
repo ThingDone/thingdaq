@@ -86,8 +86,18 @@ constexpr std::uint8_t cpuIdForHz(std::uint32_t hz) {
   return 0U;
 }
 
+constexpr bool flexOnly(std::uint8_t id) {
+#if THINGDAQ_FLEXIO4
+  for (const auto &row : protocol_v3::kFlexio4RateProfiles)
+    if (row[0] == id) return true;
+#else
+  (void)id;
+#endif
+  return false;
+}
+
 constexpr bool indexed(std::uint8_t id) {
-  return THINGDAQ_GPIO8_INDEX && id == protocol_v3::kIndexedRateProfiles[0][0];
+  return flexOnly(id) || (THINGDAQ_GPIO8_INDEX && id == protocol_v3::kIndexedRateProfiles[0][0]);
 }
 
 struct Rate {
@@ -110,6 +120,10 @@ using RateRecord = std::uint8_t[protocol_v3::kRateProfileInfoPayloadSize];
 
 constexpr const RateRecord* rateRecordFor(std::uint8_t id) {
   using namespace protocol_v3;
+#if THINGDAQ_FLEXIO4
+  for (const auto &row : kFlexio4RateProfiles)
+    if (row[0] == id) return &row;
+#endif
   if (indexed(id)) return &kIndexedRateProfiles[0];
   if (kRateProfiles[0][kRateProfileInfoRateProfileOffset] == id)
     return &kRateProfiles[0];

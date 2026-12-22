@@ -449,6 +449,13 @@ def main(argv=None) -> int:
     )
     paired.add_argument("--output", type=Path, required=True)
     paired.set_defaults(handler=stream131_gpio4.run)
+    from firmware.tools import stream131_flexio4
+
+    paired = commands.add_parser(
+        "flexio4-pairs", help="replay raw PSR and SHIFTBUF words"
+    )
+    paired.add_argument("--output", type=Path, required=True)
+    paired.set_defaults(handler=stream131_flexio4.run)
     stream131_cases.commands(commands)
     args = parser.parse_args(argv)
     return args.handler(args) or 0

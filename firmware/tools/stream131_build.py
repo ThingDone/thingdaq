@@ -55,15 +55,19 @@ def inspect_build(path):
     page = base.V3_CONTRACT["gpio8_research"]["rate_profile"]
     indexed = any(p["rate_profile"] == page for p in pages)
     flags = ["--gpio8-index"]
-    if "gpio4_research" in usb:
-        if usb["gpio4_research"] != base.V3_CONTRACT["gpio4_research"]:
+    flex = "flexio4_research" in usb
+    if flex or "gpio4_research" in usb:
+        key = "flexio4_research" if flex else "gpio4_research"
+        if usb[key] != base.V3_CONTRACT[key] or (flex and "gpio4_research" in usb):
             raise ValueError("invalid GPIO4 profile")
         if m["target"]["carrier"] != "bare":
             raise ValueError("GPIO4 requires direct inputs")
         flags.extend(["--gpio4-packed", "--carrier", "bare"])
+    if flex:
+        flags.append("--flexio4")
     if (usb.get("research_flags") or indexed) and (
         usb.get("research_flags") != flags
-        or usb["experimental_rate_pages"] != base.enabled_rate_pages(True)
+        or usb["experimental_rate_pages"] != base.enabled_rate_pages(True, flex)
     ):
         raise ValueError("indexed page or research flags differ from contract")
     budgets = binary["experimental_capture_budgets"]
@@ -112,6 +116,7 @@ def build(args):
                 *FLAGS,
                 *(["--gpio8-index"] if args.gpio8_index else []),
                 *(["--gpio4-packed", "--carrier", "bare"] if args.gpio4_packed else []),
+                *(["--flexio4"] if args.flexio4 else []),
                 "--working",
                 staging,
             ],

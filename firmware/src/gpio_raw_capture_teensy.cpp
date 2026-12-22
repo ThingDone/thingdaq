@@ -227,6 +227,9 @@ void copyDescriptorToHardware(const IMXRT_DMA_TCD_t &source,
   destination.BITER_ELINKNO = source.BITER_ELINKNO;
 }
 
+#if THINGDAQ_GPIO4_PACKED
+THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.configure_descriptors")
+#endif
 void configureDescriptors(const PrimeResult &prime) {
   std::int32_t fallback = descriptorAddress(kOverflowDestination);
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
@@ -1032,6 +1035,20 @@ Snapshot TeensyRawCapture::rawSnapshot() {
   const interrupts::Guard interrupt_guard;
   pollDmaError();
   Snapshot value = g_ring.snapshot();
+#if THINGDAQ_GPIO4_PACKED
+  // START verified these values against MMIO. STOP restores the original registers.
+  if (g_packed) {
+#if THINGDAQ_FLEXIO4
+    value.progress.capture_root_hz = g_route.image.rootHz();
+    value.progress.capture_compare = g_route.image.timcmp;
+    value.progress.shifter_overflows = g_shifter_overflows;
+    value.progress.descriptor_errors = g_descriptor_errors;
+#else
+    value.progress.capture_root_hz = variable_rate::kContractClocks.pit_hz;
+    value.progress.capture_compare = g_pit_load;
+#endif
+  }
+#endif
   value.resource_conflicts = g_resource_conflicts;
   value.start_errors = g_start_errors;
   value.stop_errors = g_stop_errors;

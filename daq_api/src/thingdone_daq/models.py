@@ -169,6 +169,15 @@ AuxBankMode: TypeAlias = v2_constants.AuxBankMode
 RateProfile: TypeAlias = v2_constants.RateProfile
 
 
+_GPIO4_RATES = tuple(row[0] for row in v3_constants.FLEXIO4_CLOCKS)
+_INDEXED_RATES = tuple(
+    row[0]
+    for row in (
+        *v3_constants.INDEXED_RATE_PROFILES,
+        *v3_constants.FLEXIO4_RATE_PROFILES,
+    )
+)
+
 # Rate IDs shared with v2 retain the original enum on the compatibility facade.
 _V3_ONLY_RATES = tuple(
     rate for rate in v3_constants.RateProfile if rate not in tuple(RateProfile)
@@ -211,6 +220,9 @@ class RateProfileTiming:
             rate = V3Rate.for_profile(profile)
             master = v2_constants.PIT_CLOCK_HZ // rate.gpio_sample_rate_hz
             chain = rate.gpio_sample_rate_hz // rate.adc_pair_rate_hz
+            if any(row[0] == profile for row in v3_constants.FLEXIO4_RATE_PROFILES):
+                # FlexIO2 has no PIT master or ADC chain.
+                master = chain = 0
             # Both schedules use the same ADC clock, phase and frame capacity.
             return dataclass_replace(
                 cls.from_profile(RateProfile.ADC_1MHZ_GPIO_1MHZ),
@@ -218,9 +230,9 @@ class RateProfileTiming:
                 gpio_sample_rate_hz=rate.gpio_sample_rate_hz,
                 gpio_sample_period_ticks=rate.gpio_sample_period_ticks,
                 gpio_master_pit_divider=master,
-                gpio_master_pit_load=master - 1,
+                gpio_master_pit_load=max(0, master - 1),
                 adc_pair_pit_divider=chain,
-                adc_pair_pit_load=chain - 1,
+                adc_pair_pit_load=max(0, chain - 1),
             )
         try:
             selected = RateProfile(profile)
@@ -6131,7 +6143,10 @@ def _validate_v3_block_payload(
     ):
         raise ValueError("protocol-v3 block timestamp is unaligned or would wrap")
     decoded = decode_data_payload(kind, encoded_payload, count)
-    if decoded.encoding == v3_constants.Encoding.GPIO4_PACKED and profile not in (6, 7):
+    if (
+        decoded.encoding == v3_constants.Encoding.GPIO4_PACKED
+        and profile not in _GPIO4_RATES
+    ):
         raise ValueError("GPIO4 requires a research rate page")
     if decoded.item_bytes != item_bytes or decoded.payload != payload:
         raise ValueError("protocol-v3 encoded samples disagree with decoded payload")
@@ -6642,7 +6657,7 @@ class GPIOBlock:
     def __post_init__(self) -> None:
         _unsigned("run_id", self.run_id, 32)
         _unsigned("sequence", self.sequence, 32)
-        indexed = self.rate_profile == v3_constants.RateProfile.GPIO8_INDEX_12MHZ
+        indexed = self.rate_profile in _INDEXED_RATES
         if indexed != (self.indexed_start is not None) or indexed != (
             self.first_sample_ticks is None
         ):

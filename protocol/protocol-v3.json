@@ -348,7 +348,10 @@
       {
         "name": "GPIO8_INDEX_12MHZ",
         "value": 7
-      }
+      },
+      {"name": "FLEXIO4_INDEX_16MHZ", "value": 8},
+      {"name": "FLEXIO4_INDEX_20MHZ", "value": 9},
+      {"name": "FLEXIO4_INDEX_24MHZ", "value": 10}
     ],
     "gpio_policy": [
       {
@@ -4489,6 +4492,23 @@
     "BUSY": "CONFIGURE or START during DRAINING or incomplete transport drain.",
     "INTERNAL_ERROR": "Device cannot execute an otherwise valid command; any attempted CONFIGURE application is fully rolled back.",
     "CHECKSUM_MISMATCH": "Reserved legacy meaning; corrupt checksums are discarded without response."
+  },
+  "flexio4_research": {
+    "backend": "FLEXIO2_SHIFTBUF3_DMA",
+    "capability_id": 5,
+    "lane_pins": [10, 12, 11, 13],
+    "dma_order": "SHIFTBUF_oldest_low",
+    "snapshots_per_request": 8,
+    "pll_hz": 480000000,
+    "rates": [
+      {"page": 6, "hz": 8000000, "root_hz": 96000000, "timcmp": 3845},
+      {"page": 7, "hz": 12000000, "root_hz": 120000000, "timcmp": 3844},
+      {"page": 8, "hz": 16000000, "root_hz": 96000000, "timcmp": 3842},
+      {"page": 9, "hz": 20000000, "root_hz": 120000000, "timcmp": 3842},
+      {"page": 10, "hz": 24000000, "root_hz": 96000000, "timcmp": 3841}
+    ],
+    "status_validity_bit": 37,
+    "status_rule": "Packed hardware only. With validity bit 37 set, the first five inactive ADC codec slots hold capability, root Hz, TIMCMP0 or PIT LDVAL, shifter overflows and descriptor errors. Clock values retain verified START readback after STOP."
   },
   "gpio4_research": {
     "capability_id": 4,

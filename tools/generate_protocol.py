@@ -1041,6 +1041,9 @@ def validate_v3_contract(
             "ADC_1MHZ_GPIO_2MHZ": 5,
             "ADC_1MHZ_GPIO_8MHZ": 6,
             "GPIO8_INDEX_12MHZ": 7,
+            "FLEXIO4_INDEX_16MHZ": 8,
+            "FLEXIO4_INDEX_20MHZ": 9,
+            "FLEXIO4_INDEX_24MHZ": 10,
             "ADC_1MHZ_GPIO_4MHZ": 0,
         },
         "gpio_policy": {"RAW": 0, "RLE_AUTO": 1},
@@ -1244,6 +1247,36 @@ def validate_v3_contract(
                 ),
                 "historical rate ID reinterpreted",
             )
+    flex = contract["flexio4_research"]
+    require(
+        flex["capability_id"] == 5
+        and flex["backend"] == "FLEXIO2_SHIFTBUF3_DMA"
+        and flex["lane_pins"] == [10, 12, 11, 13]
+        and flex["dma_order"] == "SHIFTBUF_oldest_low"
+        and flex["snapshots_per_request"] == 8
+        and flex["pll_hz"] == 480_000_000
+        and flex["status_validity_bit"] == 37
+        and flex["rates"]
+        == [
+            {
+                "page": i,
+                "hz": hz,
+                "root_hz": root,
+                "timcmp": 0xF00 + root // (2 * hz) - 1,
+            }
+            for i, (hz, root) in enumerate(
+                (
+                    (8_000_000, 96_000_000),
+                    (12_000_000, 120_000_000),
+                    (16_000_000, 96_000_000),
+                    (20_000_000, 120_000_000),
+                    (24_000_000, 96_000_000),
+                ),
+                6,
+            )
+        ],
+        "invalid FlexIO2 clock or DMA profile",
+    )
     four = contract["gpio4_research"]
     require(
         four["capability_id"] == 4
@@ -1264,7 +1297,7 @@ def validate_v3_contract(
             "time_unit": "start_relative_gpio_sample_index_u64",
             "rate_info_unit_offset": 1,
             "unit_id": 1,
-            "rate_profile": enums["rate_profile"][-1]["value"],
+            "rate_profile": 7,
             "gpio_sample_rate_hz": 12_000_000,
             "gpio_sample_period_ticks": 0,
             "inherits_filters_from": 6,
@@ -1712,6 +1745,36 @@ def v3_record_tables(contract: Mapping[str, Any]) -> dict[str, list[bytes]]:
     ]
     tables["GPIO4_MAP"] = [bytes(four["pins_by_bit"]), bytes(four["gpio2_bits"])]
     tables["INDEXED_RATE_PROFILES"] = [bytes(info)]
+    flex = contract["flexio4_research"]
+    tables["FLEXIO4_PROFILE"] = [
+        bytes(
+            (
+                flex["capability_id"],
+                flex["snapshots_per_request"],
+                flex["status_validity_bit"],
+                *flex["lane_pins"],
+            )
+        )
+    ]
+    tables["FLEXIO4_CLOCKS"] = [
+        struct.pack("<BIIH", r["page"], r["hz"], r["root_hz"], r["timcmp"])
+        for r in flex["rates"]
+    ]
+    tables["FLEXIO4_RATE_PROFILES"] = []
+    tables["FLEXIO4_CONFIGURATIONS"] = []
+    for r in flex["rates"][2:]:
+        override = {"rate_profile": r["page"], "gpio_sample_rate_hz": r["hz"]}
+        record = bytearray(
+            encode_schema_payload(contract, "rate_profile_info", dict(rate, **override))
+        )
+        record[research["rate_info_unit_offset"]] = research["unit_id"]
+        tables["FLEXIO4_RATE_PROFILES"].append(bytes(record))
+        tables["FLEXIO4_CONFIGURATIONS"].extend(
+            encode_schema_payload(
+                contract, "settings", dict(row, gpio_width_bits=4, **override)
+            )
+            for row in indexed
+        )
     return tables
 
 
@@ -3372,7 +3435,11 @@ def render_cpp_v2(contract: Mapping[str, Any], source_sha256: str) -> bytes:
                 f"{int(layouts['INPUT']['gpio_items_per_frame'])}U;"
             ),
             "",
-            "inline constexpr RateProfileTiming kRateProfiles[] = {",
+            "inline constexpr RateProfileTiming kRateProfiles[]",
+            "#if defined(__IMXRT1062__) && defined(THINGDAQ_GPIO4_PACKED) && THINGDAQ_GPIO4_PACKED",
+            '    __attribute__((section(".progmem.thingdaq.legacy_rates")))',
+            "#endif",
+            "    = {",
         ]
     )
     for profile in contract["rate_profiles"]:

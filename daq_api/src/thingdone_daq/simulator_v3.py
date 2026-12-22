@@ -96,6 +96,7 @@ class SimulatedV3Device:
         experimental_rates: bool = False,
         gpio8_index: bool = False,
         gpio4_packed: bool = False,
+        flexio4: bool = False,
         carrier: V3Carrier | None = _DIRECT,
         max_receive_bytes: int = c.MAX_CONTROL_FRAME_BYTES,
         max_requests_per_receive: int = 8,
@@ -122,6 +123,10 @@ class SimulatedV3Device:
             ),
         )
         self._experimental_pages: dict[int, V3Capabilities] = {}
+        if flexio4 and (
+            not gpio4_packed or not carrier or carrier.path != c.CarrierPath.DIRECT
+        ):
+            raise ValueError("FlexIO2 requires direct packed GPIO4")
         if gpio4_packed and not gpio8_index:
             raise ValueError("packed GPIO4 requires indexed rates")
         if gpio8_index and not experimental_rates:
@@ -132,11 +137,14 @@ class SimulatedV3Device:
                     V3Settings.from_bytes,
                     c.EXPERIMENTAL_CONFIGURATIONS
                     + (c.INDEXED_CONFIGURATIONS if gpio8_index else ())
-                    + (c.GPIO4_CONFIGURATIONS if gpio4_packed else ()),
+                    + (c.GPIO4_CONFIGURATIONS if gpio4_packed else ())
+                    + (c.FLEXIO4_CONFIGURATIONS if flexio4 else ()),
                 )
             )
-            for raw in c.EXPERIMENTAL_RATE_PROFILES + (
-                c.INDEXED_RATE_PROFILES if gpio8_index else ()
+            for raw in (
+                c.EXPERIMENTAL_RATE_PROFILES
+                + (c.INDEXED_RATE_PROFILES if gpio8_index else ())
+                + (c.FLEXIO4_RATE_PROFILES if flexio4 else ())
             ):
                 rate = V3Rate.from_bytes(raw)
                 settings = tuple(
@@ -146,6 +154,7 @@ class SimulatedV3Device:
                     self._capabilities,
                     defaults=settings[0],
                     configurations=settings,
+                    flexio4=flexio4 and any(s.gpio_width_bits == 4 for s in settings),
                     rate_profiles=(rate,),
                 )
         self._request_parser = BoundedIncrementalParser(
@@ -206,6 +215,7 @@ class SimulatedV3Device:
         self._settings = self._capabilities.defaults
         self._state = c.DeviceState.STOPPED
         self._run_id = 0
+        self._capture = {}
         self._pending_data = False
         self._arm_failure = False
         self._rollback_pending = False
@@ -273,6 +283,7 @@ class SimulatedV3Device:
             self._items[1],
             self._items_dropped[1],
             parser_errors=self._parser_errors if self._carrier is None else None,
+            **self._capture,
         )
 
     def receive(self, data: BytesLike) -> tuple[bytes, ...]:
@@ -452,6 +463,30 @@ class SimulatedV3Device:
                 self._index_readback = False
                 self._run_id = (self._run_id + 1) & 0xFFFFFFFF or 1
                 self._reset_epoch()
+                self._capture = {}
+                if (
+                    self._settings.gpio_width_bits == 4
+                    and self._settings.source == c.Source.HARDWARE
+                ):
+                    page = self._page(self._settings.rate_profile)
+                    assert page is not None
+                    root, compare = (
+                        24_000_000,
+                        24_000_000 // self._settings.gpio_sample_rate_hz - 1,
+                    )
+                    if page.flexio4:
+                        _, _, root, compare = next(
+                            struct.unpack("<BIIH", row)
+                            for row in c.FLEXIO4_CLOCKS
+                            if row[0] == self._settings.rate_profile
+                        )
+                    self._capture = {
+                        "gpio_capture_id": page.gpio_capability,
+                        "gpio_capture_root_hz": root,
+                        "gpio_capture_compare": compare,
+                        "gpio_shifter_overflows": 0,
+                        "gpio_descriptor_errors": 0,
+                    }
                 self._state = c.DeviceState.RUNNING
             value = V3AppliedSettings(
                 self._settings, V3Clocks.for_profile(self._settings.cpu_profile)
