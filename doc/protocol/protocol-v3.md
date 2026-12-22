@@ -36,10 +36,13 @@ canonical tuples; it is not an advertisement of the normal board's 48 tuples.
 
 ## Framing and commands
 
-The 44-byte little-endian header, four-byte trailer, request correlation,
-run IDs and 8 MHz START-relative timestamp domain retain their existing
-positions. Every v3 frame uses version **3** and mandatory Adler-32 over the
-transmitted header and payload. Header byte 11 remains reserved zero.
+Every v3 frame uses version **3**, a 44-byte little-endian header and a
+four-byte trailer. Run IDs and request correlation are unchanged. The u64
+position at offset 32 counts 8 MHz ticks from START on stock profiles.
+Indexed GPIO profiles count samples from START instead.
+Header byte 11 stays zero. Adler-32 over the transmitted header and payload
+is mandatory on every frame.
+
 Private versions `0x82/0x83` are not v3 encodings.
 
 | Command | Request / response kind | Request payload | Success payload |
@@ -152,7 +155,7 @@ Older IDs have no replay guarantee; reconnect clears the replay window.
 Data kinds are ADC_DATA (`0x01`) and GPIO_DATA (`0x02`); their request ID is
 zero, run ID matches START and is nonzero. Per-stream u32 sequences start at
 zero and advance modulo 2^32 for every produced frame, including dropped frames.
-Timestamps count logical items, never encoded bytes or RLE records.
+Positions advance with logical items, independently of the encoded size.
 
 ### Errors and validation order
 
@@ -203,7 +206,8 @@ simulation explicit. Known clock profiles are:
 An empty GET_CAPABILITIES request selects boot profile 4 (1 MS/s per ADC
 and GPIO). Composite builds with `--experimental-rates` also accept a
 one-byte profile ID. Each response contains one page. Querying a page
-leaves the active settings intact. Select an advertised tuple while stopped.
+leaves the active settings intact. The table shows the rate pages before
+any Stream131 opt-ins.
 
 | ID | GPIO snapshots/s | Ticks per snapshot | Streams on the 600 MHz build |
 | --- | --- | --- | --- |
@@ -212,11 +216,24 @@ leaves the active settings intact. Select an advertised tuple while stopped.
 | 0 | 4,000,000 | 2 | GPIO8 or GPIO16, optionally with both ADCs |
 | 6 | 8,000,000 | 1 | GPIO8 alone, RAW, auxiliary DISABLED |
 
-Profile 6 offers hardware and synthetic sources. Both policy fields are
-RAW. The record retains the nominal 1 MHz ADC rate with the ADC stream
-disabled. The normal Serial build rejects the one-byte extension with
-`INVALID_LENGTH`. A rate-enabled build rejects unknown IDs with
-`UNSUPPORTED_CONFIGURATION`. See [[composite-usb-native-guide]].
+Stock profile 6 offers hardware and synthetic GPIO8 with both policies RAW.
+The ADC stream is disabled and its nominal rate stays at 1 MHz. The normal
+Serial build rejects the one-byte extension with `INVALID_LENGTH`. A
+rate-enabled build rejects unknown IDs with `UNSUPPORTED_CONFIGURATION`.
+See [[composite-usb-native-guide]].
+
+On a paced, frame-tail Composite build with experimental rates,
+`--gpio8-index` adds page 7 at 12 MS/s. Like stock page 6 it offers RAW
+GPIO8 for hardware and synthetic sources with ADC and auxiliary inputs
+disabled. Page 7 uses indexed positions. Adding `--gpio8-rle`
+offers GPIO RLE_AUTO (settings byte 8 = 1) alongside RAW on pages 6 and 7.
+Both sources keep ADC disabled, ADC policy RAW, auxiliary DISABLED and
+Adler-32. RLE_AUTO uses GPIO_RLE only for a strict saving. Three identical
+samples tie at three bytes and stay RAW. Four encode as one three-byte run.
+
+While stopped, query the desired page on the acquisition interface,
+CONFIGURE an advertised tuple and verify the exact GET_SETTINGS readback
+before START.
 
 Capabilities use fixed capacities of two CPU records, one rate record and
 64 complete settings records; counts bound the valid leading entries and
@@ -277,9 +294,20 @@ code from each converter, staggered by four ticks (500 ns), not simultaneous.
 
 Clock records carry profile ID at offset 0, three reserved bytes, then u32
 CPU/IPG/ADC/PIT/timestamp frequencies at offsets 4/8/12/16/20, all in **Hz**.
-Rate records carry profile ID and reserved bytes at 0..3, u32 ADC/GPIO rates at
-4/8, u16 ADC-pair/GPIO periods and ADC1 phase at 12/14/16, and reserved u16 at
-18. Period/phase values use **8 MHz ticks** (125 ns), not CPU cycles.
+
+In a 20-byte rate record, byte 0 is the profile ID and byte 1 selects the
+GPIO position unit. Bytes 2–3 and 18–19 are reserved zero. Offsets 4/8
+hold u32 ADC-pair/GPIO rates in Hz. Offsets 12/14/16 hold u16 ADC-pair
+period, GPIO period and ADC1 phase in 8 MHz ticks (125 ns).
+
+- **Byte 1 = 0** on profiles 4, 5, 0 and 6. GPIO positions count ticks.
+  The page 6 rate record starts with `06 00 00 00`. Its GPIO period is
+  one tick, including with any page 6 opt-in.
+- **Byte 1 = 1** on profile 7. The GPIO period at offset 14 is
+  zero. Header `first_sample_ticks` holds a 64-bit START-relative GPIO
+  sample index. Divide by the advertised GPIO rate in Hz for seconds.
+  The page 7 rate record starts with `07 01 00 00`. Index 4,032 at
+  12 MS/s is 336 µs.
 
 INFO contains board/MCU u16 IDs at 4/6, simulated/version/resolution bytes at
 8/9/10, reserved byte 11, NUL-terminated zero-padded ASCII serial/version/build
@@ -397,8 +425,9 @@ Encoding does not change the timestamp units. On tick-based profiles,
 and must not wrap during a run.
 ADC pairs advance eight ticks, with ADC1 four ticks after ADC0. GPIO advances
 eight ticks on profile 4, four on profile 5, two on profile 0 and one on
-profile 6 (8 MS/s). On opt-in GPIO8 profile 7 the same wire field holds
-a 64-bit START-relative sample index. Divide by 12,000,000 for seconds.
+profile 6 (8 MS/s). Indexed GPIO positions advance by one per snapshot,
+including any missing snapshots. The rate record determines the unit.
+
 Use only profiles advertised by the active build.
 Sequence counters are per stream and include dropped frames. Timestamps advance
 across missing logical samples. JSON defines
@@ -502,7 +531,9 @@ models. Consumers accepting either session type should narrow the returned type.
 - `start()` may use board defaults without a preceding CONFIGURE; it checks
   settings readback and the START echo and returns a new nonzero run ID.
 - `blocks()` / `read_block()` retain ordinary ADCBlock/GPIOBlock channel views,
-  8 MHz timestamps, per-stream sequences and bounded queue-loss reports.
+  per-stream sequences and bounded queue-loss reports. Indexed GPIO blocks
+  expose the sample index in `indexed_start` and set `first_sample_ticks`
+  to `None`. Tick-based blocks retain 8 MHz timestamps.
 - `stop()` waits through DRAINING to `V3DeviceState.STOPPED` within the command
   deadline. It preserves settings. Context-manager exit stops and closes the
   shared reader/transport deterministically.
