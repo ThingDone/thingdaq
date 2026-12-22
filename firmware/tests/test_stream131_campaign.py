@@ -329,21 +329,14 @@ def test_impossible_worker_counters(capture, path, bad):
     assert grade(case, summary)["delivery"] == "FAIL"
 
 
-class FalseDelivery(AssertionError):
-    """Contradictory worker counters still earn a rankable PASS."""
-
-
-false_delivery = pytest.mark.xfail(
-    strict=True, raises=FalseDelivery, reason="V1/D2/D3: contradictory worker totals"
-)
 READER_CONTRADICTIONS = (
     "production",
     "aggregate",
     "discard",
     "queue",
-    pytest.param("frame-regression", marks=false_delivery),
-    pytest.param("status-capacity", marks=false_delivery),
-    pytest.param("usb-total", marks=false_delivery),
+    "frame-regression",
+    "status-capacity",
+    "usb-total",
 )
 
 
@@ -368,6 +361,20 @@ def test_consistent_worker_totals(capture):
     complete_worker_totals(raw)
     raw["end"]["transfers"]["in_bytes"] -= 16  # Read-ahead need not stay constant.
     assert grade(case, summary)["rankable"]
+
+
+@pytest.mark.parametrize("fault", ["begin-capacity", "generation", "usb-regression"])
+def test_running_worker_totals(capture, fault):
+    case, summary, raw = capture
+    complete_worker_totals(raw)
+    begin, end = raw["begin"], raw["end"]
+    if fault == "begin-capacity":
+        begin["status"]["gpio_items_produced"] += 1
+    elif fault == "generation":
+        end["transfers"]["generation"] += 1
+    else:
+        begin["transfers"]["in_bytes"] = end["transfers"]["in_bytes"] + 1
+    assert grade(case, summary)["delivery"] == "FAIL"
 
 
 def contradict_reader(raw, fault):
@@ -410,8 +417,6 @@ def test_reader_contradictions(capture, fault):
     assert grade(case, summary)["rankable"]
     contradict_reader(raw, fault)
     result = grade(case, summary)
-    if result["delivery"] == "PASS" and result["rankable"]:
-        raise FalseDelivery(fault)
     assert result["delivery"] == "FAIL" and not result["rankable"]
 
 
@@ -626,19 +631,12 @@ def test_independent_reference(referenced_capture):
     assert g["pin_values"] == "FAIL" and g["cadence"] == g["delivery"] == "PASS"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="D5: reversed sample-zero words pass",
-)
 def test_reversed_sample_zero_reference(referenced_capture):
     case, summary, _, ref = referenced_capture
     ref["periodic_words_from_sample_zero"]["gpio"].reverse()
     result = grade(case, summary, ref)
     assert result["delivery"] == result["cadence"] == "PASS"
-    if result["pin_values"] == "PASS":
-        pytest.fail("pin PASS for words the worker did not check")
-    assert result["pin_values"] in ("FAIL", "UNVERIFIED")
+    assert result["pin_values"] == "UNVERIFIED"
 
 
 def test_recovery_is_mandatory(capture):
@@ -846,20 +844,7 @@ def test_current_assignment(tmp_path, prepared):
 
 @pytest.mark.parametrize(
     "expiry",
-    [
-        pytest.param(
-            "1e999",
-            marks=pytest.mark.xfail(
-                strict=True, raises=pytest.fail.Exception, reason="D6: infinite lease"
-            ),
-        ),
-        pytest.param(
-            "null",
-            marks=pytest.mark.xfail(
-                strict=True, raises=TypeError, reason="D6: uncaught null expiry"
-            ),
-        ),
-    ],
+    ["1e999", "null", "true", '"later"', pytest.param("9" * 400, id="oversize-int")],
 )
 def test_invalid_assignment_expiry(tmp_path, prepared, expiry):
     _, owner, _ = prepared
@@ -1261,9 +1246,6 @@ def test_recovery_non_object_submission(recovery, bad):
     assert not (earlier / "job/summary.json").exists()
 
 
-@pytest.mark.xfail(
-    strict=True, raises=TypeError, reason="V2: null receipt time interrupts tracking"
-)
 def test_recovery_null_submission_time(recovery):
     recovery.retain("id")
     earlier = recovery.job.parent.with_name("attempt-0")
@@ -1275,8 +1257,9 @@ def test_recovery_null_submission_time(recovery):
     receipt.update(agent_name="teensy_daq-" + "b" * 32, created_at=None)
     path.write_text(json.dumps(receipt))
     recovery.expire()
-    with pytest.raises(campaign.LIVE_ERRORS):
+    with pytest.raises(ValueError, match="submission timestamp"):
         campaign.retained_jobs(recovery.work, SERVICE)
+    assert not recovery.clock.sleeps
     recovery.check_tracking(["status", "results"])
     assert not (earlier / "job/summary.json").exists()
 
@@ -1343,9 +1326,6 @@ def test_recovery_uncertain_inhibits_fresh_work(recovery, fault):
 
 
 @pytest.mark.parametrize("missing", [False, True], ids=["wrong-run", "missing-run"])
-@pytest.mark.xfail(
-    strict=True, raises=pytest.fail.Exception, reason="D4: STOP run identity ignored"
-)
 def test_recovery_requires_matching_stop(recovery, missing):
     recovery.retain("id")
     recovery.expire()
@@ -1401,20 +1381,29 @@ def test_recovery_foreign_receipt(candidate, prepared, monkeypatch, completed):
         assert not path.exists()
 
 
-@pytest.mark.parametrize("fault", ["missing", "evidence", "case", "undrained", None])
+@pytest.mark.parametrize(
+    "fault", ["missing", "evidence", "case", "undrained", "wrong-run", None]
+)
 def test_recovery_foreign_grade_gate(candidate, prepared, monkeypatch, fault):
     if fault == "undrained":
         candidate.raw["final_reader"]["pending_requests"] = 1
+    if fault == "wrong-run":
+        candidate.raw["final_status"]["run_id"] += 1
     attempt, summary = candidate.submit(None)
     if fault != "missing":
         save_grade(attempt, candidate.case, summary)
     if fault == "evidence":
         with (candidate.job / "summary.json").open("a") as handle:
             handle.write(" ")
-    if fault == "case":
+    if fault in ("case", "wrong-run"):
         path = attempt / "grade.json"
         record = cases.load_json_object(path)
-        path.write_text(json.dumps(dict(record, case_id="wrong")))
+        if fault == "case":
+            record["case_id"] = "wrong"
+        else:
+            # A previous grader could clear recovery for a different run.
+            record["recovered"] = True
+        path.write_text(json.dumps(record))
     candidate.calls.clear()
 
     def limits(service):
