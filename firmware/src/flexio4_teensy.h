@@ -1,6 +1,6 @@
 #pragma once
 
-#include "flexio4_plan.h"
+#include "flexio4_receive.h"
 #include "gpio_dma_route_teensy.h"
 
 #if THINGDAQ_FLEXIO4 && defined(ARDUINO_TEENSY40) && defined(__IMXRT1062__)
@@ -102,6 +102,7 @@ inline Resources snapshot() {
   r.ctrl = f.CTRL;
   r.shiftsden = f.SHIFTSDEN;
   r.shiftstat = f.SHIFTSTAT;
+  r.timstat = f.TIMSTAT;
   r.shifterr = f.SHIFTERR;
   r.shiftsien = f.SHIFTSIEN;
   r.shifteien = f.SHIFTEIEN;
@@ -119,7 +120,7 @@ inline Resources snapshot() {
 // guard. The two gates are also needed to inspect an idle peripheral.
 struct Route {
   Plan image{};
-  std::uint32_t gate{}, dma_gate{}, sel{}, div{}, ctrl{}, shiftcfg{}, timcfg{}, cmp{};
+  std::uint32_t gate{}, dma_gate{}, sel{}, div{}, ctrl{}, shiftcfg{}, gatecfg{}, timcfg{}, cmp{};
   std::uint32_t old_mux[4]{}, old_pad[4]{};
   std::uint8_t priority[4]{}, irq_priority{};
 
@@ -161,6 +162,7 @@ struct Route {
     sel = r.cscmr2;
     div = r.cs1cdr;
     ctrl = r.ctrl;
+    gatecfg = port().SHIFTCFG[kGateShifter];
     shiftcfg = port().SHIFTCFG[kShifter];
     timcfg = port().TIMCFG[kTimer];
     cmp = port().TIMCMP[kTimer];
@@ -195,13 +197,16 @@ struct Route {
     if (image.change_root) setRoot(image.cscmr2, image.cs1cdr);
     if (!clockValid()) return false;
     auto &f = port();
+    f.SHIFTCFG[kGateShifter] = 0;
+    f.SHIFTCTL[kGateShifter] = Plan::gatectl;
     f.SHIFTCFG[kShifter] = Plan::shiftcfg;
     f.SHIFTCTL[kShifter] = Plan::shiftctl;
     f.TIMCFG[kTimer] = Plan::timcfg;
     f.TIMCMP[kTimer] = image.timcmp;
     f.TIMCTL[kTimer] = Plan::timctl;
     gpio_dma_route::barrier();
-    if (f.CTRL != ctrl || f.SHIFTSDEN || f.SHIFTCTL[kShifter] != Plan::shiftctl ||
+    if (f.SHIFTCTL[kGateShifter] != Plan::gatectl || f.SHIFTCFG[kGateShifter] ||
+        f.CTRL != ctrl || f.SHIFTSDEN || f.SHIFTCTL[kShifter] != Plan::shiftctl ||
         f.SHIFTCFG[kShifter] != Plan::shiftcfg || f.TIMCTL[kTimer] != Plan::timctl ||
         f.TIMCFG[kTimer] != Plan::timcfg || f.TIMCMP[kTimer] != image.timcmp) return false;
     for (unsigned i = 0; i < 4; ++i) {
@@ -224,7 +229,37 @@ struct Route {
     if (f.SHIFTSDEN != Plan::shiftsden) return false;
     f.CTRL = ctrl | 1U;
     gpio_dma_route::barrier();
-    return f.CTRL == (ctrl | 1U);
+    return f.CTRL == (ctrl | 1U) && (f.SHIFTSTAT & Plan::gateflag);
+  }
+
+  // Drop the internal enable, leaving RX DMA live for the final compare.
+  // TIMSTAT may race the W1C of SSF0. Even if the first compare saw the
+  // old trigger, allow a full additional word after gate readback. At
+  // 600 MHz each volatile poll costs at least one CPU cycle. Bound both
+  // loops independently of interrupts and of a running cycle counter.
+  __attribute__((section(".flashmem.flexio4.finish"), noinline, noipa))
+  bool finishWord() const {
+    auto &f = port();
+    constexpr unsigned compare = 1U << kTimer;
+    if (!clockValid() || !(f.SHIFTSTAT & Plan::gateflag) ||
+        f.TIMCTL[kTimer] != Plan::timctl || f.TIMCFG[kTimer] != Plan::timcfg ||
+        f.TIMCMP[kTimer] != image.timcmp || f.SHIFTSDEN != Plan::shiftsden ||
+        !(DMA_ERQ & kMask)) return false;
+    auto *const before = gpio_dma_route::edmaTcd().DADDR;
+    f.TIMSTAT = compare;
+    f.SHIFTSTAT = Plan::gateflag;
+    gpio_dma_route::barrier();
+    if (f.SHIFTSTAT & Plan::gateflag) return false;
+    const auto settle = 2U * Plan::shifts * (input_experiment::kCpuHz / image.sampleHz() + 1U);
+    for (unsigned i = 0; i < settle; ++i)
+      if (f.SHIFTERR & Plan::flags) return false;
+    for (unsigned i = 0; i < 1024; ++i) {
+      if ((f.TIMSTAT & compare) && !(f.SHIFTSTAT & Plan::flags) &&
+          !((DMA_HRS | DMA_ERR) & kMask) &&
+          !(gpio_dma_route::edmaTcd().CSR & DMA_TCD_CSR_ACTIVE))
+        return gpio_dma_route::edmaTcd().DADDR != before;
+    }
+    return false;
   }
 
   void stopRequests() const {
@@ -241,11 +276,14 @@ struct Route {
     auto &f = port();
     f.TIMCTL[kTimer] = 0;
     f.SHIFTCTL[kShifter] = 0;
+    f.SHIFTCTL[kGateShifter] = 0;
+    f.SHIFTCFG[kGateShifter] = gatecfg;
     f.SHIFTCFG[kShifter] = shiftcfg;
     f.TIMCFG[kTimer] = timcfg;
     f.TIMCMP[kTimer] = cmp;
-    f.SHIFTSTAT = Plan::shiftsden;
-    f.SHIFTERR = Plan::shiftsden;
+    f.SHIFTSTAT = Plan::flags;
+    f.SHIFTERR = Plan::flags;
+    f.TIMSTAT = 1U << kTimer;
     for (unsigned i = 0; i < 4; ++i) {
       *mux[i] = old_mux[i];
       *pad[i] = old_pad[i];

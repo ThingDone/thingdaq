@@ -22,6 +22,10 @@ struct HardwareSnapshot {
   std::uint32_t start_errors = 0U;
   std::uint32_t stop_errors = 0U;
   std::uint32_t stale_dma_completions = 0U;
+#if THINGDAQ_FLEXIO4
+  std::uint32_t shifter_overflows = 0;
+  std::uint32_t descriptor_errors = 0;
+#endif
   bool hardware_running = false;
   bool faulted = false;
 };

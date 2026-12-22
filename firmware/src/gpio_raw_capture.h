@@ -154,7 +154,7 @@ struct StopReport {
 
 struct Snapshot {
   stats::GpioRawCaptureProgress progress{};
-  // Exclusive end of completed DMA blocks, excluding any active STOP tail.
+  // Exclusive end of completed blocks, including a verified READY tail.
   std::uint64_t completed_samples = 0U;
   std::array<BufferState, board::kGpioRawDmaRingDepth> buffer_states{};
   std::uint8_t active_destination = kInvalidDestination;
@@ -256,6 +256,10 @@ class RawCaptureRing final : public RawWordSource {
   // partially filled active destination is then accounted exactly; complete
   // READY buffers remain drainable and PACKING leases remain valid.
   StopReport stop(std::uint32_t active_samples);
+#if THINGDAQ_FLEXIO4
+  // Only for an idle channel with a verified final store.
+  StopReport finishTail(std::uint32_t samples);
+#endif
   void recordHardwareError();
 
   Snapshot snapshot();
@@ -269,8 +273,12 @@ class RawCaptureRing final : public RawWordSource {
     BufferState state = BufferState::kFree;
     std::uint64_t first_sample = 0U;
     std::uint32_t lease = 0U;
+#if THINGDAQ_FLEXIO4
+    std::uint16_t valid_samples = 0;
+#endif
   };
 
+  void markReady(BufferRecord &record);
   std::uint8_t takeFreeBuffer(BufferState state,
                               std::uint64_t first_sample);
   std::uint8_t scheduleFutureDestination();

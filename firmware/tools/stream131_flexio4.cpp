@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <iostream>
 
-#include "flexio4_plan.h"
+#include "flexio4_receive.h"
 
 namespace {
 using namespace thingdaq::flexio4;
@@ -16,43 +16,6 @@ constexpr Resources idle() {
   r.pll_usb1 = 0x80003040U;
   return r;
 }
-
-// One decrement per functional clock, starting low. A read at the
-// compare boundary is too late to guarantee service of the previous SSF.
-struct Receiver {
-  unsigned low, high;
-  bool rising = true;
-  std::uint32_t shift = 0, shiftbuf = 0, shiftstat = 0, shifterr = 0;
-  unsigned samples = 0;
-
-  explicit Receiver(const Plan &p) : low(p.timcmp & 255U), high(p.timcmp >> 8) {}
-
-  void tick(const Plan &p, unsigned pins) {
-    if (low) {
-      --low;
-      return;
-    }
-    low = p.timcmp & 255U;
-    if (rising) {
-      shift = (shift >> p.bits) | ((pins & 15U) << (32U - p.bits));
-      ++samples;
-    }
-    rising = !rising;
-    if (high) {
-      --high;
-      return;
-    }
-    high = p.timcmp >> 8;
-    if (shiftstat & p.shiftsden) shifterr |= p.shiftsden;
-    shiftbuf = shift;
-    shiftstat |= p.shiftsden;
-  }
-
-  std::uint32_t read() {
-    shiftstat &= ~Plan::shiftsden;
-    return shiftbuf;
-  }
-};
 
 void trace(const Plan &p) {
   // D10, D11, D12, D13 walking high, then distinct patterns across reload.
@@ -95,6 +58,7 @@ void emit(const char *name, Request q, Resources r) {
   std::cout << R"(,"sample_hz":)" << p.sampleHz() << R"(,"root_hz":)" << p.rootHz()
             << R"(,"cscmr2":)" << p.cscmr2 << R"(,"cs1cdr":)" << p.cs1cdr
             << R"(,"change_root":)" << std::boolalpha << p.change_root
+            << R"(,"shiftctl0":)" << p.gatectl
             << R"(,"timctl0":)" << p.timctl << R"(,"timcfg0":)" << p.timcfg
             << R"(,"timcmp0":)" << p.timcmp << R"(,"shiftctl3":)" << p.shiftctl
             << R"(,"shiftcfg3":)" << p.shiftcfg << R"(,"shiftsden":)" << p.shiftsden
@@ -137,6 +101,8 @@ int main() {
   probe("running", [](auto &, auto &r) { r.ctrl = 1; });
   probe("fastacc", [](auto &, auto &r) { r.ctrl = 4; });
   probe("pending", [](auto &, auto &r) { r.shiftstat = 8; });
+  probe("gate_pending", [](auto &, auto &r) { r.shiftstat = 1; });
+  probe("old_compare", [](auto &, auto &r) { r.timstat = 1; });
   probe("loss", [](auto &, auto &r) { r.shifterr = 8; });
   probe("shift_irq", [](auto &, auto &r) { r.shiftsien = 8; });
   probe("error_irq", [](auto &, auto &r) { r.shifteien = 8; });

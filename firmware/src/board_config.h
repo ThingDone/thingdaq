@@ -453,11 +453,12 @@ inline constexpr EdmaAllocation kEdmaAllocations[] = {
 struct FlexioAllocation {
   std::array<unsigned, 4> lane_pins;
   unsigned module, shifter, timer, shared_clock_peer;
+  unsigned gate_shifter, disabled_timer;
   EdmaAllocation dma;
   unsigned shared_irq_channel;
 };
 inline constexpr FlexioAllocation kFlexio4{
-    {10, 12, 11, 13}, 2, 3, 0, 3,
+    {10, 12, 11, 13}, 2, 3, 0, 3, 0, 1,
     {kGpioEdmaChannel, 65, ResourceOwner::kGpioCapture}, kGpioEdmaChannel + 16U};
 
 inline constexpr std::size_t kCommandParserCapacityBytes =
@@ -1000,6 +1001,7 @@ constexpr bool validEdmaAllocations(const EdmaAllocation (&allocations)[N]) {
 constexpr bool validFlexio4Allocation() {
   const auto &route = kFlexio4;
   if (route.module != 2 || route.shifter != 3 || route.timer != 0 ||
+      route.gate_shifter != 0 || route.disabled_timer != 1 ||
       route.shared_clock_peer != 3 || route.dma.dmamux_source != 65 ||
       route.shared_irq_channel != 18) return false;
   for (unsigned bit = 0; bit < 4; ++bit) {

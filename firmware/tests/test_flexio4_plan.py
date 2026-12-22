@@ -58,7 +58,8 @@ def test_exact_clocks_and_parallel_receive(evidence, mhz, root, cmp, deadline):
     div = row["cs1cdr"]
     pre, post = ((div >> 9) & 7) + 1, ((div >> 25) & 7) + 1
     assert row["root_hz"] == root * 10**6 == Fraction(480_000_000, pre * post)
-    assert row["timctl0"] == 1 and row["timcfg0"] == 1 << 24
+    assert row["shiftctl0"] == 0x01000002
+    assert row["timctl0"] == 0x01400001 and row["timcfg0"] == 0x01003200
     assert row["timcmp0"] == cmp
     half = (cmp & 255) + 1
     assert row["sample_hz"] == row["requested_hz"] == Fraction(row["root_hz"], 2 * half)
@@ -112,7 +113,10 @@ def test_reject_32_without_retuning(evidence):
         ("pads_unavailable", "rev_c spi"),
         ("flexio_param", "wrong_instance"),
         ("flexio2_busy", "unowned running fastacc"),
-        ("stale_or_interrupt", "pending loss shift_irq error_irq timer_irq"),
+        (
+            "stale_or_interrupt",
+            "pending gate_pending old_compare loss shift_irq error_irq timer_irq",
+        ),
         ("dma_busy", "channel descriptor vector"),
         ("shared_request_busy", "slot request2 request3"),
         ("unverified_clock", "ipg unlocked bypass pll528 test_clock"),

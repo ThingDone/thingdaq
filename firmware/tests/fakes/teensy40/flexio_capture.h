@@ -10,6 +10,20 @@ struct W1C : Register32 {
   }
 };
 
+// SSF0 rises on TX configuration and its W1C lowers the internal
+// trigger. Tests supply the asynchronous final compare and DMA transfer.
+struct ShiftStatus : W1C {
+  void (*finish)(){};
+  void operator=(std::uint32_t mask) {
+    W1C::operator=(mask);
+    if (mask == 1 && finish) finish();
+  }
+};
+
+struct ShiftControl : Register32 {
+  void operator=(std::uint32_t value);
+};
+
 struct RequestEnable : Register32 {
   bool armed{};
   void operator=(std::uint32_t value) {
@@ -25,11 +39,18 @@ struct RequestEnable : Register32 {
 struct Flexio2 {
   Register32 PARAM, CTRL, SHIFTSIEN, SHIFTEIEN, TIMIEN;
   RequestEnable SHIFTSDEN;
-  W1C SHIFTSTAT, SHIFTERR;
-  Register32 SHIFTCTL[8], SHIFTCFG[8], TIMCTL[8], TIMCFG[8], TIMCMP[8];
+  ShiftStatus SHIFTSTAT;
+  W1C SHIFTERR, TIMSTAT;
+  ShiftControl SHIFTCTL[8];
+  Register32 SHIFTCFG[8], TIMCTL[8], TIMCFG[8], TIMCMP[8];
   volatile std::uint32_t SHIFTBUF[8]{};
 };
 inline Flexio2 flex{};
+inline void ShiftControl::operator=(std::uint32_t value) {
+  Register32::operator=(value);
+  if (this == &flex.SHIFTCTL[0] && value == 0x01000002)
+    flex.SHIFTSTAT.reset(flex.SHIFTSTAT | 1U);
+}
 inline Register32 ccgr3, ccgr7, cscmr2, cs1cdr, ccsr, pll_usb1, dma_eei;
 inline bool irq_active{};
 }  // namespace fake_imxrt

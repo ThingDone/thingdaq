@@ -770,6 +770,44 @@ void testIndexedCapture() {
 #endif
 
 #if THINGDAQ_GPIO4_PACKED
+#if THINGDAQ_FLEXIO4
+namespace fx = thingdaq::flexio4;
+unsigned stopPhase = 0;
+bool stallDma = false;
+
+void finishCompare() {
+  using namespace fake_imxrt;
+  auto &t = route::edmaTcd();
+  expect(flex.CTRL == 1 && flex.SHIFTSDEN == 8 && dma_erq == 4 &&
+         !interrupt_enabled[2] && !interrupts_enabled, "gate before retiring DMA");
+  const auto &plan = capture::g_route.image;
+  fx::Receiver rx(plan);
+  constexpr unsigned lanes[] = {1, 4, 2, 8, 0, 3, 5, 15};
+  for (unsigned cycle = 0; cycle < 2 * plan.serviceCycles(); ++cycle) {
+    if (cycle == stopPhase) {
+      const auto shifted = (cycle + plan.halfPeriod()) / (2 * plan.halfPeriod());
+      expect(rx.valid == shifted, "partial shifter count before final compare");
+      rx.requestStop();
+    }
+    rx.tick(plan, lanes[rx.samples % 8]);
+  }
+  expect(rx.stopped && rx.samples == 8 && !rx.valid && !rx.shifterr,
+         "exactly one terminal word at every stop phase");
+  flex.TIMSTAT.reset(flex.TIMSTAT | 1U);
+  flex.SHIFTSTAT.reset(flex.SHIFTSTAT | rx.shiftstat);
+  if (stallDma) return;
+  auto *out = static_cast<volatile std::uint32_t *>(t.DADDR);
+  *out = rx.read();
+  flex.SHIFTSTAT.reset(flex.SHIFTSTAT & ~8U);
+  t.DADDR = out + 1;
+  if (!--t.CITER_ELINKNO) {
+    t = capture::g_gpio_raw_dma_descriptors.descriptors[capture::g_ring.queuedDestination()];
+    DMA_INT |= 4;
+    interrupt_pending[2] = true;
+  }
+}
+#endif
+
 void testPackedBackend() {
   using namespace fake_imxrt;
   using Status = capture::StartStatus;
@@ -784,6 +822,11 @@ void testPackedBackend() {
 #if THINGDAQ_FLEXIO4
   static_assert(!thingdaq::settings::boardSupports(
       thingdaq::settings::record(thingdaq::protocol_v3::kGpio4Trial[4])));
+  flex.SHIFTSTAT.finish = finishCompare;
+  flex.SHIFTSTAT.reset(0x80);
+  flex.SHIFTERR.reset(0x40);
+  flex.TIMSTAT.reset(0x10);
+  flex.SHIFTCFG[0] = 0xF00;
   ccgr3 = 0x80;
   pll_usb1 = 0x80003040U;
   cscmr2 = 0x12;
@@ -793,7 +836,9 @@ void testPackedBackend() {
   xbara1_ctrl[0] = 0x91;
   gpr27 = 0xDEADBEEF;
   const auto restored = [&] {
-    expect(!flex.CTRL && !flex.SHIFTSDEN && !flex.TIMCTL[0] && !flex.SHIFTCTL[3] &&
+    expect(flex.TIMSTAT == 0x10 && flex.SHIFTERR == 0x40 && flex.SHIFTSTAT == 0x80 &&
+           !flex.SHIFTCTL[0] && flex.SHIFTCFG[0] == 0xF00 && !interrupt_pending[2] &&
+           !flex.CTRL && !flex.SHIFTSDEN && !flex.TIMCTL[0] && !flex.SHIFTCTL[3] &&
            !dma_erq && !dmamux_chcfg[2] && !interrupt_enabled[2] && !interrupt_vectors[2] &&
            !dma_channel_allocated_mask && !t.DADDR && !t.SADDR && !t.CSR &&
            !raw.rawSnapshot().hardware_prepared && raw.rawSnapshot().quiescent &&
@@ -857,7 +902,8 @@ void testPackedBackend() {
            flex.SHIFTSDEN.armed && flex.SHIFTSDEN == 8 && flex.CTRL == 1 &&
            register_writes[register_write_count - 1].address == &flex.CTRL &&
            flex.SHIFTCTL[3] == 1 && flex.SHIFTCFG[3] == 0x30000 &&
-           flex.TIMCTL[0] == 1 && flex.TIMCFG[0] == 0x1000000 &&
+           flex.SHIFTCTL[0] == 0x01000002 && flex.TIMCTL[0] == 0x01400001 &&
+           flex.TIMCFG[0] == 0x01003200 &&
            flex.TIMCMP[0] == (id == 6 ? 0xF05U : 0xF04U) && cscmr2 == 0x180012 &&
            cs1cdr == (id == 6 ? 0x8000005U : 0x6000005U), "FLEXEN last, exact clock");
     expect(t.SADDR == &flex.SHIFTBUF[3] && t.DOFF == 4 && t.ATTR == 0x202 &&
@@ -878,8 +924,98 @@ void testPackedBackend() {
            block.handle.words[1] == 1 && block.handle.words[4031] == 15 &&
            raw.release(block.handle) == capture::OperationStatus::kOk, "logical snapshot count");
     expect(raw.stop().ok(), "stop idle channel");
+    const auto last = raw.acquireReady();
+    expect(last.ok() && last.handle.sample_count == 8 && last.handle.first_sample == 4032 &&
+           last.handle.words[1] == 4 && last.handle.words[2] == 2 &&
+           last.handle.words[7] == 15 && raw.rawSnapshot().completed_samples == 4040 &&
+           raw.release(last.handle) == capture::OperationStatus::kOk, "verified final word");
     restored();
   }
+  const auto start = [&] {
+    clearRegisterWrites();
+    expect(raw.startGpio4(eight) == Status::kOk, "restart after quiescence");
+  };
+  for (stopPhase = 0; stopPhase < 96; ++stopPhase) {
+    start();
+    interrupt_vectors[2]();  // no INT from this epoch
+    expect(raw.rawSnapshot().stale_dma_completions == 1 && !raw.rawSnapshot().faulted,
+           "ignore stale vector before first major");
+    const unsigned words = stopPhase == 95 ? 503 : 2;
+    t.DADDR = static_cast<volatile std::uint32_t *>(t.DADDR) + words;
+    t.CITER_ELINKNO = static_cast<std::uint16_t>(504 - words);
+    const auto report = raw.stop();
+    expect(report.ok() && !report.active_samples_discarded && report.ready_buffers_to_drain == 1,
+           "final compare including pending major");
+    const auto block = raw.acquireReady();
+    expect(block.ok() && block.handle.sample_count == 8 * (words + 1) &&
+           block.handle.words[8 * words] == 1 && !raw.acquireReady().ok() &&
+           raw.startGpio4(eight) == Status::kNotQuiescent &&
+           raw.release(block.handle) == capture::OperationStatus::kOk, "single tail lease");
+    restored();
+  }
+  stopPhase = 0;
+  start();
+  auto stale = interrupt_vectors[2];
+  t = capture::g_gpio_raw_dma_descriptors.descriptors[capture::g_ring.queuedDestination()];
+  DMA_INT |= 4;
+  expect(raw.stop().ok() && raw.rawSnapshot().completed_samples == 4040,
+         "pending major followed by the last word");
+  auto first = raw.acquireReady();
+  auto second = raw.acquireReady();
+  expect(first.ok() && second.ok() && first.handle.first_sample == 0 &&
+         second.handle.first_sample == 4032 && second.handle.sample_count == 8 &&
+         raw.release(first.handle) == capture::OperationStatus::kOk &&
+         raw.release(second.handle) == capture::OperationStatus::kOk, "ordered STOP drain");
+  restored();
+  DMA_INT |= 4;
+  stale();
+  expect(DMA_INT == 4, "retired ISR cannot acknowledge the next owner");
+  DMA_INT = 0;
+  start();
+  t.CITER_ELINKNO = 502;
+  expect(!raw.stop().ok() && raw.snapshot().descriptor_errors == 1 &&
+         !raw.acquireReady().ok(), "reject CITER inconsistent with DADDR");
+  restored();
+  start();
+  stallDma = true;
+  t.CSR |= DMA_TCD_CSR_ACTIVE;
+  expect(!raw.stop().ok() && raw.rawSnapshot().hardware_prepared && !flex.CTRL &&
+         !dma_erq && dma_channel_allocated_mask == 4 && mux[10] == 0x14 &&
+         raw.startGpio4(eight) == Status::kAlreadyRunning, "retain live descriptor");
+  stallDma = false;
+  t.CSR = static_cast<std::uint16_t>(t.CSR & ~DMA_TCD_CSR_ACTIVE);
+  expect(!raw.stop().ok() && !raw.acquireReady().ok(), "timeout cannot publish a tail");
+  restored();
+  start();
+  flex.SHIFTERR.reset(0x48);
+  expect(raw.snapshot().shifter_overflows == 1 && raw.snapshot().shifter_overflows == 1 &&
+         raw.rawSnapshot().faulted && !raw.stop().ok(), "latch overrun once");
+  restored();
+  start();
+  t = capture::deadline_stop_descriptor;
+  DMA_INT |= 4;
+  interrupt_vectors[2]();
+  expect(raw.snapshot().descriptor_errors == 1 && !raw.stop().ok() &&
+         !raw.acquireReady().ok(), "missed ESG deadline");
+  restored();
+  start();
+  for (unsigned i = 0; i < 3; ++i) {
+    t = capture::g_gpio_raw_dma_descriptors.descriptors[capture::g_ring.queuedDestination()];
+    DMA_INT |= 4;
+    interrupt_vectors[2]();
+  }
+  expect(raw.snapshot().descriptor_errors == 1 && !raw.stop().ok() &&
+         raw.rawSnapshot().ready_depth == 3, "stop on exhaustion without overwriting READY");
+  for (unsigned i = 0; i < 3; ++i) {
+    const auto ready = raw.acquireReady();
+    expect(ready.ok() && ready.handle.first_sample == i * 4032 &&
+           raw.release(ready.handle) == capture::OperationStatus::kOk, "drain older blocks");
+  }
+  restored();
+  start();
+  raw.disableInputs();
+  expect(raw.stopAfterTriggers().ok() && !raw.acquireReady().ok(), "reject cancelled epoch");
+  restored();
   pit_channels[0].TCTRL = 0;
   xbara1_ctrl[0] = 0;
 #else

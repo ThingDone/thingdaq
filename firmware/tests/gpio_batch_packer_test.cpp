@@ -5,6 +5,9 @@
 #include <string>
 
 #include "gpio_batch_packer.h"
+#if THINGDAQ_GPIO4_PACKED
+#include "flexio4_receive.h"
+#endif
 #include "gpio_raw_capture.h"
 #include "packet_buffer_pipeline.h"
 #include "protocol.h"
@@ -613,6 +616,22 @@ void testTargetProcessingProfileHandlesCounterWrap() {
 
 #if THINGDAQ_GPIO4_PACKED
 void testGpio4() {
+  // Independently constructed SHIFTBUF then a partially filled shifter.
+  // The earliest uncommitted nibble is at 32 - 4*n, including odd tails.
+  constexpr unsigned expected[] = {1, 2, 4, 8, 0, 15, 5, 10, 12, 3, 7, 11, 13, 14, 6, 9};
+  for (unsigned n = 0; n <= 8; ++n) {
+    std::uint32_t words[17] = {0xC3F08241, 0x96EBD75A};
+    if (n && n < 8) words[1] <<= 4 * (8 - n);
+    words[8 + n] = 0xDEADBEEF;
+    thingdaq::flexio4::expand(words, 8 + n);
+    std::uint8_t bytes[8]{};
+    expect(packer::packGpio4Batch(words, 8 + n, bytes, 8) == 8 + n &&
+           words[8 + n] == 0xDEADBEEF, "exact FlexIO tail extent");
+    for (unsigned i = 0; i < 8 + n; ++i)
+      expect(((static_cast<unsigned>(bytes[i / 2]) >> (4 * (i % 2))) & 15U) == expected[i],
+             "FlexIO low-first wire order");
+    if (n % 2) expect(bytes[(8 + n) / 2] < 16, "clear high padding");
+  }
   // Independent PSR literals in D10..D13 logical order. All unrelated bits high.
   constexpr std::uint32_t psr[] = {0,1,4,5,2,3,6,7,8,9,12,13,10,11,14,15};
   for (unsigned pair = 0; pair < 256; ++pair) {

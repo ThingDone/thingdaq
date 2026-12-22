@@ -12,6 +12,7 @@ namespace thingdaq::flexio4 {
 inline constexpr auto kLanePins = board::kFlexio4.lane_pins;
 inline constexpr unsigned kShifter = board::kFlexio4.shifter;
 inline constexpr unsigned kTimer = board::kFlexio4.timer;
+inline constexpr unsigned kGateShifter = board::kFlexio4.gate_shifter;
 inline constexpr unsigned kSource = board::kFlexio4.dma.dmamux_source;
 inline constexpr unsigned kChannel = board::kFlexio4.dma.channel;
 static_assert(kChannel == 2 && board::kIrqDmaChannel2 == kChannel);
@@ -40,7 +41,7 @@ struct Resources {
   bool flexio3_exclusive = false;
   bool channel_free = false, tcd_free = false, irq_free = false;
   bool source65_free = false;
-  std::uint32_t param = 0, ctrl = 0, shiftsden = 0;
+  std::uint32_t param = 0, ctrl = 0, shiftsden = 0, timstat = 0;
   std::uint32_t shiftstat = 0, shifterr = 0, shiftsien = 0, shifteien = 0, timien = 0;
   std::uint32_t ipg_hz = 0, pll_usb1 = 0, ccsr = 0;
   std::uint32_t cscmr2 = 0, cs1cdr = 0, ccgr7 = 0;
@@ -58,11 +59,18 @@ struct Plan {
   bool change_root = false;
   constexpr bool ok() const { return rejection == nullptr; }
 
-  // Running image. ALT4 + SION. No output, trigger, chaining or start/stop bits.
+  // Running image. ALT4 + SION. No output, external trigger, chaining or start/stop bits.
   static constexpr unsigned mux = 0x14, shiftctl = (kTimer << 24) | 1U;
   static constexpr unsigned shiftcfg = (kLanePins.size() - 1U) << 16;
-  static constexpr unsigned timctl = 1, timcfg = 1U << 24;  // baud, initially low
+  // RM 50.3.1.1 and 50.6.1.20–21. A pinless TX on a disabled timer
+  // sets SSF0 once. Clearing it stops timer 0 at the next store, never
+  // halfway through a word (TIMENA=trigger high, TIMDIS=compare && low).
+  static constexpr unsigned gatectl = (board::kFlexio4.disabled_timer << 24) | 2U;
+  static constexpr unsigned gateflag = 1U << kGateShifter;
+  static constexpr unsigned timctl = ((4U * kGateShifter + 1U) << 24) | (1U << 22) | 1U;
+  static constexpr unsigned timcfg = (1U << 24) | (3U << 12) | (2U << 8);
   static constexpr unsigned shiftsden = 1U << kShifter;
+  static constexpr unsigned flags = shiftsden | gateflag;
   static constexpr unsigned chcfg = 0x80000000U | kSource;
   static constexpr unsigned source_address = 0x401B0200U + 4U * kShifter;
   static constexpr unsigned bits = ((shiftcfg >> 16) & 31U) + 1U;
@@ -95,10 +103,10 @@ constexpr Plan plan(const Request &q, const Resources &r) {
   if (!r.bare || !r.pads_free) return {"pads_unavailable"};
   if (r.param != 0x02200808U) return {"flexio_param"};
   if (!r.flexio2_exclusive || (r.ctrl & 7U)) return {"flexio2_busy"};
-  if (((r.shiftstat | r.shifterr | r.shiftsien | r.shifteien) & Plan::shiftsden) ||
-      (r.timien & (1U << kTimer))) return {"stale_or_interrupt"};
+  if (((r.shiftstat | r.shifterr | r.shiftsien | r.shifteien) & Plan::flags) ||
+      ((r.timien | r.timstat) & (1U << kTimer))) return {"stale_or_interrupt"};
   if (!r.channel_free || !r.tcd_free || !r.irq_free) return {"dma_busy"};
-  if (!r.source65_free || (r.shiftsden & 0xCU)) return {"shared_request_busy"};
+  if (!r.source65_free || (r.shiftsden & (0xCU | Plan::gateflag))) return {"shared_request_busy"};
   if (r.ipg_hz != 150000000U || (r.ccsr & 1U) ||
       (r.pll_usb1 & (kPllRequired | kPllForbidden)) != kPllRequired)
     return {"unverified_clock"};

@@ -9,10 +9,10 @@ related: ['[[gpio4]]', '[[gpio8]]']
 # FlexIO2 four-input capture plan
 
 **Register feasibility** — FlexIO2 shifter 3 can sample these four pads together
-and request DMA directly. Reserve timer 0, DMAMUX source 65 and the GPIO capture
-channel exclusively. Keep target selection off until the clock, DMA service and
-STOP accounting are proven. Physical lane order, cadence and signal integrity
-remain **UNVERIFIED**.
+and request DMA directly. Reserve timer 0, pinless shifter 0 with timer 1
+held disabled, DMAMUX source 65 and the GPIO capture channel exclusively.
+Keep target selection off until the clock, DMA service and STOP accounting
+are proven. Physical lane order, cadence and signal integrity remain **UNVERIFIED**.
 
 ## Pin assignment
 
@@ -63,9 +63,9 @@ D11 and D12 transitions and an independent clocked stimulus.
 RM §§50.1, 50.3.2, 50.6.1.20–22 allow TIMSEL=0–7. Use timer 0 with
 `TIMCFG0` (+0x480) and `TIMCMP0` (+0x500) configured before `TIMCTL0`
 (+0x400). Select dual 8-bit baud mode (TIMOD=1), TIMDEC=0, TIMOUT=1
-(initial low), TIMPOL=0 in the shifter, PINCFG=0, always enabled, no reset,
-disable condition, start or stop bit. This needs no trigger, XBAR or clock
-pin. Sample rising edges 1, 3, …, 15 and store on falling edge 16
+(initial low), TIMPOL=0 in the shifter, PINCFG=0, no reset, start or stop
+bit. Gate with the internal shifter 0 flag. No external trigger, XBAR or
+clock pin is required. Sample rising edges 1, 3, …, 15 and store on falling edge 16
 (TIMCMP high byte 15). The RT1062 cannot shift and store in the same cycle.
 Check the first edge, reload and last store independently of USB timing.
 
@@ -180,5 +180,38 @@ each transfer 504 words (2,016 bytes). The foreground expands completed
 blocks backwards in the leased buffer for the existing GPIO2 packer. This
 adds CPU work and must be included in throughput comparisons. Profiles 6
 and 7 reach the adapter directly in register tests. The higher exact rates
-have stopped register tests only. Partial shifter contents at STOP, delivery,
-physical timing and pin order remain **UNVERIFIED**.
+have stopped register tests only. Delivery, physical timing, gate
+operation and pin order remain **UNVERIFIED**.
+
+## STOP and DMA retirement
+
+RM §§50.3.1.1–2, 50.3.2.4–6 and 50.6.1.6 describe a stored word and
+flags. Software cannot read the in-flight nibble count. STOP therefore
+finishes the current word. Its last sample is the eighth real rising edge
+of the final word. No zero fill, software sampling or per-sample IRQ is
+involved. The portable receiver also exposes the exact count before the
+store for partial-word replay. Only those high nibbles are valid.
+
+- Configure shifter 0 in transmit mode with no output, no DMA and timer 1
+  disabled (`SHIFTCTL0=0x01000002`). Its initial empty flag SSF0 serves as
+  a constant enable. Timer 0 selects SSF0 internally (`TIMCTL0=0x01400001`).
+  Enable on high and disable on compare with trigger low
+  (`TIMCFG0=0x01003200`). The divider and shift edges are unchanged.
+- Under the interrupt guard, clear the old compare flag, then clear SSF0
+  while DMA remains enabled. Allow two word periods for a coincident
+  compare. Require a fresh compare, a changed DMA destination, empty SSF3
+  and an idle channel within the bounded poll. Stop FLEXEN, requests and
+  DMAMUX. Retain the lease while HRS, ACTIVE or an enable remains set.
+- Validate CITER against DADDR and the expected active or reloaded buffer.
+  Consume a pending major completion once. Publish only a verified tail
+  to the existing READY queue. Its lease carries the exact sample count.
+  Count SEF3 and descriptor faults separately. Both invalidate the run.
+  A missed link lands on the existing single-transfer DREQ scratch TCD.
+  Older READY and PACKING buffers remain owned until drained.
+- A failed arm or rollback skips tail publication. Session disconnect
+  reaches the same standalone STOP through `endAcquisitionSession`.
+  Retire the descriptor, clear pending IRQ state, restore the saved mux,
+  pad, peripheral, priority and clock fields, and release the channel.
+  The register fake exercises each functional clock position in a 96-cycle
+  word. Confirm the final edge and coincident compare on the rig before
+  making a physical claim.
