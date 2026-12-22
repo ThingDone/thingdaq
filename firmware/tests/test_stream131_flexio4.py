@@ -113,3 +113,64 @@ def test_existing_root():
             )
             == valid
         )
+
+
+def test_independent_dma_words_and_every_tail(tmp_path):
+    import struct
+    import subprocess
+
+    from thingdone_daq.models_v3 import V3Settings
+    from thingdone_daq.protocol_v3 import V3FrameParser, decode_v3_block
+
+    from firmware.tools.stream131_gpio4 import compile_probe
+
+    # Literal SHIFTBUF, PSR and wire references. Two asymmetric walks followed
+    # by every nibble value, including isolated D11 and D12 transitions.
+    logical = bytes([1, 2, 4, 8, 0, 15, 5, 10, 12, 3, 7, 11, 13, 14, 6, 9]) * 252
+    lanes = bytes([1, 4, 2, 8, 0, 15, 3, 12, 10, 5, 7, 13, 11, 14, 6, 9])
+    raw_psr = b"".join(struct.pack("<I", 0xFFFFFFF0 | x) for x in lanes) * 252
+    shiftbuf = struct.pack("<II", 0xC3F08241, 0x96EBD75A) * 252
+    counts = [4032, 4032, *range(1, 4032)]
+    settings = V3Settings.from_bytes(
+        bytes.fromhex("020101030107000400000c0040420f00001bb700")
+    )
+    wires = []
+    for flex in (False, True):
+        exe = tmp_path / str(flex)
+        compile_probe(exe, flexio4=flex)
+        raw = bytearray(settings.to_bytes())
+        for n in counts:
+            raw.extend(struct.pack("<H", n))
+            if not flex:
+                raw.extend(raw_psr[: 4 * n])
+                continue
+            words, tail = divmod(n, 8)
+            raw.extend(shiftbuf[: 4 * words])
+            if tail:
+                # Poison every unused nibble in the partial shift register.
+                word = struct.unpack_from("<I", shiftbuf, 4 * words)[0]
+                pad = 4 * (8 - tail)
+                raw.extend(
+                    struct.pack("<I", ((word << pad) & 0xFFFFFFFF) | ((1 << pad) - 1))
+                )
+        result = subprocess.run(
+            [exe, "words"], input=raw, capture_output=True, check=True
+        )
+        wires.append(result.stdout)
+    assert wires[0] == wires[1]
+    parser = V3FrameParser()
+    index = seq = 0
+    for i in range(0, len(wires[0]), 8191):
+        for frame in parser.feed(wires[0][i : i + 8191]):
+            block = decode_v3_block(frame, settings)
+            n = counts[seq]
+            assert block.sequence == seq and block.payload == logical[:n]
+            assert block.first_time_seconds == Fraction(index, 12000000)
+            assert block.exact_sample_seconds(-1) == Fraction(index + n - 1, 12000000)
+            assert block.wire_bytes == 60 + (n + 1) // 2
+            if n % 2:
+                assert frame.payload[-1] < 16
+            index += n
+            seq += 1
+    assert seq == len(counts)
+    assert not parser.counters.corruption_events and not parser.counters.buffered_bytes

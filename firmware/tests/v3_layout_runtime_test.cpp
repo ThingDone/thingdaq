@@ -13,13 +13,16 @@ int runStoppedCapture(const std::string &source) {
   using Kind = thingdaq::protocol_v3::CommandKind;
   const bool analog = source == "adc";
   const bool paired = source == "gpio16";
-  const bool narrow = source == "gpio4";
+  const bool narrow = source == "gpio4" || source == "flexio4";
   const bool indexed = narrow || source == "indexed";
-  const std::uint8_t page = 7U;
+  const std::uint8_t page = source == "flexio4" ? 10U : 7U;
   auto settings = thingdaq::test::rawRunSettings(
       analog ? packet::kAdcStreamMask : packet::kGpioStreamMask,
       paired ? 16U : 8U, source == "gpio8");
-  if (indexed) {
+  if (page == 10U) {
+    settings = thingdaq::settings::record(thingdaq::protocol_v3::kFlexio4Configurations[4]);
+    assert(!thingdaq::variable_rate::derive(settings).ok());  // No PIT schedule.
+  } else if (indexed) {
     settings = thingdaq::settings::record(thingdaq::protocol_v3::kIndexedConfigurations[0]);
     if (narrow) settings[thingdaq::protocol_v3::kSettingsGpioWidthBitsOffset] = 4U;
     const auto timing = thingdaq::variable_rate::derive(settings);

@@ -819,6 +819,17 @@ void testPackedBackend() {
     mux[i] = 5U;
     pad[i] = 0x10838U;
   }
+  auto noPadWrites = [] {
+    expect(register_write_count <= register_writes.size(), "pad trace complete");
+    for (const auto &write : register_writes)
+      for (unsigned i = 6; i <= 13; ++i)
+        if (write.address == &mux[i] || write.address == &pad[i])
+          expect(false, "unexpected pad write during rejected admission");
+  };
+  clearRegisterWrites();
+  expect(raw.start(static_cast<Profile>(8U)) == Status::kHardwareError,
+         "FlexIO-only page cannot select PSR");
+  noPadWrites();
 #if THINGDAQ_FLEXIO4
   static_assert(thingdaq::settings::boardSupports(
       thingdaq::settings::record(thingdaq::protocol_v3::kGpio4Trial[4])));
@@ -853,6 +864,10 @@ void testPackedBackend() {
          "read-only preflight ignores an unrelated running PIT");
   // Check the higher-rate hardware images before enabling requests.
   thingdaq::flexio4::Route trial{};
+  fx::Request wrong{8000000};
+  wrong.pins = {10, 11, 12, 13};
+  expect(!trial.claim(wrong), "reject wire order as a physical lane map");
+  noPadWrites();
   for (auto mhz : {16U, 20U, 24U}) {
     expect(trial.claim({mhz * 1000000U}) && trial.configureStopped() &&
            !flex.CTRL && !flex.SHIFTSDEN && flex.TIMCMP[0] == (mhz == 24 ? 0xF01U : 0xF02U) &&
@@ -863,12 +878,14 @@ void testPackedBackend() {
   expect(!trial.claim({32000000}), "unattainable clock");
   restored();
   const auto reject = [&] {
+    clearRegisterWrites();
     const auto writes = set_request.writes[2];
     expect(raw.startGpio4(eight) == Status::kResourceBusy &&
            set_request.writes[2] == writes && !flex.CTRL && !flex.SHIFTSDEN &&
            !raw.rawSnapshot().hardware_prepared && !capture::g_dma_vector.owned() &&
            ccgr3 == 0x80 && !ccm_ccgr5 && cs1cdr == 5 && mux[10] == 5,
            "reject before arm or pad mutation");
+    noPadWrites();
   };
   expect(raw.startGpio4(static_cast<Profile>(4U)) == Status::kHardwareError,
          "no unnegotiated rate");
@@ -892,7 +909,9 @@ void testPackedBackend() {
          "failed ERQ readback cannot start shifter");
   set_request.ignored_mask = 0;
   restored();
-  for (auto id : {6U, 7U}) {
+  constexpr unsigned compares[] = {0xF05, 0xF04, 0xF02, 0xF02, 0xF01};
+  for (auto id : {6U, 7U, 8U, 9U, 10U}) {
+    const bool fast = id == 7 || id == 9;
     clearRegisterWrites();
     flex.SHIFTSDEN.armed = false;
     const auto status = raw.startGpio4(static_cast<Profile>(id));
@@ -904,8 +923,8 @@ void testPackedBackend() {
            flex.SHIFTCTL[3] == 1 && flex.SHIFTCFG[3] == 0x30000 &&
            flex.SHIFTCTL[0] == 0x01000002 && flex.TIMCTL[0] == 0x01400001 &&
            flex.TIMCFG[0] == 0x01003200 &&
-           flex.TIMCMP[0] == (id == 6 ? 0xF05U : 0xF04U) && cscmr2 == 0x180012 &&
-           cs1cdr == (id == 6 ? 0x8000005U : 0x6000005U), "FLEXEN last, exact clock");
+           flex.TIMCMP[0] == compares[id - 6] && cscmr2 == 0x180012 &&
+           cs1cdr == (fast ? 0x6000005U : 0x8000005U), "FLEXEN last, exact clock");
     expect(t.SADDR == &flex.SHIFTBUF[3] && t.DOFF == 4 && t.ATTR == 0x202 &&
            t.NBYTES_MLNO == 4 && t.BITER_ELINKNO == 504 && t.CITER_ELINKNO == 504 &&
            !(reinterpret_cast<std::uintptr_t>(t.DADDR) & 31U) &&
@@ -924,6 +943,11 @@ void testPackedBackend() {
            block.handle.words[1] == 1 && block.handle.words[4031] == 15 &&
            raw.release(block.handle) == capture::OperationStatus::kOk, "logical snapshot count");
     expect(raw.stop().ok(), "stop idle channel");
+    const auto readback = raw.rawSnapshot().progress;
+    expect(readback.capture_root_hz == (fast ? 120000000U : 96000000U) &&
+           readback.capture_compare == compares[id-6] &&
+           !readback.descriptor_errors && !readback.shifter_overflows,
+           "retain exact clock after restore and reset errors on START");
     const auto last = raw.acquireReady();
     expect(last.ok() && last.handle.sample_count == 8 && last.handle.first_sample == 4032 &&
            last.handle.words[1] == 4 && last.handle.words[2] == 2 &&
@@ -973,7 +997,7 @@ void testPackedBackend() {
   DMA_INT = 0;
   start();
   t.CITER_ELINKNO = 502;
-  expect(!raw.stop().ok() && raw.snapshot().descriptor_errors == 1 &&
+  expect(!raw.stop().ok() && raw.rawSnapshot().progress.descriptor_errors == 1 &&
          !raw.acquireReady().ok(), "reject CITER inconsistent with DADDR");
   restored();
   start();
@@ -988,7 +1012,7 @@ void testPackedBackend() {
   restored();
   start();
   flex.SHIFTERR.reset(0x48);
-  expect(raw.snapshot().shifter_overflows == 1 && raw.snapshot().shifter_overflows == 1 &&
+  expect(raw.snapshot().shifter_overflows == 1 && raw.rawSnapshot().progress.shifter_overflows == 1 &&
          raw.rawSnapshot().faulted && !raw.stop().ok(), "latch overrun once");
   restored();
   start();
@@ -1019,6 +1043,11 @@ void testPackedBackend() {
   pit_channels[0].TCTRL = 0;
   xbara1_ctrl[0] = 0;
 #else
+  static_assert(!thingdaq::settings::boardSupports(
+      thingdaq::settings::record(thingdaq::protocol_v3::kFlexio4Configurations[0])));
+  expect(raw.startGpio4(static_cast<Profile>(8U)) == Status::kHardwareError,
+         "unavailable FlexIO page rejected");
+  noPadWrites();
   expect(raw.startGpio4(eight) == Status::kOk && t.SADDR == &GPIO2_PSR &&
          t.BITER_ELINKNO == 4032 && dmamux_chcfg[2] == 0x8000001E &&
          pit_channels[0].LDVAL == 2, "packed GPIO2 remains default");

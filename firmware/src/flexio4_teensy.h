@@ -43,9 +43,9 @@ inline auto *source() { return &port().SHIFTBUF[kShifter]; }
 
 // The board registry owns these pads in the bare experiment. Refuse a
 // peripheral mux (including SPI) or either GPIO alias driving a lane.
-inline volatile std::uint32_t *const mux[] = {
+inline decltype(&CORE_PIN10_CONFIG) const mux[] = {
     &CORE_PIN10_CONFIG, &CORE_PIN12_CONFIG, &CORE_PIN11_CONFIG, &CORE_PIN13_CONFIG};
-inline volatile std::uint32_t *const pad[] = {
+inline decltype(&CORE_PIN10_PADCONFIG) const pad[] = {
     &CORE_PIN10_PADCONFIG, &CORE_PIN12_PADCONFIG, &CORE_PIN11_PADCONFIG, &CORE_PIN13_PADCONFIG};
 
 inline bool padsFree() {

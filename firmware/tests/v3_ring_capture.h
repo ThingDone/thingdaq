@@ -88,7 +88,14 @@ struct RuntimeGpio8 final : gpio_capture::HardwareCapture {
                ? Status::kOk : Status::kHardwareError;
   }
 #if THINGDAQ_GPIO4_PACKED
-  Status startGpio4(protocol_v2::RateProfile profile) override { return start(profile); }
+#if THINGDAQ_FLEXIO4
+  Status inspectGpio4(protocol_v2::RateProfile profile) override { return inspectStart(profile); }
+#endif
+  unsigned page = 0;
+  Status startGpio4(protocol_v2::RateProfile profile) override {
+    page = static_cast<unsigned>(profile);
+    return start(profile);
+  }
 #endif
   Status start(protocol_v2::RateProfile profile) override {
     return inspectStart(profile) == Status::kOk &&
@@ -101,7 +108,18 @@ struct RuntimeGpio8 final : gpio_capture::HardwareCapture {
     return stop();
   }
   gpio_capture::StopReport stop() override { return ring.stop(partial); }
-  gpio_capture::Snapshot rawSnapshot() override { return ring.snapshot(); }
+  gpio_capture::Snapshot rawSnapshot() override {
+    auto result = ring.snapshot();
+#if THINGDAQ_GPIO4_PACKED
+    if (page) {
+      result.progress.capture_root_hz = THINGDAQ_FLEXIO4 ? 96000000U : 24000000U;
+      result.progress.capture_compare = THINGDAQ_FLEXIO4 ? 0xf01U : 1U;
+      result.progress.shifter_overflows = 11U;
+      result.progress.descriptor_errors = 13U;
+    }
+#endif
+    return result;
+  }
   gpio_capture::AcquireResult acquireReady() override { return ring.acquireReady(); }
   gpio_capture::OperationStatus release(const gpio_capture::BufferHandle &h) override {
     return ring.release(h);
