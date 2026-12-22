@@ -152,16 +152,12 @@ def test_pending_major_at_stop(peer, mode, ticks):
     assert result["fault"] == (1 if mode == 9 else 2)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=pytest.fail.Exception, reason="D1: STATUS counts unsent words"
-)
-def test_status_during_rollover(peer, capfd):
-    result = registers(peer, (0, 1, [(3072, 123)]), 1024, 11)
+@pytest.mark.parametrize("total", [1025, 1536, 2048, 3072])
+def test_status_during_rollover(peer, capfd, total):
+    result = registers(peer, (0, 1, [(total, 123)]), 1024, 11)
     assert (result["emitted"], result["held"], result["fault"]) == (1024, 123, 0)
     before, during, after = map(int, capfd.readouterr().err.split())
     assert (before, after) == (1023, 1024)
-    if during == 2047:
-        pytest.fail(f"STATUS reported {before} -> {during} -> {after}")
     assert before <= during <= after
 
 

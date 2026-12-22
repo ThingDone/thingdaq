@@ -97,10 +97,11 @@ PATTERN_FLASH Index partial() {
   const auto size = e.blocks[e.head].size;
   if (!e.generation || e.completion || e.blocks[e.head].owner != Ownership::Active)
     return 0;
-  const auto remaining = t.CITER_ELINKNO;
-  // DMA keeps running even inside an IRQ guard. A pending major loop
-  // means the successor may already be live when STATUS samples CITER.
+  const auto headRemaining = t.CITER_ELINKNO;
   if (DMA_INT & request) {
+    // DMA can roll over between the CITER and interrupt reads even with
+    // IRQs masked. Only use a post-interrupt sample for the successor.
+    const auto remaining = t.CITER_ELINKNO;
     const auto next = (e.head + 1) % depth;
     const auto& b = e.blocks[next];
     if (b.owner == Ownership::Ready && b.generation == e.generation &&
@@ -112,7 +113,7 @@ PATTERN_FLASH Index partial() {
     return size;
   }
   if (t.CSR & DMA_TCD_CSR_DONE) return size;
-  return remaining <= size ? size - remaining : 0;
+  return headRemaining <= size ? size - headRemaining : 0;
 }
 
 PATTERN_FLASH void major() {
