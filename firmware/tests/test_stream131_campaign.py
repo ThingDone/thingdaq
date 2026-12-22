@@ -329,6 +329,26 @@ def test_impossible_worker_counters(capture, path, bad):
     assert grade(case, summary)["delivery"] == "FAIL"
 
 
+class FalseDelivery(AssertionError):
+    """An impossible worker history still earns a rankable PASS."""
+
+
+false_delivery = pytest.mark.xfail(
+    strict=True,
+    raises=FalseDelivery,
+    reason="V3–V5/D7–D10: inconsistent worker evidence",
+)
+WORKER_FAULTS = (
+    "flat-reader",
+    "flat-production",
+    "over-completion",
+    "parser-frames",
+    "parser-bytes",
+    "wire-under-encoded",
+    "adc-loss",
+    "wrong-diagnostic",
+    "invalid-diagnostic",
+)
 READER_CONTRADICTIONS = (
     "production",
     "aggregate",
@@ -337,6 +357,7 @@ READER_CONTRADICTIONS = (
     "frame-regression",
     "status-capacity",
     "usb-total",
+    *(pytest.param(fault, marks=false_delivery) for fault in WORKER_FAULTS),
 )
 
 
@@ -377,7 +398,91 @@ def test_running_worker_totals(capture, fault):
     assert grade(case, summary)["delivery"] == "FAIL"
 
 
+def gpio8_worker_totals(raw):
+    """Add the native counters absent from the original GPIO-only fixture."""
+    complete_worker_totals(raw)
+    final = raw["final_reader"]
+    raw["final_parser"].update(
+        frames_decoded=final["frames_received"], bytes_received=final["bytes_read"]
+    )
+    final.update(adc_frames_received=0, adc_items_received=0)
+    raw["final_decoded"]["adc"] = {"frames": 0, "items": 0}
+    raw["final_status"].update(
+        adc_frames_produced=0,
+        adc_items_produced=0,
+        adc_frames_dropped=0,
+        adc_items_dropped=0,
+    )
+    for point in (raw["begin"], raw["end"]):
+        reader = point["reader"]
+        point["status"].update(
+            gpio_logical_bytes_transmitted=reader["gpio_items_received"],
+            gpio_encoded_bytes_transmitted=reader["gpio_items_received"],
+            gpio_wire_bytes_transmitted=reader["gpio_wire_bytes_received"],
+        )
+        point["diagnostics"] = {
+            "run_id": raw["run_id"],
+            "run_valid": 1,
+            "pressure_evictions": 0,
+            "pool_exhaustions": 0,
+            "short_writes": 0,
+        }
+        # Only full completions, with less than one transfer of read-ahead.
+        transfers = point["transfers"]
+        size = transfers["transfer_bytes"]
+        count = (reader["bytes_read"] + size - 1) // size
+        transfers.update(
+            in_bytes=count * size,
+            in_completions=count,
+            in_length_bins=[0] * size.bit_length() + [count],
+            in_short_completions=0,
+            in_timeouts=0,
+        )
+
+
+def test_gpio8_worker_totals(capture):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    assert grade(case, summary)["rankable"]
+
+
+def contradict_worker(raw, fault):
+    gpio8_worker_totals(raw)
+    end = raw["end"]
+    status = end["status"]
+    if fault == "flat-reader":
+        # One data frame and two replies arrive through STOP.
+        end["reader"]["frames_received"] = raw["final_reader"]["frames_received"]
+    elif fault == "flat-production":
+        # A partial frame of new items, but no new frames.
+        status["gpio_frames_produced"] = raw["final_status"]["gpio_frames_produced"]
+    elif fault == "over-completion":
+        end["transfers"]["in_bytes"] += 1
+    elif fault == "parser-frames":
+        raw["final_parser"]["frames_decoded"] = 0
+    elif fault == "parser-bytes":
+        raw["final_parser"]["bytes_received"] = 1
+    elif fault == "wire-under-encoded":
+        status["gpio_wire_bytes_transmitted"] = (
+            status["gpio_encoded_bytes_transmitted"] - 1
+        )
+    elif fault == "adc-loss":
+        raw["final_status"].update(
+            adc_frames_produced=1,
+            adc_items_produced=FULL // 4,
+            adc_frames_dropped=1,
+            adc_items_dropped=FULL // 4,
+        )
+    elif fault == "wrong-diagnostic":
+        end["diagnostics"]["run_id"] += 1
+    else:
+        assert fault == "invalid-diagnostic"
+        end["diagnostics"]["run_valid"] = 0
+
+
 def contradict_reader(raw, fault):
+    if fault in WORKER_FAULTS:
+        return contradict_worker(raw, fault)
     if fault == "production":
         # STATUS can lag its own snapshot, but the end cannot predate
         # frames already dispatched by the reader at the beginning.
@@ -417,6 +522,8 @@ def test_reader_contradictions(capture, fault):
     assert grade(case, summary)["rankable"]
     contradict_reader(raw, fault)
     result = grade(case, summary)
+    if result["delivery"] == "PASS" and result["rankable"]:
+        raise FalseDelivery(fault)
     assert result["delivery"] == "FAIL" and not result["rankable"]
 
 
@@ -598,9 +705,7 @@ def test_missing_counters(capture, section, key):
     assert grade(case, summary)["delivery"] == "FAIL"
 
 
-@pytest.fixture
-def referenced_capture(capture):
-    case, summary, raw = capture
+def add_reference(case, summary, raw):
     case["stimulus"] = "walking"
     del case["case_id"]
     summary["case_id"] = case["case_id"] = cases.fingerprint(case)
@@ -611,13 +716,19 @@ def referenced_capture(capture):
         raw[name]["mismatches"] = {"gpio": 0}
     raw["final_checked"] = {"gpio": raw["final_decoded"]["gpio"]["items"]}
     raw["final_mismatches"] = {"gpio": 0}
-    ref = {
+    summary["reference"] = {
         "request_id": "request",
         "v3_settings_hex": case["settings_hex"],
         "gpio_measured_hz": 8000000,
         "periodic_words_from_sample_zero": {"gpio": [0x55, 0xAA]},
     }
-    return case, summary, raw, ref
+
+
+@pytest.fixture
+def referenced_capture(capture):
+    case, summary, raw = capture
+    add_reference(case, summary, raw)
+    return case, summary, raw, summary["reference"]
 
 
 def test_independent_reference(referenced_capture):
@@ -629,6 +740,28 @@ def test_independent_reference(referenced_capture):
     raw["end"]["mismatches"]["gpio"] = raw["final_mismatches"]["gpio"] = 1
     g = grade(case, summary, ref)
     assert g["pin_values"] == "FAIL" and g["cadence"] == g["delivery"] == "PASS"
+
+
+@pytest.mark.parametrize("fault", ["warmup", "tail", "worker-rejected-tail"])
+@pytest.mark.xfail(
+    strict=True,
+    raises=pytest.fail.Exception,
+    reason="D11: mismatch outside the measured window",
+)
+def test_reference_mismatch_through_stop(referenced_capture, fault):
+    case, summary, raw, ref = referenced_capture
+    if fault == "warmup":
+        raw["begin"]["mismatches"]["gpio"] = 1
+    else:
+        raw["final_mismatches"]["gpio"] = 1
+    if fault == "worker-rejected-tail":
+        raw["errors"].append("samples disagree with the reference through STOP")
+    result = grade(case, summary, ref)
+    assert result["cadence"] == "PASS"
+    assert result["delivery"] == ("FAIL" if fault == "worker-rejected-tail" else "PASS")
+    if result["pin_values"] == "PASS":
+        pytest.fail(f"pin PASS despite {fault} mismatch")
+    assert result["pin_values"] == "FAIL"
 
 
 def test_reversed_sample_zero_reference(referenced_capture):
@@ -1246,7 +1379,7 @@ def test_recovery_non_object_submission(recovery, bad):
     assert not (earlier / "job/summary.json").exists()
 
 
-def test_recovery_null_submission_time(recovery):
+def check_damaged_submission(recovery, reason, **damage):
     recovery.retain("id")
     earlier = recovery.job.parent.with_name("attempt-0")
     shutil.copytree(
@@ -1254,14 +1387,32 @@ def test_recovery_null_submission_time(recovery):
     )
     path = earlier / "job/submission.json"
     receipt = cases.load_json_object(path)
-    receipt.update(agent_name="teensy_daq-" + "b" * 32, created_at=None)
+    receipt.update(damage)
     path.write_text(json.dumps(receipt))
     recovery.expire()
-    with pytest.raises(ValueError, match="submission timestamp"):
+    with pytest.raises(ValueError, match=reason):
         campaign.retained_jobs(recovery.work, SERVICE)
     assert not recovery.clock.sleeps
     recovery.check_tracking(["status", "results"])
     assert not (earlier / "job/summary.json").exists()
+
+
+def test_recovery_null_submission_time(recovery):
+    check_damaged_submission(
+        recovery,
+        "submission timestamp",
+        agent_name="teensy_daq-" + "b" * 32,
+        created_at=None,
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=TypeError,
+    reason="D12: non-string journal tag strands the next ID",
+)
+def test_recovery_non_string_submission_tag(recovery):
+    check_damaged_submission(recovery, "submission", agent_name=7)
 
 
 @pytest.mark.parametrize("accepted_late", [False, True])
@@ -1334,12 +1485,40 @@ def test_recovery_requires_matching_stop(recovery, missing):
         del final["run_id"]
     else:
         final["run_id"] = recovery.raw["run_id"] + 1
+    check_unresolved_stop(recovery, "UNVERIFIED" if missing else "FAIL")
+
+
+@pytest.mark.parametrize(
+    "section,key,value",
+    [
+        ("final_status", "state", True),
+        ("final_status", "pending_frames", False),
+        ("stop_counters", "packet_owned_depth", False),
+        ("final_reader", "pending_requests", False),
+        ("final_reader", "queued_blocks", False),
+        ("final_reader", "queued_events", False),
+        ("final_reader", "queued_loss_reports", False),
+    ],
+)
+@pytest.mark.xfail(
+    strict=True,
+    raises=pytest.fail.Exception,
+    reason="V6: boolean STOP evidence clears recovery",
+)
+def test_recovery_boolean_stop(recovery, section, key, value):
+    recovery.retain("id")
+    recovery.expire()
+    recovery.raw[section][key] = value
+    check_unresolved_stop(recovery, "FAIL")
+
+
+def check_unresolved_stop(recovery, delivery):
     previous = campaign.retained_jobs(recovery.work, SERVICE)
     recovery.check_tracking(["status", "results"])
     with pytest.raises(ValueError, match="unresolved restoration"):
         campaign.check_recovery(previous, recovery.case["experiment"])
     result = cases.load_json_object(recovery.job.parent / "grade.json")
-    assert result["delivery"] == ("UNVERIFIED" if missing else "FAIL")
+    assert result["delivery"] == delivery
     assert not result["recovered"] and not result["rankable"]
 
 
