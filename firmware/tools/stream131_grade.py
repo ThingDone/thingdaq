@@ -18,6 +18,9 @@ from firmware.tools.stream131_cases import (
 FRAME_OVERHEAD = v3.MIN_FRAME_BYTES + v3.DATA_PREFIX_BYTES
 STATUS_BYTES = v3.MIN_FRAME_BYTES + v3.STATUS_RESPONSE_PAYLOAD_SIZE
 STOP_BYTES = v3.MIN_FRAME_BYTES + v3.STOP_RESPONSE_PAYLOAD_SIZE
+# Phase 08 STATIC_BANK replies have a 16-byte payload. The stock SDK
+# intentionally has no command or generated constant for this extension.
+BANK_BYTES = v3.MIN_FRAME_BYTES + 16
 STATUS_ZERO = (
     "transport_errors",
     "parser_errors",
@@ -280,6 +283,7 @@ def check_control_bytes(case, raw, readers, data, failures, missing):
     # final STATUS. Only bulk replies contribute to the reader byte count.
     polls = (raw.get("status_latency") or {}).get("count")
     tail_bytes = STOP_BYTES + STATUS_BYTES
+    writes = 0
     if any("responses_matched" in r for r in readers):
         replies = [r.get("responses_matched") for r in readers]
         if None in replies:
@@ -291,6 +295,15 @@ def check_control_bytes(case, raw, readers, data, failures, missing):
         begin_count, end_count, final_count = replies
         extra = final_count - end_count - 2
         measured = end_count - begin_count
+        if case["experiment"] == "static":
+            # Walk.step writes nine times in the measured interval. After
+            # STOP, Walk.finish queries the bank twice and releases a walk.
+            drive = case["cell"].get("bank") == "walk"
+            writes = 9 if drive else 0
+            finish = 3 if drive else 2
+            measured -= writes
+            extra -= finish
+            tail_bytes += finish * BANK_BYTES
         if extra < 0 or (polls is not None and polls != measured):
             failures.append("responses_matched")
             return
@@ -304,14 +317,15 @@ def check_control_bytes(case, raw, readers, data, failures, missing):
     # partial frame from the previous read. No partial data remains at STOP.
     pending = case["read_size"] + v3.MAX_DATA_FRAME_BYTES - 1
     controls = drained - tail_bytes
+    before_writes = controls - writes * BANK_BYTES
     if not (
         totals[0] < totals[1] <= totals[2] - tail_bytes
         and start >= STATUS_BYTES
-        and controls >= (1 + (polls or 1)) * STATUS_BYTES
+        and before_writes >= (1 + (polls or 1)) * STATUS_BYTES
         and 0 <= end - controls <= pending
-        and controls - (polls or max_polls) * STATUS_BYTES
+        and before_writes - (polls or max_polls) * STATUS_BYTES
         <= start
-        <= controls - (polls or 1) * STATUS_BYTES + pending
+        <= before_writes - (polls or 1) * STATUS_BYTES + pending
     ):
         failures.append("control and data bytes")
 

@@ -4,9 +4,18 @@ import struct
 from collections import defaultdict
 from statistics import median
 
-from thingdone_daq._generated.protocol_v3_constants import SETTINGS_STRUCT_FORMAT
+from thingdone_daq._generated.protocol_v3_constants import (
+    SETTINGS_RESERVED_OFFSET,
+    SETTINGS_STRUCT_FORMAT,
+)
 from thingdone_daq.models_v3 import V3Clocks
 
+from firmware.tools.experiment_evidence import (
+    ReportValidationError,
+    canonical_json_text,
+    validate_content_policy,
+)
+from firmware.tools.protocol_v3_qualification import valid_counter
 from firmware.tools.stream131_cases import fingerprint
 from firmware.tools.stream131_grade import grade
 
@@ -73,6 +82,221 @@ def dimensions(case):
     }
 
 
+def check_capture(case, raw, failures, missing):
+    """Apply the pinned Phase 07 planner rules without importing candidate code."""
+    spec = case.get("capture") or {}
+    fields = ("gpio_capture_id", "gpio_capture_root_hz", "gpio_capture_compare")
+    if not spec.get("profile") or set(spec.get("clock") or {}) != set(fields):
+        missing.append("GPIO4 capture specification")
+        return
+    profile = raw.get("gpio4_profile")
+    if profile is None:
+        missing.append("gpio4_profile")
+    elif not isinstance(profile, dict):
+        failures.append("gpio4_profile")
+    else:
+        if spec["profile"].keys() - profile.keys():
+            missing.append("gpio4_profile")
+        # Preserve JSON types, including integer lane numbers (False == 0).
+        expected = {k: v for k, v in spec["profile"].items() if k in profile}
+        if canonical_json_text(profile) != canonical_json_text(expected):
+            failures.append("gpio4_profile")
+
+    flex = "--flexio4" in case["build_flags"]
+    batch = 8 if flex else 1
+    hz = case["cell"]["gpio_rate_hz"]
+    if (
+        spec.get("hz") != hz
+        or spec.get("samples_per_request") != batch
+        or spec["profile"].get("backend")
+        != ("FLEXIO2_SHIFTBUF3_DMA" if flex else "GPIO2_PSR_DMA")
+    ):
+        failures.append("GPIO4 capture identity")
+
+    final = raw.get("final_status") or {}
+    items = final.get("gpio_items_produced")
+    if valid_counter(items) and items % batch:
+        failures.append("incomplete DMA word")
+    statuses = [(raw.get(k) or {}).get("status") or {} for k in ("begin", "end")]
+    clock = {}
+    for status in [*statuses, final]:
+        for key in ("gpio_shifter_overflows", "gpio_descriptor_errors"):
+            if status.get(key) is None:
+                missing.append(key)
+            elif type(status[key]) is not int or status[key] != 0:
+                failures.append(key)
+        for key in fields:
+            value = status.get(key)
+            if value is None:
+                missing.append(key)
+            elif type(value) is not int or clock.setdefault(key, value) != value:
+                failures.append(key)
+
+    if len(clock) != len(fields):
+        return
+    if flex:
+        # A shared PLL3 root can differ from the planned one. Require exact
+        # divider stages, eight shifts per word and the requested sample rate.
+        root = clock["gpio_capture_root_hz"]
+        compare = clock["gpio_capture_compare"]
+        valid = (
+            clock["gpio_capture_id"] == spec["clock"]["gpio_capture_id"] == 5
+            and 0 < root <= 120_000_000
+            and compare >> 8 == 15
+            and root == 2 * ((compare & 255) + 1) * hz
+            and any(
+                root * i * j == 480_000_000 for i in range(1, 9) for j in range(1, 9)
+            )
+        )
+    else:
+        valid = clock == spec["clock"] and clock["gpio_capture_id"] == 4
+    if not valid:
+        failures.append("GPIO4 clock readback")
+
+
+def check_bank(mode, raw, failures, missing):
+    """Check Phase 08 command replies separately from electrical observations."""
+    request = (raw.get("request") or {}).get("bank")
+    bank = raw.get("bank")
+    if not isinstance(request, dict) or request.get("mode") is None:
+        missing.append("bank request")
+    elif request["mode"] != mode:
+        failures.append("bank mode")
+    if not isinstance(bank, dict):
+        missing.append("bank evidence")
+        return
+    drive = mode == "walk"
+    count = bank.get("drive_requests")
+    if count is None:
+        missing.append("drive_requests")
+    elif not valid_counter(count) or count != (10 if drive else 0):
+        failures.append("drive_requests")
+    commands = bank.get("commands")
+    if not isinstance(commands, list):
+        missing.append("bank commands")
+        return
+    names = (
+        ["status", "enable", *(["write"] * 9), "status", "release", "status"]
+        if drive
+        else ["status"] * 3
+    )
+    if len(commands) < len(names):
+        missing.append("bank commands")
+    elif len(commands) > len(names):
+        failures.append("bank sequence or release")
+    for i, (cmd, name) in enumerate(zip(commands, names)):
+        expected = {
+            "name": name,
+            "direction": 255 if drive and 1 <= i <= 11 else 0,
+            "fault": 0,
+            "hold_on_stop": True,
+        }
+        if drive:
+            expected["advertised"] = True
+            if i:
+                value = (0, 1, 2, 4, 8, 16, 32, 64, 128, 133)[min(i - 1, 9)]
+                expected.update(requested=value, latch=value)
+        if not isinstance(cmd, dict) or any(
+            cmd.get(k) is None for k in (*expected, "ns")
+        ):
+            missing.append("bank readback")
+        elif (
+            not valid_counter(cmd["ns"])
+            or not cmd["ns"]
+            or any(
+                type(cmd[k]) is not type(v) or cmd[k] != v for k, v in expected.items()
+            )
+        ):
+            failures.append("bank sequence or release")
+
+
+def check_branch(case, raw, result):
+    """Tighten the fresh grade before comparing it with the sealed verdict."""
+    failures, missing = result["failures"], result["missing"]
+    experiment = case["experiment"]
+    if experiment == "flexio4":
+        check_capture(case, raw, failures, missing)
+    elif experiment == "zero":
+        mode = case["cell"].get("checksum_mode")
+        marker = bytes.fromhex(case["settings_hex"])[SETTINGS_RESERVED_OFFSET]
+        if (
+            mode not in ("adler32", "zero")
+            or ("--gpio8-zero" in case["build_flags"]) != (mode == "zero")
+            or marker != (0x5A if mode == "zero" else 0)
+        ):
+            failures.append("checksum mode")
+        if raw.get("integrity_checked") is None:
+            missing.append("integrity_checked")
+        elif raw["integrity_checked"] is not (mode == "adler32"):
+            failures.append("integrity_checked")
+    elif experiment == "static":
+        check_bank(case["cell"].get("bank"), raw, failures, missing)
+    elif experiment == "pattern":
+        final = raw.get("final_status") or {}
+        gpio = final.get("gpio_items_produced")
+        adc = final.get("adc_items_produced")
+        if valid_counter(gpio) and valid_counter(adc) and gpio != 4 * adc:
+            failures.append("pattern input ratio")
+        if case.get("pattern") == "off":
+            if case.get("program") is None:
+                missing.append("pattern control program")
+            elif case["program"] != [0, 1, []]:
+                failures.append("conflicting pattern control")
+            if any(
+                record.get(key)
+                for record in (raw, raw.get("request") or {})
+                for key in ("bank", "pattern")
+            ):
+                failures.append("conflicting pattern control")
+    if failures or missing:
+        result["delivery"] = "FAIL" if failures else "UNVERIFIED"
+        result["rankable"] = False
+        result["failures"] = sorted(set(failures))
+        result["missing"] = sorted(set(missing))
+
+
+def output_observation(row, summary, raw, reasons):
+    """The sealed branches provide no verifier for physical D16–D23 traces."""
+    observation = summary.get("output_observations")
+    if not isinstance(observation, dict) or not observation:
+        reasons.append("missing independent output observations")
+    elif (
+        any(
+            observation.get(k) != row[k]
+            for k in ("case_id", "job_id", "request_sha256")
+        )
+        or not valid_counter(observation.get("run_id"))
+        or observation["run_id"] != raw.get("run_id")
+    ):
+        reasons.append("unlinked output observation")
+    elif observation.get("observer") not in (
+        "logic-analyzer",
+        "scope",
+        "protected-loopback",
+    ):
+        reasons.append("missing independent output observer")
+    elif "expires_at" in observation:
+        # Only monotonic worker times are sealed. A wall-clock expiry cannot
+        # be established at capture by consulting the comparison host's clock.
+        reasons.append("unverified output observation freshness")
+    elif observation.get("verdict") == "FAIL":
+        reasons.append("independent output observation failed")
+        reason = observation.get("reason")
+        if isinstance(reason, str) and reason:
+            try:
+                validate_content_policy(reason)
+            except ReportValidationError:
+                pass  # Keep private details in the sealed record.
+            else:
+                reasons.append(reason)
+        return "FAIL"
+    else:
+        # A verdict string, the latch and fake-register replays cannot verify
+        # electrical levels, release or playback timing.
+        reasons.append("no independent physical output verifier")
+    return "UNVERIFIED"
+
+
 def assess(row, summary=None):
     """Require a fresh Phase 02 grade for a hardware claim, including STOP and restoration."""
     case = row["case"]
@@ -81,18 +305,48 @@ def assess(row, summary=None):
     metrics = {}
     failed = False
     delivery = cadence = pins = "UNVERIFIED"
+    driven = kind == "physical" and (
+        (case["experiment"] == "static" and case["cell"].get("bank") != "control")
+        or (case["experiment"] == "pattern" and case.get("pattern") != "off")
+    )
+    output = "UNVERIFIED"
     if summary is not None:
         result = grade(case, summary, summary.get("reference"))
+        if kind == "physical":
+            evidence = summary.get("evidence") or []
+            if (
+                not row.get("case_id")
+                or row["case_id"] != case.get("case_id")
+                or summary.get("case_id", row["case_id"]) != row["case_id"]
+                or not row.get("job_id")
+                or summary.get("test_id") != row["job_id"]
+                or not row.get("request_sha256")
+                or any(
+                    e.get("request_sha256") != row["request_sha256"] for e in evidence
+                )
+            ):
+                raise ValueError("unrelated job")
+            raw = evidence[0].get("raw", {}) if evidence else {}
+            check_branch(case, raw, result)
+            if driven:
+                output = output_observation(row, summary, raw, reasons)
         # The sealed measurements and legacy fixture checks must still agree.
-        # A stricter regrade can veto an old physical PASS without discarding
-        # the rest of the comparison or rewriting the original record.
-        veto = (
-            kind == "physical"
-            and row.get("delivery") == "PASS"
-            and result["delivery"] != "PASS"
-        )
+        # A stricter physical regrade may veto an old PASS or find additional
+        # faults. Never erase a sealed failure or promote a missing measurement.
+        veto = kind == "physical" and (row.get("delivery"), result["delivery"]) in {
+            ("PASS", "UNVERIFIED"),
+            ("PASS", "FAIL"),
+            ("UNVERIFIED", "FAIL"),
+        }
         for key, value in result.items():
-            if veto and key in ("delivery", "rankable", "missing", "failures"):
+            if veto and key in ("delivery", "rankable"):
+                continue
+            if (
+                kind == "physical"
+                and result["delivery"] != "PASS"
+                and key in ("failures", "missing")
+                and set(row[key]) <= set(value)
+            ):
                 continue
             if key == "metrics":
                 if any(row[key].get(k) != v for k, v in value.items()):
@@ -100,32 +354,23 @@ def assess(row, summary=None):
             elif row.get(key) != value:
                 raise ValueError("conflicting grade: " + key)
         if kind == "physical":
-            if (
-                not row.get("job_id")
-                or summary.get("test_id") != row["job_id"]
-                or not row.get("request_sha256")
-                or any(
-                    e.get("request_sha256") != row["request_sha256"]
-                    for e in summary["evidence"]
-                )
-            ):
-                raise ValueError("unrelated job")
             delivery = result["delivery"]
-            failed = delivery == "FAIL"
             cadence, pins = result["cadence"], result["pin_values"]
             reasons.extend(result["failures"] + result["missing"])
-            if delivery == "PASS" and result["rankable"] and result["recovered"]:
+            failed = "FAIL" in (delivery, output)
+            if (
+                delivery == "PASS"
+                and result["rankable"]
+                and result["recovered"]
+                and (not driven or output == "PASS")
+            ):
                 metrics = {key: result["metrics"][key] for key in METRICS}
             elif not reasons:
                 reasons.append("ineligible delivery")
     elif kind == "physical":
         reasons.append("missing sealed STOP and recovery evidence")
-    if (
-        kind == "physical"
-        and case["experiment"] in ("static", "pattern")
-        and (not summary or not summary.get("output_observations"))
-    ):
-        reasons.append("missing independent output observations")
+        if driven:
+            reasons.append("missing independent output observations")
     if kind != "physical":
         reasons.append(row.get("reason") or kind)
     if case["stimulus"] == "synthetic" or case["cell"]["source"] == "synthetic":
@@ -142,6 +387,11 @@ def assess(row, summary=None):
         failed = kind == "physical" and summary is not None
     if reasons:
         metrics = {}
+    integrity = (
+        "unchecked" if case["cell"].get("checksum_mode") == "zero" else "Adler-32"
+    )
+    if kind == "physical" and case["experiment"] == "zero" and delivery != "PASS":
+        integrity = "UNVERIFIED"
     return {
         "attempt": row["attempt"],
         "case_id": row["case_id"],
@@ -149,15 +399,14 @@ def assess(row, summary=None):
         "repetition": case["repetition"],
         "kind": kind,
         "delivery": delivery,
+        **({"output": output} if driven else {}),
         "throttled": throttled,
         "failed": failed,
         "exclusions": sorted(set(reasons)),
         "metrics": metrics,
         "cadence": cadence if kind == "physical" else "UNVERIFIED",
         "pin_values": pins if kind == "physical" else "UNVERIFIED",
-        "integrity": "unchecked"
-        if case["cell"].get("checksum_mode") == "zero"
-        else "Adler-32",
+        "integrity": integrity,
     }
 
 
@@ -180,7 +429,17 @@ def series(rows, summaries):
     for row in sorted(rows, key=lambda r: (r["case_id"], r["attempt"])):
         case = row["case"]
         d = dimensions(case)
-        a = assess(row, summaries.get((row["case_id"], row["attempt"])))
+        summary = summaries.get((row["case_id"], row["attempt"]))
+        a = assess(row, summary)
+        physical_capture = d["experiment"] == "flexio4" and a["kind"] == "physical"
+        if physical_capture:
+            # A planned clock is not a readback. Only eligible attempts can
+            # set the clock used to combine repeats at the same rate.
+            if a["metrics"]:
+                final = summary["evidence"][0]["raw"]["final_status"]
+                d["capture"] = {k: final[k] for k in d["capture"]}
+            else:
+                d["capture"] = None
         verified = a["cadence"] == "PASS" and a["pin_values"] == "PASS"
         coverage = (
             "independent"
@@ -200,7 +459,12 @@ def series(rows, summaries):
         rate = group["rates"].setdefault(
             d["hz"], {"page": d["page"], "clock": d["capture"], "windows": {}}
         )
-        if (rate["page"], rate["clock"]) != (d["page"], d["capture"]):
+        if physical_capture and rate["clock"] is None:
+            rate["clock"] = d["capture"]
+        if rate["page"] != d["page"] or (
+            rate["clock"] != d["capture"]
+            and not (physical_capture and not a["metrics"])
+        ):
             raise ValueError("conflicting clock")
         window = rate["windows"].setdefault(d["seconds"], {"attempts": []})
         window["attempts"].append(a)

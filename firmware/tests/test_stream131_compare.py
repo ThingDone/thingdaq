@@ -42,6 +42,7 @@ def campaign(seed, fault=None, *, experiment="control"):
         case.pop("case_id")
         case["case_id"] = fingerprint(case)
         summary = deepcopy(template)
+        summary.pop("case_id")  # Only offline fixtures carry this field.
         summary["test_id"] = f"{experiment}-{seconds}-{rep}"
         raw = summary["evidence"][0]["raw"]
         fresh = fixture(case, "test")["evidence"][0]["raw"]
@@ -318,7 +319,7 @@ def capture_statuses(raw):
     return raw["begin"]["status"], raw["end"]["status"], raw["final_status"]
 
 
-def physical_screen(capture, experiment, arm, *, tail=None):
+def physical_screen(capture, experiment, arm, *, tail=None, page=None):
     """Use a pinned case shape with fresh counters and the fake service's recovery."""
     base, summary, raw = capture
     dimension = {
@@ -331,7 +332,7 @@ def physical_screen(capture, experiment, arm, *, tail=None):
         c
         for c in (r["case"] for r in retained(experiment)["attempts"])
         if c["duration"] == 10
-        and c["cell"]["rate_profile"] in (0, 6)
+        and c["cell"]["rate_profile"] in ((0, 6) if page is None else (page,))
         and ranking.dimensions(c)[dimension[experiment]] == arm
     )
     case.update({k: base[k] for k in ("board", "cpus", "recovery")})
@@ -398,30 +399,9 @@ def bank_readback(arm):
     }
 
 
-class WrongEligibility(AssertionError):
-    """Only the known comparison decision may fail at this test-only checkpoint."""
-
-
-# Remove these strict marks and the two WrongEligibility guards with the regrade fix.
-false_pass = pytest.mark.xfail(
-    strict=True,
-    raises=WrongEligibility,
-    reason="Generic delivery overrides missing or invalid branch evidence",
-)
-
-
 def assert_ineligible(row, summary, *, failed=None):
     result = ranking.assess(row, summary)
     assert result["cadence"] == result["pin_values"] == "UNVERIFIED"
-    if (
-        result["delivery"] == "PASS"
-        and result["metrics"] == {k: row["metrics"][k] for k in ranking.METRICS}
-        and not result["failed"]
-        and not result["exclusions"]
-    ):
-        raise WrongEligibility(
-            f"Unexpectedly ranked {row['attempt']}: {result['metrics']}"
-        )
     assert not result["metrics"] and result["exclusions"]
     if failed is not None:
         assert result["failed"] is failed
@@ -433,15 +413,18 @@ def assert_ineligible(row, summary, *, failed=None):
     "fault",
     [
         "absent",
-        pytest.param("fail", marks=false_pass),
-        pytest.param("linked_fail", marks=false_pass),
-        pytest.param("stale", marks=false_pass),
-        pytest.param("other_run", marks=false_pass),
-        pytest.param("other_case", marks=false_pass),
-        pytest.param("other_job", marks=false_pass),
-        pytest.param("other_request", marks=false_pass),
-        pytest.param("incomplete", marks=false_pass),
-        pytest.param("latch_only", marks=false_pass),
+        "fail",
+        "linked_fail",
+        "stale",
+        "other_run",
+        "other_case",
+        "other_job",
+        "other_request",
+        "unrelated_failure",
+        "malformed",
+        "private_failure",
+        "incomplete",
+        "latch_only",
     ],
 )
 def test_output_observations(capture, experiment, fault):
@@ -469,37 +452,104 @@ def test_output_observations(capture, experiment, fault):
         observation["job_id"] = "job-unrelated"
     elif fault == "other_request":
         observation["request_sha256"] = "f" * 64
+    elif fault == "unrelated_failure":
+        observation.update(job_id="other", verdict="FAIL", reason="other failure")
+    elif fault == "malformed":
+        observation = ["PASS"]
+    elif fault == "private_failure":
+        observation.update(verdict="FAIL", reason="details at /private/record")
     elif fault == "latch_only":
         observation.update(observer="latch", latch=133 if experiment == "static" else 8)
     if fault != "absent":
         summary["output_observations"] = observation
     result = assert_ineligible(row, summary)
-    if fault in ("absent", "incomplete", "latch_only"):
-        assert not result["failed"]
+    assert result["delivery"] == "PASS"  # Host delivery is an independent result.
+    assert result["failed"] is (fault in ("linked_fail", "private_failure"))
+    assert result["output"] == ("FAIL" if result["failed"] else "UNVERIFIED")
     if fault == "linked_fail":
-        assert any(
-            "fail" in reason.lower() or observation["reason"] in reason
-            for reason in result["exclusions"]
-        )
+        assert "wrong output state" in result["exclusions"]
+    if fault in ("private_failure", "unrelated_failure"):
+        assert observation["reason"] not in str(result)
+    if fault.startswith("other_") or fault == "unrelated_failure":
+        assert "unlinked output observation" in result["exclusions"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=WrongEligibility,
-    reason="No-drive input controls require an output observer",
-)
 @pytest.mark.parametrize("experiment,arm", [("static", "control"), ("pattern", "off")])
 def test_no_drive_input_delivery(capture, experiment, arm):
     row, summary, _ = physical_screen(capture, experiment, arm)
     result = ranking.assess(row, summary)
     assert result["delivery"] == "PASS" and not result["failed"]
     assert result["cadence"] == result["pin_values"] == "UNVERIFIED"
-    if (
-        result["exclusions"] == ["missing independent output observations"]
-        and not result["metrics"]
-    ):
-        raise WrongEligibility(f"Excluded {experiment} {arm} without drive")
     assert result["metrics"] and not result["exclusions"]
+    assert "output" not in result
+
+
+@pytest.mark.parametrize(
+    "arm,prepare,writes,finish", [("control", 1, 0, 2), ("walk", 3, 9, 3)]
+)
+def test_static_worker_replies(capture, arm, prepare, writes, finish):
+    row, summary, raw = physical_screen(capture, "static", arm)
+    # One STATUS in the window. Each bank ACK has a 48-byte envelope and
+    # 16-byte payload. enable() also queries the bank before taking ownership.
+    raw["status_latency"] = {"count": 1}
+    for key, count, replies in (("begin", prepare, 1), ("end", prepare + writes, 2)):
+        p = raw[key]
+        p["wire_bytes"] += 64 * count
+        p["reader"].update(
+            bytes_read=p["wire_bytes"], responses_matched=replies + count
+        )
+    final = raw["final_reader"]
+    count = prepare + writes + finish
+    final["bytes_read"] += 64 * count
+    final["responses_matched"] = 4 + count
+    row = physical_row(row["case"], summary)
+    result = ranking.assess(row, summary)
+    assert result["delivery"] == "PASS"
+    assert bool(result["metrics"]) == (arm == "control")
+    final["responses_matched"] -= 1
+    assert (
+        "responses_matched"
+        in assert_ineligible(row, summary, failed=True)["exclusions"]
+    )
+
+
+@pytest.mark.parametrize(
+    "fault", ["missing", "request", "drive", "direction", "fault", "write"]
+)
+def test_static_control_requires_idle_bank(capture, fault):
+    row, summary, raw = physical_screen(capture, "static", "control")
+    if fault == "missing":
+        del raw["bank"]
+    elif fault == "request":
+        raw["request"]["bank"]["mode"] = "walk"
+    elif fault == "drive":
+        raw["bank"]["drive_requests"] = 1
+    elif fault == "write":
+        raw["bank"]["commands"][1]["name"] = "write"
+    else:
+        raw["bank"]["commands"][-1][fault] = 1
+    assert_ineligible(row, summary, failed=fault != "missing")
+
+
+@pytest.mark.parametrize("fault", ["program", "arm", "bank"])
+def test_pattern_off_conflict(capture, fault):
+    row, summary, raw = physical_screen(capture, "pattern", "off")
+    if fault == "program":
+        row["case"]["program"] = [0, 1, [[1, 1]]]
+    elif fault == "arm":
+        raw["pattern"] = {"arm_requests": 1}
+    else:
+        raw["request"]["bank"] = {"mode": "walk"}
+    assert_ineligible(row, summary, failed=True)
+
+
+@pytest.mark.parametrize("field", ["case_id", "test_id", "request_sha256"])
+def test_unrelated_output_job(capture, field):
+    row, summary, _ = physical_screen(capture, "static", "walk")
+    record = summary["evidence"][0] if field == "request_sha256" else summary
+    record[field] = "different"
+    with pytest.raises(ValueError, match="unrelated job"):
+        ranking.assess(row, summary)
 
 
 FLEX = "FLEXIO2_SHIFTBUF3_DMA"
@@ -507,10 +557,16 @@ ALTERNATE_CLOCK = {"gpio_capture_root_hz": 80_000_000, "gpio_capture_compare": 0
 
 
 @pytest.mark.parametrize(
-    "backend,alternate", [("GPIO2_PSR_DMA", False), (FLEX, False), (FLEX, True)]
+    "backend,page,alternate",
+    [
+        ("GPIO2_PSR_DMA", 6, False),
+        ("GPIO2_PSR_DMA", 7, False),
+        *((FLEX, p, False) for p in range(6, 11)),
+        (FLEX, 6, True),
+    ],
 )
-def test_capture_readback(capture, backend, alternate):
-    row, summary, raw = physical_screen(capture, "flexio4", backend)
+def test_capture_readback(capture, backend, page, alternate):
+    row, summary, raw = physical_screen(capture, "flexio4", backend, page=page)
     if alternate:
         # Phase 07 permits reuse of an exact PLL3 root if stable through STOP.
         for status in capture_statuses(raw):
@@ -518,9 +574,24 @@ def test_capture_readback(capture, backend, alternate):
     result = ranking.assess(row, summary)
     assert result["metrics"] and not result["exclusions"]
     assert result["cadence"] == result["pin_values"] == "UNVERIFIED"
+    groups, _ = ranking.series([row], {(row["case_id"], row["attempt"]): summary})
+    hz = row["case"]["cell"]["gpio_rate_hz"]
+    assert groups[0]["bounds_hz"]["screened"] == hz
+    assert groups[0]["rates"][hz]["clock"] == {
+        k: raw["final_status"][k] for k in row["case"]["capture"]["clock"]
+    }
 
 
-@false_pass
+def test_flexio_regrade_keeps_both_failures(capture):
+    row, summary, raw = physical_screen(capture, "flexio4", FLEX)
+    raw["sequence_errors"] = 1
+    raw["final_status"]["gpio_shifter_overflows"] = 1
+    sealed = physical_row(row["case"], summary)
+    assert sealed["failures"] == ["sequence_errors"]
+    result = assert_ineligible(sealed, summary, failed=True)
+    assert result["exclusions"] == ["gpio_shifter_overflows", "sequence_errors"]
+
+
 @pytest.mark.parametrize(
     "fault",
     [
@@ -532,6 +603,9 @@ def test_capture_readback(capture, backend, alternate):
         "gpio_descriptor_errors",
         "gpio_shifter_overflows",
         "early_overflow",
+        "boolean_counter",
+        "non_pll_root",
+        "missing_profile",
         "missing_clock",
         "missing_descriptor_errors",
         "missing_overflows",
@@ -546,6 +620,13 @@ def test_flexio_regrade(capture, fault):
         raw["end"]["status"].update(ALTERNATE_CLOCK)
     elif fault == "early_overflow":
         raw["begin"]["status"]["gpio_shifter_overflows"] = 1
+    elif fault == "boolean_counter":
+        final["gpio_descriptor_errors"] = False
+    elif fault == "non_pll_root":
+        for status in capture_statuses(raw):
+            status.update(gpio_capture_root_hz=112_000_000, gpio_capture_compare=0xF06)
+    elif fault == "missing_profile":
+        del raw["gpio4_profile"]["lane_pins"]
     elif fault == "missing_clock":
         del raw["begin"]["status"]["gpio_capture_id"]
     elif fault == "missing_descriptor_errors":
@@ -561,7 +642,6 @@ def test_flexio_regrade(capture, fault):
     assert_ineligible(row, summary, failed=not fault.startswith("missing_"))
 
 
-@false_pass
 def test_flexio_regrade_partial_dma_word(capture):
     # A seven-sample tail is valid packed GPIO4 but cannot fill a FlexIO DMA word.
     row, summary, _ = physical_screen(capture, "flexio4", FLEX, tail=7)
@@ -569,15 +649,7 @@ def test_flexio_regrade_partial_dma_word(capture):
 
 
 @pytest.mark.parametrize("mode", ["adler32", "zero"])
-@pytest.mark.parametrize(
-    "flag",
-    [
-        "correct",
-        pytest.param("wrong", marks=false_pass),
-        pytest.param("absent", marks=false_pass),
-        pytest.param("integer", marks=false_pass),
-    ],
-)
+@pytest.mark.parametrize("flag", ["correct", "wrong", "absent", "integer"])
 def test_integrity_regrade(capture, mode, flag):
     row, summary, raw = physical_screen(capture, "zero", mode)
     if flag == "correct":
@@ -591,7 +663,42 @@ def test_integrity_regrade(capture, mode, flag):
         raw["integrity_checked"] = int(raw["integrity_checked"])
     else:
         raw["integrity_checked"] = not raw["integrity_checked"]
-    assert_ineligible(row, summary, failed=flag != "absent")
+    result = assert_ineligible(row, summary, failed=flag != "absent")
+    assert result["integrity"] == "UNVERIFIED"
+    assert "integrity_checked" in result["exclusions"]
+
+
+@pytest.mark.parametrize(
+    "experiment,control,candidate,verdict",
+    [
+        ("static", "control", "walk", "UNVERIFIED"),
+        ("pattern", "off", "walk", "UNVERIFIED"),
+        ("flexio4", "GPIO2_PSR_DMA", FLEX, "FAIL"),
+        ("zero", "adler32", "zero", "FAIL"),
+    ],
+)
+def test_branch_exclusion_blocks_screen_and_delta(
+    capture, experiment, control, candidate, verdict
+):
+    rows, summaries = [], {}
+    for arm in (control, candidate):
+        row, summary, raw = physical_screen(deepcopy(capture), experiment, arm)
+        rows.append(row)
+        summaries[row["case_id"], row["attempt"]] = summary
+    if experiment == "flexio4":
+        raw["final_status"]["gpio_shifter_overflows"] = 1
+    elif experiment == "zero":
+        raw["integrity_checked"] = True
+    else:
+        summary["output_observations"] = {"verdict": "PASS"}
+    groups, matches = ranking.series(rows, summaries)
+    assert len(matches) == 1 and matches[0]["last_minus_first"] is None
+    hz = row["case"]["cell"]["gpio_rate_hz"]
+    assert {g["bounds_hz"]["screened"] for g in groups} == {hz, None}
+    screens = [g["rates"][hz]["windows"][10] for g in groups]
+    windows = {w["verdict"]: w for w in screens}
+    assert set(windows) == {"PASS", verdict}
+    assert not windows[verdict]["statistics"] and windows[verdict]["excluded"] == 1
 
 
 def test_fabricated_metrics_and_duplicate_job(capture):
