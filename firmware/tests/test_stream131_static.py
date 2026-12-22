@@ -212,3 +212,37 @@ def test_grade_detects_short_window_and_loss():
     evidence["streams"]["adc"]["decoded"] -= 1
     with pytest.raises(ValueError, match="loss"):
         bank.check("walk", evidence, True)
+
+
+def test_static_report_separates_simulation_and_physical_evidence():
+    from firmware.tools.stream131_report import static_summary
+
+    rows = []
+    for mode in ("control", "walk"):
+        for seconds, repeat in ((10, 1), (60, 1), (60, 2)):
+            case = {
+                "cell": dict(bank.CELL, bank=mode),
+                "duration": seconds,
+                "repetition": repeat,
+                "settings_hex": bank.case_settings(bank.CELL).to_bytes().hex(),
+                "branch_sha": "a" * 40,
+                "build": {"git_commit": "a" * 40},
+            }
+            rows.append(
+                {
+                    "case": case,
+                    "kind": "simulation",
+                    "fixture_check": "PASS",
+                    "command_latency_ns": [{"operation": "write", "ns": 1000000}] * 9
+                    if mode == "walk"
+                    else [],
+                }
+            )
+    assert not static_summary(rows[:-1])["matched_simulation_windows"]
+    summary = static_summary(rows)
+    assert summary["matched_simulation_windows"]
+    assert summary["simulator_write_latency"]["count"] == 27
+    assert set(summary["physical"].values()) == {"UNVERIFIED"}
+    rows[-1]["case"]["settings_hex"] = "00"
+    with pytest.raises(ValueError, match="unmatched"):
+        static_summary(rows)

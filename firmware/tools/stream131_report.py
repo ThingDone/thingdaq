@@ -100,6 +100,15 @@ def read_attempt(path, experiment):
     )
     if record != load_json_object(path / "grade.json"):
         raise ValueError("evidence or grade changed")
+    if experiment == "static" and record["metrics"].get("bank"):
+        commands = summary["evidence"][0]["raw"]["bank"]["commands"]
+        row["command_latency_ns"] = [
+            {"operation": c["name"], "ns": c["ns"]} for c in commands
+        ]
+        if simulated:
+            row["accounting_source"] = (
+                "Phase 02 counter fixture. Measured SDK counts and elapsed time are in metrics.bank."
+            )
     return {**row, **record}
 
 
@@ -166,14 +175,159 @@ def collect(working, experiment):
             "snapshots": 480037824,
             "seconds": 60.0044,
         }
+    if experiment == "static":
+        # An input delivery pass cannot qualify output mapping or release.
+        if report["recommendation"] == "adopt":
+            report["recommendation"] = "defer"
+        report["static"] = static_summary(rows)
+        report["commands"] = [
+            "export PYTHONPATH=daq_api/src:.",
+            "python daq_api/examples/static_bank.py",
+            "for mode in control walk; do",
+            '  CELL="$WORKING/static-$mode.json"',
+            *("  " + cmd for cmd in report["commands"][:2]),
+            "done",
+            report["commands"][-1],
+        ]
     evidence.validate_content_policy(report)
     return report
+
+
+def static_summary(rows):
+    from thingdone_daq import soak
+
+    from firmware.tools.stream131_static import CELL, EXPECTED, case_settings
+
+    latency = soak.BoundedLatency()
+    windows = set()
+    for row in rows:
+        case = row["case"]
+        mode = case["cell"].get("bank")
+        if (
+            mode not in ("control", "walk")
+            or case["cell"] != dict(CELL, bank=mode)
+            or case["settings_hex"] != case_settings(CELL).to_bytes().hex()
+            or case["build"]["git_commit"] != case["branch_sha"]
+        ):
+            raise ValueError("unmatched static input configuration")
+        if row["kind"] == "simulation" and row.get("fixture_check") == "PASS":
+            windows.add((mode, case["duration"], case["repetition"]))
+            for command in row["command_latency_ns"]:
+                if command["operation"] == "write":
+                    latency.add(command["ns"] / 1e9)
+    return {
+        "api": [
+            "enable(initial=0)",
+            "write(value, mask=0xff)",
+            "status()",
+            "release()",
+        ],
+        "pins": list(range(16, 24)),
+        "expected_latches": EXPECTED,
+        "stop": "hold until explicit release or session teardown",
+        "admission": "bare Composite, exact board and current protected or isolated fixture",
+        "simulator_write_latency": latency.summary(),
+        "matched_simulation_windows": all(
+            (mode, d, r) in windows
+            for mode in ("control", "walk")
+            for d, r in ((10, 1), (60, 1), (60, 2))
+        ),
+        "physical": dict.fromkeys(
+            (
+                "drive",
+                "levels",
+                "transitions",
+                "mapping",
+                "release",
+                "latency",
+                "acquisition_impact",
+            ),
+            "UNVERIFIED",
+        ),
+    }
+
+
+def static_markdown(report):
+    summary = report["static"]
+    first = report["attempts"][0]["case"]
+    lines = [
+        "Keep static outputs experimental pending an independently observed bare-board run. Physical drive, pin mapping, release, levels, transitions, USB latency and acquisition impact remain **UNVERIFIED**.",
+        "",
+        "## Ownership and readback",
+        "",
+        "Use `ThingDAQ.outputs` with "
+        + ", ".join(f"`{api}`" for api in summary["api"])
+        + ".",
+        "Enable only while idle. Bit 0 selects D16 and bit 7 selects D23. Values are bytes and masks must be nonzero. Each accepted update uses one masked GPIO1 toggle. The last request, register latch, direction and pending fault are distinct fields. STOP holds the latch. Release and vendor session loss return the bank to inputs. A timeout closes the session without retrying the write.",
+        "",
+        "Only an explicitly bare Composite image bound to the assigned board and isolated or protected fixture can drive. A failed carrier probe cannot authorize drive. GPIO16 input, simultaneous pattern ownership, ambiguous or faulted carriers and buffered Rev C are excluded. The extension defaults off.",
+        "",
+        f"Tested source `{first['branch_sha']}`. The first case uses `{first['build']['build_id']}` with HEX SHA-256 `{first['build']['hex_sha256']}`.",
+        "",
+        "## Matched input comparison",
+        "",
+        "Both arms request RAW D6–D13 at 4 MS/s plus both ADCs at 1 MS/s each. The no-drive arm only reads bank status. The walk arm enables at zero, writes 0x01 through 0x80 one bit at a time, then applies 0x05 with mask 0x0F. The expected STOP latch is 0x85 and released direction is zero.",
+        "",
+    ]
+    if all(r["kind"] == "simulation" for r in report["attempts"]):
+        lines.extend(
+            [
+                "No physical job ran. The simulator services one requested block at a time with a 10 ms minimum frame interval. Elapsed windows and command latencies use the host monotonic clock. Counts below include the 5 s warmup through STOP. Phase 02 separately exercises nominal rates using constructed counters. Neither establishes device throughput or a physical loss rate.",
+                "",
+            ]
+        )
+    if summary["matched_simulation_windows"]:
+        latency = summary["simulator_write_latency"]
+        lines.extend(
+            [
+                f"The simulator completed {latency['count']} writes. Median latency was {1000 * latency['p50_seconds']:.3f} ms, p95 was {1000 * latency['p95_seconds']:.3f} ms and the maximum was {1000 * latency['maximum_seconds']:.3f} ms. Both simulated arms drained with zero dropped items. Register readback cannot establish electrical behavior.",
+                "",
+            ]
+        )
+    lines.extend(
+        [
+            "| Arm | Window | Repeat | SDK GPIO items | SDK ADC pairs | Write p50 / p95 (ms) | Latch / direction |",
+            "|---|---:|---:|---:|---:|---:|---|",
+        ]
+    )
+    for row in sorted(
+        report["attempts"],
+        key=lambda r: (
+            r["case"]["duration"],
+            r["case"]["repetition"],
+            r["case"]["cell"]["bank"],
+        ),
+    ):
+        bank = row.get("metrics", {}).get("bank")
+        if not bank or row["kind"] != "simulation":
+            continue
+        latency = bank["write_latency"]
+        ms = (
+            f"{latency['p50_seconds'] * 1000:.3f} / {latency['p95_seconds'] * 1000:.3f}"
+            if latency["count"]
+            else "—"
+        )
+        counts = bank["streams"]
+        lines.append(
+            f"| {bank['mode']} | {bank['elapsed_ns'] / 1e9:.3f} s | {row['case']['repetition']} | {counts['gpio']['decoded']:,} | {counts['adc']['decoded']:,} | {ms} | 0x{bank['final_latch']:02X} / 0x{bank['direction']:02X} |"
+        )
+    lines.extend(
+        [
+            "",
+            "Next, verify each lane and high impedance after release on a declared fixture with an independent observer. Compare the 10 s control and walk before repeating both for 60 s twice.",
+            "",
+        ]
+    )
+    return lines
 
 
 def markdown(report):
     name = report["experiment"]
     title = f"Stream131 USB {name}"
     links = ["[[protocol-v3]]", "[[release-1.3.1]]", "[[gpio8-8msps-20261209]]"]
+    if name == "static":
+        title = "Static D16–D23 outputs during GPIO8 and dual ADC acquisition"
+        links.extend(["[[output_idea]]", "[[hardware-safety]]"])
     if name != "control":
         links.append("[[control]]")
     lines = [
@@ -202,7 +356,9 @@ def markdown(report):
             "The v1.3.1 release delivered 480,037,824 GPIO snapshots in 60.0044 s. This historical window is excluded from the campaign.",
             "",
         ]
-    if all(r["kind"] == "simulation" for r in report["attempts"]):
+    if name == "static":
+        lines += static_markdown(report)
+    elif all(r["kind"] == "simulation" for r in report["attempts"]):
         lines += [
             "Only offline counter fixtures ran. They exercise accounting and cannot establish hardware throughput. No physical result is available for comparison. An authorized board assignment and a rig service are required for the live screen and both repeats.",
             "",
@@ -238,9 +394,15 @@ def markdown(report):
             if item:
                 lines.append(f"- {item}")
         lines.append("")
+    lines += ["## Reproduction", ""]
+    if name == "static":
+        lines.extend(
+            [
+                "Run the example from the repository root. To repeat the offline cases, use the tested source, set `MANIFEST` to the clean `stream131 build --static-bank 0 0` manifest and use the saved `static-control.json` and `static-walk.json` cells. Use the report commit to regenerate this pair.",
+                "",
+            ]
+        )
     lines += [
-        "## Reproduction",
-        "",
         "Use the recorded tooling revision and set `WORKING` to the campaign directory. Run `report --check` with the same arguments to verify the saved pair. A new run adds attempts.",
         "",
         "```bash",
