@@ -1,5 +1,6 @@
 """Separate measured deltas from acquisition-wide conservation and recovery."""
 
+from thingdone_daq import _usb_contract as usb
 from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq._generated.protocol_v3_constants import DeviceState
 
@@ -259,6 +260,14 @@ def valid_payload(case, stream, capacity, frames, items, encoded, fallbacks=None
     full, tail = divmod(items, capacity)
     record = 2 + size
     block = capacity * size
+    # A drained count is exact. Running STATUS can bound the released
+    # fallbacks, while the reader alone has no codec breakdown.
+    if fallbacks is None:
+        least, most = 0, frames
+    elif isinstance(fallbacks, tuple):
+        least, most = fallbacks
+    else:
+        least = most = fallbacks
     for raw_tail in (False, True) if tail else (False,):
         short = tail * size
         minimum = maximum = short
@@ -267,16 +276,14 @@ def valid_payload(case, stream, capacity, frames, items, encoded, fallbacks=None
             maximum = (short - 1) // record * record
             if maximum < minimum:
                 continue
-        if fallbacks is None:
-            # The running reader has no codec breakdown. A full RAW block
-            # is a multiple of the record size on both Stream131 layouts.
-            low, high = full * record, full * block
-        else:
-            raw = fallbacks - raw_tail
-            if not 0 <= raw <= full:
-                continue
-            low = raw * block + (full - raw) * record
-            high = raw * block + (full - raw) * (block - record)
+        # Both layouts have full RAW blocks divisible by the RLE record
+        # size. Replacing the largest compressed block adds one record.
+        first = max(0, least - raw_tail)
+        last = min(full, most - raw_tail)
+        if first > last:
+            continue
+        low = first * block + (full - first) * record
+        high = last * block + (full - last) * (block - record)
         if (
             low + minimum <= encoded <= high + maximum
             and (encoded - low - minimum) % record == 0
@@ -343,35 +350,254 @@ def check_control_bytes(case, raw, readers, data, failures, missing):
         failures.append("control and data bytes")
 
 
-def check_transfers(case, points, counter, failures):
+def valid_completions(size, direction, total, count, short, timeouts, *bins):
+    """Bound bytes in one span of the SDK's atomic completion counters."""
+    # Missing counters already prevent ranking. Check what remains for
+    # contradictions even when a different field was omitted.
+    if any(n is not None and n < 0 for n in (total, count, short, timeouts)):
+        return False
+    if bins:
+        observed = sum(bins)
+        if min(bins) < 0 or count not in (None, observed):
+            return False
+        count = observed
+    if count is None:
+        return True
+    # A timeout can carry data. Its status places no constraint on length.
+    if any(n is not None and n > count for n in (short, timeouts)):
+        return False
+    full = count - short if short is not None else 0
+    if not bins:
+        # Unlike IN buffers, OUT requests can be any positive length up to size.
+        minimum = full * size if direction == "in" else full
+        return total is None or minimum <= total <= count * size - (short or 0)
+    if bins[-1] < full:
+        return False
+
+    # Remove the full reads from the highest bin. For a non-power-of-two
+    # buffer, that same bin can also contain shorts up to size - 1.
+    low = high = full * size
+    limit = size - 1 if short is not None else size
+    for bits, n in enumerate(bins):
+        if bits == size.bit_length():
+            n -= full
+        if not n:
+            continue
+        # actual.bit_length() == 0 denotes exactly zero bytes.
+        first = (1 << bits) // 2
+        last = min((1 << bits) - 1, limit)
+        if first > last:
+            return False
+        low += n * first
+        high += n * last
+    return total is None or low <= total <= high
+
+
+def check_transfers(case, points, counter, failures, missing):
     """USB is sampled after the reader. Read-ahead can vary within one lease."""
+    size = case.get("transfer_bytes")
+    depth = case.get("in_transfers")
+    if (
+        not valid_counter(size)
+        or not 1 <= size <= 65536
+        or size % usb.HIGH_SPEED_PACKET
+    ):
+        failures.append("transfer_bytes")
+        return
+    if not valid_counter(depth) or not 1 <= depth <= 8:
+        failures.append("in_transfers")
+
+    # Older captures retain only geometry, or generation and bytes. Once
+    # completion statistics are present, both boundaries must support a delta.
+    stats = [p.get("transfers") for p in points]
+    keys = {key for t in stats if isinstance(t, dict) for key in t}
+    fields = ("completions", "short_completions", "timeouts")
+    directions = []
+    if "in_length_bins" in keys or any("in_" + k in keys for k in fields):
+        directions.append("in")
+    if "out_bytes" in keys or any("out_" + k in keys for k in fields):
+        directions.append("out")
+    if not directions and not keys.intersection(("in_bytes", "generation")):
+        return
     generation = None
+    previous = {}
     last_bytes = 0
-    last_count = last_completed = 0
-    for point in points:
-        transfers = point.get("transfers") or {}
-        if "generation" in transfers:
-            current = counter(transfers, "generation")
-            if generation is not None and current != generation:
+    for point, transfers in zip(points, stats):
+        if not isinstance(transfers, dict):
+            continue  # Missing or malformed geometry is reported by grade().
+        current = counter(transfers, "generation")
+        if current is not None:
+            if not 1 <= current <= 0xFFFF or generation not in (None, current):
                 failures.append("USB generation")
             generation = current
-        if "in_bytes" not in transfers and "in_completions" not in transfers:
-            continue
+            diagnostics = point.get("diagnostics")
+            if isinstance(diagnostics, dict):
+                for key, expected in (
+                    ("generation", current),
+                    ("previous_generation", current - 1),
+                ):
+                    if key in diagnostics and counter(diagnostics, key) != expected:
+                        failures.append("USB generation")
         completed = counter(transfers, "in_bytes")
-        if completed is None:
-            continue
         read = (point.get("reader") or {}).get("bytes_read")
-        if completed < last_bytes or (valid_counter(read) and completed < read):
-            failures.append("in_bytes")
-        last_bytes = completed
-        if "in_completions" in transfers:
-            count = counter(transfers, "in_completions")
-            if count is not None:
-                # Both totals advance under the same lock, including short reads.
-                capacity = (count - last_count) * case["transfer_bytes"]
-                if completed - last_completed > capacity:
-                    failures.append("USB completion capacity")
-                last_count, last_completed = count, completed
+        if completed is not None:
+            if completed < last_bytes or (valid_counter(read) and completed < read):
+                failures.append("in_bytes")
+            last_bytes = completed
+        bins = ()
+        if "in_length_bins" in keys:
+            bins = transfers.get("in_length_bins")
+            if bins is None:
+                missing.append("in_length_bins")
+                bins = ()
+            elif (
+                not isinstance(bins, (tuple, list))
+                or len(bins) != size.bit_length() + 1
+                or not all(valid_counter(n) and n < 1 << 64 for n in bins)
+            ):
+                failures.append("in_length_bins")
+                bins = ()
+        for direction in directions:
+            total = completed if direction == "in" else counter(transfers, "out_bytes")
+            counts = tuple(counter(transfers, f"{direction}_{k}") for k in fields)
+            totals = (total, *counts)
+            if direction == "in":
+                totals += tuple(bins)
+            if not valid_completions(size, direction, *totals):
+                failures.append("USB completion capacity")
+            if direction in previous:
+                # If a histogram is missing, still check the shared counters.
+                span = (
+                    b - a if a is not None and b is not None else None
+                    for a, b in zip(previous[direction], totals)
+                )
+                if not valid_completions(size, direction, *span):
+                    failures.append("USB completion interval")
+            previous[direction] = totals
+
+
+def check_transmissions(case, s, capacity, statuses, observations, counter, failures):
+    """Reconcile packet production and release independently of reader timing."""
+    size = width(case, s)
+    compressed = case["cell"]["codecs"] == "compressed"
+    previous = {}
+
+    def supplied(status, field):
+        key = s + "_" + field
+        if key not in status or (
+            status[key] is None and not field.endswith("_produced")
+        ):
+            return None
+        value = counter(status, key)
+        if value is not None:
+            if value < previous.get(key, 0):
+                failures.append(key)
+            previous[key] = value
+        return value
+
+    previous_frames = previous_items = 0
+    # Compare with run start and every earlier release, including across
+    # gaps in the optional running diagnostics.
+    releases = [(0, 0, 0, 0, 0)]
+    for i, status in enumerate(statuses):
+        produced = supplied(status, "frames_produced")
+        count = supplied(status, "items_produced")
+        if capacity and produced is not None and count is not None:
+            added = produced - previous_frames
+            if not added <= count - previous_items <= added * capacity:
+                failures.append(s + " production capacity")
+            previous_frames, previous_items = produced, count
+
+        logical = supplied(status, "logical_bytes_transmitted")
+        encoded = supplied(status, "encoded_bytes_transmitted")
+        wire = supplied(status, "wire_bytes_transmitted")
+        items = frames = None
+        if logical is not None:
+            items, remainder = divmod(logical, size)
+            if remainder or (count is not None and items > count):
+                failures.append(s + " transmitted items")
+        if wire is not None and encoded is not None:
+            frames, remainder = divmod(wire - encoded, FRAME_OVERHEAD)
+            if remainder:
+                failures.append(s + " transmitted framing")
+        elif capacity and items is not None:
+            # Only the last frame can be short. Bound a sparse STATUS by
+            # that layout without filling in any missing evidence.
+            frames = (items + capacity - 1) // capacity
+            if wire is not None:
+                encoded = wire - frames * FRAME_OVERHEAD
+
+        # Releases can consume frames queued before this interval. The
+        # remaining items must fit the frames still awaiting release.
+        if produced is not None and frames is not None:
+            pending = produced - frames
+            if pending == 0 and items is None:
+                # No queued frame can hold any produced items. This constrains
+                # the payload even if logical bytes were not reported.
+                items = count
+            if pending < 0 or (
+                capacity
+                and count is not None
+                and items is not None
+                and not pending <= count - items <= pending * capacity
+            ):
+                failures.append(s + " outstanding production")
+
+        # The current reader can lead or lag STATUS. The preceding reader
+        # had already dispatched its data before this STATUS was requested.
+        if i:
+            arrived, blocks, received = observations[i - 1]
+            for value, seen in (
+                (count, arrived),
+                (produced, blocks),
+                (items, arrived),
+                (frames, blocks),
+                (wire, received),
+            ):
+                if value is not None and seen is not None and value < seen:
+                    failures.append(s + " behind prior reader")
+
+        completed = supplied(status, "codec_completed")
+        raw = supplied(status, "codec_raw")
+        if (
+            compressed
+            and completed is not None
+            and (
+                (frames is not None and frames > completed)
+                or (produced is not None and completed > produced)
+                or (raw is not None and raw > completed)
+            )
+        ):
+            failures.append(s + " codec completion")
+        if s == "adc" and raw:
+            failures.append("ADC PACK12 fallback")
+        if frames is None or encoded is None:
+            continue
+
+        # Deferred codecs count READY frames ahead of release. At most the
+        # waiting frames can account for RAW fallbacks not yet transmitted.
+        least, most = 0, frames
+        if compressed and completed is not None and raw is not None:
+            least = max(0, raw - (completed - frames))
+            most = min(frames, raw)
+        for old_frames, old_items, old_encoded, low, high in releases:
+            blocks = frames - old_frames
+            payload = encoded - old_encoded
+            if not blocks <= payload <= blocks * FULL:
+                failures.append(s + " transmitted framing")
+            if not capacity or items is None or old_items is None:
+                continue
+            if not valid_payload(
+                case,
+                s,
+                capacity,
+                blocks,
+                items - old_items,
+                payload,
+                (least - high, most - low),
+            ):
+                failures.append(s + " transmitted payload")
+        releases.append((frames, items, encoded, least, most))
 
 
 def check_reader(case, raw, expect, failures, missing):
@@ -403,7 +629,7 @@ def check_reader(case, raw, expect, failures, missing):
     high_water = 0
     last_frames = 0
     min_other_frames = 0
-    check_transfers(case, points, counter, failures)
+    check_transfers(case, points, counter, failures, missing)
     for i, r in enumerate(readers):
         total = counter(r, "bytes_read")
         if i < len(points) and total is not None:
@@ -449,6 +675,9 @@ def check_reader(case, raw, expect, failures, missing):
         # Older captures omit inactive counters. Any supplied activity or
         # loss still contradicts the GPIO-only tuple.
         def inactive(record, *keys):
+            if not isinstance(record, dict):
+                failures.append("inactive ADC counters")
+                return
             for key in keys:
                 if key in record:
                     expect(record, key, 0)
@@ -457,14 +686,29 @@ def check_reader(case, raw, expect, failures, missing):
             inactive(
                 r, *(f"adc_{field}_received" for field in (*fields, "decoded_bytes"))
             )
+        # V3 exposes both layouts even on a GPIO-only run. The other ADC
+        # STATUS fields count activity or loss. None means unavailable.
+        layout = {"adc_items_per_frame", "adc_max_frame_bytes", "adc_retention_ticks"}
         for status in statuses:
-            inactive(
-                status,
-                "adc_frames_produced",
-                "adc_items_produced",
-                "adc_frames_dropped",
-                "adc_items_dropped",
-            )
+            for key, value in status.items():
+                if (
+                    key.startswith("adc_")
+                    and key not in layout
+                    and (value is not None or key.endswith(("_produced", "_dropped")))
+                ):
+                    expect(status, key, 0)
+        for point in points:
+            adc = stream_snapshot(point, "adc")
+            if not isinstance(adc, dict):
+                failures.append("inactive ADC stream")
+            else:
+                for key in ("items", "frames", "index", "tick", "consumed"):
+                    if adc.get(key) is not None:
+                        expect(adc, key, 0)
+            for key in ("checked", "mismatches"):
+                inactive(point.get(key) or {}, "adc")
+        for key in ("final_checked", "final_mismatches", "synthetic_bad_frames"):
+            inactive(raw.get(key) or {}, "adc")
         inactive((raw.get("final_decoded") or {}).get("adc") or {}, "items", "frames")
         inactive(raw.get("stop_counters") or {}, *STOP["adc"], "adc_raw_ring_overruns")
         inactive(raw.get("stop_tail_items") or {}, "adc")
@@ -488,55 +732,13 @@ def check_reader(case, raw, expect, failures, missing):
             peak = (capacity + 1) // 2 if packed else capacity * size
             expect(final, s + "_max_frame_bytes", FRAME_OVERHEAD + peak)
 
-        # STATUS can lag the same snapshot's reader, but must cover all
-        # frames and items already received at the preceding boundary.
-        previous_frames = previous_items = 0
-        previous_wire = previous_encoded = 0
-        for status in statuses:
-            frames = status.get(s + "_frames_produced")
-            items = status.get(s + "_items_produced")
-            if capacity and valid_counter(frames) and valid_counter(items):
-                added = frames - previous_frames
-                if not added <= items - previous_items <= added * capacity:
-                    failures.append(s + " production capacity")
-                previous_frames, previous_items = frames, items
-            # Packet release credits the encoded payload and one framing
-            # overhead together, independent of the host reader position.
-            wire = status.get(s + "_wire_bytes_transmitted")
-            encoded = status.get(s + "_encoded_bytes_transmitted")
-            if valid_counter(wire) and valid_counter(encoded):
-                payload = encoded - previous_encoded
-                framed, remainder = divmod(
-                    wire - previous_wire - payload, FRAME_OVERHEAD
-                )
-                if remainder or not framed <= payload <= framed * FULL:
-                    failures.append(s + " transmitted framing")
-                previous_wire, previous_encoded = wire, encoded
-        for i, status in enumerate(statuses[1:]):
-            for unit in ("frames", "items"):
-                key = f"{s}_{unit}_produced"
-                arrived = readers[i].get(f"{s}_{unit}_received")
-                if key in status and valid_counter(arrived):
-                    produced = counter(status, key)
-                    if produced is not None and produced < arrived:
-                        failures.append(key)
-        for key in final:
-            if key.startswith(s + "_") and key.endswith(
-                ("_produced", "_transmitted", "_codec_completed", "_codec_raw")
-            ):
-                previous = 0
-                for status in statuses:
-                    if status.get(key) is None:
-                        continue
-                    if not valid_counter(status[key]) or status[key] < previous:
-                        failures.append(key)
-                        break
-                    previous = status[key]
-
         observations = [
             tuple(counter(r, f"{s}_{field}_received") for field in fields)
             for r in readers
         ]
+        check_transmissions(
+            case, s, capacity, statuses, observations, counter, failures
+        )
         before = (0, 0, 0)
         for i, current in enumerate(observations):
             items, frames, wire = current
@@ -717,9 +919,17 @@ def grade(case, summary, reference=None):
         missing.append("run_id")
     elif not valid_run_id(run_id):
         failures.append("run_id")
+    geometry = [a.get("transfers"), b.get("transfers")]
+    controls = raw.get("request", {}).get("controls", {})
+    if "vendor" in controls:
+        geometry.append(controls["vendor"])
+    for transfers in geometry:
+        if transfers is not None and not isinstance(transfers, dict):
+            failures.append("transfers")
+        else:
+            for key in ("in_transfers", "transfer_bytes"):
+                expect(transfers or {}, key, case.get(key))
     for point in (a, b):
-        for key in ("in_transfers", "transfer_bytes"):
-            expect(point.get("transfers") or {}, key, case[key])
         zero(point, ("parser_errors", "sequence_errors", "checksum_errors"))
         diagnostics = point.get("diagnostics")
         if diagnostics is not None:
