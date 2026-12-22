@@ -80,10 +80,20 @@ def assess(row, summary=None):
     reasons = list(row.get("failures", [])) + list(row.get("missing", []))
     metrics = {}
     failed = False
-    delivery = "UNVERIFIED"
+    delivery = cadence = pins = "UNVERIFIED"
     if summary is not None:
         result = grade(case, summary, summary.get("reference"))
+        # The sealed measurements and legacy fixture checks must still agree.
+        # A stricter regrade can veto an old physical PASS without discarding
+        # the rest of the comparison or rewriting the original record.
+        veto = (
+            kind == "physical"
+            and row.get("delivery") == "PASS"
+            and result["delivery"] != "PASS"
+        )
         for key, value in result.items():
+            if veto and key in ("delivery", "rankable", "missing", "failures"):
+                continue
             if key == "metrics":
                 if any(row[key].get(k) != v for k, v in value.items()):
                     raise ValueError("conflicting metrics")
@@ -102,7 +112,9 @@ def assess(row, summary=None):
                 raise ValueError("unrelated job")
             delivery = result["delivery"]
             failed = delivery == "FAIL"
-            if result["rankable"] and result["recovered"]:
+            cadence, pins = result["cadence"], result["pin_values"]
+            reasons.extend(result["failures"] + result["missing"])
+            if delivery == "PASS" and result["rankable"] and result["recovered"]:
                 metrics = {key: result["metrics"][key] for key in METRICS}
             elif not reasons:
                 reasons.append("ineligible delivery")
@@ -125,7 +137,7 @@ def assess(row, summary=None):
     )
     if throttled:
         reasons.append("throttled")
-    if row["cadence"] == "FAIL" or row["pin_values"] == "FAIL":
+    if "FAIL" in (cadence, pins):
         reasons.append("independent check failed")
         failed = kind == "physical" and summary is not None
     if reasons:
@@ -141,10 +153,8 @@ def assess(row, summary=None):
         "failed": failed,
         "exclusions": sorted(set(reasons)),
         "metrics": metrics,
-        "cadence": row["cadence"] if summary and kind == "physical" else "UNVERIFIED",
-        "pin_values": row["pin_values"]
-        if summary and kind == "physical"
-        else "UNVERIFIED",
+        "cadence": cadence if kind == "physical" else "UNVERIFIED",
+        "pin_values": pins if kind == "physical" else "UNVERIFIED",
         "integrity": "unchecked"
         if case["cell"].get("checksum_mode") == "zero"
         else "Adler-32",
