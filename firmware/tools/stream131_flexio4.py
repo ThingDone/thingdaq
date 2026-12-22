@@ -192,3 +192,120 @@ def run(args):
         for flex, exe in executables.items():
             compile_probe(exe, flexio4=flex)
         write_once(args.output, pairs(git("rev-parse", "HEAD"), executables))
+
+
+def validate_campaign(rows, data):
+    """Bind the replay to the tested images and check the common controls."""
+    from firmware.tools.stream131_cases import fingerprint
+
+    revision = rows[0]["case"]["branch_sha"]
+    if fingerprint(data) != fingerprint(pairs(revision)):
+        raise ValueError("FlexIO4 replay mismatch")
+    builds = {}
+    controls = set()
+    for row in rows:
+        case = row["case"]
+        flags = case["build_flags"]
+        flex = "--flexio4" in flags
+        page = case["cell"]["rate_profile"]
+        spec = capture(page, flex)
+        cell = dict(DEFAULT_CELL, width=4, rate_profile=page, gpio_rate_hz=spec["hz"])
+        build = case["build"]
+        if (
+            case["branch_sha"] != revision
+            or build["git_commit"] != revision
+            or builds.setdefault(flex, build) != build
+            or case["capture"] != spec
+            or case["cell"] != cell
+            or case["settings_hex"] != case_settings(cell).to_bytes().hex()
+            or case["warmup"] != 5
+        ):
+            raise ValueError("inconsistent FlexIO4 capture")
+        controls.add(
+            fingerprint(
+                {
+                    "flags": [flag for flag in flags if flag != "--flexio4"],
+                    **{
+                        k: case[k]
+                        for k in (
+                            "board",
+                            "stimulus",
+                            "cpus",
+                            "transport",
+                            "read_size",
+                            "in_transfers",
+                            "transfer_bytes",
+                        )
+                    },
+                }
+            )
+        )
+    if len(controls) != 1 or len({b["manifest_sha256"] for b in builds.values()}) != 2:
+        raise ValueError("unmatched FlexIO4 controls or images")
+
+
+def backend(case):
+    return "FlexIO2" if case["capture"]["samples_per_request"] == 8 else "GPIO2"
+
+
+def details(report):
+    data = report["flexio4"]
+    cases = {backend(r["case"]): r["case"] for r in report["attempts"]}
+    lines = [
+        "FlexIO2 exceeded the confirmed GPIO2 delivery rate under matched controls."
+        if report["recommendation"] == "adopt"
+        else "Keep GPIO2 as the default. FlexIO2 needs an independently clocked four-lane pattern and a lossless rig comparison before promotion.",
+        "",
+        "## Capture and transfer budget",
+        "",
+        "On bare Teensy 4.0, FlexIO2 lanes 0–3 read D10/D12/D11/D13. Swap bits 1 and 2 to restore D10/D11/D12/D13. SHIFTBUF3 presents the oldest nibble first in bits 3–0. Shifter 3 uses DMAMUX source 65 and eDMA channel 2.",
+        "",
+        "Projected exact clocks use PIT LDVAL or FlexIO2 TIMCMP with the preferred root. An existing shared root must divide exactly. CPU figures give the entire 600 MHz cycle budget per snapshot. Wire demand counts 2,076 bytes per 4,032 snapshots against nominal 480 Mbit/s USB before link overhead.",
+        "",
+        "| Capture | MS/s | Root MHz | Compare | Requests/sample | DMA MB/s | Cycles/sample | Wire MB/s | USB demand |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for spec in data["rows"]:
+        clock = spec["clock"]
+        batch = spec["samples_per_request"]
+        rate = spec["hz"] / 1e6
+        wire = rate * (FULL // 2 + 60) / FULL
+        lines.append(
+            f"| {'GPIO2' if batch == 1 else 'FlexIO2'} | {rate:g} | {clock['gpio_capture_root_hz'] / 1e6:g} | "
+            f"0x{clock['gpio_capture_compare']:04X} | 1/{batch} | {spec['raw_dma_bytes_per_second'] / 1e6:g} | "
+            f"{600 / rate:g} | {wire:.2f} | {wire / 60:.2%} |"
+        )
+    lines += [
+        "",
+        "The 24 MHz PIT has no integral divisor for 16 or 20 MS/s. Its 24 MS/s zero reload lacks a qualified rearm path. GPIO2 admits only 8 and 12 MS/s here. FlexIO2 rejects 32 MS/s because 480 / (2 × 32) = 7.5 requires a fractional divider.",
+        "",
+        "At both common rates, FlexIO2 reduces DMA requests and raw bytes by **87.5%** (504 versus 4,032 words per frame). Minimum bus traffic is twice the listed DMA volume for read plus write. Descriptor fetches, cache maintenance and CPU expansion cost extra. Both use the same 2,016 sample bytes and 60 framing bytes per full frame. Both fill 50.68% of a 4 KiB page. Wire savings are zero.",
+        "",
+        "## Evidence and bounds",
+        "",
+        f"Tested revision `{data['revision']}`. Both arms use GPIO-only RAW, ADC off, Adler-32 and eight 16 KiB USB reads in flight. Each window follows a 5 s warmup.",
+        "",
+    ]
+    for name, case in sorted(cases.items()):
+        memory = case["memory"]
+        lower = report["delivery_lower_bound_hz"][name]
+        bound = f"{lower / 1e6:g} MS/s" if lower else "UNVERIFIED"
+        lines.append(
+            f"- {name} `{case['build']['build_id']}` has {memory['ram1']['free_for_locals_bytes']:,} B for locals, "
+            f"{memory['ram2']['free_for_heap_bytes']:,} B for heap and {case['irq_bytes']}/256 B USB IRQ. Confirmed delivery lower bound is {bound}."
+        )
+    lines += [
+        "",
+        f"The C++ packer and SDK agreed on {data['rows'][0]['sample_count']:,} synthetic snapshots per case across all seven profiles. The final 37 snapshots exercise a modeled partial word. Target STOP waits for a whole word.",
+        "",
+    ]
+    if all(r["kind"] == "simulation" for r in report["attempts"]):
+        lines += [
+            "No authorized board assignment was available. The 10 s screen, two 60 s repeats and 600 s window at each setting are simulations. The fixture injects 50% host CPU utilization. No physical pass or failure bound, CPU usage, throughput gain or limiting stage was measured. Timing, lane order, STOP gating and signal integrity remain UNVERIFIED.",
+            "",
+        ]
+    lines += [
+        "For a fresh replay use the tested revision and an empty WORKING directory. Set MANIFEST to each admitted build and CELL to its case’s cell JSON. Repeat plan and run for pages 6–7 with GPIO2 and 6–10 with FlexIO2. Use the report revision for the final render and check.",
+        "",
+    ]
+    return lines

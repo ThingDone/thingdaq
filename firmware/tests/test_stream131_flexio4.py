@@ -174,3 +174,63 @@ def test_independent_dma_words_and_every_tail(tmp_path):
             seq += 1
     assert seq == len(counts)
     assert not parser.counters.corruption_events and not parser.counters.buffered_bytes
+
+
+def test_report_requires_matching_images_and_replay(tmp_path):
+    from firmware.tests.rig_native_usb_benchmark import case_settings
+    from firmware.tools.stream131_cases import attempt_dir, fingerprint, write_once
+    from firmware.tools.stream131_flexio4 import pairs, validate_campaign
+    from firmware.tools.stream131_grade import save_grade
+    from firmware.tools.stream131_report import collect, markdown
+
+    template = plan()[0]
+    template.pop("case_id")
+    revision = template["branch_sha"]
+    replay = pairs(revision)
+    write_once(tmp_path / "flexio4-pairs.json", replay)
+    cell = dict(DEFAULT_CELL, width=4, rate_profile=6, gpio_rate_hz=8000000)
+    for flex in (False, True):
+        case = dict(
+            template,
+            experiment="flexio4",
+            cell=cell,
+            settings_hex=case_settings(cell).to_bytes().hex(),
+            capture=capture(6, flex),
+            build=dict(
+                template["build"],
+                git_commit=revision,
+                manifest_sha256=str(int(flex)) * 64,
+            ),
+            build_flags=["--gpio4-packed"] + (["--flexio4"] if flex else []),
+            memory={
+                "ram1": {"free_for_locals_bytes": 32800},
+                "ram2": {"free_for_heap_bytes": 4128},
+            },
+            irq_bytes=236,
+        )
+        case["case_id"] = fingerprint(case)
+        path = attempt_dir(tmp_path, case)
+        summary = fixture(case, "no authorized board assignment")
+        write_once(path / "fixture.json", summary)
+        save_grade(path, case, summary)
+    report = collect(tmp_path, "flexio4")
+    assert report["recommendation"] == "defer"
+    assert report["delivery_lower_bound_hz"] == {"GPIO2": None, "FlexIO2": None}
+    rendered = markdown(report)
+    for expected in ("[[gpio4]]", "[[gpio8]]", "87.5%", "UNVERIFIED", "0x0F05"):
+        assert expected in rendered
+    rows = report["attempts"]
+    for key, value in (
+        ("branch_sha", "bad"),
+        ("transfer_bytes", 512),
+        ("settings_hex", ""),
+        ("capture", {}),
+    ):
+        changed = dict(rows[0], case=dict(rows[0]["case"], **{key: value}))
+        with pytest.raises(ValueError):
+            validate_campaign([changed, rows[1]], replay)
+    with pytest.raises(ValueError):
+        validate_campaign(rows[:1], replay)
+    replay["rows"][0]["wire_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="replay mismatch"):
+        validate_campaign(rows, replay)

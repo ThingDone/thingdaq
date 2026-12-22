@@ -1,0 +1,5316 @@
+{
+  "attempts": [
+    {
+      "attempt": "attempt-1czd9zby",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3845,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 96000000
+          },
+          "gpio_dma_requests_per_second": 1000000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 8000000,
+          "minimum_dma_bus_beats_per_second": 2000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 4000000,
+          "samples_per_request": 8
+        },
+        "case_id": "b63db8f1066f2ad5917b2e417731d357eb10c941b84e8621c1273e7f1e878e2e",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030106000400000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "b63db8f1066f2ad5917b2e417731d357eb10c941b84e8621c1273e7f1e878e2e",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "c79c218e46dded1c5b82f9afba4c806e005ddf3fc106668d843a2d4a93abe139",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3845,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 96000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 1190460,
+        "gpio_dma_requests_per_second": 1000000,
+        "gpio_index_span": 80000000,
+        "gpio_items": 80000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 4.119046,
+        "logical_MB_s": 8.0,
+        "minimum_dma_bus_beats_per_second": 2000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068426313410362,
+        "raw_dma_MB_s": 4.0,
+        "seconds": 10.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 32000000.0,
+        "wire_MB_s": 4.119046
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 29762,
+            "dropped": 0,
+            "produced": 29762,
+            "received": 29762
+          },
+          "items": {
+            "decoded": 120000032,
+            "dropped": 0,
+            "produced": 120000032,
+            "received": 120000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-ckfiqcj4",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-6c1efea6bf962696",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "0d7387f10cded32caaf0b122c9b859b8d5aab889374b58f8854ae3620a56dca5",
+          "manifest_sha256": "0716572d998cc84556d31eac9f0a0bfa4a97cc8eeb074c78cd997fa8008d3eb7"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 2,
+            "gpio_capture_id": 4,
+            "gpio_capture_root_hz": 24000000
+          },
+          "gpio_dma_requests_per_second": 8000000,
+          "gpio_dma_words_per_block_per_bank": 4032,
+          "hz": 8000000,
+          "minimum_dma_bus_beats_per_second": 16000000,
+          "profile": {
+            "backend": "GPIO2_PSR_DMA",
+            "gpio2_bits": [
+              0,
+              2,
+              1,
+              3
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ]
+          },
+          "raw_dma_bytes_per_second": 32000000,
+          "samples_per_request": 1
+        },
+        "case_id": "890405d4bc4aa507e4dd939c493c6717b5d48a65aa89c41a9271204f0b4897d6",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162740,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1829892,
+            "headers_bytes": 9128
+          },
+          "ram1": {
+            "code_bytes": 31080,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 1688,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030106000400000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "890405d4bc4aa507e4dd939c493c6717b5d48a65aa89c41a9271204f0b4897d6",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "382f80fdb840e7e0ee2db466f71bcfa5ab911d41b2252835e81b68a1000c71be",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 2,
+          "gpio_capture_id": 4,
+          "gpio_capture_root_hz": 24000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 1190460,
+        "gpio_dma_requests_per_second": 8000000,
+        "gpio_index_span": 80000000,
+        "gpio_items": 80000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 4.119046,
+        "logical_MB_s": 8.0,
+        "minimum_dma_bus_beats_per_second": 16000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068426313410362,
+        "raw_dma_MB_s": 32.0,
+        "seconds": 10.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 32000000.0,
+        "wire_MB_s": 4.119046
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 29762,
+            "dropped": 0,
+            "produced": 29762,
+            "received": 29762
+          },
+          "items": {
+            "decoded": 120000032,
+            "dropped": 0,
+            "produced": 120000032,
+            "received": 120000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-n3tpllyb",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3845,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 96000000
+          },
+          "gpio_dma_requests_per_second": 1000000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 8000000,
+          "minimum_dma_bus_beats_per_second": 2000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 4000000,
+          "samples_per_request": 8
+        },
+        "case_id": "80b911bae49a7e0438c732c024dab69e3dbfff4c9584cd10fe585c4cf21148c4",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030106000400000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "80b911bae49a7e0438c732c024dab69e3dbfff4c9584cd10fe585c4cf21148c4",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "93ad315c8f76401c24dcd8e0f9ea98a789fb042cf9ab93a0f42c0196cd8edb81",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3845,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 96000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 7142880,
+        "gpio_dma_requests_per_second": 1000000,
+        "gpio_index_span": 480000000,
+        "gpio_items": 480000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 4.119048,
+        "logical_MB_s": 8.0,
+        "minimum_dma_bus_beats_per_second": 2000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 4.0,
+        "seconds": 60.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 32000000.0,
+        "wire_MB_s": 4.119048
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 128969,
+            "dropped": 0,
+            "produced": 128969,
+            "received": 128969
+          },
+          "items": {
+            "decoded": 520000032,
+            "dropped": 0,
+            "produced": 520000032,
+            "received": 520000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-vnlw4e4f",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-6c1efea6bf962696",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "0d7387f10cded32caaf0b122c9b859b8d5aab889374b58f8854ae3620a56dca5",
+          "manifest_sha256": "0716572d998cc84556d31eac9f0a0bfa4a97cc8eeb074c78cd997fa8008d3eb7"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 2,
+            "gpio_capture_id": 4,
+            "gpio_capture_root_hz": 24000000
+          },
+          "gpio_dma_requests_per_second": 8000000,
+          "gpio_dma_words_per_block_per_bank": 4032,
+          "hz": 8000000,
+          "minimum_dma_bus_beats_per_second": 16000000,
+          "profile": {
+            "backend": "GPIO2_PSR_DMA",
+            "gpio2_bits": [
+              0,
+              2,
+              1,
+              3
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ]
+          },
+          "raw_dma_bytes_per_second": 32000000,
+          "samples_per_request": 1
+        },
+        "case_id": "65455f96a7a3afcdb76f8dc31895a5a68c20178370731889602a7e8a6b21ba5f",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162740,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1829892,
+            "headers_bytes": 9128
+          },
+          "ram1": {
+            "code_bytes": 31080,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 1688,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030106000400000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "65455f96a7a3afcdb76f8dc31895a5a68c20178370731889602a7e8a6b21ba5f",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "6dbc4ec709db339c9d9804e6daf7c8e1b972206e097bfb53a5774029443b85f4",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 2,
+          "gpio_capture_id": 4,
+          "gpio_capture_root_hz": 24000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 7142880,
+        "gpio_dma_requests_per_second": 8000000,
+        "gpio_index_span": 480000000,
+        "gpio_items": 480000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 4.119048,
+        "logical_MB_s": 8.0,
+        "minimum_dma_bus_beats_per_second": 16000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 32.0,
+        "seconds": 60.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 32000000.0,
+        "wire_MB_s": 4.119048
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 128969,
+            "dropped": 0,
+            "produced": 128969,
+            "received": 128969
+          },
+          "items": {
+            "decoded": 520000032,
+            "dropped": 0,
+            "produced": 520000032,
+            "received": 520000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-d4e0sgth",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3845,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 96000000
+          },
+          "gpio_dma_requests_per_second": 1000000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 8000000,
+          "minimum_dma_bus_beats_per_second": 2000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 4000000,
+          "samples_per_request": 8
+        },
+        "case_id": "9f51b4e7747cded0dd69bb289d7d3a7d7b5efa032db703c8605c8b959f786771",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030106000400000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "9f51b4e7747cded0dd69bb289d7d3a7d7b5efa032db703c8605c8b959f786771",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "b62722b9ee73c22edc18a3cee136de621e73ec95ea13035d194b8637352c401a",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3845,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 96000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 7142880,
+        "gpio_dma_requests_per_second": 1000000,
+        "gpio_index_span": 480000000,
+        "gpio_items": 480000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 4.119048,
+        "logical_MB_s": 8.0,
+        "minimum_dma_bus_beats_per_second": 2000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 4.0,
+        "seconds": 60.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 32000000.0,
+        "wire_MB_s": 4.119048
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 128969,
+            "dropped": 0,
+            "produced": 128969,
+            "received": 128969
+          },
+          "items": {
+            "decoded": 520000032,
+            "dropped": 0,
+            "produced": 520000032,
+            "received": 520000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-p8d3802p",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-6c1efea6bf962696",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "0d7387f10cded32caaf0b122c9b859b8d5aab889374b58f8854ae3620a56dca5",
+          "manifest_sha256": "0716572d998cc84556d31eac9f0a0bfa4a97cc8eeb074c78cd997fa8008d3eb7"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 2,
+            "gpio_capture_id": 4,
+            "gpio_capture_root_hz": 24000000
+          },
+          "gpio_dma_requests_per_second": 8000000,
+          "gpio_dma_words_per_block_per_bank": 4032,
+          "hz": 8000000,
+          "minimum_dma_bus_beats_per_second": 16000000,
+          "profile": {
+            "backend": "GPIO2_PSR_DMA",
+            "gpio2_bits": [
+              0,
+              2,
+              1,
+              3
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ]
+          },
+          "raw_dma_bytes_per_second": 32000000,
+          "samples_per_request": 1
+        },
+        "case_id": "4224bce356edfd6a42b308f7b7d9ee84bed4f5e0170f8c7ff7415f46272aca65",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162740,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1829892,
+            "headers_bytes": 9128
+          },
+          "ram1": {
+            "code_bytes": 31080,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 1688,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030106000400000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "4224bce356edfd6a42b308f7b7d9ee84bed4f5e0170f8c7ff7415f46272aca65",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "cbe1c08460b920aadc237f57d731882b3bd9e312320bd22f15ee63e0f42394ed",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 2,
+          "gpio_capture_id": 4,
+          "gpio_capture_root_hz": 24000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 7142880,
+        "gpio_dma_requests_per_second": 8000000,
+        "gpio_index_span": 480000000,
+        "gpio_items": 480000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 4.119048,
+        "logical_MB_s": 8.0,
+        "minimum_dma_bus_beats_per_second": 16000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 32.0,
+        "seconds": 60.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 32000000.0,
+        "wire_MB_s": 4.119048
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 128969,
+            "dropped": 0,
+            "produced": 128969,
+            "received": 128969
+          },
+          "items": {
+            "decoded": 520000032,
+            "dropped": 0,
+            "produced": 520000032,
+            "received": 520000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-21ks0dqg",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3845,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 96000000
+          },
+          "gpio_dma_requests_per_second": 1000000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 8000000,
+          "minimum_dma_bus_beats_per_second": 2000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 4000000,
+          "samples_per_request": 8
+        },
+        "case_id": "ff70a79ceaf29e72b4ac960fa8b33aca7b268bb2701ccba48b2e78b3cf2beea8",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 600,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030106000400000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "ff70a79ceaf29e72b4ac960fa8b33aca7b268bb2701ccba48b2e78b3cf2beea8",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "7d9c6f7830437afb71df8dcfcf377641e090ab67b2f2644e97ba6456a3062853",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3845,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 96000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 71428560,
+        "gpio_dma_requests_per_second": 1000000,
+        "gpio_index_span": 4800000000,
+        "gpio_items": 4800000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 4.1190476,
+        "logical_MB_s": 8.0,
+        "minimum_dma_bus_beats_per_second": 2000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068360162500126,
+        "raw_dma_MB_s": 4.0,
+        "seconds": 600.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 32000000.0,
+        "wire_MB_s": 4.1190476
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "600",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 1200397,
+            "dropped": 0,
+            "produced": 1200397,
+            "received": 1200397
+          },
+          "items": {
+            "decoded": 4840000032,
+            "dropped": 0,
+            "produced": 4840000032,
+            "received": 4840000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-v1_sl6qe",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-6c1efea6bf962696",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "0d7387f10cded32caaf0b122c9b859b8d5aab889374b58f8854ae3620a56dca5",
+          "manifest_sha256": "0716572d998cc84556d31eac9f0a0bfa4a97cc8eeb074c78cd997fa8008d3eb7"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 2,
+            "gpio_capture_id": 4,
+            "gpio_capture_root_hz": 24000000
+          },
+          "gpio_dma_requests_per_second": 8000000,
+          "gpio_dma_words_per_block_per_bank": 4032,
+          "hz": 8000000,
+          "minimum_dma_bus_beats_per_second": 16000000,
+          "profile": {
+            "backend": "GPIO2_PSR_DMA",
+            "gpio2_bits": [
+              0,
+              2,
+              1,
+              3
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ]
+          },
+          "raw_dma_bytes_per_second": 32000000,
+          "samples_per_request": 1
+        },
+        "case_id": "73326fe056a479b57b4ce58c8b732c2e3fe895550dd5c0bd589ad9143f6217d5",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 8000000,
+          "rate_profile": 6,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 600,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162740,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1829892,
+            "headers_bytes": 9128
+          },
+          "ram1": {
+            "code_bytes": 31080,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 1688,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030106000400000c0040420f0000127a00",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "73326fe056a479b57b4ce58c8b732c2e3fe895550dd5c0bd589ad9143f6217d5",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "60c91584abc72efc331a3e535659e209c85d51def346cf659d8036b575f796b9",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 2,
+          "gpio_capture_id": 4,
+          "gpio_capture_root_hz": 24000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 71428560,
+        "gpio_dma_requests_per_second": 8000000,
+        "gpio_index_span": 4800000000,
+        "gpio_items": 4800000000,
+        "gpio_items_s": 8000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 4.1190476,
+        "logical_MB_s": 8.0,
+        "minimum_dma_bus_beats_per_second": 16000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068360162500126,
+        "raw_dma_MB_s": 32.0,
+        "seconds": 600.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 32000000.0,
+        "wire_MB_s": 4.1190476
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "8000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "600",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 1200397,
+            "dropped": 0,
+            "produced": 1200397,
+            "received": 1200397
+          },
+          "items": {
+            "decoded": 4840000032,
+            "dropped": 0,
+            "produced": 4840000032,
+            "received": 4840000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-4o1jpw9e",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3844,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 120000000
+          },
+          "gpio_dma_requests_per_second": 1500000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 12000000,
+          "minimum_dma_bus_beats_per_second": 3000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 6000000,
+          "samples_per_request": 8
+        },
+        "case_id": "0cddcdd025e8d177f06a52b8b369d85d742d73f3b51bea44411e4de7976a8d95",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030107000400000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "0cddcdd025e8d177f06a52b8b369d85d742d73f3b51bea44411e4de7976a8d95",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "0967b724753f349b606f281b0b76a30a52356e31de5c85035ee2a47aa12419a4",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3844,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 120000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 1785720,
+        "gpio_dma_requests_per_second": 1500000,
+        "gpio_index_span": 120000000,
+        "gpio_items": 120000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 6.178572,
+        "logical_MB_s": 12.0,
+        "minimum_dma_bus_beats_per_second": 3000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 6.0,
+        "seconds": 10.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 48000000.0,
+        "wire_MB_s": 6.178572
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 44643,
+            "dropped": 0,
+            "produced": 44643,
+            "received": 44643
+          },
+          "items": {
+            "decoded": 180000032,
+            "dropped": 0,
+            "produced": 180000032,
+            "received": 180000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-7dzy_bpk",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-6c1efea6bf962696",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "0d7387f10cded32caaf0b122c9b859b8d5aab889374b58f8854ae3620a56dca5",
+          "manifest_sha256": "0716572d998cc84556d31eac9f0a0bfa4a97cc8eeb074c78cd997fa8008d3eb7"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 1,
+            "gpio_capture_id": 4,
+            "gpio_capture_root_hz": 24000000
+          },
+          "gpio_dma_requests_per_second": 12000000,
+          "gpio_dma_words_per_block_per_bank": 4032,
+          "hz": 12000000,
+          "minimum_dma_bus_beats_per_second": 24000000,
+          "profile": {
+            "backend": "GPIO2_PSR_DMA",
+            "gpio2_bits": [
+              0,
+              2,
+              1,
+              3
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ]
+          },
+          "raw_dma_bytes_per_second": 48000000,
+          "samples_per_request": 1
+        },
+        "case_id": "2890e151bedc0c21d32d2009015b9a58a10263cacb298ce1d0b14d62ddbf9436",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162740,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1829892,
+            "headers_bytes": 9128
+          },
+          "ram1": {
+            "code_bytes": 31080,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 1688,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030107000400000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "2890e151bedc0c21d32d2009015b9a58a10263cacb298ce1d0b14d62ddbf9436",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "e1787bd03c680e2235464f6e30ed1a56a96c475840fbaece86444578805220d1",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 1,
+          "gpio_capture_id": 4,
+          "gpio_capture_root_hz": 24000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 1785720,
+        "gpio_dma_requests_per_second": 12000000,
+        "gpio_index_span": 120000000,
+        "gpio_items": 120000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 6.178572,
+        "logical_MB_s": 12.0,
+        "minimum_dma_bus_beats_per_second": 24000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 48.0,
+        "seconds": 10.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 48000000.0,
+        "wire_MB_s": 6.178572
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 44643,
+            "dropped": 0,
+            "produced": 44643,
+            "received": 44643
+          },
+          "items": {
+            "decoded": 180000032,
+            "dropped": 0,
+            "produced": 180000032,
+            "received": 180000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-b4iqwhqd",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3844,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 120000000
+          },
+          "gpio_dma_requests_per_second": 1500000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 12000000,
+          "minimum_dma_bus_beats_per_second": 3000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 6000000,
+          "samples_per_request": 8
+        },
+        "case_id": "4b59e7c0371a15e4f9f7ecb4d754aea7fd2755f8a705b2c23d17ef08d8931a42",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030107000400000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "4b59e7c0371a15e4f9f7ecb4d754aea7fd2755f8a705b2c23d17ef08d8931a42",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "83d331cddbae8722473d145ccb91dedf742fb615ddf168efcc35307238138941",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3844,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 120000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 10714320,
+        "gpio_dma_requests_per_second": 1500000,
+        "gpio_index_span": 720000000,
+        "gpio_items": 720000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 6.178572,
+        "logical_MB_s": 12.0,
+        "minimum_dma_bus_beats_per_second": 3000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 6.0,
+        "seconds": 60.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 48000000.0,
+        "wire_MB_s": 6.178572
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 193453,
+            "dropped": 0,
+            "produced": 193453,
+            "received": 193453
+          },
+          "items": {
+            "decoded": 780000032,
+            "dropped": 0,
+            "produced": 780000032,
+            "received": 780000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-kygohicm",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-6c1efea6bf962696",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "0d7387f10cded32caaf0b122c9b859b8d5aab889374b58f8854ae3620a56dca5",
+          "manifest_sha256": "0716572d998cc84556d31eac9f0a0bfa4a97cc8eeb074c78cd997fa8008d3eb7"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 1,
+            "gpio_capture_id": 4,
+            "gpio_capture_root_hz": 24000000
+          },
+          "gpio_dma_requests_per_second": 12000000,
+          "gpio_dma_words_per_block_per_bank": 4032,
+          "hz": 12000000,
+          "minimum_dma_bus_beats_per_second": 24000000,
+          "profile": {
+            "backend": "GPIO2_PSR_DMA",
+            "gpio2_bits": [
+              0,
+              2,
+              1,
+              3
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ]
+          },
+          "raw_dma_bytes_per_second": 48000000,
+          "samples_per_request": 1
+        },
+        "case_id": "046bbc7817710fce42fa8d58506ecb7e254f683ddb4397b0a330350e82f9691b",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162740,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1829892,
+            "headers_bytes": 9128
+          },
+          "ram1": {
+            "code_bytes": 31080,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 1688,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030107000400000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "046bbc7817710fce42fa8d58506ecb7e254f683ddb4397b0a330350e82f9691b",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "33a4a51eebd1699bbaf881d37336816b48b1014c23a223b2da8a15ee68f3ffc0",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 1,
+          "gpio_capture_id": 4,
+          "gpio_capture_root_hz": 24000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 10714320,
+        "gpio_dma_requests_per_second": 12000000,
+        "gpio_index_span": 720000000,
+        "gpio_items": 720000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 6.178572,
+        "logical_MB_s": 12.0,
+        "minimum_dma_bus_beats_per_second": 24000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 48.0,
+        "seconds": 60.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 48000000.0,
+        "wire_MB_s": 6.178572
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 193453,
+            "dropped": 0,
+            "produced": 193453,
+            "received": 193453
+          },
+          "items": {
+            "decoded": 780000032,
+            "dropped": 0,
+            "produced": 780000032,
+            "received": 780000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-kh29fe25",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-6c1efea6bf962696",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "0d7387f10cded32caaf0b122c9b859b8d5aab889374b58f8854ae3620a56dca5",
+          "manifest_sha256": "0716572d998cc84556d31eac9f0a0bfa4a97cc8eeb074c78cd997fa8008d3eb7"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 1,
+            "gpio_capture_id": 4,
+            "gpio_capture_root_hz": 24000000
+          },
+          "gpio_dma_requests_per_second": 12000000,
+          "gpio_dma_words_per_block_per_bank": 4032,
+          "hz": 12000000,
+          "minimum_dma_bus_beats_per_second": 24000000,
+          "profile": {
+            "backend": "GPIO2_PSR_DMA",
+            "gpio2_bits": [
+              0,
+              2,
+              1,
+              3
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ]
+          },
+          "raw_dma_bytes_per_second": 48000000,
+          "samples_per_request": 1
+        },
+        "case_id": "ec8e87bb7011b2fc234caa16000fd64224ce6a5d43281211ce2b413eb3944201",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162740,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1829892,
+            "headers_bytes": 9128
+          },
+          "ram1": {
+            "code_bytes": 31080,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 1688,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030107000400000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "ec8e87bb7011b2fc234caa16000fd64224ce6a5d43281211ce2b413eb3944201",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "b8f4c09ad1f79f5c6caf158045099c7bdc10eec7b4658f0a9d42eae8c43b433c",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 1,
+          "gpio_capture_id": 4,
+          "gpio_capture_root_hz": 24000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 10714320,
+        "gpio_dma_requests_per_second": 12000000,
+        "gpio_index_span": 720000000,
+        "gpio_items": 720000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 6.178572,
+        "logical_MB_s": 12.0,
+        "minimum_dma_bus_beats_per_second": 24000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 48.0,
+        "seconds": 60.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 48000000.0,
+        "wire_MB_s": 6.178572
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 193453,
+            "dropped": 0,
+            "produced": 193453,
+            "received": 193453
+          },
+          "items": {
+            "decoded": 780000032,
+            "dropped": 0,
+            "produced": 780000032,
+            "received": 780000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-sli_wpcn",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3844,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 120000000
+          },
+          "gpio_dma_requests_per_second": 1500000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 12000000,
+          "minimum_dma_bus_beats_per_second": 3000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 6000000,
+          "samples_per_request": 8
+        },
+        "case_id": "49a767d9b8182f86c688a2f33f1c2b18aa7bbd6be20f8056af16095293f089bd",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030107000400000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "49a767d9b8182f86c688a2f33f1c2b18aa7bbd6be20f8056af16095293f089bd",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "00f8943933cd9267ef881e46c18e5f82bf269db28f52ccaaac4fe5c666f0d77b",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3844,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 120000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 10714320,
+        "gpio_dma_requests_per_second": 1500000,
+        "gpio_index_span": 720000000,
+        "gpio_items": 720000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 6.178572,
+        "logical_MB_s": 12.0,
+        "minimum_dma_bus_beats_per_second": 3000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 6.0,
+        "seconds": 60.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 48000000.0,
+        "wire_MB_s": 6.178572
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 193453,
+            "dropped": 0,
+            "produced": 193453,
+            "received": 193453
+          },
+          "items": {
+            "decoded": 780000032,
+            "dropped": 0,
+            "produced": 780000032,
+            "received": 780000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-mutduare",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3844,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 120000000
+          },
+          "gpio_dma_requests_per_second": 1500000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 12000000,
+          "minimum_dma_bus_beats_per_second": 3000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 6000000,
+          "samples_per_request": 8
+        },
+        "case_id": "3800884187142ebbbbfb8401487c197a39087df6110f4630bb2a8b6c5d428ad2",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 600,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030107000400000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "3800884187142ebbbbfb8401487c197a39087df6110f4630bb2a8b6c5d428ad2",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "8ec308106c260586846c997a79799c327738f2e456b79f990a537e669cde680c",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3844,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 120000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 107142900,
+        "gpio_dma_requests_per_second": 1500000,
+        "gpio_index_span": 7200000000,
+        "gpio_items": 7200000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 6.1785715,
+        "logical_MB_s": 12.0,
+        "minimum_dma_bus_beats_per_second": 3000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068357406250787,
+        "raw_dma_MB_s": 6.0,
+        "seconds": 600.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 48000000.0,
+        "wire_MB_s": 6.178571499999999
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "600",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 1800596,
+            "dropped": 0,
+            "produced": 1800596,
+            "received": 1800596
+          },
+          "items": {
+            "decoded": 7260000032,
+            "dropped": 0,
+            "produced": 7260000032,
+            "received": 7260000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-ztb7b6mv",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-6c1efea6bf962696",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "0d7387f10cded32caaf0b122c9b859b8d5aab889374b58f8854ae3620a56dca5",
+          "manifest_sha256": "0716572d998cc84556d31eac9f0a0bfa4a97cc8eeb074c78cd997fa8008d3eb7"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 1,
+            "gpio_capture_id": 4,
+            "gpio_capture_root_hz": 24000000
+          },
+          "gpio_dma_requests_per_second": 12000000,
+          "gpio_dma_words_per_block_per_bank": 4032,
+          "hz": 12000000,
+          "minimum_dma_bus_beats_per_second": 24000000,
+          "profile": {
+            "backend": "GPIO2_PSR_DMA",
+            "gpio2_bits": [
+              0,
+              2,
+              1,
+              3
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ]
+          },
+          "raw_dma_bytes_per_second": 48000000,
+          "samples_per_request": 1
+        },
+        "case_id": "dbf7769af2d8de30897a2295683294348c236f0438175d1b981e7c403b4c156b",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 12000000,
+          "rate_profile": 7,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 600,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 162740,
+            "data_bytes": 29856,
+            "free_for_files_bytes": 1829892,
+            "headers_bytes": 9128
+          },
+          "ram1": {
+            "code_bytes": 31080,
+            "free_for_locals_bytes": 32832,
+            "padding_bytes": 1688,
+            "variables_bytes": 458688
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030107000400000c0040420f00001bb700",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "dbf7769af2d8de30897a2295683294348c236f0438175d1b981e7c403b4c156b",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "0de37779b649d290af83b342203336440d8b501263279965cee9b179900f3abf",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 1,
+          "gpio_capture_id": 4,
+          "gpio_capture_root_hz": 24000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 107142900,
+        "gpio_dma_requests_per_second": 12000000,
+        "gpio_index_span": 7200000000,
+        "gpio_items": 7200000000,
+        "gpio_items_s": 12000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 6.1785715,
+        "logical_MB_s": 12.0,
+        "minimum_dma_bus_beats_per_second": 24000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068357406250787,
+        "raw_dma_MB_s": 48.0,
+        "seconds": 600.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 48000000.0,
+        "wire_MB_s": 6.178571499999999
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "12000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "600",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 1800596,
+            "dropped": 0,
+            "produced": 1800596,
+            "received": 1800596
+          },
+          "items": {
+            "decoded": 7260000032,
+            "dropped": 0,
+            "produced": 7260000032,
+            "received": 7260000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-kfmdlodn",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3842,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 96000000
+          },
+          "gpio_dma_requests_per_second": 2000000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 16000000,
+          "minimum_dma_bus_beats_per_second": 4000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 8000000,
+          "samples_per_request": 8
+        },
+        "case_id": "eac5663ffbab111503d7ec52324752cf30cbb04914f71562ecaf255fc98f8c37",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 16000000,
+          "rate_profile": 8,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030108000400000c0040420f000024f400",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "eac5663ffbab111503d7ec52324752cf30cbb04914f71562ecaf255fc98f8c37",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "10a036c5f99429c45ed8d069a9b6d61869db278a5e2570b7a71551a0ed32e8ea",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3842,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 96000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 2380920,
+        "gpio_dma_requests_per_second": 2000000,
+        "gpio_index_span": 160000000,
+        "gpio_items": 160000000,
+        "gpio_items_s": 16000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 8.238092,
+        "logical_MB_s": 16.0,
+        "minimum_dma_bus_beats_per_second": 4000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068426313410362,
+        "raw_dma_MB_s": 8.0,
+        "seconds": 10.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 64000000.0,
+        "wire_MB_s": 8.238092
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "16000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 59524,
+            "dropped": 0,
+            "produced": 59524,
+            "received": 59524
+          },
+          "items": {
+            "decoded": 240000032,
+            "dropped": 0,
+            "produced": 240000032,
+            "received": 240000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-tng0m_yo",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3842,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 96000000
+          },
+          "gpio_dma_requests_per_second": 2000000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 16000000,
+          "minimum_dma_bus_beats_per_second": 4000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 8000000,
+          "samples_per_request": 8
+        },
+        "case_id": "83918b32c367906d211958bc1d1dc8f7f4e706733776ac6e5aa105b35654fe33",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 16000000,
+          "rate_profile": 8,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030108000400000c0040420f000024f400",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "83918b32c367906d211958bc1d1dc8f7f4e706733776ac6e5aa105b35654fe33",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "41d9263a6374e4741e462dff3b67f88300db2de8d14488d42e6f489e8772b5af",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3842,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 96000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 14285700,
+        "gpio_dma_requests_per_second": 2000000,
+        "gpio_index_span": 960000000,
+        "gpio_items": 960000000,
+        "gpio_items_s": 16000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 8.238095,
+        "logical_MB_s": 16.0,
+        "minimum_dma_bus_beats_per_second": 4000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068364296879921,
+        "raw_dma_MB_s": 8.0,
+        "seconds": 60.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 64000000.0,
+        "wire_MB_s": 8.238095
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "16000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 257937,
+            "dropped": 0,
+            "produced": 257937,
+            "received": 257937
+          },
+          "items": {
+            "decoded": 1040000032,
+            "dropped": 0,
+            "produced": 1040000032,
+            "received": 1040000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-br1y110b",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3842,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 96000000
+          },
+          "gpio_dma_requests_per_second": 2000000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 16000000,
+          "minimum_dma_bus_beats_per_second": 4000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 8000000,
+          "samples_per_request": 8
+        },
+        "case_id": "0a81d983a6b8511675c90fffcf8e729d981cecbb8ed41ebde298c718ee056718",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 16000000,
+          "rate_profile": 8,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030108000400000c0040420f000024f400",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "0a81d983a6b8511675c90fffcf8e729d981cecbb8ed41ebde298c718ee056718",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "0fccca9e15733889feaa49f1b22961216b542f6992d826cbfe43661cebefafaf",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3842,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 96000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 14285700,
+        "gpio_dma_requests_per_second": 2000000,
+        "gpio_index_span": 960000000,
+        "gpio_items": 960000000,
+        "gpio_items_s": 16000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 8.238095,
+        "logical_MB_s": 16.0,
+        "minimum_dma_bus_beats_per_second": 4000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068364296879921,
+        "raw_dma_MB_s": 8.0,
+        "seconds": 60.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 64000000.0,
+        "wire_MB_s": 8.238095
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "16000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 257937,
+            "dropped": 0,
+            "produced": 257937,
+            "received": 257937
+          },
+          "items": {
+            "decoded": 1040000032,
+            "dropped": 0,
+            "produced": 1040000032,
+            "received": 1040000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-zl66b6zs",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3842,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 96000000
+          },
+          "gpio_dma_requests_per_second": 2000000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 16000000,
+          "minimum_dma_bus_beats_per_second": 4000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 8000000,
+          "samples_per_request": 8
+        },
+        "case_id": "a88736d0cd1c9bb8a52726010bb7b07721f2a02fddaedfe7f0d8da40ce5880b8",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 16000000,
+          "rate_profile": 8,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 600,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030108000400000c0040420f000024f400",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "a88736d0cd1c9bb8a52726010bb7b07721f2a02fddaedfe7f0d8da40ce5880b8",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "858fc9d90491d63b61af10a93feb19eaf165947cc5613ebfd15ee13ae6c07f00",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3842,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 96000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 142857120,
+        "gpio_dma_requests_per_second": 2000000,
+        "gpio_index_span": 9600000000,
+        "gpio_items": 9600000000,
+        "gpio_items_s": 16000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 8.2380952,
+        "logical_MB_s": 16.0,
+        "minimum_dma_bus_beats_per_second": 4000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068360162500126,
+        "raw_dma_MB_s": 8.0,
+        "seconds": 600.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 64000000.0,
+        "wire_MB_s": 8.2380952
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "16000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "600",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 2400794,
+            "dropped": 0,
+            "produced": 2400794,
+            "received": 2400794
+          },
+          "items": {
+            "decoded": 9680000032,
+            "dropped": 0,
+            "produced": 9680000032,
+            "received": 9680000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-4fk10n0e",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3842,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 120000000
+          },
+          "gpio_dma_requests_per_second": 2500000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 20000000,
+          "minimum_dma_bus_beats_per_second": 5000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 10000000,
+          "samples_per_request": 8
+        },
+        "case_id": "268601236d782866ea6f2bb7524485c0d23a1ed77bfafecf5ca65697b7d31e43",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 20000000,
+          "rate_profile": 9,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030109000400000c0040420f00002d3101",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "268601236d782866ea6f2bb7524485c0d23a1ed77bfafecf5ca65697b7d31e43",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "657fb9af748b8f82ea8607ad94e3b61e49713e3f39e909e812bd29e310f5dc34",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3842,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 120000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 2976180,
+        "gpio_dma_requests_per_second": 2500000,
+        "gpio_index_span": 200000000,
+        "gpio_items": 200000000,
+        "gpio_items_s": 20000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 10.297618,
+        "logical_MB_s": 20.0,
+        "minimum_dma_bus_beats_per_second": 5000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068376700060985,
+        "raw_dma_MB_s": 10.0,
+        "seconds": 10.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 80000000.0,
+        "wire_MB_s": 10.297618
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "20000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 74405,
+            "dropped": 0,
+            "produced": 74405,
+            "received": 74405
+          },
+          "items": {
+            "decoded": 300000032,
+            "dropped": 0,
+            "produced": 300000032,
+            "received": 300000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-gul6fpj5",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3842,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 120000000
+          },
+          "gpio_dma_requests_per_second": 2500000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 20000000,
+          "minimum_dma_bus_beats_per_second": 5000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 10000000,
+          "samples_per_request": 8
+        },
+        "case_id": "78dc15bcc6584bdb566e916843b19fe56c3a0e425fd0c6f3fd2972a6eb650b0b",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 20000000,
+          "rate_profile": 9,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030109000400000c0040420f00002d3101",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "78dc15bcc6584bdb566e916843b19fe56c3a0e425fd0c6f3fd2972a6eb650b0b",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "1d2944f873654cef3ce56e5c339bae5a290e95b67ef305160c2792ca51c122eb",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3842,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 120000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 17857140,
+        "gpio_dma_requests_per_second": 2500000,
+        "gpio_index_span": 1200000000,
+        "gpio_items": 1200000000,
+        "gpio_items_s": 20000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 10.297619,
+        "logical_MB_s": 20.0,
+        "minimum_dma_bus_beats_per_second": 5000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068360162500126,
+        "raw_dma_MB_s": 10.0,
+        "seconds": 60.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 80000000.0,
+        "wire_MB_s": 10.297619
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "20000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 322421,
+            "dropped": 0,
+            "produced": 322421,
+            "received": 322421
+          },
+          "items": {
+            "decoded": 1300000032,
+            "dropped": 0,
+            "produced": 1300000032,
+            "received": 1300000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-wtch3oyf",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3842,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 120000000
+          },
+          "gpio_dma_requests_per_second": 2500000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 20000000,
+          "minimum_dma_bus_beats_per_second": 5000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 10000000,
+          "samples_per_request": 8
+        },
+        "case_id": "838c6ab3c6db4212cb49865e71aee9c1ed107f37802c712169d0e75ea6cae56d",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 20000000,
+          "rate_profile": 9,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030109000400000c0040420f00002d3101",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "838c6ab3c6db4212cb49865e71aee9c1ed107f37802c712169d0e75ea6cae56d",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "181525a3b0bec370e65aa173f691176ba853f58add511adf292dbbfccb0d3a9f",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3842,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 120000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 17857140,
+        "gpio_dma_requests_per_second": 2500000,
+        "gpio_index_span": 1200000000,
+        "gpio_items": 1200000000,
+        "gpio_items_s": 20000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 10.297619,
+        "logical_MB_s": 20.0,
+        "minimum_dma_bus_beats_per_second": 5000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068360162500126,
+        "raw_dma_MB_s": 10.0,
+        "seconds": 60.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 80000000.0,
+        "wire_MB_s": 10.297619
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "20000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 322421,
+            "dropped": 0,
+            "produced": 322421,
+            "received": 322421
+          },
+          "items": {
+            "decoded": 1300000032,
+            "dropped": 0,
+            "produced": 1300000032,
+            "received": 1300000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-1u3zuj8e",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3842,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 120000000
+          },
+          "gpio_dma_requests_per_second": 2500000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 20000000,
+          "minimum_dma_bus_beats_per_second": 5000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 10000000,
+          "samples_per_request": 8
+        },
+        "case_id": "7892f5a9322b641e66549973b676f7248366aa15fe945ee69924cda987cbd984",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 20000000,
+          "rate_profile": 9,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 600,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "020001030109000400000c0040420f00002d3101",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "7892f5a9322b641e66549973b676f7248366aa15fe945ee69924cda987cbd984",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "e754f7990ea5c9c53cdc296299e031b13e45ea55fae45a39419fb22fce4b3fa6",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3842,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 120000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 178571460,
+        "gpio_dma_requests_per_second": 2500000,
+        "gpio_index_span": 12000000000,
+        "gpio_items": 12000000000,
+        "gpio_items_s": 20000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 10.2976191,
+        "logical_MB_s": 20.0,
+        "minimum_dma_bus_beats_per_second": 5000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068358508750153,
+        "raw_dma_MB_s": 10.0,
+        "seconds": 600.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 80000000.0,
+        "wire_MB_s": 10.2976191
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "20000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "600",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 3000993,
+            "dropped": 0,
+            "produced": 3000993,
+            "received": 3000993
+          },
+          "items": {
+            "decoded": 12100000032,
+            "dropped": 0,
+            "produced": 12100000032,
+            "received": 12100000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-yd1qvc1p",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3841,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 96000000
+          },
+          "gpio_dma_requests_per_second": 3000000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 24000000,
+          "minimum_dma_bus_beats_per_second": 6000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 12000000,
+          "samples_per_request": 8
+        },
+        "case_id": "9513e2c418fbb5cf2aae4c5e96dc9e9d59547cc7603280d966c3f038cc1e13fd",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 24000000,
+          "rate_profile": 10,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 10,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "02000103010a000400000c0040420f0000366e01",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "9513e2c418fbb5cf2aae4c5e96dc9e9d59547cc7603280d966c3f038cc1e13fd",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "366e55e83dc683ed806f73db620509dc718d4f129c33030be16df3da199acaac",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3841,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 96000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 3571440,
+        "gpio_dma_requests_per_second": 3000000,
+        "gpio_index_span": 240000000,
+        "gpio_items": 240000000,
+        "gpio_items_s": 24000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 12.357144,
+        "logical_MB_s": 24.0,
+        "minimum_dma_bus_beats_per_second": 6000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.50683436250504,
+        "raw_dma_MB_s": 12.0,
+        "seconds": 10.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 96000000.0,
+        "wire_MB_s": 12.357144
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "24000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "10",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 89286,
+            "dropped": 0,
+            "produced": 89286,
+            "received": 89286
+          },
+          "items": {
+            "decoded": 360000032,
+            "dropped": 0,
+            "produced": 360000032,
+            "received": 360000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-xaw8y064",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3841,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 96000000
+          },
+          "gpio_dma_requests_per_second": 3000000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 24000000,
+          "minimum_dma_bus_beats_per_second": 6000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 12000000,
+          "samples_per_request": 8
+        },
+        "case_id": "774690e4537e682628b3a544d2a5eeea0d2bbce2bf05356f74055439a8ae673a",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 24000000,
+          "rate_profile": 10,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "02000103010a000400000c0040420f0000366e01",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "774690e4537e682628b3a544d2a5eeea0d2bbce2bf05356f74055439a8ae673a",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "678961dc61f902e5f91896c3b85f2df8ed935aed2813f5dd267bebcb08aa1f81",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3841,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 96000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 21428580,
+        "gpio_dma_requests_per_second": 3000000,
+        "gpio_index_span": 1440000000,
+        "gpio_items": 1440000000,
+        "gpio_items_s": 24000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 12.357143,
+        "logical_MB_s": 24.0,
+        "minimum_dma_bus_beats_per_second": 6000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068357406250787,
+        "raw_dma_MB_s": 12.0,
+        "seconds": 60.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 96000000.0,
+        "wire_MB_s": 12.357143
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "24000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 386905,
+            "dropped": 0,
+            "produced": 386905,
+            "received": 386905
+          },
+          "items": {
+            "decoded": 1560000032,
+            "dropped": 0,
+            "produced": 1560000032,
+            "received": 1560000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-dxcpb4w_",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3841,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 96000000
+          },
+          "gpio_dma_requests_per_second": 3000000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 24000000,
+          "minimum_dma_bus_beats_per_second": 6000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 12000000,
+          "samples_per_request": 8
+        },
+        "case_id": "add8c5a7c5aa29ec2c69b939a91fdd3f389627ffad844f1c47804052d897b813",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 24000000,
+          "rate_profile": 10,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 60,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 2,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "02000103010a000400000c0040420f0000366e01",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "add8c5a7c5aa29ec2c69b939a91fdd3f389627ffad844f1c47804052d897b813",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "cbf901837cb7e8687d6aee55a8fa9990dd8b21407f8fb6a1d59deb24b1184bdd",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3841,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 96000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 21428580,
+        "gpio_dma_requests_per_second": 3000000,
+        "gpio_index_span": 1440000000,
+        "gpio_items": 1440000000,
+        "gpio_items_s": 24000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 12.357143,
+        "logical_MB_s": 24.0,
+        "minimum_dma_bus_beats_per_second": 6000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068357406250787,
+        "raw_dma_MB_s": 12.0,
+        "seconds": 60.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 96000000.0,
+        "wire_MB_s": 12.357143
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "24000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "60",
+        "--repetition",
+        "2"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 386905,
+            "dropped": 0,
+            "produced": 386905,
+            "received": 386905
+          },
+          "items": {
+            "decoded": 1560000032,
+            "dropped": 0,
+            "produced": 1560000032,
+            "received": 1560000032
+          }
+        }
+      }
+    },
+    {
+      "attempt": "attempt-evnulp5x",
+      "cadence": "UNVERIFIED",
+      "case": {
+        "baseline_sha": "fddfd6ad15d01d004cd3942965784223f531aa91",
+        "board": "unassigned",
+        "branch": "experiment/stream131-flexio4",
+        "branch_sha": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+        "build": {
+          "build_id": "thingdaq-76c271dba52aca38",
+          "git_commit": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+          "hex_sha256": "db000ab7fde54f5d9ff94b02529e666a8514bf3a989e1f8158ff0a06096ae948",
+          "manifest_sha256": "8f0ad9a01084a1de82e0709a90e668e90a7dcc98ffb1eccef6c6fefbc6d5e1f1"
+        },
+        "build_flags": [
+          "--profile",
+          "composite",
+          "--experimental-rates",
+          "--buffer-profile",
+          "frame-tail",
+          "--gpio8-index",
+          "--gpio4-packed",
+          "--carrier",
+          "bare",
+          "--flexio4"
+        ],
+        "capture": {
+          "clock": {
+            "gpio_capture_compare": 3841,
+            "gpio_capture_id": 5,
+            "gpio_capture_root_hz": 96000000
+          },
+          "gpio_dma_requests_per_second": 3000000,
+          "gpio_dma_words_per_block_per_bank": 504,
+          "hz": 24000000,
+          "minimum_dma_bus_beats_per_second": 6000000,
+          "profile": {
+            "backend": "FLEXIO2_SHIFTBUF3_DMA",
+            "lane_pins": [
+              10,
+              12,
+              11,
+              13
+            ],
+            "max_encoded_sample_bytes": 2016,
+            "max_samples": 4032,
+            "pins": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "snapshots_per_request": 8
+          },
+          "raw_dma_bytes_per_second": 12000000,
+          "samples_per_request": 8
+        },
+        "case_id": "eb876b84ede6d6d87797a21a52d28ad4fd776c41be0c8608d3d7e21b6d1118cd",
+        "cell": {
+          "codecs": "raw",
+          "gpio_rate_hz": 24000000,
+          "rate_profile": 10,
+          "source": "hardware",
+          "streams": "gpio",
+          "width": 4
+        },
+        "cpus": null,
+        "duration": 600,
+        "experiment": "flexio4",
+        "in_transfers": 8,
+        "irq_bytes": 236,
+        "memory": {
+          "flash": {
+            "code_bytes": 170060,
+            "data_bytes": 30356,
+            "free_for_files_bytes": 1822724,
+            "headers_bytes": 8476
+          },
+          "ram1": {
+            "code_bytes": 31864,
+            "free_for_locals_bytes": 32800,
+            "padding_bytes": 904,
+            "variables_bytes": 458720
+          },
+          "ram2": {
+            "free_for_heap_bytes": 4128,
+            "variables_bytes": 520160
+          }
+        },
+        "read_size": 65536,
+        "recovery": null,
+        "repetition": 1,
+        "runner_tree": "234b94479b08b32db5319603040b59f40b53c27c",
+        "schema_version": 1,
+        "sdk_tree": "68495e876e198d2d737602203d3e2c7ff32db007",
+        "settings_hex": "02000103010a000400000c0040420f0000366e01",
+        "stimulus": "unstimulated",
+        "transfer_bytes": 16384,
+        "transport": "usb",
+        "warmup": 5,
+        "worker_blob": "4177935166b17d875af532c21fb3885ea7bc5828"
+      },
+      "case_id": "eb876b84ede6d6d87797a21a52d28ad4fd776c41be0c8608d3d7e21b6d1118cd",
+      "delivery": "UNVERIFIED",
+      "evidence_sha256": "b32215744e619eef6634626b44d18f1251cb7ba722ba7bba5fd9e13e2d5dd2bd",
+      "failures": [],
+      "fixture_check": "PASS",
+      "kind": "simulation",
+      "metrics": {
+        "clock_readback": {
+          "gpio_capture_compare": 3841,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 96000000
+        },
+        "cpu_percent": 50.0,
+        "descriptor_errors": 0,
+        "framing_bytes": 214285740,
+        "gpio_dma_requests_per_second": 3000000,
+        "gpio_index_span": 14400000000,
+        "gpio_items": 14400000000,
+        "gpio_items_s": 24000000.0,
+        "gpio_processing_cpu_basis_points": null,
+        "gpio_wire_MB_s": 12.3571429,
+        "logical_MB_s": 24.0,
+        "minimum_dma_bus_beats_per_second": 6000000,
+        "packer_cycles": null,
+        "page_occupancy": 0.5068358784375071,
+        "raw_dma_MB_s": 12.0,
+        "seconds": 600.0,
+        "shifter_overflows": 0,
+        "throttled_periods": 0,
+        "useful_bits_s": 96000000.0,
+        "wire_MB_s": 12.3571429
+      },
+      "missing": [],
+      "native_arguments": [
+        "--transport",
+        "usb",
+        "--source",
+        "hardware",
+        "--streams",
+        "gpio",
+        "--width",
+        "4",
+        "--codecs",
+        "raw",
+        "--gpio-rate-hz",
+        "24000000",
+        "--in-transfers",
+        "8",
+        "--transfer-bytes",
+        "16384",
+        "--warmup",
+        "5",
+        "--duration",
+        "600",
+        "--repetition",
+        "1"
+      ],
+      "pin_values": "UNVERIFIED",
+      "rankable": false,
+      "reason": "no authorized board assignment",
+      "recovered": false,
+      "totals": {
+        "gpio": {
+          "frames": {
+            "decoded": 3601191,
+            "dropped": 0,
+            "produced": 3601191,
+            "received": 3601191
+          },
+          "items": {
+            "decoded": 14520000032,
+            "dropped": 0,
+            "produced": 14520000032,
+            "received": 14520000032
+          }
+        }
+      }
+    }
+  ],
+  "commands": [
+    "python -m firmware.tools.stream131 build --gpio8-index --gpio4-packed",
+    "python -m firmware.tools.stream131 build --gpio8-index --gpio4-packed --flexio4",
+    "python -m firmware.tools.stream131 flexio4-pairs --output \"$WORKING/flexio4-pairs.json\"",
+    "python -m firmware.tools.stream131 plan --experiment flexio4 --manifest \"$MANIFEST\" --cell \"$CELL\"",
+    "python -m firmware.tools.stream131 run --experiment flexio4 --manifest \"$MANIFEST\" --cell \"$CELL\" --working \"$WORKING\"",
+    "python -m firmware.tools.stream131 report --experiment flexio4 --working \"$WORKING\""
+  ],
+  "created": "2026-12-21",
+  "delivery_lower_bound_hz": {
+    "FlexIO2": null,
+    "GPIO2": null
+  },
+  "experiment": "flexio4",
+  "flexio4": {
+    "kind": "synthetic",
+    "revision": "4a2275d3841d9054ea0989ec63e17fd5f8b36820",
+    "rows": [
+      {
+        "clock": {
+          "gpio_capture_compare": 2,
+          "gpio_capture_id": 4,
+          "gpio_capture_root_hz": 24000000
+        },
+        "dma_order": "PSR_one_snapshot",
+        "dma_sha256": "89b26bf141cdc7bf64cf566bba6d03d6064a1d4dc51b0efe15bf7645a4b3a700",
+        "frames": 4,
+        "gpio_dma_requests_per_second": 8000000,
+        "gpio_dma_words_per_block_per_bank": 4032,
+        "hz": 8000000,
+        "minimum_dma_bus_beats_per_second": 16000000,
+        "page": 6,
+        "profile": {
+          "backend": "GPIO2_PSR_DMA",
+          "gpio2_bits": [
+            0,
+            2,
+            1,
+            3
+          ],
+          "max_encoded_sample_bytes": 2016,
+          "max_samples": 4032,
+          "pins": [
+            10,
+            11,
+            12,
+            13
+          ]
+        },
+        "raw_dma_bytes_per_second": 32000000,
+        "sample_count": 12133,
+        "samples_per_request": 1,
+        "wire_bytes": 6307,
+        "wire_sha256": "a68fb04dc38270abd4767309f9b0b159735ff445f80469e3f444d535fb946020"
+      },
+      {
+        "clock": {
+          "gpio_capture_compare": 3845,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 96000000
+        },
+        "dma_order": "SHIFTBUF_oldest_low",
+        "dma_sha256": "12ebe5d4e3e13af265239ded8ef7f33577df15ba6575a706ff9d820251ecbfcd",
+        "frames": 4,
+        "gpio_dma_requests_per_second": 1000000,
+        "gpio_dma_words_per_block_per_bank": 504,
+        "hz": 8000000,
+        "minimum_dma_bus_beats_per_second": 2000000,
+        "page": 6,
+        "profile": {
+          "backend": "FLEXIO2_SHIFTBUF3_DMA",
+          "lane_pins": [
+            10,
+            12,
+            11,
+            13
+          ],
+          "max_encoded_sample_bytes": 2016,
+          "max_samples": 4032,
+          "pins": [
+            10,
+            11,
+            12,
+            13
+          ],
+          "snapshots_per_request": 8
+        },
+        "raw_dma_bytes_per_second": 4000000,
+        "sample_count": 12133,
+        "samples_per_request": 8,
+        "wire_bytes": 6307,
+        "wire_sha256": "a68fb04dc38270abd4767309f9b0b159735ff445f80469e3f444d535fb946020"
+      },
+      {
+        "clock": {
+          "gpio_capture_compare": 1,
+          "gpio_capture_id": 4,
+          "gpio_capture_root_hz": 24000000
+        },
+        "dma_order": "PSR_one_snapshot",
+        "dma_sha256": "89b26bf141cdc7bf64cf566bba6d03d6064a1d4dc51b0efe15bf7645a4b3a700",
+        "frames": 4,
+        "gpio_dma_requests_per_second": 12000000,
+        "gpio_dma_words_per_block_per_bank": 4032,
+        "hz": 12000000,
+        "minimum_dma_bus_beats_per_second": 24000000,
+        "page": 7,
+        "profile": {
+          "backend": "GPIO2_PSR_DMA",
+          "gpio2_bits": [
+            0,
+            2,
+            1,
+            3
+          ],
+          "max_encoded_sample_bytes": 2016,
+          "max_samples": 4032,
+          "pins": [
+            10,
+            11,
+            12,
+            13
+          ]
+        },
+        "raw_dma_bytes_per_second": 48000000,
+        "sample_count": 12133,
+        "samples_per_request": 1,
+        "wire_bytes": 6307,
+        "wire_sha256": "a68fb04dc38270abd4767309f9b0b159735ff445f80469e3f444d535fb946020"
+      },
+      {
+        "clock": {
+          "gpio_capture_compare": 3844,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 120000000
+        },
+        "dma_order": "SHIFTBUF_oldest_low",
+        "dma_sha256": "12ebe5d4e3e13af265239ded8ef7f33577df15ba6575a706ff9d820251ecbfcd",
+        "frames": 4,
+        "gpio_dma_requests_per_second": 1500000,
+        "gpio_dma_words_per_block_per_bank": 504,
+        "hz": 12000000,
+        "minimum_dma_bus_beats_per_second": 3000000,
+        "page": 7,
+        "profile": {
+          "backend": "FLEXIO2_SHIFTBUF3_DMA",
+          "lane_pins": [
+            10,
+            12,
+            11,
+            13
+          ],
+          "max_encoded_sample_bytes": 2016,
+          "max_samples": 4032,
+          "pins": [
+            10,
+            11,
+            12,
+            13
+          ],
+          "snapshots_per_request": 8
+        },
+        "raw_dma_bytes_per_second": 6000000,
+        "sample_count": 12133,
+        "samples_per_request": 8,
+        "wire_bytes": 6307,
+        "wire_sha256": "a68fb04dc38270abd4767309f9b0b159735ff445f80469e3f444d535fb946020"
+      },
+      {
+        "clock": {
+          "gpio_capture_compare": 3842,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 96000000
+        },
+        "dma_order": "SHIFTBUF_oldest_low",
+        "dma_sha256": "12ebe5d4e3e13af265239ded8ef7f33577df15ba6575a706ff9d820251ecbfcd",
+        "frames": 4,
+        "gpio_dma_requests_per_second": 2000000,
+        "gpio_dma_words_per_block_per_bank": 504,
+        "hz": 16000000,
+        "minimum_dma_bus_beats_per_second": 4000000,
+        "page": 8,
+        "profile": {
+          "backend": "FLEXIO2_SHIFTBUF3_DMA",
+          "lane_pins": [
+            10,
+            12,
+            11,
+            13
+          ],
+          "max_encoded_sample_bytes": 2016,
+          "max_samples": 4032,
+          "pins": [
+            10,
+            11,
+            12,
+            13
+          ],
+          "snapshots_per_request": 8
+        },
+        "raw_dma_bytes_per_second": 8000000,
+        "sample_count": 12133,
+        "samples_per_request": 8,
+        "wire_bytes": 6307,
+        "wire_sha256": "a68fb04dc38270abd4767309f9b0b159735ff445f80469e3f444d535fb946020"
+      },
+      {
+        "clock": {
+          "gpio_capture_compare": 3842,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 120000000
+        },
+        "dma_order": "SHIFTBUF_oldest_low",
+        "dma_sha256": "12ebe5d4e3e13af265239ded8ef7f33577df15ba6575a706ff9d820251ecbfcd",
+        "frames": 4,
+        "gpio_dma_requests_per_second": 2500000,
+        "gpio_dma_words_per_block_per_bank": 504,
+        "hz": 20000000,
+        "minimum_dma_bus_beats_per_second": 5000000,
+        "page": 9,
+        "profile": {
+          "backend": "FLEXIO2_SHIFTBUF3_DMA",
+          "lane_pins": [
+            10,
+            12,
+            11,
+            13
+          ],
+          "max_encoded_sample_bytes": 2016,
+          "max_samples": 4032,
+          "pins": [
+            10,
+            11,
+            12,
+            13
+          ],
+          "snapshots_per_request": 8
+        },
+        "raw_dma_bytes_per_second": 10000000,
+        "sample_count": 12133,
+        "samples_per_request": 8,
+        "wire_bytes": 6307,
+        "wire_sha256": "a68fb04dc38270abd4767309f9b0b159735ff445f80469e3f444d535fb946020"
+      },
+      {
+        "clock": {
+          "gpio_capture_compare": 3841,
+          "gpio_capture_id": 5,
+          "gpio_capture_root_hz": 96000000
+        },
+        "dma_order": "SHIFTBUF_oldest_low",
+        "dma_sha256": "12ebe5d4e3e13af265239ded8ef7f33577df15ba6575a706ff9d820251ecbfcd",
+        "frames": 4,
+        "gpio_dma_requests_per_second": 3000000,
+        "gpio_dma_words_per_block_per_bank": 504,
+        "hz": 24000000,
+        "minimum_dma_bus_beats_per_second": 6000000,
+        "page": 10,
+        "profile": {
+          "backend": "FLEXIO2_SHIFTBUF3_DMA",
+          "lane_pins": [
+            10,
+            12,
+            11,
+            13
+          ],
+          "max_encoded_sample_bytes": 2016,
+          "max_samples": 4032,
+          "pins": [
+            10,
+            11,
+            12,
+            13
+          ],
+          "snapshots_per_request": 8
+        },
+        "raw_dma_bytes_per_second": 12000000,
+        "sample_count": 12133,
+        "samples_per_request": 8,
+        "wire_bytes": 6307,
+        "wire_sha256": "a68fb04dc38270abd4767309f9b0b159735ff445f80469e3f444d535fb946020"
+      }
+    ],
+    "seed": 1221
+  },
+  "pairs_sha256": "61f9ca8b51f942bb9dbcb9df0eb0ec5f4d08bfa33c19d95d5549d0fa5312ffe3",
+  "recommendation": "defer",
+  "schema_version": 1
+}

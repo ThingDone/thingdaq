@@ -127,7 +127,7 @@ def collect(working, experiment):
     )
     # Only compare a complete screen and repeats with identical build, stimulus and host settings.
     comparable = {}
-    rates = {}
+    groups = {}
     for row in rows:
         if row["rankable"]:
             case = row["case"]
@@ -138,16 +138,15 @@ def collect(working, experiment):
                     if k not in ("case_id", "duration", "repetition")
                 }
             )
-            rates[group] = case["cell"]["gpio_rate_hz"]
+            groups[group] = case
             comparable.setdefault(group, set()).add(
                 (case["duration"], case["repetition"])
             )
     required = {(10, 1), (60, 1), (60, 2)}
-    if experiment in ("gpio8", "gpio4"):
+    if experiment in ("gpio8", "gpio4", "flexio4"):
         required.add((600, 1))
-    qualified = [
-        rates[key] for key, windows in comparable.items() if windows == required
-    ]
+    confirmed = [groups[k] for k, windows in comparable.items() if windows == required]
+    qualified = [case["cell"]["gpio_rate_hz"] for case in confirmed]
     if decision == "defer" and qualified:
         decision = "adopt"
     options = (
@@ -218,6 +217,41 @@ def collect(working, experiment):
         ]
         if not any(r["case"]["cell"]["width"] == 4 and r["rankable"] for r in rows):
             report["recommendation"] = "revise" if decision == "revise" else "defer"
+    if experiment == "flexio4":
+        from firmware.tools.stream131_flexio4 import backend, validate_campaign
+
+        paired = working / "flexio4-pairs.json"
+        data = load_json_object(paired)
+        validate_campaign(rows, data)
+        for profile in data["rows"]:
+            profile["sample_count"] = profile.pop("samples")
+        passed = {
+            name: {c["cell"]["gpio_rate_hz"] for c in confirmed if backend(c) == name}
+            for name in ("GPIO2", "FlexIO2")
+        }
+        report.update(
+            flexio4=data,
+            pairs_sha256=sha256_file(paired),
+            delivery_lower_bound_hz={
+                name: max(values, default=None) for name, values in passed.items()
+            },
+        )
+        if decision == "adopt" and (
+            not passed["GPIO2"].intersection(passed["FlexIO2"])
+            or max(passed["FlexIO2"]) <= max(passed["GPIO2"])
+            or any(
+                r["cadence"] != "PASS" or r["pin_values"] != "PASS"
+                for r in rows
+                if r["rankable"]
+            )
+        ):
+            report["recommendation"] = "defer"
+        build = "python -m firmware.tools.stream131 build --gpio8-index --gpio4-packed"
+        report["commands"][:0] = [
+            build,
+            build + " --flexio4",
+            'python -m firmware.tools.stream131 flexio4-pairs --output "$WORKING/flexio4-pairs.json"',
+        ]
     evidence.validate_content_policy(report)
     return report
 
@@ -289,6 +323,8 @@ def markdown(report):
     links = ["[[protocol-v3]]", "[[release-1.3.1]]", "[[gpio8-8msps-20261209]]"]
     if name == "gpio4":
         links.append("[[gpio8]]")
+    if name == "flexio4":
+        links.extend(["[[gpio4]]", "[[gpio8]]", "[[stream131-flexio4-plan]]"])
     if name != "control":
         links.append("[[control]]")
     lines = [
@@ -309,6 +345,10 @@ def markdown(report):
         lines += gpio8_details(report)
     if name == "gpio4":
         from firmware.tools.stream131_gpio4 import details
+
+        lines += details(report)
+    if name == "flexio4":
+        from firmware.tools.stream131_flexio4 import backend, details
 
         lines += details(report)
     if report.get("historical_only"):
@@ -337,6 +377,10 @@ def markdown(report):
     for r in report["attempts"]:
         c = r["case"]
         label = r["attempt"]
+        if name == "flexio4":
+            label = (
+                f"{backend(c)} · {c['cell']['gpio_rate_hz'] // 1000000} MS/s · {label}"
+            )
         if name == "gpio4":
             label = f"GPIO{c['cell']['width']} · {c['cell']['gpio_rate_hz'] // 1000000} MS/s · {label}"
         if name == "gpio8":
