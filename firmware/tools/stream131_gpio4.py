@@ -218,6 +218,17 @@ def validate_pairs(data, revision):
             raise ValueError("GPIO4 paired replay differs from independent reference")
 
 
+def report_pairs(data, revision):
+    """Keep the private replay intact and publish explicit snapshot counts."""
+    validate_pairs(data, revision)
+    rows = []
+    for row in data["rows"]:
+        summary = row.copy()
+        summary["snapshot_count"] = summary.pop("samples")
+        rows.append(summary)
+    return dict(data, rows=rows)
+
+
 def details(report):
     first = report["attempts"][0]["case"]
     build = first["build"]
@@ -237,7 +248,7 @@ def details(report):
     ]
     for r in report["gpio4"]["rows"]:
         lines.append(
-            f"| {r['width']} | {r['hz'] / 1e6:g} | {r['useful_bits_s'] / 1e6:g} | {r['dma_bytes_s'] / 1e6:g} | {r['wire_bytes'] * r['hz'] / r['samples'] / 1e6:.4f} | {r['page_occupancy']:.2%} | {r['host_pack_ns'] / 1000:.2f} | {r['decode_snapshots_s'] / 1e6:.1f} | {r['decode_peak_bytes']} |"
+            f"| {r['width']} | {r['hz'] / 1e6:g} | {r['useful_bits_s'] / 1e6:g} | {r['dma_bytes_s'] / 1e6:g} | {r['wire_bytes'] * r['hz'] / r['snapshot_count'] / 1e6:.4f} | {r['page_occupancy']:.2%} | {r['host_pack_ns'] / 1000:.2f} | {r['decode_snapshots_s'] / 1e6:.1f} | {r['decode_peak_bytes']} |"
         )
     lines += [
         "",

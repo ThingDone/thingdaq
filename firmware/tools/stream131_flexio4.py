@@ -17,7 +17,7 @@ from thingdone_daq.protocol_v3 import (
 from firmware.tests.rig_native_usb_benchmark import case_settings
 from firmware.tools.build_firmware import V3_CONTRACT
 from firmware.tools.stream131 import CHUNKS, FULL, SEED, chunks, source_bytes, v3
-from firmware.tools.stream131_cases import DEFAULT_CELL, git, write_once
+from firmware.tools.stream131_cases import DEFAULT_CELL, fingerprint, git, write_once
 from firmware.tools.stream131_gpio4 import compile_probe
 
 FLEX = V3_CONTRACT["flexio4_research"]
@@ -32,15 +32,15 @@ def capture(page, flex):
     batch = FLEX["snapshots_per_request"] if flex else 1
     requests = hz // batch
     profile = {
-        "pins": PSR["pins_by_bit"],
+        "pins": PSR["pins_by_bit"].copy(),
         "max_samples": FULL,
         "max_encoded_sample_bytes": FULL // 2,
         "backend": (FLEX if flex else PSR)["backend"],
     }
     if flex:
-        profile.update(lane_pins=FLEX["lane_pins"], snapshots_per_request=batch)
+        profile.update(lane_pins=FLEX["lane_pins"].copy(), snapshots_per_request=batch)
     else:
-        profile.update(gpio2_bits=PSR["gpio2_bits"])
+        profile.update(gpio2_bits=PSR["gpio2_bits"].copy())
     return {
         "profile": profile,
         "hz": hz,
@@ -194,12 +194,12 @@ def run(args):
         write_once(args.output, pairs(git("rev-parse", "HEAD"), executables))
 
 
-def validate_campaign(rows, data):
+def validate_campaign(rows, data, *, allow_partial=False):
     """Bind the replay to the tested images and check the common controls."""
-    from firmware.tools.stream131_cases import fingerprint
-
     revision = rows[0]["case"]["branch_sha"]
-    if fingerprint(data) != fingerprint(pairs(revision)):
+    if data is None and not allow_partial:
+        raise ValueError("missing FlexIO4 replay")
+    if data is not None and fingerprint(data) != fingerprint(pairs(revision)):
         raise ValueError("FlexIO4 replay mismatch")
     builds = {}
     controls = set()
@@ -215,7 +215,7 @@ def validate_campaign(rows, data):
             case["branch_sha"] != revision
             or build["git_commit"] != revision
             or builds.setdefault(flex, build) != build
-            or case["capture"] != spec
+            or fingerprint(case["capture"]) != fingerprint(spec)
             or case["cell"] != cell
             or case["settings_hex"] != case_settings(cell).to_bytes().hex()
             or case["warmup"] != 5
@@ -240,7 +240,11 @@ def validate_campaign(rows, data):
                 }
             )
         )
-    if len(controls) != 1 or len({b["manifest_sha256"] for b in builds.values()}) != 2:
+    if (
+        len(controls) != 1
+        or (not allow_partial and len(builds) != 2)
+        or len({b["manifest_sha256"] for b in builds.values()}) != len(builds)
+    ):
         raise ValueError("unmatched FlexIO4 controls or images")
 
 

@@ -79,6 +79,7 @@ def test_matched_grade(page, flex):
         experiment="flexio4",
         cell=cell,
         capture=spec,
+        build_flags=flags,
         settings_hex=settings.to_bytes().hex(),
     )
     summary = fixture(case, "test")
@@ -234,3 +235,48 @@ def test_report_requires_matching_images_and_replay(tmp_path):
     replay["rows"][0]["wire_sha256"] = "0" * 64
     with pytest.raises(ValueError, match="replay mismatch"):
         validate_campaign(rows, replay)
+
+
+@pytest.mark.parametrize("flex", [False, True])
+def test_interrupted_flexio4_report(tmp_path, flex):
+    from firmware.tests.rig_native_usb_benchmark import case_settings
+    from firmware.tools.stream131_cases import attempt_dir, fingerprint, write_once
+    from firmware.tools.stream131_flexio4 import pairs
+    from firmware.tools.stream131_report import collect, markdown
+
+    case = plan()[0]
+    case.pop("case_id")
+    cell = dict(DEFAULT_CELL, width=4)
+    case.update(
+        experiment="flexio4",
+        cell=cell,
+        settings_hex=case_settings(cell).to_bytes().hex(),
+        capture=capture(6, flex),
+        build=dict(case["build"], git_commit=case["branch_sha"]),
+        build_flags=["--gpio4-packed"] + (["--flexio4"] if flex else []),
+        memory={
+            "ram1": {"free_for_locals_bytes": 32800},
+            "ram2": {"free_for_heap_bytes": 4128},
+        },
+        irq_bytes=236,
+    )
+    case["case_id"] = fingerprint(case)
+    path = attempt_dir(tmp_path, case)
+    (path / "job").mkdir()
+    write_once(path / "job/submission.json", {"agent_name": "held-capture"})
+    for paired in (False, True):
+        if paired:
+            write_once(tmp_path / "flexio4-pairs.json", pairs(case["branch_sha"]))
+        report = collect(tmp_path, "flexio4")
+        assert (
+            report["recommendation"] == "defer"
+            and not report["attempts"][0]["rankable"]
+        )
+        assert report["delivery_lower_bound_hz"] == {"GPIO2": None, "FlexIO2": None}
+        md = markdown(report)
+        assert "held-capture" in md and "Missing completed evidence" in md
+        assert ("replay is unavailable" in md) != paired
+        assert "Incomplete campaign" in md
+    write_once(path / "grade.json", {})
+    with pytest.raises(ValueError, match="graded evidence removed"):
+        collect(tmp_path, "flexio4")

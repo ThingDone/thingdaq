@@ -1,18 +1,30 @@
 """Separate measured deltas from acquisition-wide conservation and recovery."""
 
+from copy import deepcopy
+
+from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq._generated.protocol_v3_constants import DeviceState
 from thingdone_daq.models_v3 import V3Rate
 
 from firmware.tools.composite_usb_rate_sweep import capture_checks, reference_patterns
 from firmware.tools.composite_usb_window_report import delta
+from firmware.tools.protocol_v3_qualification import valid_counter
+from firmware.tools.stream131 import FULL
 from firmware.tools.stream131_campaign import restored
 from firmware.tools.stream131_cases import (
+    canonical_json_text,
     digest,
     load_json_object,
     sha256_file,
     write_once,
 )
 
+FRAME_OVERHEAD = v3.MIN_FRAME_BYTES + v3.DATA_PREFIX_BYTES
+STATUS_BYTES = v3.MIN_FRAME_BYTES + v3.STATUS_RESPONSE_PAYLOAD_SIZE
+STOP_BYTES = v3.MIN_FRAME_BYTES + v3.STOP_RESPONSE_PAYLOAD_SIZE
+# Phase 08 STATIC_BANK replies have a 16-byte payload. The stock SDK
+# intentionally has no command or generated constant for this extension.
+BANK_BYTES = v3.MIN_FRAME_BYTES + 16
 STATUS_ZERO = (
     "transport_errors",
     "parser_errors",
@@ -51,6 +63,10 @@ STOP = {
 
 def streams(case):
     return ("gpio", "adc") if case["cell"]["streams"] == "combined" else ("gpio",)
+
+
+def stream_snapshot(point, s):
+    return ((point or {}).get("streams") or {}).get(s) or {}
 
 
 def width(case, s):
@@ -164,7 +180,7 @@ def fixture(case, reason):
     }
     if case["experiment"] == "flexio4":
         spec = case["capture"]
-        raw["gpio4_profile"] = spec["profile"].copy()
+        raw["gpio4_profile"] = deepcopy(spec["profile"])
         for point in (a["status"], b["status"], status):
             point.update(
                 spec["clock"], gpio_shifter_overflows=0, gpio_descriptor_errors=0
@@ -198,15 +214,11 @@ def physical_checks(case, raw, reference, request_id):
         return cadence, pins
     metrics = {}
     for s in streams(case):
-        a, b = (raw.get(k, {}).get("streams", {}).get(s, {}) for k in ("begin", "end"))
+        a, b = (stream_snapshot(raw.get(k), s) for k in ("begin", "end"))
         try:
-            ticks = (
-                None
-                if V3Rate.for_profile(case["cell"]["rate_profile"]).gpio_indexed
-                else delta(a, b, "tick")
-            )
+            ticks = None if rate(case, s) > v3.TIMESTAMP_HZ else delta(a, b, "tick")
             span = delta(a, b, "index")
-        except ValueError:
+        except (TypeError, ValueError, OverflowError):
             return "FAIL", pins
         hz = raw.get("applied_timing", {}).get("timestamp_hz")
         metrics[s + "_device_index_span"] = span
@@ -241,6 +253,319 @@ def physical_checks(case, raw, reference, request_id):
     return cadence, pins
 
 
+def valid_payload(case, stream, capacity, frames, items, encoded, fallbacks=None):
+    """Check one span of whole frames, allowing a short last frame."""
+    if min(items, frames, encoded) < 0 or frames != (items + capacity - 1) // capacity:
+        return False
+    size = width(case, stream)
+    compressed = case["cell"]["codecs"] == "compressed"
+    if stream == "adc":
+        # A decoded item is an ADC0/ADC1 pair, including under PACK12.
+        return encoded == items * (3 if compressed else 4)
+    if case["cell"]["width"] == 4:
+        return encoded == (items + 1) // 2
+    if not compressed:
+        return encoded == items * size
+
+    # RLE_AUTO chooses whole (u16, value) records only for strict savings.
+    # A short final frame may itself be RAW, even in an otherwise RLE run.
+    full, tail = divmod(items, capacity)
+    record = 2 + size
+    block = capacity * size
+    for raw_tail in (False, True) if tail else (False,):
+        short = tail * size
+        minimum = maximum = short
+        if tail and not raw_tail:
+            minimum = record
+            maximum = (short - 1) // record * record
+            if maximum < minimum:
+                continue
+        if fallbacks is None:
+            # The running reader has no codec breakdown. A full RAW block
+            # is a multiple of the record size on both Stream131 layouts.
+            low, high = full * record, full * block
+        else:
+            raw = fallbacks - raw_tail
+            if not 0 <= raw <= full:
+                continue
+            low = raw * block + (full - raw) * record
+            high = raw * block + (full - raw) * (block - record)
+        if (
+            low + minimum <= encoded <= high + maximum
+            and (encoded - low - minimum) % record == 0
+        ):
+            return True
+    return False
+
+
+def check_control_bytes(case, raw, readers, data, failures, missing):
+    """Allow USB reads ahead of dispatch, but never count controls as data."""
+    totals = [r.get("bytes_read") for r in readers]
+    if not all(valid_counter(t) for t in totals) or None in data:
+        return
+    start, end, drained = (t - d for t, d in zip(totals, data))
+    # The native worker polls once per second and once at each boundary.
+    # SDK stop() can poll STATUS again while DRAINING, before the worker's
+    # final STATUS. Only bulk replies contribute to the reader byte count.
+    polls = (raw.get("status_latency") or {}).get("count")
+    tail_bytes = STOP_BYTES + STATUS_BYTES
+    writes = 0
+    if any("responses_matched" in r for r in readers):
+        replies = [r.get("responses_matched") for r in readers]
+        if None in replies:
+            missing.append("responses_matched")
+            return
+        if not all(valid_counter(n) for n in replies):
+            failures.append("responses_matched")
+            return
+        begin_count, end_count, final_count = replies
+        extra = final_count - end_count - 2
+        measured = end_count - begin_count
+        if case["experiment"] == "static":
+            # Walk.step writes nine times in the measured interval. After
+            # STOP, Walk.finish queries the bank twice and releases a walk.
+            drive = case["cell"].get("bank") == "walk"
+            writes = 9 if drive else 0
+            finish = 3 if drive else 2
+            measured -= writes
+            extra -= finish
+            tail_bytes += finish * BANK_BYTES
+        if extra < 0 or (polls is not None and polls != measured):
+            failures.append("responses_matched")
+            return
+        polls = measured
+        tail_bytes += extra * STATUS_BYTES
+    max_polls = case["duration"] + 1
+    if polls is not None and (not valid_counter(polls) or not 1 <= polls <= max_polls):
+        failures.append("STATUS count")
+        return
+    # bytes_read advances before the parser dispatches the read and any
+    # partial frame from the previous read. No partial data remains at STOP.
+    pending = case["read_size"] + v3.MAX_DATA_FRAME_BYTES - 1
+    controls = drained - tail_bytes
+    before_writes = controls - writes * BANK_BYTES
+    if not (
+        totals[0] < totals[1] <= totals[2] - tail_bytes
+        and start >= STATUS_BYTES
+        and before_writes >= (1 + (polls or 1)) * STATUS_BYTES
+        and 0 <= end - controls <= pending
+        and before_writes - (polls or max_polls) * STATUS_BYTES
+        <= start
+        <= before_writes - (polls or 1) * STATUS_BYTES + pending
+    ):
+        failures.append("control and data bytes")
+
+
+def check_reader(case, raw, expect, failures, missing):
+    """Reconcile warmup, window and drain separately from foreground delivery."""
+
+    def counter(record, key):
+        value = record.get(key)
+        if value is None:
+            missing.append(key)
+        elif not valid_counter(value) or value >= 1 << 64:
+            failures.append(key)
+        else:
+            return value
+        return None
+
+    points = [raw.get(k) or {} for k in ("begin", "end")]
+    readers = [p.get("reader") or {} for p in points] + [raw.get("final_reader") or {}]
+    final = raw.get("final_status") or {}
+    data_bytes = [0, 0, 0]
+    decoded = [0, 0]
+    queued = [0, 0]
+    for i, r in enumerate(readers):
+        total = counter(r, "bytes_read")
+        if i < len(points) and total is not None:
+            expect(points[i], "wire_bytes", total)
+    fields = ("items", "frames", "wire_bytes")
+    if "adc" not in streams(case):
+        for r in readers:
+            for field in (*fields, "decoded_bytes"):
+                if r.get(f"adc_{field}_received"):
+                    failures.append("unexpected ADC data")
+    settings = bytes.fromhex(case["settings_hex"])
+    compressed = case["cell"]["codecs"] == "compressed"
+    for s in streams(case):
+        size = width(case, s)
+        packed = s == "gpio" and case["cell"]["width"] == 4
+        offset = (
+            v3.SETTINGS_GPIO_POLICY_OFFSET
+            if s == "gpio"
+            else v3.SETTINGS_ADC_POLICY_OFFSET
+        )
+        if settings[offset] != int(compressed) or (packed and compressed):
+            failures.append(s + " policy")
+        capacity = counter(final, s + "_items_per_frame")
+        if capacity is not None and capacity * size != FULL:
+            failures.append(s + " frame capacity")
+            capacity = None
+        if capacity:
+            peak = (capacity + 1) // 2 if packed else capacity * size
+            expect(final, s + "_max_frame_bytes", FRAME_OVERHEAD + peak)
+
+        # STATUS is sampled before the reader. Compare device counters only
+        # with earlier device counters, never with simultaneous host arrivals.
+        for key in final:
+            if key.startswith(s + "_") and key.endswith(
+                ("_produced", "_transmitted", "_codec_completed", "_codec_raw")
+            ):
+                previous = 0
+                for status in [p.get("status") or {} for p in points] + [final]:
+                    if status.get(key) is None:
+                        continue
+                    if not valid_counter(status[key]) or status[key] < previous:
+                        failures.append(key)
+                        break
+                    previous = status[key]
+
+        observations = [
+            tuple(counter(r, f"{s}_{field}_received") for field in fields)
+            for r in readers
+        ]
+        before = (0, 0, 0)
+        for i, current in enumerate(observations):
+            items, frames, wire = current
+            if wire is None or data_bytes[i] is None:
+                data_bytes[i] = None
+            else:
+                data_bytes[i] += wire
+            if items is not None:
+                expect(readers[i], s + "_decoded_bytes_received", items * size)
+            if capacity and None not in current and None not in before:
+                n, f, w = (v - u for u, v in zip(before, current))
+                if not valid_payload(case, s, capacity, f, n, w - FRAME_OVERHEAD * f):
+                    failures.append(s + " frame accounting")
+            before = current
+
+        items, frames, wire = observations[-1]
+        if items is not None:
+            expect(final, s + "_logical_bytes_transmitted", items * size)
+        if wire is not None:
+            expect(final, s + "_wire_bytes_transmitted", wire)
+        if frames is not None and wire is not None:
+            encoded = wire - FRAME_OVERHEAD * frames
+            expect(final, s + "_encoded_bytes_transmitted", encoded)
+            fallbacks = None
+            if compressed:
+                expect(final, s + "_codec_completed", frames)
+                fallbacks = counter(final, s + "_codec_raw")
+                if s == "adc" and fallbacks:
+                    failures.append("ADC PACK12 fallback")
+            if (
+                capacity
+                and items is not None
+                and not valid_payload(
+                    case, s, capacity, frames, items, encoded, fallbacks
+                )
+            ):
+                failures.append(s + " final payload")
+
+        previous_index = 0
+        indexed = rate(case, s) > v3.TIMESTAMP_HZ
+        for i, point in enumerate(points):
+            items, frames, _ = observations[i]
+            data = stream_snapshot(point, s)
+            index = counter(data, "index")
+            if index is not None:
+                if index <= previous_index:
+                    failures.append(s + " index")
+                previous_index = index
+                if "consumed" in data or indexed:
+                    expect(data, "consumed", index)
+                if indexed:
+                    if data.get("tick") is not None:
+                        failures.append(s + " indexed timestamp")
+                else:
+                    expect(data, "tick", index * (v3.TIMESTAMP_HZ // rate(case, s)))
+            if items is None:
+                decoded[i] = None
+            else:
+                expect(data, "items", items)
+                if decoded[i] is not None:
+                    decoded[i] += items * size
+            # Cursors advance only on whole consumed blocks. The reader's
+            # queue may contain blocks from either stream at each boundary.
+            if None in (capacity, items, frames, index, queued[i]):
+                queued[i] = None
+            elif index > items or (index < items and index % capacity):
+                failures.append(s + " consumer position")
+            else:
+                queued[i] += frames - (index + capacity - 1) // capacity
+
+    for i, point in enumerate(points):
+        if decoded[i] is not None:
+            expect(point, "decoded_bytes", decoded[i])
+        if queued[i] is not None:
+            expect(readers[i], "queued_blocks", queued[i])
+    check_control_bytes(case, raw, readers, data_bytes, failures, missing)
+
+
+def check_profile(raw, expected, failures, missing):
+    """Compare the advertised backend and lane map with exact JSON types."""
+    profile = raw.get("gpio4_profile")
+    if profile is None:
+        missing.append("gpio4_profile")
+    elif not isinstance(profile, dict):
+        failures.append("gpio4_profile")
+    else:
+        if expected.keys() - profile.keys():
+            missing.append("gpio4_profile")
+        known = {k: v for k, v in expected.items() if k in profile}
+        if canonical_json_text(profile) != canonical_json_text(known):
+            failures.append("gpio4_profile")
+
+
+def check_capture(case, raw, metrics, failures, missing):
+    """Bind every checkpoint to the selected image and its exact clock."""
+    from firmware.tools.stream131_flexio4 import capture, valid_clock
+
+    cell = case["cell"]
+    flex = "--flexio4" in case["build_flags"]
+    try:
+        spec = capture(cell["rate_profile"], flex)
+    except ValueError:
+        failures.append("GPIO4 capture identity")
+        return
+    if (
+        canonical_json_text(case.get("capture")) != canonical_json_text(spec)
+        or cell["gpio_rate_hz"] != spec["hz"]
+        or cell["width"] != 4
+    ):
+        failures.append("GPIO4 capture identity")
+    check_profile(raw, spec["profile"], failures, missing)
+
+    final = raw.get("final_status") or {}
+    items = final.get("gpio_items_produced")
+    if valid_counter(items) and items % spec["samples_per_request"]:
+        failures.append("incomplete DMA word")
+    clock = {}
+    statuses = [(raw.get(k) or {}).get("status") or {} for k in ("begin", "end")]
+    for status in [*statuses, final]:
+        for key in ("gpio_shifter_overflows", "gpio_descriptor_errors"):
+            value = status.get(key)
+            if value is None:
+                missing.append(key)
+            elif type(value) is not int or value != 0:
+                failures.append(key)
+        for key in spec["clock"]:
+            value = status.get(key)
+            if value is None:
+                missing.append(key)
+            elif type(value) is not int or clock.setdefault(key, value) != value:
+                failures.append(key)
+    if clock.keys() == spec["clock"].keys() and not valid_clock(clock, spec):
+        failures.append("GPIO4 clock readback")
+    metrics.update(
+        clock_readback={key: final.get(key) for key in spec["clock"]},
+        shifter_overflows=final.get("gpio_shifter_overflows"),
+        descriptor_errors=final.get("gpio_descriptor_errors"),
+        minimum_dma_bus_beats_per_second=spec["minimum_dma_bus_beats_per_second"],
+        gpio_dma_requests_per_second=spec["gpio_dma_requests_per_second"],
+    )
+
+
 def grade(case, summary, reference=None):
     failures = []
     missing = []
@@ -262,7 +587,15 @@ def grade(case, summary, reference=None):
         actual = record.get(key)
         if actual is None:
             missing.append(key)
-        elif actual != value or (type(actual) is bool and type(value) is not bool):
+        elif (
+            actual != value
+            or (type(value) is bool and actual is not value)
+            or (
+                isinstance(value, int)
+                and type(value) is not bool
+                and not valid_counter(actual)
+            )
+        ):
             failures.append(key)
 
     def zero(record, keys):
@@ -270,6 +603,12 @@ def grade(case, summary, reference=None):
             expect(record, key, 0)
 
     def change(a, b, key):
+        if any(
+            p.get(key) is not None and (not valid_counter(p[key]) or p[key] >= 1 << 64)
+            for p in (a, b)
+        ):
+            failures.append(key)
+            return None
         try:
             value = delta(a, b, key)
         except (TypeError, ValueError):
@@ -295,29 +634,30 @@ def grade(case, summary, reference=None):
         expect(raw, key, case["settings_hex"])
     expect(raw, "gaps", {})
     expect(raw, "sequence_errors", 0)
-    a, b = raw.get("begin", {}), raw.get("end", {})
-    final = raw.get("final_status", {})
-    reader = raw.get("final_reader", {})
+    a, b = raw.get("begin") or {}, raw.get("end") or {}
+    final = raw.get("final_status") or {}
+    reader = raw.get("final_reader") or {}
     run_id = raw.get("run_id")
     if fixture_run:
         expect(summary, "case_id", case["case_id"])
-    if not run_id:
+    if run_id is None:
         missing.append("run_id")
+    elif not valid_counter(run_id) or not 0 < run_id < 1 << 32:
+        failures.append("run_id")
     for point in (a, b):
         for key in ("in_transfers", "transfer_bytes"):
             expect(point.get("transfers") or {}, key, case[key])
         zero(point, ("parser_errors", "sequence_errors", "checksum_errors"))
-        for key in (
-            "host_block_queue_drops",
-            "loss_report_queue_drops",
-            "host_event_queue_drops",
-        ):
-            if point.get("reader", {}).get(key):
-                failures.append(key)
+        snapshot = point.get("reader") or {}
+        for key in snapshot:
+            if key in READER_ZERO or key.endswith(
+                ("_queue_drops", "_blocks_discarded")
+            ):
+                expect(snapshot, key, 0)
         for key in ("pressure_evictions", "pool_exhaustions", "short_writes"):
             if (point.get("diagnostics") or {}).get(key):
                 failures.append(key)
-        status = point.get("status", {})
+        status = point.get("status") or {}
         expect(status, "state", DeviceState.RUNNING)
         if run_id:
             expect(status, "run_id", run_id)
@@ -331,11 +671,13 @@ def grade(case, summary, reference=None):
     expect(final, "state", DeviceState.STOPPED)
     zero(final, (*STATUS_ZERO, "pending_frames"))
     zero(reader, (*READER_ZERO, *DRAIN))
-    zero(raw.get("final_parser", {}), PARSER_ZERO)
-    stop = raw.get("stop_counters", {})
+    zero(raw.get("final_parser") or {}, PARSER_ZERO)
+    stop = raw.get("stop_counters") or {}
     expect(stop, "packet_owned_depth", 0)
     if raw.get("started_ns") is None or a.get("time_ns") is None:
         missing.append("warmup")
+    elif not valid_counter(raw["started_ns"]) or not valid_counter(a["time_ns"]):
+        failures.append("warmup")
     elif a["time_ns"] - raw["started_ns"] < case["warmup"] * 1e9:
         failures.append("short warmup")
     elapsed = change(a, b, "time_ns")
@@ -360,13 +702,14 @@ def grade(case, summary, reference=None):
         zero(final, stream_faults(s))
         zero(stop, (*STOP[s], s + "_raw_ring_overruns"))
         zero(reader, (s + "_block_queue_drops", s + "_item_queue_drops"))
-        expect(raw.get("stop_tail_items", {}), s, 0)
-        start, end = (point.get("streams", {}).get(s, {}) for point in (a, b))
+        expect(raw.get("stop_tail_items") or {}, s, 0)
+        start, end = (stream_snapshot(point, s) for point in (a, b))
         count = change(start, end, "items")
         if case["experiment"] in ("gpio8", "gpio4", "flexio4"):
             span = change(start, end, "index")
             metrics[s + "_index_span"] = span
-            if span != change(start, end, "consumed"):
+            consumed_span = change(start, end, "consumed")
+            if None not in (span, consumed_span) and span != consumed_span:
                 failures.append(s + " index discontinuity")
         if count is not None and seconds:
             logical += count * width(case, s)
@@ -379,7 +722,7 @@ def grade(case, summary, reference=None):
                 metrics["raw_dma_MB_s"] = (
                     rate(case, s)
                     * 4e-6
-                    / case.get("capture", {}).get("samples_per_request", 1)
+                    / (8 if "--flexio4" in case["build_flags"] else 1)
                 )
                 metrics["packer_cycles"] = None
                 metrics["gpio_processing_cpu_basis_points"] = raw.get(
@@ -389,8 +732,8 @@ def grade(case, summary, reference=None):
                     change(a, b, "wire_bytes")
                     if fixture_run
                     else change(
-                        a.get("reader", {}),
-                        b.get("reader", {}),
+                        a.get("reader") or {},
+                        b.get("reader") or {},
                         "gpio_wire_bytes_received",
                     )
                 )
@@ -398,27 +741,30 @@ def grade(case, summary, reference=None):
                     change(a, b, "gpio_frames")
                     if fixture_run
                     else change(
-                        a.get("reader", {}), b.get("reader", {}), "gpio_frames_received"
+                        a.get("reader") or {},
+                        b.get("reader") or {},
+                        "gpio_frames_received",
                     )
                 )
                 if wire is not None and frames is not None:
-                    expected = (count * bits + 7) // 8 + 60 * frames
+                    expected = (count * bits + 7) // 8 + FRAME_OVERHEAD * frames
                     if wire != expected:
                         failures.append("GPIO wire geometry")
                     metrics.update(
                         gpio_wire_MB_s=wire / seconds / 1e6,
-                        framing_bytes=60 * frames,
+                        framing_bytes=FRAME_OVERHEAD * frames,
                         page_occupancy=wire / (4096 * frames) if frames else None,
                     )
             if abs(hz - rate(case, s)) > rate(case, s) * 0.01:
                 failures.append(s + " rate")
         totals[s] = {}
+        consumed = (raw.get("final_decoded") or {}).get(s) or {}
         for unit in ("items", "frames"):
             key = f"{s}_{unit}"
             values = {
                 "produced": final.get(key + "_produced"),
                 "received": reader.get(key + "_received"),
-                "decoded": raw.get("final_decoded", {}).get(s, {}).get(unit),
+                "decoded": consumed.get(unit),
                 "dropped": final.get(key + "_dropped"),
             }
             totals[s][unit] = values
@@ -429,15 +775,15 @@ def grade(case, summary, reference=None):
             ]
             if len(known) < 3:
                 missing.append(key)
-            if len(set(known)) > 1 or any(type(n) is not int or n <= 0 for n in known):
+            if any(type(n) is not int or n <= 0 for n in known) or len(set(known)) > 1:
                 failures.append(key)
-            if unit == "items" and known:
+            elif unit == "items" and known:
                 expect(reader, s + "_decoded_bytes_received", known[0] * width(case, s))
-                if end.get("items") is not None and end["items"] > known[0]:
+                if valid_counter(end.get("items")) and end["items"] > known[0]:
                     failures.append(s + " count regression")
     if (
-        a.get("decoded_bytes") is not None
-        and b.get("decoded_bytes") is not None
+        valid_counter(a.get("decoded_bytes"))
+        and valid_counter(b.get("decoded_bytes"))
         and all(s + "_items" in metrics for s in streams(case))
         and b["decoded_bytes"] - a["decoded_bytes"] != logical
     ):
@@ -445,36 +791,20 @@ def grade(case, summary, reference=None):
     recovered = False
     cadence = pins = "UNVERIFIED"
     if case["experiment"] == "flexio4":
-        from firmware.tools.stream131_flexio4 import valid_clock
-
-        spec = case["capture"]
-        expect(raw, "gpio4_profile", spec["profile"])
-        for point in (a.get("status", {}), b.get("status", {}), final):
-            zero(point, ("gpio_shifter_overflows", "gpio_descriptor_errors"))
-            if not valid_clock(point, spec):
-                failures.append("GPIO4 clock readback")
-            for key in spec["clock"]:
-                expect(point, key, final.get(key))
-        metrics.update(
-            clock_readback={key: final.get(key) for key in spec["clock"]},
-            shifter_overflows=final.get("gpio_shifter_overflows"),
-            descriptor_errors=final.get("gpio_descriptor_errors"),
-            minimum_dma_bus_beats_per_second=spec["minimum_dma_bus_beats_per_second"],
-            gpio_dma_requests_per_second=spec["gpio_dma_requests_per_second"],
-        )
-        if final.get("gpio_items_produced", 0) % spec["samples_per_request"]:
-            failures.append("incomplete DMA word")
+        check_capture(case, raw, metrics, failures, missing)
+    # Legacy simulations have no reader snapshots. Their fixture check
+    # never confers a hardware delivery verdict.
     if not fixture_run:
+        check_reader(case, raw, expect, failures, missing)
         if case["cell"]["width"] == 4 and case["experiment"] != "flexio4":
-            profile = raw.get("gpio4_profile") or {}
-            for key, value in {
-                "pins": [10, 11, 12, 13],
-                "gpio2_bits": [0, 2, 1, 3],
-                "backend": "GPIO2_PSR_DMA",
-                "max_samples": 4032,
-                "max_encoded_sample_bytes": 2016,
-            }.items():
-                expect(profile, key, value)
+            from firmware.tools.stream131_flexio4 import capture
+
+            check_profile(
+                raw,
+                capture(case["cell"]["rate_profile"], False)["profile"],
+                failures,
+                missing,
+            )
         if simulated or case["board"] == "unassigned":
             missing.append("physical board")
         elif not board.get("hardware_serial"):
