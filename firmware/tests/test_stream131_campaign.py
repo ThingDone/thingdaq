@@ -71,19 +71,10 @@ def test_unavailable_fixture_and_report(tmp_path, monkeypatch):
         main(["report", *args, "--experiment", "../redirect"])
 
 
-class MissingRelease(AssertionError):
-    """The control report has no local baseline reference."""
-
-
-@pytest.mark.xfail(
-    strict=True, raises=MissingRelease, reason="P10: missing release reference"
-)
 def test_control_release_reference():
     text = (report.RESULTS / "control.md").read_text()
     assert "[[release-1.3.1]]" in text
     targets = list((cases.ROOT / "doc").rglob("release-1.3.1.md"))
-    if not targets:
-        raise MissingRelease("release-1.3.1")
     (reference,) = targets
     assert cases.BASE in reference.read_text()
 
@@ -362,22 +353,40 @@ def contradict_reader(raw, fault):
         gpio.update(index=index, tick=index, consumed=index)
 
 
-class FalseDelivery(AssertionError):
-    """A contradictory capture still earned a rankable PASS."""
-
-
 @pytest.mark.parametrize("fault", READER_CONTRADICTIONS)
-@pytest.mark.xfail(
-    strict=True, raises=FalseDelivery, reason="P2: contradictory reader evidence"
-)
 def test_reader_contradictions(capture, fault):
     case, summary, raw = capture
     assert grade(case, summary)["rankable"]
     contradict_reader(raw, fault)
     result = grade(case, summary)
-    if result["delivery"] == "PASS" and result["rankable"]:
-        raise FalseDelivery(fault)
     assert result["delivery"] == "FAIL" and not result["rankable"]
+
+
+def test_status_can_lag_current_reader_but_not_previous_reader(capture):
+    case, summary, raw = capture
+    before = raw["begin"]["reader"]
+    raw["begin"]["status"].update(gpio_frames_produced=1, gpio_items_produced=FULL)
+    end = raw["end"]["status"]
+    end.update(
+        gpio_frames_produced=before["gpio_frames_received"],
+        gpio_items_produced=before["gpio_items_received"],
+    )
+    assert grade(case, summary)["rankable"]
+    end["gpio_items_produced"] -= 1
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_queue_and_aggregate_bounds(capture):
+    case, summary, raw = capture
+    raw["request"]["controls"]["native"]["max_buffered_blocks"] = 1
+    end = raw["end"]["reader"]
+    end["block_queue_high_water"] = 1
+    final = raw["final_reader"]
+    final["frames_received"] = final["gpio_frames_received"] + 1
+    assert grade(case, summary)["rankable"]
+    for high in (0, 2):
+        end["block_queue_high_water"] = high
+        assert grade(case, summary)["delivery"] == "FAIL"
 
 
 def test_usb_read_can_span_a_snapshot(capture):
@@ -1132,16 +1141,7 @@ def test_recovery_bad_attempt_holds_admission_but_tracks_others(recovery, damage
     assert damage == "redirected" or not (earlier / "job/summary.json").exists()
 
 
-class StrandedReceipt(AssertionError):
-    """A malformed submission interrupted the scan before the accepted ID."""
-
-
 @pytest.mark.parametrize("bad", ["[]", "null"])
-@pytest.mark.xfail(
-    strict=True,
-    raises=StrandedReceipt,
-    reason="P4: non-object submission stops tracking",
-)
 def test_recovery_non_object_submission(recovery, bad):
     recovery.retain("id")
     earlier = recovery.job.parent.with_name("attempt-0")
@@ -1149,13 +1149,8 @@ def test_recovery_non_object_submission(recovery, bad):
     (earlier / "job/submission.json").write_text(bad)
     recovery.expire()
     # Damage must inhibit admission, but only after following the other ID.
-    try:
-        with pytest.raises((ValueError, RuntimeError)):
-            campaign.retained_jobs(recovery.work, SERVICE)
-    except AttributeError as error:
-        assert error.name == "get" and error.obj == json.loads(bad)
-        assert not recovery.calls and not (recovery.job / "summary.json").exists()
-        raise StrandedReceipt(bad) from error
+    with pytest.raises(ValueError, match="saved submission object"):
+        campaign.retained_jobs(recovery.work, SERVICE)
     recovery.check_tracking(["status", "results"])
     assert not (earlier / "job/summary.json").exists()
 

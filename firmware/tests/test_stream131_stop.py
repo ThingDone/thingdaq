@@ -240,17 +240,10 @@ def capture(
     return raw
 
 
-class DiagnosticInDrain(AssertionError):
-    """A valid v2 tail reply was counted as v3 traffic."""
-
-
 @pytest.mark.parametrize(
     "args",
     [{}, {"combined": True}, {"control": True, "fault": "no-tail"}],
     ids=["gpio", "combined", "control"],
-)
-@pytest.mark.xfail(
-    strict=True, raises=DiagnosticInDrain, reason="P3: v2 reply in v3 drain"
 )
 def test_v3_snapshot_before_diagnostic(monkeypatch, args):
     original = window.read_stop_tail
@@ -279,9 +272,6 @@ def test_v3_snapshot_before_diagnostic(monkeypatch, args):
     check_control_bytes(case, raw, readers, data, errors, missing)
     assert not missing
     counts = saved["bytes_read"], saved["responses_matched"]
-    if counts == (after.bytes_read, after.responses_matched):
-        assert errors == ["control and data bytes"]
-        raise DiagnosticInDrain(after.bytes_read - before.bytes_read)
     assert counts == (before.bytes_read, before.responses_matched)
     assert not errors
     saved["bytes_read"] += 1
