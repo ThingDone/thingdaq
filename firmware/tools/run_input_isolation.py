@@ -151,6 +151,9 @@ def recover_submission(service, submission, evidence_dir):
     created = submission.get("created_at")
     if not valid_timestamp(created):
         raise InvalidSubmission("invalid saved submission timestamp")
+    tag = submission.get("agent_name")
+    if not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", tag):
+        raise InvalidSubmission("invalid saved submission tag")
     lookback_seconds = max(60, int(time.time() - created) + 60)
     journal = subprocess.run(
         [
@@ -168,7 +171,7 @@ def recover_submission(service, submission, evidence_dir):
                     "-u",
                     "remote_firmware_service",
                     "--grep",
-                    submission["agent_name"],
+                    tag,
                     "--since",
                     f"{lookback_seconds} seconds ago",
                     "--no-pager",
@@ -198,7 +201,7 @@ def recover_submission(service, submission, evidence_dir):
         message = entry.get("MESSAGE") if isinstance(entry, dict) else None
         if not isinstance(message, str) or not message:
             raise RuntimeError("rig journal read was incomplete")
-        if f"(agent {submission['agent_name']})" in message:
+        if f"(agent {tag})" in message:
             match = re.search(r"Starting new test ([0-9a-f-]{36}) for board", message)
             if not match:
                 raise RuntimeError("unrecognized submission journal entry")

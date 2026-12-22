@@ -321,15 +321,6 @@ def test_impossible_worker_counters(capture, path, bad):
     assert grade(case, summary)["delivery"] == "FAIL"
 
 
-class FalseDelivery(AssertionError):
-    """An impossible worker history still earns a rankable PASS."""
-
-
-false_delivery = pytest.mark.xfail(
-    strict=True,
-    raises=FalseDelivery,
-    reason="V3–V5/D7–D10: inconsistent worker evidence",
-)
 WORKER_FAULTS = (
     "flat-reader",
     "flat-production",
@@ -349,7 +340,7 @@ READER_CONTRADICTIONS = (
     "frame-regression",
     "status-capacity",
     "usb-total",
-    *(pytest.param(fault, marks=false_delivery) for fault in WORKER_FAULTS),
+    *WORKER_FAULTS,
 )
 
 
@@ -438,6 +429,51 @@ def test_gpio8_worker_totals(capture):
     assert grade(case, summary)["rankable"]
 
 
+def test_single_dispatch_in_flight(capture):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    end = raw["end"]["reader"]
+    end["frames_received"] += 1
+    assert grade(case, summary)["rankable"]
+    end["frames_received"] += 1
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_partial_production_span(capture):
+    case, summary, raw = capture
+    complete_worker_totals(raw)
+    for reader in raw["begin"]["reader"], raw["end"]["reader"], raw["final_reader"]:
+        reader["frames_received"] += 2  # Unrelated events remain in the total.
+    # A short warmup frame cannot add room to the next interval.
+    raw["begin"]["status"]["gpio_items_produced"] -= 1
+    result = grade(case, summary)
+    assert result["delivery"] == "FAIL"
+    assert "gpio production capacity" in result["failures"]
+    # A one-item lag at both boundaries leaves a valid short STOP tail.
+    raw["end"]["status"]["gpio_items_produced"] -= 1
+    assert grade(case, summary)["rankable"]
+
+
+def test_usb_completion_span(capture):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    begin = raw["begin"]["transfers"]
+    # A short warmup transfer leaves the same cumulative capacity at end.
+    # The missing byte cannot arrive in an already full later transfer.
+    begin["in_bytes"] -= 1
+    begin["in_short_completions"] = 1
+    begin["in_length_bins"][-1] -= 1
+    begin["in_length_bins"][-2] += 1
+    assert begin["in_bytes"] >= raw["begin"]["wire_bytes"]
+    assert grade(case, summary)["delivery"] == "FAIL"
+    end = raw["end"]["transfers"]
+    end["in_bytes"] -= 1
+    end["in_short_completions"] = 1
+    end["in_length_bins"][-1] -= 1
+    end["in_length_bins"][-2] += 1
+    assert grade(case, summary)["rankable"]
+
+
 def contradict_worker(raw, fault):
     gpio8_worker_totals(raw)
     end = raw["end"]
@@ -514,8 +550,6 @@ def test_reader_contradictions(capture, fault):
     assert grade(case, summary)["rankable"]
     contradict_reader(raw, fault)
     result = grade(case, summary)
-    if result["delivery"] == "PASS" and result["rankable"]:
-        raise FalseDelivery(fault)
     assert result["delivery"] == "FAIL" and not result["rankable"]
 
 
@@ -735,11 +769,6 @@ def test_independent_reference(referenced_capture):
 
 
 @pytest.mark.parametrize("fault", ["warmup", "tail", "worker-rejected-tail"])
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="D11: mismatch outside the measured window",
-)
 def test_reference_mismatch_through_stop(referenced_capture, fault):
     case, summary, raw, ref = referenced_capture
     if fault == "warmup":
@@ -751,9 +780,16 @@ def test_reference_mismatch_through_stop(referenced_capture, fault):
     result = grade(case, summary, ref)
     assert result["cadence"] == "PASS"
     assert result["delivery"] == ("FAIL" if fault == "worker-rejected-tail" else "PASS")
-    if result["pin_values"] == "PASS":
-        pytest.fail(f"pin PASS despite {fault} mismatch")
     assert result["pin_values"] == "FAIL"
+
+
+@pytest.mark.parametrize("key", ["final_mismatches", "final_checked"])
+def test_incomplete_stop_reference(referenced_capture, key):
+    case, summary, raw, ref = referenced_capture
+    del raw[key]["gpio"]
+    result = grade(case, summary, ref)
+    assert result["cadence"] == result["delivery"] == "PASS"
+    assert result["pin_values"] == "UNVERIFIED"
 
 
 def test_reversed_sample_zero_reference(referenced_capture):
@@ -1398,11 +1434,6 @@ def test_recovery_null_submission_time(recovery):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TypeError,
-    reason="D12: non-string journal tag strands the next ID",
-)
 def test_recovery_non_string_submission_tag(recovery):
     check_damaged_submission(recovery, "submission", agent_name=7)
 
@@ -1492,11 +1523,6 @@ def test_recovery_requires_matching_stop(recovery, missing):
         ("final_reader", "queued_loss_reports", False),
     ],
 )
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="V6: boolean STOP evidence clears recovery",
-)
 def test_recovery_boolean_stop(recovery, section, key, value):
     recovery.retain("id")
     recovery.expire()
@@ -1553,11 +1579,14 @@ def test_recovery_foreign_receipt(candidate, prepared, monkeypatch, completed):
 
 
 @pytest.mark.parametrize(
-    "fault", ["missing", "evidence", "case", "undrained", "wrong-run", None]
+    "fault",
+    ["missing", "evidence", "case", "undrained", "wrong-run", "boolean-depth", None],
 )
 def test_recovery_foreign_grade_gate(candidate, prepared, monkeypatch, fault):
     if fault == "undrained":
         candidate.raw["final_reader"]["pending_requests"] = 1
+    if fault == "boolean-depth":
+        candidate.raw["final_reader"]["queued_events"] = False
     if fault == "wrong-run":
         candidate.raw["final_status"]["run_id"] += 1
     attempt, summary = candidate.submit(None)
@@ -1566,13 +1595,13 @@ def test_recovery_foreign_grade_gate(candidate, prepared, monkeypatch, fault):
     if fault == "evidence":
         with (candidate.job / "summary.json").open("a") as handle:
             handle.write(" ")
-    if fault in ("case", "wrong-run"):
+    if fault in ("case", "wrong-run", "boolean-depth"):
         path = attempt / "grade.json"
         record = cases.load_json_object(path)
         if fault == "case":
             record["case_id"] = "wrong"
         else:
-            # A previous grader could clear recovery for a different run.
+            # A previous grader could clear recovery despite invalid STOP evidence.
             record["recovered"] = True
         path.write_text(json.dumps(record))
     candidate.calls.clear()

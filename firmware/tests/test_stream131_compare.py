@@ -134,18 +134,9 @@ def test_contradictory_reader_bounds(capture, fault):
         test_stream131_campaign.contradict_reader(raw, fault)
 
     rows, group, matches = matched_campaign(capture, contradict)
-    if group["bounds_hz"]["confirmed_600s"] == 8000000:
-        assert all(m["last_minus_first"] is not None for m in matches)
-        assert all(r["delivery"] == "PASS" and r["rankable"] for r in rows)
-        raise test_stream131_campaign.FalseDelivery(fault)
     assert_windows_excluded(rows, group, matches, "FAIL")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="D11: tail mismatch earns independent coverage",
-)
 def test_tail_mismatch_excludes_independent_bounds(capture):
     def mismatch(case, summary, raw):
         test_stream131_campaign.add_reference(case, summary, raw)
@@ -156,10 +147,6 @@ def test_tail_mismatch_excludes_independent_bounds(capture):
     )
     assert all(r["delivery"] == r["cadence"] == "PASS" for r in rows)
     bounds = group["bounds_hz"]
-    if group["profile"]["coverage"] == "independent":
-        assert bounds["confirmed_600s"] == 8000000
-        assert len(pairs) == 4 and all(p["last_minus_first"] is not None for p in pairs)
-        pytest.fail("tail mismatch confirmed with four matched deltas")
     assert group["profile"]["coverage"] == "unverified"
     assert all(r["pin_values"] == "FAIL" for r in rows)
     assert bounds["screened"] is bounds["repeated"] is bounds["confirmed_600s"] is None
@@ -348,19 +335,12 @@ def test_evidence_scopes(capture, worker_words, coverage):
         elif case["duration"] == 600:
             case["stimulus"] = "synthetic"
         elif case["repetition"] == 2:
-            case["stimulus"] = "walking"
-            if worker_words is not None:
+            test_stream131_campaign.add_reference(case, summary, raw)
+            summary["reference"]["periodic_words_from_sample_zero"] = {"gpio": [1, 2]}
+            if worker_words is None:
+                del raw["request"]["reference_patterns"]
+            else:
                 raw["request"]["reference_patterns"] = {"gpio": worker_words}
-            raw["applied_timing"] = {"timestamp_hz": 8000000}
-            for k in ("begin", "end"):
-                raw[k]["checked"] = {"gpio": raw[k]["streams"]["gpio"]["index"]}
-                raw[k]["mismatches"] = {"gpio": 0}
-            summary["reference"] = {
-                "request_id": "request",
-                "v3_settings_hex": case["settings_hex"],
-                "gpio_measured_hz": 8000000,
-                "periodic_words_from_sample_zero": {"gpio": [1, 2]},
-            }
 
     rows, summaries = campaign(capture, mixed)
     groups, _ = ranking.series(rows + retained("control")["attempts"], summaries)
