@@ -286,7 +286,7 @@ def retained_jobs(work, service):
 
 
 def check_recovery(previous, experiment):
-    from firmware.tools.stream131_grade import matching_stop_run, save_grade
+    from firmware.tools.stream131_grade import save_grade, valid_stop
 
     for attempt, summary in previous.values():
         if summary is None:
@@ -306,7 +306,7 @@ def check_recovery(previous, experiment):
                 != sha256_file(attempt / "job/summary.json")
                 or not restored(case, summary)
                 or len(rows) != 1
-                or not matching_stop_run(rows[0].get("raw") or {})
+                or not valid_stop(rows[0].get("raw") or {})
             ):
                 raise ValueError("unverified recovery from another experiment")
         if result["recovered"] is not True:
