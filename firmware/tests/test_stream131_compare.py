@@ -119,6 +119,10 @@ def test_contradictory_reader_bounds(capture, fault):
         test_stream131_campaign.contradict_reader(raw, fault)
 
     rows, group, matches = matched_campaign(capture, contradict)
+    if group["bounds_hz"]["confirmed_600s"] == 8000000:
+        assert all(m["last_minus_first"] is not None for m in matches)
+        assert all(r["delivery"] == "PASS" and r["rankable"] for r in rows)
+        raise test_stream131_campaign.FalseDelivery(fault)
     assert_windows_excluded(rows, group, matches, "FAIL")
 
 
