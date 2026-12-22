@@ -7,7 +7,9 @@ from copy import deepcopy
 import pytest
 
 from firmware.tests import test_stream131_campaign
+from firmware.tools import stream131_cases as cases
 from firmware.tools import stream131_compare as compare
+from firmware.tools import stream131_report as report
 from firmware.tools import stream131_series as ranking
 from firmware.tools.stream131 import FULL, main
 from firmware.tools.stream131_cases import ROOT, fingerprint
@@ -15,6 +17,8 @@ from firmware.tools.stream131_grade import fixture, grade
 from firmware.tools.stream131_report import RESULTS
 
 capture = test_stream131_campaign.capture
+prepared = test_stream131_campaign.prepared
+control_history = test_stream131_campaign.control_history
 
 
 def retained(name):
@@ -699,6 +703,136 @@ def test_branch_exclusion_blocks_screen_and_delta(
     windows = {w["verdict"]: w for w in screens}
     assert set(windows) == {"PASS", verdict}
     assert not windows[verdict]["statistics"] and windows[verdict]["excluded"] == 1
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=pytest.fail.Exception,
+    reason="Incomplete rows skip the pinned case digest",
+)
+def test_interrupted_control_case_seal(tmp_path):
+    case = cases.plan()[0]
+    attempt = cases.attempt_dir(tmp_path, case)
+    (row,) = report.collect(tmp_path, "control")["attempts"]
+    # Isolate the seal check from the separate missing-key failure in collection.
+    row = dict(row, case_id=case["case_id"])
+    hashes = {"case.json": cases.sha256_file(attempt / "case.json")}
+    pin = {
+        "branch": case["branch"],
+        "source": case["branch_sha"],
+        "builds": {case["build"]["build_id"]: case["build"]},
+        "records": {attempt.name: hashes},
+    }
+    trees = {key: case[key] for key in ("runner_tree", "sdk_tree", "worker_blob")}
+    compare.validate_row("control", pin, row, trees)
+    hashes["case.json"] = "0" * 64
+    with pytest.raises(ValueError):
+        compare.validate_row("control", pin, row, trees)
+
+
+class MissingCaseId(KeyError):
+    """Only the observed sort failure is expected while the report fix is pending."""
+
+
+missing_case_id = pytest.mark.xfail(
+    strict=True, raises=MissingCaseId, reason="unique_rows requires the missing case_id"
+)
+
+
+@pytest.mark.parametrize(
+    "control_history",
+    [
+        pytest.param("empty", marks=missing_case_id),
+        pytest.param("saved", marks=missing_case_id),
+        pytest.param("retry", marks=missing_case_id),
+        pytest.param("later", marks=missing_case_id),
+        pytest.param("duplicate", marks=missing_case_id),
+        "completed",
+        "conflict",
+    ],
+    indirect=True,
+)
+def test_interrupted_control_comparison(control_history, tmp_path, monkeypatch):
+    work, case, scenario = control_history
+    reports = {"control": report.collect(work, "control")}
+    # Substitute only the frozen import. Use the actual comparison and both renderers.
+    pin = {
+        "branch": case["branch"],
+        "source": case["branch_sha"],
+        "parent": compare.LAB,
+        "report_commit": case["branch_sha"],
+        "planned": [case["case_id"]],
+    }
+    manifest = {"branches": {"control": pin}}
+    summaries = {
+        (case["case_id"], attempt.name): cases.load_json_object(attempt / filename)
+        for attempt in work.glob("runs/control/*/attempt-*")
+        for filename in ("fixture.json", "job/summary.json")
+        if (attempt / filename).exists()
+    }
+    monkeypatch.setattr(
+        compare, "load_inputs", lambda _: (manifest, reports, {}, summaries)
+    )
+    output = tmp_path / "comparison"
+    args = ["compare", "--output-dir", str(output)]
+    if scenario == "conflict":
+        with pytest.raises(ValueError, match="conflicting job"):
+            main(args)
+        assert not output.exists()
+        return
+    try:
+        assert main(args) == 0
+    except KeyError as error:
+        if error.args == ("case_id",) and any(
+            "case_id" not in row for row in reports["control"]["attempts"]
+        ):
+            raise MissingCaseId("case_id") from error
+        raise
+    assert main([*args, "--check"]) == 0
+    rows = compare.unique_rows(reports)
+    assert len(rows) == (2 if scenario in ("retry", "later") else 1)
+    data = cases.load_json_object(output / "comparison.json")
+    md = (output / "comparison.md").read_text()
+    groups = {g["profile"]["kind"]: g for g in data["groups"]}
+    windows = {
+        kind: g["rates"]["8000000"]["windows"]["10"] for kind, g in groups.items()
+    }
+    attempts = [a for w in windows.values() for a in w["attempts"]]
+    assert len(attempts) == len(rows)
+    assert {a["attempt"] for a in attempts} == {r["attempt"] for r in rows}
+    assert all(a["case_id"] == case["case_id"] for a in attempts)
+    assert f"retained {len(rows)} distinct attempts" in md
+    if scenario in ("completed", "later"):
+        window = windows["physical"]
+        assert window["attempts"][0]["job_id"] == "job-retained"
+        assert window["verdict"] == "PASS" and window["excluded"] == 0
+    if scenario == "completed":
+        return
+
+    assert not data["matches"]
+    for kind, window in windows.items():
+        if kind != "physical":
+            assert window["verdict"] == "UNVERIFIED" and window["excluded"] == 1
+            assert not window["statistics"]
+            assert groups[kind]["bounds_hz"]["screened"] is None
+    (interrupted,) = windows["incomplete"]["attempts"]
+    assert not interrupted["metrics"]
+    assert (
+        interrupted["delivery"]
+        == interrupted["cadence"]
+        == interrupted["pin_values"]
+        == "UNVERIFIED"
+    )
+    (source,) = [r for r in rows if r["kind"] == "incomplete"]
+    assert set(source["missing"]) <= set(interrupted["exclusions"])
+    if scenario in ("saved", "duplicate"):
+        assert interrupted["job_id"] == "job-retained"
+    if scenario == "retry":
+        assert {a["kind"] for a in attempts} == {"incomplete", "simulation"}
+    assert interrupted["attempt"] in md and "UNVERIFIED" in md
+    assert all(reason in md for reason in source["missing"])
+    if interrupted["job_id"]:
+        assert interrupted["job_id"] in md
 
 
 def test_fabricated_metrics_and_duplicate_job(capture):
