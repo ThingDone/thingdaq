@@ -246,3 +246,30 @@ def test_static_report_separates_simulation_and_physical_evidence():
     rows[-1]["case"]["settings_hex"] = "00"
     with pytest.raises(ValueError, match="unmatched"):
         static_summary(rows)
+
+
+def test_disconnect_during_combined_capture():
+    from thingdone_daq import ADCBlock, GPIOBlock, ThingDAQ
+    from thingdone_daq.client import ThingDAQError
+    from thingdone_daq.simulator_v3 import SimulatedV3Device
+    from thingdone_daq.transport import InMemoryTransport
+
+    device = SimulatedV3Device(static_bank=True, experimental_rates=True)
+    link = InMemoryTransport(device=device)
+    with ThingDAQ.open(link) as daq:
+        settings = bank.case_settings(bank.CELL)
+        daq.get_capabilities(settings.rate_profile)
+        daq.configure(settings)
+        daq.outputs.enable(0x55)
+        daq.start()
+        assert {type(daq.read_block()) for _ in range(2)} == {ADCBlock, GPIOBlock}
+        held = daq.outputs.write(0xAA)
+        link.close()  # Drop the lease without STOP or an explicit RELEASE.
+        assert device.latch_trace[-1][1:] == (0xAA, 0)
+        daq.reader.close()
+
+    with ThingDAQ.open(InMemoryTransport(device=device)) as reopened:
+        state = reopened.outputs.status()
+        assert not state.direction and state.ticket > held.ticket
+        with pytest.raises(ThingDAQError):
+            reopened.outputs.write(0x55)

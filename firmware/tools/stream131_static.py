@@ -6,6 +6,7 @@ import time
 from dataclasses import asdict
 
 from thingdone_daq import ADCBlock, GPIOBlock, ThingDAQ, soak
+from thingdone_daq._generated.protocol_v3_constants import BankOp
 
 from firmware.tests.rig_native_usb_benchmark import case_settings
 
@@ -46,8 +47,10 @@ def validate_fixture(declaration, serial, binding, recovery, *, now=None):
         or type(d["id"]) is not int
         or not 0 < d["id"] <= 0xFFFFFFFF
         or binding != [int(serial), d["id"]]
+        or any(type(n) is not int for n in binding)
         or d["carrier"] != "bare"
         or d["pins"] != list(range(16, 24))
+        or any(type(n) is not int for n in d["pins"])
         or d["modes"] != ["static"]
         or d["loads"] not in ("isolated", "protected")
         or d["other_drivers"] is not False
@@ -197,6 +200,7 @@ def check(mode, record, simulated, duration=0):
     )
     if (
         mode not in ("control", "walk")
+        or type(record["drive_requests"]) is not int
         or record["drive_requests"] != (10 if drive else 0)
         or [x["name"] for x in commands] != names
     ):
@@ -204,13 +208,27 @@ def check(mode, record, simulated, duration=0):
     latency = soak.BoundedLatency()
     expected = [0, *EXPECTED, 133] if drive else []
     trace = []
+    ticket = commands[0]["ticket"]
     for i, cmd in enumerate(commands):
+        # Loss of the vendor lease invalidates the ticket even when a new
+        # session reads the same held latch. Only mutations advance it.
+        if cmd["name"] != "status":
+            ticket += 1
         active = drive and 1 <= i <= 11
         if (
-            cmd["direction"] != (255 if active else 0)
+            isinstance(cmd["op"], bool)
+            or cmd["op"] != BankOp[cmd["name"].upper()]
+            or type(cmd["ticket"]) is not int
+            or not 0 < ticket <= 0xFFFFFFFF
+            or cmd["ticket"] != ticket
+            or any(
+                type(cmd[k]) is not int
+                for k in ("direction", "fault", "requested", "latch")
+            )
+            or cmd["direction"] != (255 if active else 0)
             or cmd["fault"]
-            or not cmd["hold_on_stop"]
-            or (drive and not cmd["advertised"])
+            or cmd["hold_on_stop"] is not True
+            or (drive and cmd["advertised"] is not True)
             or type(cmd["ns"]) is not int
             or cmd["ns"] <= 0
         ):
@@ -230,7 +248,11 @@ def check(mode, record, simulated, duration=0):
             or set(record["streams"]) != {"adc", "gpio"}
             or any(
                 not (
-                    v["produced"] == v["received"] == v["decoded"] > 0
+                    all(
+                        type(v[k]) is int
+                        for k in ("produced", "received", "decoded", "dropped")
+                    )
+                    and v["produced"] == v["received"] == v["decoded"] > 0
                     and v["dropped"] == 0
                 )
                 for v in record["streams"].values()
