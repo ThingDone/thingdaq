@@ -560,18 +560,6 @@ def test_ambiguous_start_queue_and_resume(tmp_path, prepared, monkeypatch):
         campaign.retained_jobs(tmp_path, SERVICE)
 
 
-class SkippedTracking(AssertionError):
-    """Only the known early admission exits may xfail."""
-
-
-class StaleStart(AssertionError):
-    """The retry reached POST after the original assignment expired."""
-
-
-class ForeignGrade(AssertionError):
-    """The control grader was called on another experiment's evidence."""
-
-
 class RecoveryRig:
     """Fake the HTTP and SSH boundaries, keeping both runners and seals real."""
 
@@ -632,10 +620,7 @@ class RecoveryRig:
         if endpoint == "start":
             assignment = self.work / "assignment.json"
             owner = cases.load_json_object(assignment)
-            if time.time() >= owner["expires_at"]:
-                assert self.calls == ["start", "journal", "start"]
-                assert self.clock.sleeps == [30]
-                raise StaleStart(self.calls)
+            assert time.time() + 900 < owner["expires_at"]
             assert owner == self.owner and owner["authorized"] is True
             assert self.job is None, "second start"
             (self.job,) = self.work.glob("runs/*/*/attempt-*/job")
@@ -704,9 +689,6 @@ class RecoveryRig:
         return fixtures
 
     def check_tracking(self, expected):
-        if not self.calls:
-            assert not (self.job / "summary.json").exists()
-            raise SkippedTracking(f"no requests, expected {expected}")
         assert self.calls == expected
         if "results" in expected:
             summary = cases.load_json_object(self.job / "summary.json")
@@ -784,11 +766,6 @@ def test_recovery_saved_id_does_not_authorize_next_window(recovery):
     assert result["recovered"] and result["delivery"] == "PASS"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=SkippedTracking,
-    reason="follow checks assignment before tag lookup",
-)
 @pytest.mark.parametrize("journal", ["accepted", "absent"])
 def test_recovery_expired_tag(recovery, journal):
     recovery.retain("tag")
@@ -807,18 +784,88 @@ def test_recovery_expired_tag(recovery, journal):
         )
 
 
-@pytest.mark.xfail(
-    strict=True, raises=SkippedTracking, reason="prerequisites bypasses retained jobs"
-)
 def test_recovery_saved_id_without_manifest(recovery):
     recovery.retain("id")
     assert recovery.run()
     recovery.check_tracking(["status", "results"])
 
 
-@pytest.mark.xfail(
-    strict=True, raises=SkippedTracking, reason="candidate planning precedes recovery"
-)
+def test_recovery_missing_assignment(recovery):
+    recovery.retain("tag")
+    assignment = recovery.work / "assignment.json"
+    assignment.rename(assignment.with_name("previous.json"))
+    assert recovery.run("--manifest", str(recovery.manifest))
+    recovery.check_tracking(["journal", "status", "results"])
+
+
+def test_recovery_different_service_never_receives_receipt(recovery, monkeypatch):
+    recovery.retain("tag")
+    monkeypatch.setenv("FW_RIG_SERVICE", "http://different")
+    assert recovery.run("--manifest", str(recovery.manifest))
+    assert not recovery.calls
+    assert not (recovery.job / "start.json").exists()
+
+
+@pytest.mark.parametrize("damage", ["missing", "redirected", "mixed"])
+def test_recovery_bad_attempt_holds_admission_but_tracks_others(recovery, damage):
+    recovery.retain("id")
+    # Make the damaged record sort before the accepted receipt.
+    earlier = recovery.job.parent.with_name("attempt-0")
+    earlier.mkdir()
+    shutil.copyfile(recovery.job.parent / "case.json", earlier / "case.json")
+    if damage == "missing":
+        cases.write_once(earlier / "grade.json", {"recovered": True})
+    else:
+        shutil.copyfile(recovery.job.parent / "seal.json", earlier / "seal.json")
+        if damage == "redirected":
+            (earlier / "job").symlink_to(recovery.job, target_is_directory=True)
+        else:
+            shutil.copytree(recovery.job, earlier / "job")
+            cases.write_once(earlier / "fixture.json", {})
+    reason = "seal.json" if damage == "missing" else "unsafe retained job"
+    with pytest.raises((ValueError, RuntimeError), match=reason):
+        campaign.retained_jobs(recovery.work, SERVICE)
+    recovery.check_tracking(["status", "results"])
+    assert damage == "redirected" or not (earlier / "job/summary.json").exists()
+
+
+@pytest.mark.parametrize("accepted_late", [False, True])
+def test_recovery_absent_tag_rechecked_under_fresh_plan(
+    recovery, monkeypatch, accepted_late
+):
+    recovery.retain("tag")
+    recovery.journal = "absent"
+    recovery.raw["final_reader"]["queued_blocks"] = 1  # No subsequent window.
+
+    def limits(service):
+        assert service == SERVICE and recovery.calls == ["journal"]
+        if accepted_late:
+            recovery.journal = "accepted"
+        return 2, {}
+
+    def post(url, **kwargs):
+        if url == SERVICE + "/start":
+            assert not accepted_late
+            assert kwargs["json"]["agent_name"] == recovery.tag
+            recovery.calls.append("start")
+            return reply(body={"test_id": recovery.test_id})
+        return recovery.post(url, **kwargs)
+
+    monkeypatch.setattr(native, "cpu_limit", limits)
+    monkeypatch.setattr(requests, "post", post)
+    assert recovery.run("--manifest", str(recovery.manifest))
+    posts = [] if accepted_late else ["start"]
+    recovery.check_tracking(["journal", "journal", *posts, "status", "results"])
+
+
+def test_recovery_no_retry_for_absent_tag_without_manifest(recovery, monkeypatch):
+    recovery.retain("tag")
+    recovery.journal = "absent"
+    monkeypatch.setattr(native.rig, "service_preflight", lambda _: pytest.fail("start"))
+    assert recovery.run()
+    recovery.check_tracking(["journal"])
+
+
 def test_recovery_before_candidate_planning(candidate):
     candidate.retain("id")
     try:
@@ -827,6 +874,7 @@ def test_recovery_before_candidate_planning(candidate):
         # A missing image may still prevent fresh planning after reconciliation.
         assert str(exc) == "candidate must match this checkout"
     candidate.check_tracking(["status", "results"])
+    assert cases.load_json_object(candidate.job.parent / "grade.json")["recovered"]
 
 
 @pytest.mark.parametrize("fault", ["rollback", "undrained"])
@@ -851,9 +899,6 @@ def test_recovery_unreadable_journal_holds_admission(recovery):
     assert not (recovery.job / "start.json").exists()
 
 
-@pytest.mark.xfail(
-    strict=True, raises=ForeignGrade, reason="campaign regrades unrelated retained jobs"
-)
 @pytest.mark.parametrize("completed", [False, True])
 def test_recovery_foreign_receipt(candidate, prepared, monkeypatch, completed):
     candidate.retain("id")
@@ -871,7 +916,7 @@ def test_recovery_foreign_receipt(candidate, prepared, monkeypatch, completed):
         if case["experiment"] != "control":
             assert case == candidate.case
             assert candidate.calls == ([] if completed else ["status", "results"])
-            raise ForeignGrade(case["experiment"])
+            pytest.fail("control attempted to grade another experiment")
         return grade(case, *args, **kwargs)
 
     monkeypatch.setattr(grading, "grade", control_only)
@@ -881,6 +926,46 @@ def test_recovery_foreign_receipt(candidate, prepared, monkeypatch, completed):
     else:
         candidate.check_tracking(["status", "results"])
         assert not path.exists()
+
+
+@pytest.mark.parametrize("fault", ["missing", "evidence", "case", "undrained", None])
+def test_recovery_foreign_grade_gate(candidate, prepared, monkeypatch, fault):
+    if fault == "undrained":
+        candidate.raw["final_reader"]["pending_requests"] = 1
+    attempt, summary = candidate.submit(None)
+    if fault != "missing":
+        save_grade(attempt, candidate.case, summary)
+    if fault == "evidence":
+        with (candidate.job / "summary.json").open("a") as handle:
+            handle.write(" ")
+    if fault == "case":
+        path = attempt / "grade.json"
+        record = cases.load_json_object(path)
+        path.write_text(json.dumps(dict(record, case_id="wrong")))
+    candidate.calls.clear()
+
+    def limits(service):
+        candidate.calls.append("limits")
+        raise RuntimeError("stop before a new case")
+
+    monkeypatch.setattr(native, "cpu_limit", limits)
+    assert candidate.run("--manifest", str(prepared[2]))
+    assert candidate.calls == (["limits"] if fault is None else [])
+    assert (attempt / "grade.json").exists() == (fault != "missing")
+
+
+def test_recovery_assignment_revoked_during_preflight(recovery, monkeypatch):
+    def revoke(service):
+        assert service == SERVICE
+        owner = dict(recovery.owner, authorized=False)
+        (recovery.work / "assignment.json").write_text(json.dumps(owner))
+        return {}
+
+    monkeypatch.setattr(native.rig, "service_preflight", revoke)
+    with pytest.raises(ValueError, match="exclusive assignment"):
+        recovery.submit(None)
+    assert not recovery.calls
+    assert not list(recovery.work.rglob("start.json"))
 
 
 def test_recovery_599_accepted_then_queued(recovery):
@@ -895,11 +980,6 @@ def test_recovery_599_accepted_then_queued(recovery):
     assert not recovery.calls
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=StaleStart,
-    reason="599 replay omits renewed start authorization",
-)
 def test_recovery_599_absent_after_expiry(recovery):
     recovery.journal = "absent"
     with pytest.raises((ValueError, RuntimeError)):
