@@ -16,6 +16,8 @@ from firmware.tools.stream131_cases import ROOT, fingerprint
 from firmware.tools.stream131_grade import fixture, grade
 from firmware.tools.stream131_report import RESULTS
 
+FLEX = "FLEXIO2_SHIFTBUF3_DMA"
+
 capture = test_stream131_campaign.capture
 prepared = test_stream131_campaign.prepared
 control_history = test_stream131_campaign.control_history
@@ -92,7 +94,10 @@ def test_consistent_gpio8_accounting(capture):
 
 
 def assert_excluded(capture, fault, verdict):
-    rows, group, matches = matched_campaign(capture, fault)
+    assert_windows_excluded(*matched_campaign(capture, fault), verdict)
+
+
+def assert_windows_excluded(rows, group, matches, verdict):
     bounds = group["bounds_hz"]
     claims = [bounds[k] for k in ("screened", "repeated", "confirmed_600s")]
     deltas = [m["last_minus_first"] for m in matches]
@@ -106,6 +111,24 @@ def assert_excluded(capture, fault, verdict):
         assert window["excluded"] == len(window["attempts"])
         assert not window["statistics"]
         assert all(a["exclusions"] and not a["metrics"] for a in window["attempts"])
+
+
+@pytest.mark.parametrize("fault", test_stream131_campaign.READER_CONTRADICTIONS)
+@pytest.mark.xfail(
+    strict=True,
+    raises=test_stream131_campaign.FalseDelivery,
+    reason="P2: false 600 s confirmation",
+)
+def test_contradictory_reader_bounds(capture, fault):
+    def contradict(case, summary, raw):
+        test_stream131_campaign.contradict_reader(raw, fault)
+
+    rows, group, matches = matched_campaign(capture, contradict)
+    if group["bounds_hz"]["confirmed_600s"] == 8000000:
+        assert all(m["last_minus_first"] is not None for m in matches)
+        assert all(r["delivery"] == "PASS" and r["rankable"] for r in rows)
+        raise test_stream131_campaign.FalseDelivery(fault)
+    assert_windows_excluded(rows, group, matches, "FAIL")
 
 
 @pytest.mark.parametrize("fault", ["wire", "frames", "index"])
@@ -331,6 +354,9 @@ def physical_screen(capture, experiment, arm, *, tail=None, page=None):
         "pattern": "pattern",
         "flexio4": "backend",
         "zero": "checksum",
+        "gpio8": "pins",
+        "gpio4": "pins",
+        "rle": "policy",
     }
     case = next(
         c
@@ -365,6 +391,14 @@ def physical_screen(capture, experiment, arm, *, tail=None, page=None):
             status.update(
                 spec["clock"], gpio_shifter_overflows=0, gpio_descriptor_errors=0
             )
+    elif experiment == "gpio4" and arm == 4:
+        raw["gpio4_profile"] = {
+            "pins": [10, 11, 12, 13],
+            "gpio2_bits": [0, 2, 1, 3],
+            "backend": "GPIO2_PSR_DMA",
+            "max_samples": 4032,
+            "max_encoded_sample_bytes": 2016,
+        }
     elif experiment == "zero":
         raw["integrity_checked"] = arm == "adler32"
     elif experiment == "static":
@@ -385,11 +419,15 @@ def bank_readback(arm):
         commands.extend([("status", 133, 255), ("release", 133, 0), ("status", 133, 0)])
     else:
         commands *= 3
+    # Only mutations advance the bank ticket. STATUS echoes the previous one.
+    tickets = [2, *range(3, 13), 12, 13, 13] if arm == "walk" else [2, 2, 2]
     return {
         "drive_requests": 10 if arm == "walk" else 0,
         "commands": [
             {
                 "name": name,
+                "op": ("status", "enable", "write", "release").index(name),
+                "ticket": ticket,
                 "ns": 1000,
                 "advertised": True,
                 "hold_on_stop": True,
@@ -398,7 +436,7 @@ def bank_readback(arm):
                 "latch": value,
                 "direction": direction,
             }
-            for name, value, direction in commands
+            for (name, value, direction), ticket in zip(commands, tickets, strict=True)
         ],
     }
 
@@ -410,6 +448,125 @@ def assert_ineligible(row, summary, *, failed=None):
     if failed is not None:
         assert result["failed"] is failed
     return result
+
+
+class FalseRegrade(AssertionError):
+    """Invalid branch evidence retained metrics from a passing screen."""
+
+
+def assert_regrade_veto(row, summary, verdict):
+    result = ranking.assess(row, summary)
+    if result["delivery"] == "PASS" and result["metrics"] and not result["exclusions"]:
+        raise FalseRegrade(row["job_id"], verdict)
+    assert result["delivery"] == verdict
+    assert result["failed"] == (verdict == "FAIL")
+    assert result["exclusions"] and not result["metrics"]
+
+
+@pytest.mark.parametrize(
+    "experiment,arm",
+    [
+        ("gpio8", 8),
+        ("zero", "zero"),
+        ("rle", "compressed"),
+        ("gpio4", 4),
+        ("flexio4", FLEX),
+    ],
+)
+@pytest.mark.xfail(
+    strict=True, raises=FalseRegrade, reason="P5: missing foreground count"
+)
+def test_foreground_page_six(capture, experiment, arm):
+    row, summary, raw = physical_screen(capture, experiment, arm, page=6)
+    assert ranking.assess(row, summary)["metrics"]
+    del raw["end"]["streams"]["gpio"]["consumed"]
+    assert_regrade_veto(row, summary, "UNVERIFIED")
+
+
+@pytest.mark.parametrize("page", [6, 7])
+@pytest.mark.parametrize("fault", ["absent", "backend", "permutation"])
+@pytest.mark.xfail(strict=True, raises=FalseRegrade, reason="P6: wrong GPIO4 profile")
+def test_packed_gpio4_evidence(capture, page, fault):
+    row, summary, raw = physical_screen(capture, "gpio4", 4, page=page)
+    assert ranking.assess(row, summary)["metrics"]
+    if fault == "absent":
+        del raw["gpio4_profile"]
+    elif fault == "backend":
+        raw["gpio4_profile"]["backend"] = FLEX
+    else:
+        raw["gpio4_profile"]["gpio2_bits"] = [0, 1, 2, 3]
+    assert_regrade_veto(row, summary, "UNVERIFIED" if fault == "absent" else "FAIL")
+
+
+@pytest.mark.parametrize("fault", ["ticket", "opcode", "binding", "missing"])
+@pytest.mark.xfail(
+    strict=True, raises=FalseRegrade, reason="P7: invalid no-drive STATUS"
+)
+def test_no_drive_status(capture, fault):
+    row, summary, raw = physical_screen(capture, "static", "control")
+    assert ranking.assess(row, summary)["metrics"]
+    last = raw["bank"]["commands"][-1]
+    if fault == "ticket":
+        last["ticket"] += 1
+    elif fault == "opcode":
+        last["op"] = 2  # WRITE
+    elif fault == "binding":
+        raw["request"]["bank"]["binding"] = [123, 7]
+        row["request_sha256"] = summary["evidence"][0]["request_sha256"] = fingerprint(
+            raw["request"]
+        )
+    else:
+        del last["ticket"]
+    assert_regrade_veto(row, summary, "UNVERIFIED" if fault == "missing" else "FAIL")
+
+
+class RejectedSeal(AssertionError):
+    """A complete, unchanged static walk grade was rejected as stale."""
+
+
+@pytest.mark.xfail(
+    strict=True, raises=RejectedSeal, reason="P8: incomplete static grade schema"
+)
+def test_walk_grade_seal(capture):
+    row, summary, _ = physical_screen(capture, "static", "walk")
+    case = row["case"]
+    # Mirror the static grader's extra fields, independently of GRADE_KEYS.
+    record = dict(
+        grade(case, summary),
+        case_id=case["case_id"],
+        evidence_sha256=fingerprint(summary),
+        output="UNVERIFIED",
+        output_exclusions=["missing independent output observations"],
+        output_rankable=False,
+    )
+    row.update(record, attempt="attempt-walk")
+    pin = retained("inputs")["branches"]["static"]
+    pin["records"] = {
+        row["attempt"]: {
+            "case.json": fingerprint(case),
+            "job/summary.json": fingerprint(summary),
+            "grade.json": fingerprint(record),
+        }
+    }
+    trees = {k: case[k] for k in ("runner_tree", "sdk_tree", "worker_blob")}
+    assert not ranking.assess(row, summary)["metrics"]
+    for change in (
+        {"output": "PASS"},
+        {"output_exclusions": []},
+        {"output_rankable": True},
+    ):
+        with pytest.raises(ValueError, match="stale evidence or grade"):
+            compare.validate_row("static", pin, dict(row, **change), trees)
+    try:
+        compare.validate_row("static", pin, row, trees)
+    except ValueError as error:
+        assert str(error) == "stale evidence or grade"
+        assert set(record) - set(compare.GRADE_KEYS) == {
+            "output",
+            "output_exclusions",
+            "output_rankable",
+        }
+        raise RejectedSeal(row["attempt"]) from error
 
 
 @pytest.mark.parametrize("experiment", ["static", "pattern"])
@@ -556,7 +713,6 @@ def test_unrelated_output_job(capture, field):
         ranking.assess(row, summary)
 
 
-FLEX = "FLEXIO2_SHIFTBUF3_DMA"
 ALTERNATE_CLOCK = {"gpio_capture_root_hz": 80_000_000, "gpio_capture_compare": 0xF04}
 
 
