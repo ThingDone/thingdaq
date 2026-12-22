@@ -321,6 +321,48 @@ def test_impossible_worker_counters(capture, path, bad):
     assert grade(case, summary)["delivery"] == "FAIL"
 
 
+READER_CONTRADICTIONS = ("production", "aggregate", "discard", "queue")
+
+
+def contradict_reader(raw, fault):
+    if fault == "production":
+        # STATUS can lag its own snapshot, but the end cannot predate
+        # frames already dispatched by the reader at the beginning.
+        for key in ("begin", "end"):
+            raw[key]["status"].update(gpio_frames_produced=1, gpio_items_produced=FULL)
+        assert raw["begin"]["reader"]["gpio_frames_received"] > 1
+    elif fault == "aggregate":
+        raw["final_reader"]["frames_received"] = 1
+    elif fault == "discard":
+        raw["final_reader"]["gpio_boundary_blocks_discarded"] = 1
+    else:
+        assert fault == "queue"
+        raw["request"]["controls"]["native"]["max_buffered_blocks"] = 64
+        end = raw["end"]
+        end["reader"].update(queued_blocks=65, block_queue_high_water=64)
+        gpio = end["streams"]["gpio"]
+        index = gpio["items"] - 65 * FULL
+        gpio.update(index=index, tick=index, consumed=index)
+
+
+class FalseDelivery(AssertionError):
+    """A contradictory capture still earned a rankable PASS."""
+
+
+@pytest.mark.parametrize("fault", READER_CONTRADICTIONS)
+@pytest.mark.xfail(
+    strict=True, raises=FalseDelivery, reason="P2: contradictory reader evidence"
+)
+def test_reader_contradictions(capture, fault):
+    case, summary, raw = capture
+    assert grade(case, summary)["rankable"]
+    contradict_reader(raw, fault)
+    result = grade(case, summary)
+    if result["delivery"] == "PASS" and result["rankable"]:
+        raise FalseDelivery(fault)
+    assert result["delivery"] == "FAIL" and not result["rankable"]
+
+
 def test_usb_read_can_span_a_snapshot(capture):
     case, summary, raw = capture
     # A read can already include data that has not been dispatched. Its
@@ -1074,6 +1116,34 @@ def test_recovery_bad_attempt_holds_admission_but_tracks_others(recovery, damage
         campaign.retained_jobs(recovery.work, SERVICE)
     recovery.check_tracking(["status", "results"])
     assert damage == "redirected" or not (earlier / "job/summary.json").exists()
+
+
+class StrandedReceipt(AssertionError):
+    """A malformed submission interrupted the scan before the accepted ID."""
+
+
+@pytest.mark.parametrize("bad", ["[]", "null"])
+@pytest.mark.xfail(
+    strict=True,
+    raises=StrandedReceipt,
+    reason="P4: non-object submission stops tracking",
+)
+def test_recovery_non_object_submission(recovery, bad):
+    recovery.retain("id")
+    earlier = recovery.job.parent.with_name("attempt-0")
+    shutil.copytree(recovery.job.parent, earlier)
+    (earlier / "job/submission.json").write_text(bad)
+    recovery.expire()
+    # Damage must inhibit admission, but only after following the other ID.
+    try:
+        with pytest.raises((ValueError, RuntimeError)):
+            campaign.retained_jobs(recovery.work, SERVICE)
+    except AttributeError as error:
+        assert error.name == "get" and error.obj == json.loads(bad)
+        assert not recovery.calls and not (recovery.job / "summary.json").exists()
+        raise StrandedReceipt(bad) from error
+    recovery.check_tracking(["status", "results"])
+    assert not (earlier / "job/summary.json").exists()
 
 
 @pytest.mark.parametrize("accepted_late", [False, True])
