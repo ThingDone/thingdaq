@@ -9,12 +9,12 @@ from firmware.tools.stream131_cases import (
 from firmware.tools.stream131_rle import PATTERNS, validate_matrix
 
 
-def attach(report, working):
+def attach(report, working, *, allow_partial=False):
+    """Collect partial schedules, but require complete arms on revalidation."""
     cases = [r["case"] for r in report["attempts"]]
     first = cases[0]
     path = working / "rle-matrix.json"
-    matrix = load_json_object(path)
-    groups = validate_matrix(matrix, first["branch_sha"])
+    interrupted = any(r["kind"] == "incomplete" for r in report["attempts"])
     arms = set()
     for case in cases:
         cell = case["cell"]
@@ -38,19 +38,25 @@ def attach(report, working):
             or case_settings(cell).to_bytes().hex() != case["settings_hex"]
             or cell["streams"] != "gpio"
             or cell["width"] != 8
-            or case["build"]["git_commit"] != matrix["revision"]
+            or case["build"]["git_commit"] != first["branch_sha"]
         ):
             raise ValueError("unmatched RLE cases")
         arms.add(
             (cell["gpio_rate_hz"], cell["codecs"], case["duration"], case["repetition"])
         )
-    if arms != {
+    planned = {
         (hz, policy, d, r)
         for hz in (8000000, 12000000)
         for policy in ("raw", "compressed")
         for d, r in ((10, 1), (60, 1), (60, 2), (600, 1))
-    }:
+    }
+    if arms - planned or (arms != planned and not allow_partial):
         raise ValueError("missing RLE case")
+    partial = interrupted or arms != planned
+    # A partial campaign can predate the portable sweep. A supplied matrix
+    # still has to match its revision and pass every independent check.
+    matrix = None if partial and not path.exists() else load_json_object(path)
+    groups = {} if matrix is None else validate_matrix(matrix, first["branch_sha"])
     summary = []
     for recovery, points in sorted(groups.items()):
         passed = [p for p in points if not p["lost_items"]]
@@ -65,12 +71,14 @@ def attach(report, working):
             }
         )
     report["rle"] = {
-        "matrix_sha256": sha256_file(path),
+        "matrix_sha256": sha256_file(path) if matrix is not None else None,
         "matrix": matrix,
         "burst_summary": summary,
         "sustained_physical_hz": dict.fromkeys(PATTERNS),
         "physical_bound_seconds": None,
     }
+    if partial:
+        report["rle"]["missing_windows"] = len(planned - arms)
     # Unstimulated delivery cannot qualify an input class.
     if report["recommendation"] == "adopt":
         report["recommendation"] = "defer"
@@ -83,9 +91,19 @@ def attach(report, working):
 def details(report):
     result = report["rle"]
     matrix = result["matrix"]
+    lines = []
+    if "missing_windows" in result:
+        lines.extend(
+            [
+                f"Incomplete campaign. {result['missing_windows']} planned windows have no attempt. Physical delivery remains UNVERIFIED.",
+                "",
+            ]
+        )
+    if matrix is None:
+        return lines + ["The portable RLE matrix is unavailable.", ""]
     bursts = matrix["bursts"]
     image = report["attempts"][0]["case"]["build"]
-    lines = [
+    lines += [
         "## GPIO8 delivery and compression",
         "",
         "Keep RAW as the default. RLE_AUTO reduces wire traffic for long runs. Dense signals still pay for selection and need full RAW bandwidth. Require independent stimulation, measured USB service and loss-free soaks before raising a supported clock.",

@@ -218,3 +218,50 @@ def test_published_matrix_and_report_integrity(tmp_path):
     rebuilt["attempts"].pop()
     with pytest.raises(ValueError, match="missing RLE case"):
         renderer.attach(rebuilt, tmp_path)
+
+
+@pytest.mark.parametrize("with_matrix", [False, True])
+def test_interrupted_rle_report(tmp_path, with_matrix):
+    from firmware.tools import stream131_report as report
+
+    saved = cases.load_json_object(report.RESULTS / "rle.json")
+    if with_matrix:
+        cases.write_once(tmp_path / "rle-matrix.json", saved["rle"]["matrix"])
+    case = saved["attempts"][0]["case"]
+    attempt = cases.attempt_dir(tmp_path, case)
+    job = attempt / "job"
+    job.mkdir()
+    cases.write_once(job / "start.json", {"test_id": "retained-rle"})
+    result = report.collect(tmp_path, "rle")
+    (row,) = result["attempts"]
+    assert row["case_id"] == case["case_id"]
+    assert row["kind"] == "incomplete" and not row["rankable"]
+    assert result["recommendation"] == "defer"
+    md = report.markdown(result)
+    assert "retained-rle" in md and "Missing completed evidence" in md
+    assert "UNVERIFIED" in md and "15 planned windows" in md
+    if with_matrix:
+        assert result["rle"]["matrix"] == saved["rle"]["matrix"]
+    else:
+        assert result["rle"]["matrix"] is None
+
+
+def test_partial_rle_schedule_after_first_fixture(tmp_path):
+    from firmware.tools import stream131_report as report
+    from firmware.tools.stream131_grade import fixture, save_grade
+
+    saved = cases.load_json_object(report.RESULTS / "rle.json")
+    case = saved["attempts"][0]["case"]
+    attempt = cases.attempt_dir(tmp_path, case)
+    summary = fixture(case, "offline")
+    cases.write_once(attempt / "fixture.json", summary)
+    save_grade(attempt, case, summary)
+    result = report.collect(tmp_path, "rle")
+    assert result["rle"]["missing_windows"] == 15
+    assert result["recommendation"] == "defer"
+    assert "600 s soak windows" not in report.markdown(result)
+    matrix = saved["rle"]["matrix"]
+    matrix["rows"].pop()
+    cases.write_once(tmp_path / "rle-matrix.json", matrix)
+    with pytest.raises(ValueError, match="incomplete RLE matrix"):
+        report.collect(tmp_path, "rle")
