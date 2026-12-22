@@ -137,6 +137,52 @@ def test_contradictory_reader_bounds(capture, fault):
     assert_windows_excluded(rows, group, matches, "FAIL")
 
 
+@pytest.mark.parametrize("fault", ["short", "raw", "inactive"])
+def test_contradictory_delivery_bounds(capture, fault):
+    def contradict(case, summary, raw):
+        test_stream131_campaign.gpio8_worker_totals(raw)
+        end = raw["end"]
+        if fault == "short":
+            usb = end["transfers"]
+            size = usb["transfer_bytes"]
+            # The histogram and short count agree, but the bytes still fill every slot.
+            test_stream131_campaign.record_short_completion(
+                usb, size - 1, replace_full=True
+            )
+            usb["in_bytes"] += 1
+            assert usb["in_bytes"] == usb["in_completions"] * size
+        elif fault == "raw":
+            end["status"]["gpio_logical_bytes_transmitted"] -= 1
+        else:
+            raw["final_status"].update(
+                adc_logical_bytes_transmitted=4,
+                adc_encoded_bytes_transmitted=4,
+                adc_wire_bytes_transmitted=4 + test_stream131_campaign.OVERHEAD,
+            )
+
+    rows, group, matches = matched_campaign(capture, contradict)
+    assert_windows_excluded(rows, group, matches, "FAIL")
+
+
+def test_failed_repeat_excludes_only_its_pair(capture):
+    def fail_repeat(case, summary, raw):
+        test_stream131_campaign.gpio8_worker_totals(raw)
+        if case["duration"] == 60 and case["repetition"] == 2:
+            raw["errors"] = ["failed repetition"]
+
+    rows, group, matches = matched_campaign(capture, fail_repeat)
+    bounds = group["bounds_hz"]
+    assert bounds["screened"] == 8000000
+    assert bounds["repeated"] is bounds["confirmed_600s"] is None
+    window = group["rates"][8000000]["windows"][60]
+    assert window["verdict"] == "FAIL" and window["excluded"] == 1
+    [failed] = [r for r in rows if r["delivery"] == "FAIL"]
+    assert failed["case"]["duration"] == 60 and failed["case"]["repetition"] == 2
+    assert not failed["rankable"]
+    [excluded] = [m for m in matches if m["last_minus_first"] is None]
+    assert {"arm": "gpio8", "attempt": failed["attempt"]} in excluded["arms"]
+
+
 def test_tail_mismatch_excludes_independent_bounds(capture):
     def mismatch(case, summary, raw):
         test_stream131_campaign.add_reference(case, summary, raw)
