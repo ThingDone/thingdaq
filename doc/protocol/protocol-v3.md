@@ -36,10 +36,15 @@ canonical tuples; it is not an advertisement of the normal board's 48 tuples.
 
 ## Framing and commands
 
-The 44-byte little-endian header, four-byte trailer, request correlation,
-run IDs and 8 MHz START-relative timestamp domain retain their existing
-positions. Every v3 frame uses version **3** and mandatory Adler-32 over the
-transmitted header and payload. Header byte 11 remains reserved zero.
+Every v3 frame uses version **3**, a 44-byte little-endian header and a
+four-byte trailer. Run IDs and request correlation are unchanged. The u64
+position at offset 32 counts 8 MHz ticks from START on stock profiles.
+Indexed GPIO profiles count samples from START instead.
+
+Stock frames require header byte 11 = 0 and Adler-32 over the transmitted
+header and payload. The only exception is explicitly negotiated RAW GPIO8
+data with a [zero trailer](#opt-in-zero-trailer).
+
 Private versions `0x82/0x83` are not v3 encodings.
 
 | Command | Request / response kind | Request payload | Success payload |
@@ -123,14 +128,32 @@ All integers are unsigned little-endian. No implicit padding is allowed.
 | 40 | u32 | `item_count` |
 
 Magic is `0xDEADBEEF` (`EF BE AD DE` on wire); version is 3, header_length is
-44, checksum_algorithm is 1 (Adler-32), and every reserved field/bit is zero.
-`total_length = 44 + payload_length + 4`. The trailer is a little-endian u32
-Adler-32 of **all header bytes starting at magic plus transmitted payload**,
+44 and checksum_algorithm is 1 even in zero-trailer mode. Stock frames
+set every reserved field and bit to zero.
+`total_length = 44 + payload_length + 4`. The stock trailer is a little-endian
+u32 Adler-32 of **all header bytes starting at magic plus transmitted payload**,
 excluding the trailer. Adler starts with A=1/B=0, updates modulo 65521 per byte,
 and stores `(B << 16) | A`. Compression is checked before expansion; never
 checksum the decoded samples in place of transmitted bytes. CRC modes are not
 v3 options. Minimum frame size is 48 bytes; request/control/data maxima are
 68/2048/4108 bytes respectively. Advertised device bounds may be smaller.
+
+### Opt-in zero trailer
+
+With `--gpio8-index --gpio8-zero`, select an advertised RAW GPIO8 tuple on
+page 6 or 7 with **settings byte 11 = `0x5A`**. The default value `0x00`
+selects Adler-32. Query the page, CONFIGURE and verify GET_SETTINGS before
+each marked run. Bind the selection to the run ID returned by START.
+
+Only GPIO_DATA for that run sets **header byte 11 = `0x5A`** and writes
+`00 00 00 00` in the existing trailer slot. Lengths and checksum algorithm
+ID 1 stay unchanged. Require the marker, matching run ID and all four zero
+bytes through STOP drain. Never infer the mode from the trailer. The SDK
+reports `integrity_checked=False` because a payload bit error can go
+undetected. Requests, responses (including STATUS), ADC_DATA and ordinary
+GPIO_DATA retain header byte 11 = 0 and Adler-32.
+
+### Request correlation
 
 Requests have nonzero `request_id`, zero run/sequence/timestamp/item fields,
 and zero flags. Responses echo request ID and paired kind (or generic ERROR
@@ -152,7 +175,7 @@ Older IDs have no replay guarantee; reconnect clears the replay window.
 Data kinds are ADC_DATA (`0x01`) and GPIO_DATA (`0x02`); their request ID is
 zero, run ID matches START and is nonzero. Per-stream u32 sequences start at
 zero and advance modulo 2^32 for every produced frame, including dropped frames.
-Timestamps count logical items, never encoded bytes or RLE records.
+Positions advance with logical items, independently of the encoded size.
 
 ### Errors and validation order
 
@@ -172,7 +195,7 @@ or acquisition state.
 | INVALID_FLAGS | 3 | Checksummed request has nonzero flags. |
 | INVALID_LENGTH | 4 | Bounded checksummed request has wrong schema payload length. Unbounded/untrusted framing is discarded. |
 | INVALID_PAYLOAD | 5 | Nonzero reserved fields, unknown enum values, zero stream mask, out-of-domain scalar or nonzero data-only request header fields. |
-| UNSUPPORTED_CHECKSUM | 6 | Reserved legacy meaning; only Adler-32 frames are admitted in v3, so unknown algorithms are discarded. |
+| UNSUPPORTED_CHECKSUM | 6 | Reserved legacy code. Unknown algorithms are discarded. Zero-trailer mode retains algorithm ID 1. |
 | INVALID_STATE | 7 | CONFIGURE or START while RUNNING. |
 | UNSUPPORTED_CONFIGURATION | 8 | Well-formed settings absent from advertised exact tuples, including contradictory width/auxiliary mode or 450 MHz compression. |
 | INVALID_REQUEST_ID | 9 | Request ID is zero or duplicated in the last-16 accepted-request window. A zero ID response echoes zero as the sole correlation exception. |
@@ -203,7 +226,8 @@ simulation explicit. Known clock profiles are:
 An empty GET_CAPABILITIES request selects boot profile 4 (1 MS/s per ADC
 and GPIO). Composite builds with `--experimental-rates` also accept a
 one-byte profile ID. Each response contains one page. Querying a page
-leaves the active settings intact. Select an advertised tuple while stopped.
+leaves the active settings intact. The table shows the rate pages before
+any Stream131 opt-ins.
 
 | ID | GPIO snapshots/s | Ticks per snapshot | Streams on the 600 MHz build |
 | --- | --- | --- | --- |
@@ -212,11 +236,22 @@ leaves the active settings intact. Select an advertised tuple while stopped.
 | 0 | 4,000,000 | 2 | GPIO8 or GPIO16, optionally with both ADCs |
 | 6 | 8,000,000 | 1 | GPIO8 alone, RAW, auxiliary DISABLED |
 
-Profile 6 offers hardware and synthetic sources. Both policy fields are
-RAW. The record retains the nominal 1 MHz ADC rate with the ADC stream
-disabled. The normal Serial build rejects the one-byte extension with
-`INVALID_LENGTH`. A rate-enabled build rejects unknown IDs with
-`UNSUPPORTED_CONFIGURATION`. See [[composite-usb-native-guide]].
+Stock profile 6 offers hardware and synthetic GPIO8 with both policies RAW.
+The ADC stream is disabled and its nominal rate stays at 1 MHz. The normal
+Serial build rejects the one-byte extension with `INVALID_LENGTH`. A
+rate-enabled build rejects unknown IDs with `UNSUPPORTED_CONFIGURATION`.
+See [[composite-usb-native-guide]].
+
+On a paced, frame-tail Composite build with experimental rates,
+`--gpio8-index` adds page 7 at 12 MS/s. Like stock page 6 it offers RAW
+GPIO8 for hardware and synthetic sources with ADC and auxiliary inputs
+disabled. Page 7 uses indexed positions. Adding `--gpio8-zero`
+offers a second trailer choice on both pages. The Adler-32 tuples remain
+available.
+
+While stopped, query the desired page on the acquisition interface,
+CONFIGURE an advertised tuple and verify the exact GET_SETTINGS readback
+before START.
 
 Capabilities use fixed capacities of two CPU records, one rate record and
 64 complete settings records; counts bound the valid leading entries and
@@ -271,15 +306,28 @@ four-byte response prefix, settings at offset 4 and a 24-byte clock record at
 Stream mask ADC=1, GPIO=2, both=3; zero is invalid. Source HARDWARE=0,
 SYNTHETIC=1. Auxiliary DISABLED=0/INPUT=1 implies width 8/16; GPIO policy
 RAW=0/RLE_AUTO=1 and ADC policy RAW=0/PACK12=1 are distinct from per-frame
-encoding IDs. Checksum=1, wire version=3, ADC resolution=12, reserved=0.
+encoding IDs. Checksum=1, wire version=3, ADC resolution=12. Settings byte
+11 is reserved zero except for the [zero trailer](#opt-in-zero-trailer)
+marker `0x5A`.
 Rates count **ADC pairs/s** and **GPIO samples/s**. One ADC pair contains one
 code from each converter, staggered by four ticks (500 ns), not simultaneous.
 
 Clock records carry profile ID at offset 0, three reserved bytes, then u32
 CPU/IPG/ADC/PIT/timestamp frequencies at offsets 4/8/12/16/20, all in **Hz**.
-Rate records carry profile ID and reserved bytes at 0..3, u32 ADC/GPIO rates at
-4/8, u16 ADC-pair/GPIO periods and ADC1 phase at 12/14/16, and reserved u16 at
-18. Period/phase values use **8 MHz ticks** (125 ns), not CPU cycles.
+
+In a 20-byte rate record, byte 0 is the profile ID and byte 1 selects the
+GPIO position unit. Bytes 2–3 and 18–19 are reserved zero. Offsets 4/8
+hold u32 ADC-pair/GPIO rates in Hz. Offsets 12/14/16 hold u16 ADC-pair
+period, GPIO period and ADC1 phase in 8 MHz ticks (125 ns).
+
+- **Byte 1 = 0** on profiles 4, 5, 0 and 6. GPIO positions count ticks.
+  The page 6 rate record starts with `06 00 00 00`. Its GPIO period is
+  one tick, including with any page 6 opt-in.
+- **Byte 1 = 1** on profile 7. The GPIO period at offset 14 is
+  zero. Header `first_sample_ticks` holds a 64-bit START-relative GPIO
+  sample index. Divide by the advertised GPIO rate in Hz for seconds.
+  The page 7 rate record starts with `07 01 00 00`. Index 4,032 at
+  12 MS/s is 336 µs.
 
 INFO contains board/MCU u16 IDs at 4/6, simulated/version/resolution bytes at
 8/9/10, reserved byte 11, NUL-terminated zero-padded ASCII serial/version/build
@@ -397,8 +445,9 @@ Encoding does not change the timestamp units. On tick-based profiles,
 and must not wrap during a run.
 ADC pairs advance eight ticks, with ADC1 four ticks after ADC0. GPIO advances
 eight ticks on profile 4, four on profile 5, two on profile 0 and one on
-profile 6 (8 MS/s). On opt-in GPIO8 profile 7 the same wire field holds
-a 64-bit START-relative sample index. Divide by 12,000,000 for seconds.
+profile 6 (8 MS/s). Indexed GPIO positions advance by one per snapshot,
+including any missing snapshots. The rate record determines the unit.
+
 Use only profiles advertised by the active build.
 Sequence counters are per stream and include dropped frames. Timestamps advance
 across missing logical samples. JSON defines
@@ -443,6 +492,8 @@ use decoded samples. `encoded_payload` retains the transmitted prefix and sample
 bytes; `encoded_sample_bytes`, `decoded_bytes` and `wire_bytes` distinguish sample
 compression from complete frame overhead. Variable logical counts apply only to
 v3 blocks; v1/v2 retain their fixed layouts and existing behavior.
+For marked GPIO8 data, pass the negotiated `zero_run=run_id` to both the
+frame and block decoders.
 
 ## Explicit simulated device
 
@@ -502,7 +553,9 @@ models. Consumers accepting either session type should narrow the returned type.
 - `start()` may use board defaults without a preceding CONFIGURE; it checks
   settings readback and the START echo and returns a new nonzero run ID.
 - `blocks()` / `read_block()` retain ordinary ADCBlock/GPIOBlock channel views,
-  8 MHz timestamps, per-stream sequences and bounded queue-loss reports.
+  per-stream sequences and bounded queue-loss reports. Indexed GPIO blocks
+  expose the sample index in `indexed_start` and set `first_sample_ticks`
+  to `None`. Tick-based blocks retain 8 MHz timestamps.
 - `stop()` waits through DRAINING to `V3DeviceState.STOPPED` within the command
   deadline. It preserves settings. Context-manager exit stops and closes the
   shared reader/transport deterministically.
@@ -550,10 +603,10 @@ total). Offsets are generated from
 Codec times use the 8 MHz domain. Counts/maxima saturate at the firmware source's
 u32 width and accumulated work at u64. RAW policies bypass codec work, so their
 codec counters remain zero. Completed wire bytes include envelope, prefix and
-checksum; an incomplete USB write does not count as a transmitted frame.
+trailer. An incomplete USB write does not count as a transmitted frame.
 Logical bytes count decoded ADC pairs at four bytes each and GPIO samples at
-one/two bytes each. Encoded bytes exclude header, data prefix and checksum;
-wire bytes include all three. All three totals count only fully transmitted
+one/two bytes each. Encoded bytes exclude header, data prefix and trailer.
+Wire bytes include all three. All three totals count only fully transmitted
 frames, including during stalls and STOP drain. Codec completed counts include
 RAW fallbacks; subtract RAW from completed for compressed completions. A RAW
 policy bypasses the codec and contributes to neither count.
