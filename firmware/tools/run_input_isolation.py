@@ -138,6 +138,23 @@ def save_record(path, value):
     staging.replace(path)
 
 
+def new_submission_identity():
+    return {"agent_name": f"teensy_daq-{uuid.uuid4().hex}", "created_at": time.time()}
+
+
+def submission_identity(record, *, allow_custom=False):
+    """Validate the two fields that determine a journal search."""
+    if not isinstance(record, dict) or not valid_timestamp(record.get("created_at")):
+        raise InvalidSubmission("invalid saved submission timestamp")
+    tag = record.get("agent_name")
+    pattern = r"teensy_daq-[0-9a-f]{32}"
+    if allow_custom and isinstance(tag, str) and not tag.startswith("teensy_daq-"):
+        pattern = r"[A-Za-z0-9_-]+"
+    if not isinstance(tag, str) or not re.fullmatch(pattern, tag):
+        raise InvalidSubmission("invalid saved submission tag")
+    return {"agent_name": tag, "created_at": record["created_at"]}
+
+
 def recover_submission(service, submission, evidence_dir):
     """Find this submission's unique agent tag in the rig's admission journal.
 
@@ -146,15 +163,12 @@ def recover_submission(service, submission, evidence_dir):
     FW_RIG_SSH may override the default bill@<service hostname> SSH destination.
     """
     host = os.environ.get("FW_RIG_SSH", f"bill@{urlsplit(service).hostname}")
+    # This lower-level helper also serves clients with custom agent names.
+    identity = submission_identity(submission, allow_custom=True)
+    tag = identity["agent_name"]
     # Bound the journal scan using elapsed age, interpreted against the rig's
     # clock. The margin covers SSH latency and modest local clock adjustment.
-    created = submission.get("created_at")
-    if not valid_timestamp(created):
-        raise InvalidSubmission("invalid saved submission timestamp")
-    tag = submission.get("agent_name")
-    if not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", tag):
-        raise InvalidSubmission("invalid saved submission tag")
-    lookback_seconds = max(60, int(time.time() - created) + 60)
+    lookback_seconds = max(60, int(time.time() - identity["created_at"]) + 60)
     journal = subprocess.run(
         [
             "ssh",
@@ -213,7 +227,10 @@ def recover_submission(service, submission, evidence_dir):
         # unrecognized records cannot authorize another potentially accepted POST.
         raise RuntimeError("rig journal read was incomplete")
     accepted = {"test_id": matches.pop(), "recovered_from": "journal"}
-    save_record(evidence_dir / "start.json", accepted)
+    # A torn receipt still records acceptance. Preserve it for inspection.
+    start_path = evidence_dir / "start.json"
+    if not start_path.exists():
+        save_record(start_path, accepted)
     return accepted
 
 
@@ -284,11 +301,16 @@ def submit_program(
     *,
     on_active=None,
     authorize_start=None,
+    sealed_request: dict | None = None,
     folder: bytes | None = None,
     cpus: float | None = None,
     usb: bool | None = None,
 ) -> dict:
-    """Submit or recover one job; persist its identity before network activity."""
+    """Submit or recover one job, persisting its identity before network activity.
+
+    With a sealed request, only an independently bound tag and creation time
+    can authorize a POST. Older requests can still track an acceptance.
+    """
 
     identity = {
         "service": service,
@@ -304,6 +326,9 @@ def submit_program(
         options["folder"] = base64.b64encode(folder).decode()
     submission_path = evidence_dir / "submission.json"
     start_path = evidence_dir / "start.json"
+    sealed = None
+    if sealed_request is not None and "submission" in sealed_request:
+        sealed = submission_identity(sealed_request["submission"])
     resumed = submission_path.exists()
     if resumed:
         submission = load_submission(submission_path)
@@ -312,18 +337,14 @@ def submit_program(
             for key in ("folder_sha256", "cpus", "usb")
         ):
             raise ValueError("saved submission does not match this request")
-    elif not start_path.exists():
-        if authorize_start is not None:
-            authorize_start()
-        submission = {
-            **identity,
-            "agent_name": f"teensy_daq-{uuid.uuid4().hex}",
-            "created_at": time.time(),
-            "execution_timeout_seconds": timeout_seconds,
-        }
-        save_record(submission_path, submission)
 
     def recover():
+        # A saved job ID needs no journal lookup. A tag alone must agree
+        # with both search parameters frozen independently before /start.
+        if sealed_request is not None:
+            saved = submission_identity(submission)
+            if sealed is not None and saved != sealed:
+                raise InvalidSubmission("saved submission differs from sealed request")
         return recover_submission(service, submission, evidence_dir)
 
     if start_path.exists():
@@ -347,10 +368,25 @@ def submit_program(
     else:
         started = reconcile_start(recover) if resumed else None
         if started is None:
+            preflight_path = evidence_dir / "preflight.json"
+            if sealed_request is not None:
+                if sealed is None:
+                    raise InvalidSubmission("unsealed legacy submission")
+                if not resumed and preflight_path.exists():
+                    raise InvalidSubmission(
+                        "missing submission receipt after preflight"
+                    )
             # Tracking an accepted job never requires permission to start one.
-            if resumed and authorize_start is not None:
+            if authorize_start is not None:
                 authorize_start()
-            save_record(evidence_dir / "preflight.json", service_preflight(service))
+            if not resumed:
+                submission = {
+                    **identity,
+                    **(sealed or new_submission_identity()),
+                    "execution_timeout_seconds": timeout_seconds,
+                }
+                save_record(submission_path, submission)
+            save_record(preflight_path, service_preflight(service))
             archive_bytes = io.BytesIO()
             with zipfile.ZipFile(archive_bytes, "w", zipfile.ZIP_DEFLATED) as archive:
                 # Stable bytes when recovering a process interrupted during /start.
