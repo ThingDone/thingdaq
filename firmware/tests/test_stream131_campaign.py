@@ -2,7 +2,9 @@
 
 import getpass
 import json
+import shutil
 import time
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -13,7 +15,7 @@ from firmware.tools import stream131_campaign as campaign
 from firmware.tools import stream131_cases as cases
 from firmware.tools import stream131_report as report
 from firmware.tools.stream131 import main
-from firmware.tools.stream131_grade import fixture, grade
+from firmware.tools.stream131_grade import fixture, grade, save_grade
 
 SERVICE = "http://fixture"
 SERIAL = "123456"
@@ -331,6 +333,128 @@ def prepared(tmp_path, monkeypatch):
         serial=recovery,
     )[0]
     return case, owner, composite
+
+
+@pytest.fixture(
+    params=["empty", "saved", "retry", "later", "duplicate", "completed", "conflict"]
+)
+def control_history(request, tmp_path, monkeypatch):
+    """Retain real attempt directories. At most one fake start per history."""
+    work = tmp_path
+    scenario = request.param
+    if scenario in ("empty", "retry"):
+        case = cases.plan()[0]
+        cases.attempt_dir(work, case)
+        if scenario == "retry":
+            later = cases.attempt_dir(work, case)
+            summary = fixture(case, "offline retry")
+            cases.write_once(later / "fixture.json", summary)
+            save_grade(later, case, summary)
+        return work, case, scenario
+
+    case, owner, manifest = request.getfixturevalue("prepared")
+    monkeypatch.setattr(report, "CONTROL", case["build"])
+    if scenario == "later":
+        cases.attempt_dir(work, case)  # Interrupted before submission.
+    calls = []
+
+    def interrupt(service, endpoint, **kwargs):
+        assert service == SERVICE
+        calls.append(endpoint)
+        if endpoint == "start":
+            return {"test_id": "job-retained"}
+        assert endpoint == "status"
+        raise requests.ConnectionError("interrupted")
+
+    rig = native.rig
+    monkeypatch.setattr(rig, "service_preflight", lambda *_: {})
+    monkeypatch.setattr(rig, "request_json", interrupt)
+    with pytest.raises(requests.ConnectionError, match="interrupted"):
+        campaign.live_case(work, case, SERVICE, owner, manifest)
+    assert calls == ["start", "status"]
+    monkeypatch.setattr(native, "main", lambda *_: pytest.fail("resubmission"))
+    (job,) = work.glob("runs/control/*/attempt-*/job")
+    first = job.parent
+    attempts = [first]
+    if scenario in ("duplicate", "completed", "conflict"):
+        other = cases.attempt_dir(work, case)
+        shutil.copyfile(first / "seal.json", other / "seal.json")
+        shutil.copytree(job, other / "job")
+        attempts.append(other)
+    if scenario in ("later", "completed", "conflict"):
+        _, summary, raw = request.getfixturevalue("capture")
+        summary.pop("case_id")
+        summary["test_id"] = "job-retained"
+        summary["rollback"][0].update(case["recovery"])
+        proof = cases.load_json_object(job / "provenance.json")
+        summary["evidence"][0]["request_sha256"] = proof["request_sha256"]
+        for attempt in attempts:
+            if attempt != first and scenario == "conflict":
+                raw["end"]["sequence_errors"] = 1
+            cases.write_once(attempt / "job/summary.json", summary)
+            save_grade(attempt, case, summary)
+    return work, case, scenario
+
+
+def test_interrupted_control_report(control_history, tmp_path, monkeypatch):
+    work, case, scenario = control_history
+    data = report.collect(work, "control")
+    monkeypatch.setattr(report, "RESULTS", tmp_path / "out")
+    args = SimpleNamespace(working=work, experiment="control", check=False)
+    report.render(args)
+    args.check = True
+    report.render(args)
+    assert cases.load_json_object(report.RESULTS / "control.json") == data
+    md = (report.RESULTS / "control.md").read_text()
+    paths = {p.name: p for p in work.glob("runs/control/*/attempt-*")}
+    rows = data["attempts"]
+    assert sorted(row["attempt"] for row in rows) == sorted(paths)
+    assert case["case_id"] in md
+    for row in rows:
+        path = paths[row["attempt"]]
+        assert row["attempt"] in md and row["case"] == case
+        if (path / "job/start.json").exists():
+            assert row["job_id"] == "job-retained" and row["job_id"] in md
+        if row["kind"] == "incomplete":
+            assert row["evidence_sha256"] == cases.sha256_file(path / "case.json")
+            assert (
+                row["delivery"] == row["cadence"] == row["pin_values"] == "UNVERIFIED"
+            )
+            assert not row["rankable"] and not row.get("metrics")
+            assert row["missing"] and all(reason in md for reason in row["missing"])
+    assert (
+        sorted((r["kind"], r["delivery"]) for r in rows)
+        == {
+            "empty": [("incomplete", "UNVERIFIED")],
+            "saved": [("incomplete", "UNVERIFIED")],
+            "retry": [("incomplete", "UNVERIFIED"), ("simulation", "UNVERIFIED")],
+            "later": [("incomplete", "UNVERIFIED"), ("physical", "PASS")],
+            "duplicate": [("incomplete", "UNVERIFIED")] * 2,
+            "completed": [("physical", "PASS")] * 2,
+            "conflict": [("physical", "FAIL"), ("physical", "PASS")],
+        }[scenario]
+    )
+
+
+@pytest.mark.xfail(strict=True, raises=KeyError, reason="Incomplete row omits case_id")
+def test_interrupted_control_case_id(tmp_path):
+    attempt = cases.attempt_dir(tmp_path, cases.plan()[0])
+    (row,) = report.collect(tmp_path, "control")["attempts"]
+    assert row["case_id"] == attempt.parent.name
+
+
+@pytest.mark.parametrize("fault", ["case", "graded"])
+def test_interrupted_control_rejects_damaged_evidence(tmp_path, fault):
+    case = cases.plan()[0]
+    attempt = cases.attempt_dir(tmp_path, case)
+    if fault == "case":
+        (attempt / "case.json").write_text(json.dumps(dict(case, repetition=2)))
+        error = "case identity mismatch"
+    else:
+        cases.write_once(attempt / "grade.json", {"case_id": case["case_id"]})
+        error = "graded evidence removed"
+    with pytest.raises(ValueError, match=error):
+        report.collect(tmp_path, "control")
 
 
 def test_current_assignment(tmp_path, prepared):
