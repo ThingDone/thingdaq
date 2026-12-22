@@ -60,6 +60,49 @@ def test_read_boundaries(sizes):
     assert result["gaps"] == result["errors"] == []
 
 
+class WrongEpoch(AssertionError):
+    """Replay generates or expects a synthetic first frame without EPOCH_START."""
+
+
+@pytest.mark.xfail(
+    strict=True, raises=WrongEpoch, reason="P9: missing first-frame epoch"
+)
+def test_replay_epoch_flags():
+    flags = [int(decode_v3_frame(w).header.flags) for w in stream.transmitted("none")]
+    if flags == [1, 1, 1, 1]:
+        raise WrongEpoch(flags)
+    assert flags == [5, 1, 1, 1]  # SYNTHETIC throughout, EPOCH_START only once.
+
+
+@pytest.mark.parametrize("epoch", [True, False])
+@pytest.mark.xfail(
+    strict=True, raises=WrongEpoch, reason="P9: inverted replay epoch check"
+)
+def test_replay_epoch_validation(monkeypatch, epoch):
+    frames = list(stream.transmitted("none"))
+    first = decode_v3_frame(frames[0])
+    h = first.header
+    frames[0] = stream.encode_v3_frame(
+        h.kind,
+        first.payload,
+        flags=5 if epoch else 1,
+        run_id=h.run_id,
+        sequence=h.sequence,
+        first_sample_ticks=h.first_sample_ticks,
+        item_count=h.item_count,
+    )
+    monkeypatch.setattr(stream, "transmitted", lambda fault: iter(frames))
+    result = stream.replay()
+    assert result["parser"]["checksum_errors"] == 0
+    assert result["samples"] == 12133 and result["hardware_verdict"] == "UNVERIFIED"
+    actual = result["verdict"], result["errors"]
+    clean = ("OFFLINE_PASS", [])
+    invalid = ("OFFLINE_FAIL", ["metadata at sequence 0"])
+    if actual == (invalid if epoch else clean):
+        raise WrongEpoch(epoch, actual)
+    assert actual == (clean if epoch else invalid)
+
+
 def test_full_frame_wire_budget():
     rows = stream.budgets()
     assert [row["rate_msps"] for row in rows] == [8, 12, 16, 24]
