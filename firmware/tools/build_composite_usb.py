@@ -280,6 +280,7 @@ def main() -> int:
         metavar=("SERIAL", "FIXTURE"),
         help="bare vendor research image, 0 0 for no-drive",
     )
+    parser.add_argument("--pattern", action="store_true")
     args = parser.parse_args()
     if args.experimental_rates and args.profile != "composite":
         parser.error("--experimental-rates requires --profile composite")
@@ -293,6 +294,7 @@ def main() -> int:
             profile,
             buffer_profile=args.buffer_profile,
             experimental_rates=args.experimental_rates,
+            pattern=args.pattern,
             static_bank=tuple(args.static_bank) if args.static_bank else None,
             capacity=args.capacity,
         )

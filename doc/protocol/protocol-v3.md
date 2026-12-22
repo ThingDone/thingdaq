@@ -54,6 +54,7 @@ Private versions `0x82/0x83` are not v3 encodings.
 | GET_SETTINGS | `0x1D / 0x9D` | 0 | 48 |
 | GET_CARRIER | `0x1E / 0x9E` | 0 | 8 |
 | STATIC_BANK | `0x20 / 0xA0` | 12 | 16 |
+| PATTERN | `0x21 / 0xA1` | 20 | 64 |
 
 Lengths are bytes excluding header/trailer. Normal error responses have a
 four-byte prefix; generic ERROR_RESPONSE (`0x9F`) has eight bytes including
@@ -83,6 +84,35 @@ until reset. Latch and direction do not establish electrical levels.
 Malformed fields, stale tickets, conflicts and register faults use the
 standard error prefix. See [[hardware-safety]] for the input-only release
 and carrier restrictions.
+
+### Preloaded pattern research extension
+
+Enable with `--pattern --static-bank 0 0` on the bare experimental Composite
+build for observation only. Physical ARM also requires the assigned serial,
+fixture ID and isolated D16–D23 loads under [[hardware-safety]]. Select
+combined hardware GPIO8 at 4 MS/s and ADC pairs at 1 MS/s before ARM.
+The common START begins playback. Each state occupies one microsecond.
+
+The little-endian request is `<BBHIIII` (op, state, index, ticket, generation,
+arg, repeat). Use zero for unused fields. STATUS (0) takes no arguments.
+Mutations require idle, drained acquisition and the current shared bank ticket.
+
+| Op | Fields |
+| --- | --- |
+| BEGIN (1) | Generation equals ticket. Supply idle byte, segment count in index, total µs in arg, plays in repeat (0 until STOP). |
+| APPEND (2) | Staging generation, consecutive zero-based index, state and positive u32 µs in arg. |
+| COMMIT (3) | Staging generation and Adler-32 in arg over `<IBHII` generation, idle, count, total, repeat followed by each `<IB` duration and state. |
+| ARM (4) | Committed generation and matching fixture ID in arg. Discard any unfinished replacement. |
+| CLEAR (5) | Committed generation or zero if empty. Cancel uploads and release both GPIO aliases. |
+
+Limit each cycle to 1,024 segments and 4,294,967,295 µs. Finite completion
+must fit u64 at 8 MHz. STATUS distinguishes scheduled and emitted counts in
+µs, zero-based segment, completed plays, ready blocks and completion tick
+(exclusive, at 8 MHz). Faults 1, 2 and 3 indicate underrun, DMA and acquisition
+failure. Finite completion leaves acquisition running. STOP or fault holds
+the last latch until CLEAR or session loss. CLEAR and upload again before
+another playback. Reset and power loss provide no hold guarantee.
+See [[output_idea]] and `daq_api/examples/preloaded_pattern.py`.
 
 ### Optional carrier observation
 

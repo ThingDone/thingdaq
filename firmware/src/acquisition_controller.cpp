@@ -1,4 +1,7 @@
 #include "acquisition_controller.h"
+#if THINGDAQ_PATTERN
+#include "pattern_engine.h"
+#endif
 
 #if defined(__IMXRT1062__)
 #define THINGDAQ_ACQUISITION_COLD_CODE(section_name) \
@@ -493,6 +496,12 @@ bool Controller::start(const protocol::Configuration &configuration,
   // The ADC scheduler is the sole common-clock owner in combined mode. GPIO
   // DMA is already request-enabled, but PIT0 remains stopped until arm().
   if (includesAdc(profile)) {
+#if THINGDAQ_PATTERN
+    if (!pattern::prepare()) {
+      rollbackStart(report);
+      return false;
+    }
+#endif
     report.adc_trigger_armed = adc_trigger_scheduler_->arm();
     if (!report.adc_trigger_armed) {
       start_ownership_.trigger = adc_trigger_scheduler_->cleanupPending();
@@ -544,6 +553,9 @@ bool Controller::serviceRollback(Report &report) {
     if (!report.adc_trigger_stopped) return false;
     owned.trigger = false;
   }
+#if THINGDAQ_PATTERN
+  if (!pattern::stop(3)) return false;
+#endif
 
   const bool auxiliary = physical_aux_bank_mode_ == protocol_v2::AuxBankMode::kInput;
   if (owned.gpio == CaptureOwner::kPrepared) {
@@ -679,6 +691,9 @@ bool Controller::stopCombinedPaths(Report &report) {
     return false;
   }
 
+#if THINGDAQ_PATTERN
+  if (!pattern::stop(report.physical_fault_detected ? 3 : 0)) return false;
+#endif
   if (!stopGpioPath(report, false)) return false;
 
   report.adc_capture_stop = adc_capture_->stopAfterTriggers();
@@ -861,7 +876,11 @@ void Controller::service(Report &report) {
     return;
   }
 
-  if (physical_run_active_ && activePathFaulted()) {
+  if (physical_run_active_ && (activePathFaulted()
+#if THINGDAQ_PATTERN
+      || !pattern::service()
+#endif
+      )) {
     report.physical_fault_detected = true;
     report.internal_error = true;
     if (!stop(report)) {

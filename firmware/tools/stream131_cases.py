@@ -269,6 +269,7 @@ def commands(sub):
     builder.add_argument(
         "--static-bank", nargs=2, type=int, metavar=("SERIAL", "FIXTURE")
     )
+    builder.add_argument("--pattern", action="store_true")
     builder.set_defaults(handler=build)
     cmd = sub.add_parser("plan", help="print immutable cases without contacting a rig")
     cmd.add_argument("--experiment", default="control")

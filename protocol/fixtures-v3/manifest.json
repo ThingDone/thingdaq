@@ -679,10 +679,44 @@
       "run_id": 0,
       "sequence": 0,
       "total_length": 64
+    },
+    {
+      "checksum": "0xf34f040d",
+      "checksum_algorithm": "ADLER32",
+      "file": "pattern-request.bin",
+      "first_sample_ticks": 0,
+      "flags": 0,
+      "frame_hex": "efbeadde032100002c000100440000001400000000000000000000002b00000000000000000000000000000000000000000000000000000000000000000000000d044ff3",
+      "frame_sha256": "a510249f9baaa1c646b9c2bcb7c6bff4f4447b60429e86189420583bf55053e7",
+      "item_count": 0,
+      "kind": "PATTERN_REQUEST",
+      "payload_length": 20,
+      "payload_sha256": "de47c9b27eb8d300dbb5f2c353e632c393262cf06340c4fa7f1b40c4cbd36f90",
+      "request_id": 43,
+      "run_id": 0,
+      "sequence": 0,
+      "total_length": 68
+    },
+    {
+      "checksum": "0xfa4604ea",
+      "checksum_algorithm": "ADLER32",
+      "file": "pattern-response.bin",
+      "first_sample_ticks": 0,
+      "flags": 0,
+      "frame_hex": "efbeadde03a100002c000100700000004000000000000000000000002b00000000000000000000000000000000000000000000000100000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000000000000000000000ea0446fa",
+      "frame_sha256": "5a75c531893960dd3934ca552b06618c1cfd1ede5e61197fdc80cae3742173eb",
+      "item_count": 0,
+      "kind": "PATTERN_RESPONSE",
+      "payload_length": 64,
+      "payload_sha256": "5bada690d261d22ab9d2448f0d9710ec8853b94ce2d7544d438ef09164484ceb",
+      "request_id": 43,
+      "run_id": 0,
+      "sequence": 0,
+      "total_length": 112
     }
   ],
   "generator": "tools/generate_protocol.py",
   "protocol_version": 3,
   "source": "protocol/protocol-v3.json",
-  "source_sha256": "7908ec91b080ee742d6c5fd1326d3bfa9bc2a12bba7da7aef159de187760251c"
+  "source_sha256": "f7a03f340741850a1695a3eeaa9a93665a5f3737f5379da43bf015ad2da7ba8d"
 }

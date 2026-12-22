@@ -99,6 +99,8 @@ path is opt-in and clearly represents a physical-device operation.
 | Standalone simulator lifecycle | `.venv/bin/python daq_api/examples/simulator.py` | None; this example intentionally has no `--real` path |
 | Public v3 capabilities and lossless compression | `.venv/bin/python daq_api/examples/protocol_upgrade.py` | None; fixed 600 MHz RAW/compressed settings, unsupported-CPU rejection, exact samples, and byte counts |
 | Research static outputs | `.venv/bin/python daq_api/examples/static_bank.py` | Simulation only |
+| Finite pattern during acquisition | `.venv/bin/python daq_api/examples/preloaded_pattern.py` | Simulation only |
+| Repeat until STOP | `.venv/bin/python daq_api/examples/pattern_until_stop.py` | Simulation only |
 | Auxiliary-input workload matrix | `.venv/bin/python daq_api/examples/aux_input_matrix.py` | None; this example intentionally has no `--real` path |
 | Explicit clean shutdown | `.venv/bin/python daq_api/examples/clean_shutdown.py` | Safe A0/A1 input; demonstrates STOP in `finally` |
 
@@ -218,7 +220,10 @@ when a prior process left the device CONFIGURED or RUNNING.
 
 ## Interpret ADC data
 
-Each `ADCBlock` contains 1,012 immutable little-endian pairs in 8-input mode,
+The experimental pattern image and its simulator use 1,008 ADC pairs and
+4,032 GPIO8 samples per RAW frame.
+
+In the legacy layouts each `ADCBlock` contains 1,012 immutable little-endian pairs in 8-input mode,
 or 506 pairs in 16-input mode. `adc0` is A0/D14
 through logical ADC0; `adc1` is A1/D15 through logical ADC1. Each converter is
 nominally 1 MS/s. In the 8 MHz tick domain:

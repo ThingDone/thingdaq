@@ -465,6 +465,58 @@
         "name": "RELEASE",
         "value": 3
       }
+    ],
+    "pattern_op": [
+      {
+        "name": "STATUS",
+        "value": 0
+      },
+      {
+        "name": "BEGIN",
+        "value": 1
+      },
+      {
+        "name": "APPEND",
+        "value": 2
+      },
+      {
+        "name": "COMMIT",
+        "value": 3
+      },
+      {
+        "name": "ARM",
+        "value": 4
+      },
+      {
+        "name": "CLEAR",
+        "value": 5
+      }
+    ],
+    "pattern_phase": [
+      {
+        "name": "EMPTY",
+        "value": 0
+      },
+      {
+        "name": "COMMITTED",
+        "value": 1
+      },
+      {
+        "name": "ARMED",
+        "value": 2
+      },
+      {
+        "name": "PLAYING",
+        "value": 3
+      },
+      {
+        "name": "HELD",
+        "value": 4
+      },
+      {
+        "name": "FAULT",
+        "value": 5
+      }
     ]
   },
   "payload_schemas": {
@@ -1593,6 +1645,167 @@
           "name": "ticket",
           "type": "u32",
           "offset": 12
+        }
+      ]
+    },
+    "pattern_request": {
+      "size": 20,
+      "fields": [
+        {
+          "name": "op",
+          "type": "u8",
+          "offset": 0,
+          "enum": "pattern_op"
+        },
+        {
+          "name": "state",
+          "type": "u8",
+          "offset": 1
+        },
+        {
+          "name": "index",
+          "type": "u16",
+          "offset": 2
+        },
+        {
+          "name": "ticket",
+          "type": "u32",
+          "offset": 4
+        },
+        {
+          "name": "generation",
+          "type": "u32",
+          "offset": 8
+        },
+        {
+          "name": "arg",
+          "type": "u32",
+          "offset": 12
+        },
+        {
+          "name": "repeat",
+          "type": "u32",
+          "offset": 16
+        }
+      ]
+    },
+    "pattern_response": {
+      "size": 64,
+      "fields": [
+        {
+          "name": "response_status",
+          "type": "u8",
+          "enum": "response_status",
+          "offset": 0
+        },
+        {
+          "name": "reserved",
+          "type": "u8",
+          "required": 0,
+          "offset": 1
+        },
+        {
+          "name": "error_code",
+          "type": "u16",
+          "enum": "error_code",
+          "offset": 2
+        },
+        {
+          "name": "op",
+          "type": "u8",
+          "offset": 4,
+          "enum": "pattern_op"
+        },
+        {
+          "name": "advertised",
+          "type": "u8",
+          "offset": 5
+        },
+        {
+          "name": "phase",
+          "type": "u8",
+          "offset": 6,
+          "enum": "pattern_phase"
+        },
+        {
+          "name": "fault",
+          "type": "u8",
+          "offset": 7
+        },
+        {
+          "name": "ticket",
+          "type": "u32",
+          "offset": 8
+        },
+        {
+          "name": "generation",
+          "type": "u32",
+          "offset": 12
+        },
+        {
+          "name": "staging",
+          "type": "u32",
+          "offset": 16
+        },
+        {
+          "name": "received",
+          "type": "u16",
+          "offset": 20
+        },
+        {
+          "name": "capacity",
+          "type": "u16",
+          "offset": 22
+        },
+        {
+          "name": "segment",
+          "type": "u16",
+          "offset": 24
+        },
+        {
+          "name": "ready",
+          "type": "u8",
+          "offset": 26
+        },
+        {
+          "name": "latch",
+          "type": "u8",
+          "offset": 27
+        },
+        {
+          "name": "direction",
+          "type": "u8",
+          "offset": 28
+        },
+        {
+          "name": "loading",
+          "type": "u8",
+          "offset": 29
+        },
+        {
+          "name": "lead",
+          "type": "u16",
+          "offset": 30
+        },
+        {
+          "name": "plays",
+          "type": "u64",
+          "offset": 32
+        },
+        {
+          "name": "scheduled",
+          "type": "u64",
+          "offset": 40
+        },
+        {
+          "name": "emitted",
+          "type": "u64",
+          "offset": 48
+        },
+        {
+          "name": "completion",
+          "type": "u64",
+          "offset": 56
         }
       ]
     }
@@ -2744,6 +2957,24 @@
       "allowed_flags": [
         "RESPONSE_ERROR"
       ]
+    },
+    {
+      "name": "PATTERN_REQUEST",
+      "value": 33,
+      "class": "request",
+      "payload_schema": "pattern_request",
+      "response_kind": "PATTERN_RESPONSE",
+      "allowed_flags": []
+    },
+    {
+      "name": "PATTERN_RESPONSE",
+      "value": 161,
+      "class": "response",
+      "payload_schema": "pattern_response",
+      "error_payload_schema": "response_prefix",
+      "allowed_flags": [
+        "RESPONSE_ERROR"
+      ]
     }
   ],
   "command_kinds": [
@@ -2802,6 +3033,13 @@
       "request_kind": "STATIC_BANK_REQUEST",
       "response_kind": "STATIC_BANK_RESPONSE",
       "optional": true
+    },
+    {
+      "name": "PATTERN",
+      "value": 33,
+      "request_kind": "PATTERN_REQUEST",
+      "response_kind": "PATTERN_RESPONSE",
+      "optional": true
     }
   ],
   "framing_rules": {
@@ -2831,7 +3069,8 @@
     "reboot": "Reset to STOPPED, run_id=0, empty queues/counters/replay history and board defaults. Settings are session-only, never persisted. CDC reconnect preserves settings/state; a host must query and STOP/drain as necessary. Wire version changes require a separate stopped, drained session; CONFIGURE wire_version is always 3.",
     "unsupported_commands": "IDs reserved from v1/v2 are not implemented in v3; return generic ERROR_RESPONSE with UNKNOWN_FRAME_KIND. No auxiliary OUTPUT, 528 MHz profile, or additional boards are selectable. Higher digital rates require an experimental rate page.",
     "GET_CARRIER": "Optional read-only snapshot in every state. BARE skips probing and selects DIRECT. AUTO/STRICT select BUFFERED only on MATCH (48 reads of D4 high and D5 low, an electrical pattern external wiring can mimic, no board identity guarantee). First read mismatch is NO_MATCH, mismatch after any matches is UNSTABLE. Either selects DIRECT in AUTO or UNAVAILABLE in STRICT. CLOCK_UNAVAILABLE selects UNAVAILABLE in both. Only BUFFERED can have a non-NONE fault. First OE and/or DIR readback mismatch releases OE and blocks buffered GPIO until reset, retaining the boot path across STOP and START attempts. Older v3 peers return ERROR_RESPONSE with matching request_id, RESPONSE_ERROR, UNKNOWN_FRAME_KIND and rejected_kind 30.",
-    "STATIC_BANK": "Optional Composite vendor research extension, disabled by default. STATUS with zero arguments discovers drive advertisement and a single-use ticket. All mutations require that ticket. ENABLE requires matching nonzero fixture, stopped idle GPIO8-compatible settings, free bank and mask 255. WRITE accepts masks 1..255 while owned, including during GPIO8 capture. RELEASE requires zero value and mask and returns to input even after STOP. WRITE and RELEASE require fixture field zero. STOP holds ownership. Session loss releases and invalidates tickets. ACK echoes op with next ticket, requested byte, GPIO1 latch, direction bits, pending fault and STOP policy. No electrical measurement. Invalid fields, stale ticket, incompatible carrier or conflicting owner return prefix-only errors."
+    "STATIC_BANK": "Optional Composite vendor research extension, disabled by default. STATUS with zero arguments discovers drive advertisement and a single-use ticket. All mutations require that ticket. ENABLE requires matching nonzero fixture, stopped idle GPIO8-compatible settings, free bank and mask 255. WRITE accepts masks 1..255 while owned, including during GPIO8 capture. RELEASE requires zero value and mask and returns to input even after STOP. WRITE and RELEASE require fixture field zero. STOP holds ownership. Session loss releases and invalidates tickets. ACK echoes op with next ticket, requested byte, GPIO1 latch, direction bits, pending fault and STOP policy. No electrical measurement. Invalid fields, stale ticket, incompatible carrier or conflicting owner return prefix-only errors.",
+    "PATTERN": "Optional bare Composite research extension, disabled by default. STATUS uses zero arguments. Mutations require a single-use shared bank ticket and stopped, drained acquisition. BEGIN uses generation equal to ticket, state as idle, index as segment count, arg as total microseconds (1..4294967295), repeat as plays (0 forever). APPEND carries one state at zero-based index and positive duration arg. COMMIT arg is Adler-32 over little-endian <IBHII generation, idle, count, total, repeat followed by <IB duration, state per segment. Replacement publishes only on success. ARM names committed generation and fixture arg. CLEAR names committed generation (zero if absent), cancels staging and releases. Unused fields zero. START requires hardware ADC pair at 1 MHz plus GPIO8 at 4 MHz. STATUS reports zero-based segment, completed plays, scheduled and emitted microseconds, ready blocks, lead in us, completion in 8 MHz ticks, latch, direction and fault (1 underrun, 2 DMA, 3 acquisition). STOP holds until CLEAR or lease loss. No reset or power-loss guarantee."
   },
   "data_semantics": {
     "prefix": "Every data payload begins with the 12-byte data_prefix, followed by encoded samples. item_count counts logical ADC pairs or GPIO samples, never runs or encoded bytes. decoded_bytes=item_count*item_bytes; require 1<=item_count<=kind/width maximum before multiplication or allocation. ADC item_bytes=4; GPIO item_bytes=active gpio_width_bits/8. run_count=0 for RAW/PACK12.",
@@ -4594,6 +4833,54 @@
         }
       },
       "request_id": 42
+    },
+    {
+      "name": "pattern-request",
+      "kind": "PATTERN_REQUEST",
+      "payload": {
+        "schema": "pattern_request",
+        "values": {
+          "op": 0,
+          "state": 0,
+          "index": 0,
+          "ticket": 0,
+          "generation": 0,
+          "arg": 0,
+          "repeat": 0
+        }
+      },
+      "request_id": 43
+    },
+    {
+      "name": "pattern-response",
+      "kind": "PATTERN_RESPONSE",
+      "payload": {
+        "schema": "pattern_response",
+        "values": {
+          "response_status": 0,
+          "error_code": 0,
+          "op": 0,
+          "advertised": 0,
+          "phase": 0,
+          "fault": 0,
+          "ticket": 1,
+          "generation": 0,
+          "staging": 0,
+          "received": 0,
+          "capacity": 1024,
+          "segment": 0,
+          "ready": 0,
+          "latch": 0,
+          "direction": 0,
+          "loading": 0,
+          "lead": 0,
+          "plays": 0,
+          "scheduled": 0,
+          "emitted": 0,
+          "completion": 0
+        }
+      },
+      "request_id": 43
     }
   ],
   "data_layouts": {

@@ -81,6 +81,9 @@ void SyntheticSource::stop() {
   running_ = false;
 }
 
+#if THINGDAQ_PATTERN
+__attribute__((section(".flashmem.synthetic.service"), noinline, noipa))
+#endif
 ServiceReport SyntheticSource::service(
     std::uint64_t now_ticks, packet::PacketBufferPipeline &pipeline) {
   ServiceReport report{};
@@ -178,6 +181,9 @@ packet::Stream SyntheticSource::selectDueStream(
   return packet::Stream::kAdc;
 }
 
+#if THINGDAQ_PATTERN
+__attribute__((section(".flashmem.synthetic.generate"), noinline, noipa))
+#endif
 bool SyntheticSource::generateFrame(
     packet::Stream stream, packet::PacketBufferPipeline &pipeline,
     ServiceReport &report) {

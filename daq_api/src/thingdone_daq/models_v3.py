@@ -883,8 +883,62 @@ class OutputStatus:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class PatternStatus:
+    op: c.PatternOp
+    advertised: bool
+    phase: c.PatternPhase
+    fault: int
+    ticket: int
+    generation: int
+    staging: int
+    received: int
+    capacity: int
+    segment: int
+    ready: int
+    latch: int
+    direction: int
+    loading: bool
+    lead: int
+    plays: int
+    scheduled: int
+    emitted: int
+    completion: int
+
+    def to_payload(self) -> bytes:
+        from dataclasses import astuple
+
+        return _pack(c.PATTERN_RESPONSE_STRUCT_FORMAT, 0, 0, 0, *astuple(self))
+
+    @classmethod
+    def from_payload(cls, data: bytes) -> PatternStatus:
+        _, _, _, op, advertised, phase, *rest = struct.unpack(
+            c.PATTERN_RESPONSE_STRUCT_FORMAT, data
+        )
+        _require(
+            op in tuple(c.PatternOp)
+            and advertised <= 1
+            and phase in tuple(c.PatternPhase),
+            "invalid pattern response",
+        )
+        result = cls(c.PatternOp(op), bool(advertised), c.PatternPhase(phase), *rest)
+        _require(
+            result.ticket
+            and result.capacity
+            and result.received <= result.capacity
+            and result.fault <= 3
+            and result.loading == bool(result.staging)
+            and result.scheduled - result.emitted == result.lead
+            and result.ready <= 3
+            and result.segment < result.capacity,
+            "inconsistent pattern response",
+        )
+        return result
+
+
 V3ResponseValue = (
-    V3Info
+    PatternStatus
+    | V3Info
     | V3Capabilities
     | V3AppliedSettings
     | V3Stop
@@ -909,7 +963,8 @@ class V3Command:
             "only CONFIGURE carries settings",
         )
         _require(
-            bool(self.bank) == (self.kind == c.CommandKind.STATIC_BANK),
+            bool(self.bank)
+            == (self.kind in (c.CommandKind.STATIC_BANK, c.CommandKind.PATTERN)),
             "invalid bank command",
         )
         payload = self.settings.to_bytes() if self.settings else self.bank
@@ -944,7 +999,9 @@ class V3Command:
             c.RateProfile(frame.payload[0])
             if kind == c.CommandKind.GET_CAPABILITIES and frame.payload
             else None,
-            frame.payload if kind == c.CommandKind.STATIC_BANK else b"",
+            frame.payload
+            if kind in (c.CommandKind.STATIC_BANK, c.CommandKind.PATTERN)
+            else b"",
         )
 
 
@@ -1092,6 +1149,8 @@ def decode_v3_response(frame: V3Frame) -> V3Response:
         c.FrameKind.GET_SETTINGS_RESPONSE,
     ):
         value = V3AppliedSettings.from_payload(data)
+    elif kind == c.FrameKind.PATTERN_RESPONSE:
+        value = PatternStatus.from_payload(data)
     elif kind == c.FrameKind.STATIC_BANK_RESPONSE:
         value = OutputStatus.from_payload(data)
     elif kind == c.FrameKind.GET_CARRIER_RESPONSE:

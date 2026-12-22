@@ -228,6 +228,7 @@ class StagedUsbProfile:
     buffer_profile: str | None = None
     experimental_rates: bool = False
     static_bank: tuple[int, int] | None = None
+    pattern: bool = False
 
 
 def run_command(
@@ -1807,6 +1808,10 @@ def profile_fingerprint(profile: StagedUsbProfile) -> str:
         fingerprint = hashlib.sha256(
             bytes.fromhex(fingerprint) + b"rate-pages-v1"
         ).hexdigest()
+    if profile.pattern:
+        fingerprint = hashlib.sha256(
+            bytes.fromhex(fingerprint) + b"pattern-v1"
+        ).hexdigest()
     if profile.static_bank is not None:
         fingerprint = hashlib.sha256(
             bytes.fromhex(fingerprint) + f"static-v1:{profile.static_bank}".encode()
@@ -2004,6 +2009,14 @@ def build(
         compiler_flags += " -DTHINGDAQ_CARRIER_REV_C=0"
     elif carrier == "rev-c":
         compiler_flags += " -DTHINGDAQ_REQUIRE_REV_C=1"
+    if profile and profile.pattern:
+        if (
+            profile.static_bank is None
+            or not profile.experimental_rates
+            or profile.capacity
+        ):
+            raise BuildError("pattern requires static binding and experimental rates")
+        compiler_flags += " -DTHINGDAQ_PATTERN=1"
     if profile and profile.static_bank is not None:
         serial, fixture = profile.static_bank
         if (
@@ -2207,6 +2220,75 @@ def build(
             "ep0_dma_buffer": {"address": address, "bytes": size},
             "hardware_enumeration": "unverified",
         }
+        if profile.pattern:
+            # The two fixed ELF arenas and their overlap checks stay intact.
+            # Account separately for the 4-page tail in each arena.
+            irq_frames = {}
+            for line in (
+                (workspace / "build/sketch/src/pattern_teensy.cpp.su")
+                .read_text()
+                .splitlines()
+            ):
+                location, size, kind = line.split("\t")
+                name = (
+                    location.split(":", 3)[-1]
+                    .split("(")[0]
+                    .rsplit("::", 1)[-1]
+                    .split(".")[0]
+                )
+                if name in {
+                    "major",
+                    "linkNext",
+                    "advance",
+                    "activate",
+                    "cpu",
+                    "dmaStorage",
+                }:
+                    if kind != "static":
+                        raise BuildError("unbounded pattern IRQ frame")
+                    irq_frames[name] = max(irq_frames.get(name, 0), int(size))
+            irq_estimate = 108 + sum(irq_frames.values())
+            if (
+                not {"major", "linkNext", "advance"} <= irq_frames.keys()
+                or irq_estimate > 256
+            ):
+                raise BuildError(
+                    f"missing or excessive pattern IRQ frames {irq_frames}"
+                )
+            manifest["binary_inspection"]["linked_packet_arenas"] = packet_buffers
+            banks = {
+                name: dict(row, frames=row["frames"] - 4, bytes=row["bytes"] - 16384)
+                for name, row in packet_buffers["banks"].items()
+            }
+            packet_buffers = {
+                "banks": banks,
+                "total_frames": sum(row["frames"] for row in banks.values()),
+                "total_bytes": sum(row["bytes"] for row in banks.values()),
+            }
+            manifest["binary_inspection"]["packet_buffers"] = packet_buffers
+            manifest["usb_profile"]["pattern"] = {
+                "irq_frames": irq_frames,
+                "irq_estimate_bytes": irq_estimate,
+                "segments": 1024,
+                "blocks": 3,
+                "words": 1024,
+                "packet_pages": 192,
+                "dtcm_tail": int(packet_buffers["banks"]["DTCM_PRIMARY"]["address"], 16)
+                + 101 * 4096,
+                "dma_tail": int(packet_buffers["banks"]["OCRAM_RESERVE"]["address"], 16)
+                + 91 * 4096,
+                "tail_bytes_each": 16384,
+            }
+            packet_retention["capacity"].update(
+                current_frames=192,
+                delta_frames=-8,
+                change_note="Four DTCM and four OCRAM pages reserved for PATTERN",
+            )
+            packet_retention["combined_complete_intervals"] = 96
+            for row in packet_retention["profiles"]:
+                for mode in row["modes"].values():
+                    for key in ("combined_retention_us", "single_stream_retention_us"):
+                        mode[key] = mode[key] * 192 // 200
         if profile.static_bank is not None:
             manifest["usb_profile"]["static_bank"] = list(profile.static_bank)
         if profile.capacity:

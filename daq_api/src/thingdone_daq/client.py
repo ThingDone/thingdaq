@@ -685,6 +685,7 @@ class ThingDAQ:
         protocol_version: int = 1,
         experimental_rates: bool = False,
         static_bank: bool = False,
+        pattern: bool = False,
         control_only: bool = False,
         read_chunk_size: int | None = None,
         write_chunk_size: int | None = None,
@@ -724,15 +725,15 @@ class ThingDAQ:
             raise ValueError(
                 "v3 simulator uses its advertised streams, identity and patterns"
             )
-        if static_bank and protocol_version != 3:
+        if (static_bank or pattern) and protocol_version != 3:
             raise ValueError("static bank requires v3")
         if experimental_rates and protocol_version != 3:
             raise ValueError("experimental rate pages require the v3 simulator")
         transport = InMemoryTransport(
             device=SimulatedV3Device(
-                experimental_rates=experimental_rates, static_bank=True
+                experimental_rates=experimental_rates, static_bank=True, pattern=pattern
             )
-            if static_bank
+            if static_bank or pattern
             else SimulatedV3Device(experimental_rates=True)
             if experimental_rates
             else SimulatedV3Device()
@@ -1958,6 +1959,11 @@ class ThingDAQ:
             if self.outputs._owned and self._reader.is_running:
                 try:
                     self.outputs.release()
+                except BaseException as error:  # noqa: BLE001 - always drop the lease
+                    stop_error = stop_error or error
+            if self.outputs._pattern_owned and self._reader.is_running:
+                try:
+                    self.outputs.clear()
                 except BaseException as error:  # noqa: BLE001 - always drop the lease
                     stop_error = stop_error or error
             reader_error: BaseException | None = None

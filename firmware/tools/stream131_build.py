@@ -63,6 +63,27 @@ def inspect_build(path):
         or not binary["linker_memory"]["sections"]
     ):
         raise ValueError("incomplete pages or resource budget exceeded")
+    if "pattern" in usb:
+        p = usb["pattern"]
+        arenas = binary["packet_buffers"]
+        if (
+            p["irq_estimate_bytes"] > 256
+            or p["packet_pages"] != arenas["total_frames"]
+            or p["packet_pages"] != 192
+        ):
+            raise ValueError("pattern IRQ or retention mismatch")
+        for bank, tail in (
+            ("DTCM_PRIMARY", "dtcm_tail"),
+            ("OCRAM_RESERVE", "dma_tail"),
+        ):
+            row = arenas["banks"][bank]
+            if (
+                p[tail] % 32
+                or p[tail] != int(row["address"], 16) + row["bytes"]
+                or row["bytes"] + p["tail_bytes_each"]
+                != binary["linked_packet_arenas"]["banks"][bank]["bytes"]
+            ):
+                raise ValueError("pattern storage alignment or extent mismatch")
     dma = [budgets["deadline_stop_tcd"]]
     for group in ("gpio_raw_dma_buffers", "adc_dma_buffers"):
         dma.extend(binary[group]["allocations"].values())
@@ -96,6 +117,7 @@ def build(args):
                 sys.executable,
                 "firmware/tools/build_composite_usb.py",
                 *FLAGS,
+                *(["--pattern"] if getattr(args, "pattern", False) else []),
                 *(
                     ["--carrier", "bare", "--static-bank", *map(str, args.static_bank)]
                     if getattr(args, "static_bank", None)

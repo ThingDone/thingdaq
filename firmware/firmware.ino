@@ -47,6 +47,13 @@ thingdaq::runtime::FirmwareRuntime firmware_runtime{
     &thingdaq::temperature::readTeensy, &thingdaq::health::readTeensy};
 }  // namespace
 
+#if THINGDAQ_PATTERN
+namespace thingdaq::pattern {
+Cpu& cpu() { return benchmark::teensyPacketPrimaryStorage().playback; }
+Dma& dmaStorage() { return packet_storage_reserve.playback; }
+}
+#endif
+
 void setup() {
   thingdaq::gpio_join::initializeCarrier();
   // Both ADCs calibrate under a DWT deadline before BOOT completes.

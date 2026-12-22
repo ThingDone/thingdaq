@@ -170,6 +170,9 @@ class ControlState {
   // reopen clears this bounded replay window without changing acquisition
   // state, run identity, configuration, or counters.
 #if THINGDAQ_STATIC_BANK
+#if THINGDAQ_PATTERN
+  DispatchResult dispatchPattern(const protocol::Request&, protocol::ControlFrame&, bool);
+#endif
   bool bankReserved() const { return bank_.blocksInput(); }
   void releaseBank();
 #endif

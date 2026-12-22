@@ -6,6 +6,10 @@
 
 #include "board_config.h"
 #include "protocol.h"
+#if THINGDAQ_PATTERN
+#include "pattern_engine.h"
+#include <imxrt.h>
+#endif
 #include "stream_layout.h"
 #include "usb_transport.h"
 
@@ -107,11 +111,19 @@ using PacketFrame =
 // The primary bank remains cacheless DTCM; the aligned reserve bank is cached
 // OCRAM but is likewise never handed to USB DMA directly.
 struct alignas(board::kCacheLineBytes) PacketBufferPrimaryStorage {
-  std::array<PacketFrame, board::kPacketBufferPrimaryCount> frames{};
+  std::array<PacketFrame, board::kUsablePrimary> frames{};
+#if THINGDAQ_PATTERN
+  pattern::Cpu playback;
+  std::uint8_t padding[board::kPatternPagesPerBank * sizeof(PacketFrame) - sizeof(pattern::Cpu)];
+#endif
 };
 
 struct alignas(board::kCacheLineBytes) PacketBufferReserveStorage {
-  std::array<PacketFrame, board::kPacketBufferReserveCount> frames{};
+  std::array<PacketFrame, board::kUsableReserve> frames{};
+#if THINGDAQ_PATTERN
+  pattern::Dma playback;
+  std::uint8_t padding[board::kPatternPagesPerBank * sizeof(PacketFrame) - sizeof(pattern::Dma)];
+#endif
 };
 
 class PacketBufferStorage final {
@@ -123,15 +135,15 @@ class PacketBufferStorage final {
   PacketBufferStorage &operator=(const PacketBufferStorage &) = delete;
 
   PacketFrame &frame(std::size_t index) {
-    return index < board::kPacketBufferPrimaryCount
+    return index < board::kUsablePrimary
                ? primary_.frames[index]
-               : reserve_.frames[index - board::kPacketBufferPrimaryCount];
+               : reserve_.frames[index - board::kUsablePrimary];
   }
 
   const PacketFrame &frame(std::size_t index) const {
-    return index < board::kPacketBufferPrimaryCount
+    return index < board::kUsablePrimary
                ? primary_.frames[index]
-               : reserve_.frames[index - board::kPacketBufferPrimaryCount];
+               : reserve_.frames[index - board::kUsablePrimary];
   }
 
  private:
@@ -468,7 +480,7 @@ class PacketBufferPipeline final : public usb::LowerPriorityFrameSource {
   std::size_t ownedBuffers() const;
 
   PacketBufferStorage &storage_;
-  std::array<BufferRecord, board::kPacketBufferCount> records_{};
+  std::array<BufferRecord, board::kUsablePackets> records_{};
   std::array<ReadyQueue, kStreamCount> ready_queues_{};
   TransmitQueue transmit_queue_{};
   std::array<SourceCounters, kStreamCount> source_counters_{};

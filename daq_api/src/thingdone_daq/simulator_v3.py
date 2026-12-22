@@ -23,6 +23,7 @@ from .models_v3 import (
     V3Status,
     V3Stop,
 )
+from .pattern_sim import Playback
 from .protocol_v3 import (
     V3ChecksumMismatchError,
     V3FrameValidationError,
@@ -97,6 +98,7 @@ class SimulatedV3Device:
         build_id: str = "thingdaq-simulator-v3",
         experimental_rates: bool = False,
         static_bank: bool = False,
+        pattern: bool = False,
         carrier: V3Carrier | None = _DIRECT,
         max_receive_bytes: int = c.MAX_CONTROL_FRAME_BYTES,
         max_requests_per_receive: int = 8,
@@ -109,7 +111,12 @@ class SimulatedV3Device:
         self._request_kinds = _REQUEST_KINDS
         if carrier is None:  # v1.3.0 has no GET_CARRIER.
             self._request_kinds = _REQUEST_KINDS.difference([c.CommandKind.GET_CARRIER])
-        if not static_bank:
+        self._frame_payload = 4032 if pattern else c.MAX_LOGICAL_PAYLOAD_BYTES
+        if not pattern:
+            self._request_kinds = self._request_kinds.difference(
+                [c.CommandKind.PATTERN]
+            )
+        if not static_bank and not pattern:
             self._request_kinds = self._request_kinds.difference(
                 [c.CommandKind.STATIC_BANK]
             )
@@ -203,6 +210,7 @@ class SimulatedV3Device:
         """Reset board settings, counters and replay state (use while detached)."""
         if self._carrier is not None:
             self._carrier = replace(self._carrier, fault=c.CarrierFault.NONE)
+        self.playback = Playback()
         self._ticket = 1
         self._direction = self._latch = 0
         self.latch_trace.clear()
@@ -224,6 +232,9 @@ class SimulatedV3Device:
         self._recent_request_ids.clear()
 
     def end_host_session(self) -> None:
+        if self.playback.driving:
+            self._state = c.DeviceState.STOPPED
+        self.playback = Playback()
         if self._direction:
             self._direction = 0
             self.latch_trace.append((time.monotonic_ns(), self._latch, 0))
@@ -251,10 +262,14 @@ class SimulatedV3Device:
                 return reject(c.ErrorCode.INVALID_PAYLOAD)
         elif ticket != self._ticket or ticket == 0xFFFFFFFF:
             return reject(c.ErrorCode.INVALID_REQUEST_ID)
+        elif self.playback.driving:
+            return reject(c.ErrorCode.BUSY)
         elif op == c.BankOp.RELEASE:
             if value or mask or fixture:
                 return reject(c.ErrorCode.INVALID_PAYLOAD)
-            self.end_host_session()
+            self._direction = 0
+            self._ticket += 1
+            self.latch_trace.append((time.monotonic_ns(), self._latch, 0))
         else:
             if not bare or ticket >= 0xFFFFFFFE:
                 return reject(c.ErrorCode.UNSUPPORTED_CONFIGURATION)
@@ -291,6 +306,14 @@ class SimulatedV3Device:
                 True,
                 self._ticket,
             ),
+        )
+
+    def inject_pattern_fault(self, reason: int) -> None:
+        if reason not in (1, 2, 3) or self.playback.phase != c.PatternPhase.PLAYING:
+            raise ValueError("fault requires a playing program")
+        self.playback.stop(reason)
+        self._state = (
+            c.DeviceState.DRAINING if self._pending_data else c.DeviceState.STOPPED
         )
 
     def record_transport_error(self) -> None:
@@ -417,6 +440,8 @@ class SimulatedV3Device:
         expected = c.SETTINGS_PAYLOAD_SIZE if kind == c.CommandKind.CONFIGURE else 0
         if kind == c.CommandKind.STATIC_BANK:
             expected = c.STATIC_BANK_REQUEST_PAYLOAD_SIZE
+        if kind == c.CommandKind.PATTERN:
+            expected = c.PATTERN_REQUEST_PAYLOAD_SIZE
         if kind == c.CommandKind.GET_CAPABILITIES and payload_size == 1:
             expected = 1
         if payload_size != expected:
@@ -441,6 +466,25 @@ class SimulatedV3Device:
             return self._reply(kind, request_id, error=c.ErrorCode.BUSY)
         if kind == c.CommandKind.STATIC_BANK:
             return self._bank(request_id, wire[c.HEADER_SIZE : -4])
+        if kind == c.CommandKind.PATTERN:
+            bare = self._carrier == V3Carrier(
+                c.CarrierMode.BARE,
+                c.CarrierPath.DIRECT,
+                c.CarrierProbe.SKIPPED,
+                c.CarrierFault.NONE,
+            )
+            result = self.playback.command(self, wire[c.HEADER_SIZE : -4], bare)
+            if isinstance(result, c.ErrorCode):
+                return self._reply(kind, request_id, error=result)
+            return self._reply(kind, request_id, result)
+        if self.playback.driving and (
+            kind == c.CommandKind.CONFIGURE
+            or (
+                kind == c.CommandKind.START
+                and self.playback.phase != c.PatternPhase.ARMED
+            )
+        ):
+            return self._reply(kind, request_id, error=c.ErrorCode.BUSY)
         if (
             self._direction
             and kind in (c.CommandKind.CONFIGURE, c.CommandKind.START)
@@ -486,6 +530,7 @@ class SimulatedV3Device:
         elif kind == c.CommandKind.GET_STATUS:
             value = self.status()
         elif kind == c.CommandKind.STOP:
+            self.playback.stop()
             self._state = (
                 c.DeviceState.DRAINING if self._pending_data else c.DeviceState.STOPPED
             )
@@ -506,6 +551,7 @@ class SimulatedV3Device:
                 ):
                     return self._reply(kind, request_id, error=c.ErrorCode.BUSY)
                 if self._arm_failure and self._settings.source == c.Source.HARDWARE:
+                    self.playback.stop(3)
                     self._rollback_pending = True
                     return self._reply(
                         kind, request_id, error=c.ErrorCode.INTERNAL_ERROR
@@ -513,6 +559,8 @@ class SimulatedV3Device:
                 self._run_id = (self._run_id + 1) & 0xFFFFFFFF or 1
                 self._reset_epoch()
                 self._state = c.DeviceState.RUNNING
+                if self.playback.phase == c.PatternPhase.ARMED:
+                    self.playback.phase = c.PatternPhase.PLAYING
             value = V3AppliedSettings(
                 self._settings, V3Clocks.for_profile(self._settings.cpu_profile)
             )
@@ -547,7 +595,7 @@ class SimulatedV3Device:
         first = self._items[stream]
         sequence = self._frames[stream]
         if stream == 0:
-            count = c.MAX_ADC_PAIRS
+            count = self._frame_payload // 4
             # Reuse the legacy ramp with v3 edge pairs and nibble patterns.
             pairs = tuple(
                 struct.iter_unpack("<HH", synthetic_v3_adc_payload(first, count))
@@ -555,7 +603,7 @@ class SimulatedV3Device:
             payload = encode_adc_payload(pairs, policy=settings.adc_policy)
             kind = c.FrameKind.ADC_DATA
         else:
-            count = c.MAX_LOGICAL_PAYLOAD_BYTES // (settings.gpio_width_bits // 8)
+            count = self._frame_payload // (settings.gpio_width_bits // 8)
             raw = self._gpio_payload(first, count, sequence)
             samples = (
                 tuple(raw)
@@ -588,6 +636,7 @@ class SimulatedV3Device:
         )
         self._frames[stream] = min(sequence + 1, _U64_MAX)
         self._items[stream] = min(first + count, _U64_MAX)
+        self.playback.advance(self, max(self._items[0], self._items[1] // 4))
         self._gap_before[stream] = False
         self._last_epoch_start = self._epoch_start[stream]
         self._epoch_start[stream] = False

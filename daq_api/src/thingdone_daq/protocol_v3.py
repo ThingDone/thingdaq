@@ -40,6 +40,7 @@ _RESPONSE_SIZES = {
     c.FrameKind.STOP_RESPONSE: c.STOP_RESPONSE_PAYLOAD_SIZE,
     c.FrameKind.GET_CAPABILITIES_RESPONSE: c.CAPABILITIES_RESPONSE_PAYLOAD_SIZE,
     c.FrameKind.GET_SETTINGS_RESPONSE: c.SETTINGS_RESPONSE_PAYLOAD_SIZE,
+    c.FrameKind.PATTERN_RESPONSE: c.PATTERN_RESPONSE_PAYLOAD_SIZE,
     c.FrameKind.STATIC_BANK_RESPONSE: c.STATIC_BANK_RESPONSE_PAYLOAD_SIZE,
     c.FrameKind.GET_CARRIER_RESPONSE: c.CARRIER_RESPONSE_PAYLOAD_SIZE,
     c.FrameKind.ERROR_RESPONSE: c.ERROR_RESPONSE_PAYLOAD_SIZE,
@@ -215,6 +216,8 @@ def _decode_v3_header(data: BytesLike, offset: int = 0) -> V3FrameHeader:
             expected = (
                 c.SETTINGS_PAYLOAD_SIZE
                 if header.kind == c.FrameKind.CONFIGURE_REQUEST
+                else c.PATTERN_REQUEST_PAYLOAD_SIZE
+                if header.kind == c.FrameKind.PATTERN_REQUEST
                 else c.STATIC_BANK_REQUEST_PAYLOAD_SIZE
                 if header.kind == c.FrameKind.STATIC_BANK_REQUEST
                 else 0

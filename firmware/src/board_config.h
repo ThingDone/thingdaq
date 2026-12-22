@@ -479,6 +479,16 @@ inline constexpr std::size_t kPacketBufferPrimaryCount = 105U;
 inline constexpr std::size_t kPacketBufferReserveCount = 95U;
 inline constexpr std::size_t kPacketBufferCount =
     kPacketBufferPrimaryCount + kPacketBufferReserveCount;
+// The research build carves four whole pages from each linked arena.
+// Neither packet indices nor the DTCM page-zero benchmark can reach these tails.
+#if THINGDAQ_PATTERN
+inline constexpr std::size_t kPatternPagesPerBank = 4;
+#else
+inline constexpr std::size_t kPatternPagesPerBank = 0;
+#endif
+inline constexpr auto kUsablePrimary = kPacketBufferPrimaryCount - kPatternPagesPerBank;
+inline constexpr auto kUsableReserve = kPacketBufferReserveCount - kPatternPagesPerBank;
+inline constexpr auto kUsablePackets = kUsablePrimary + kUsableReserve;
 inline constexpr std::size_t kPacketReadyQueueDepth = kPacketBufferCount;
 inline constexpr std::size_t kPacketTransmitQueueDepth = kPacketBufferCount;
 inline constexpr std::size_t kPacketPromotionsPerLoop = 4U;

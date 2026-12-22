@@ -392,6 +392,7 @@ constexpr bool v3Request(protocol_v1::FrameKind kind) {
     case protocol_v3::CommandKind::kGetStatus:
     case protocol_v3::CommandKind::kStop:
     case protocol_v3::CommandKind::kGetCapabilities:
+    case protocol_v3::CommandKind::kPattern:
     case protocol_v3::CommandKind::kStaticBank:
     case protocol_v3::CommandKind::kGetCarrier:
     case protocol_v3::CommandKind::kGetSettings:
@@ -404,17 +405,20 @@ constexpr bool v3Response(protocol_v1::FrameKind kind) {
              static_cast<std::uint8_t>(kind) & 0x7FU)) &&
          static_cast<std::uint8_t>(kind) >= 0x80U;
 }
+THINGDAQ_PROTOCOL_COLD_CODE(".flashmem.protocol.v3_payload_size")
 std::size_t v3PayloadSize(protocol_v1::FrameKind kind, bool error) {
   using namespace protocol_v3;
   if (kind == protocol_v1::FrameKind::kErrorResponse)
     return kErrorResponsePayloadSize;
   if (error) return kResponsePrefixPayloadSize;
+  if (static_cast<FrameKind>(kind) == FrameKind::kPatternRequest) return kPatternRequestPayloadSize;
   if (static_cast<FrameKind>(kind) == FrameKind::kStaticBankRequest) return kStaticBankRequestPayloadSize;
   if (v3Request(kind))
     return kind == protocol_v1::FrameKind::kConfigureRequest
                ? kConfigureRequestPayloadSize
                : 0U;
   switch (static_cast<FrameKind>(kind)) {
+    case FrameKind::kPatternResponse: return kPatternResponsePayloadSize;
     case FrameKind::kStaticBankResponse: return kStaticBankResponsePayloadSize;
     case FrameKind::kGetCarrierResponse:
       return kCarrierResponsePayloadSize;
@@ -555,6 +559,12 @@ Result validateV3Payload(const FrameHeader& h, ByteView p) {
                : badPayload();
   }
   switch (static_cast<FrameKind>(h.kind)) {
+    case FrameKind::kPatternResponse:
+      return p.data[kPatternResponseOpOffset] <= static_cast<std::uint8_t>(PatternOp::kClear) &&
+             p.data[kPatternResponsePhaseOffset] <= static_cast<std::uint8_t>(PatternPhase::kFault) &&
+             p.data[kPatternResponseAdvertisedOffset] <= 1 &&
+             p.data[kPatternResponseLoadingOffset] <= 1 &&
+             !zeroBytes(p, kPatternResponseTicketOffset, 4) ? Result::success() : badPayload();
     case FrameKind::kStaticBankResponse:
       return p.data[kStaticBankResponseOpOffset] <= static_cast<std::uint8_t>(BankOp::kRelease) &&
              p.data[kStaticBankResponseAdvertisedOffset] <= 1 &&
@@ -3228,6 +3238,7 @@ bool validV3DataView(ByteView b, std::uint32_t selected_period) {
       encoded == records * (width + 2U) && encoded < decoded;
 }
 
+THINGDAQ_PROTOCOL_COLD_CODE(".flashmem.protocol.is_v3_command")
 bool isV3Command(std::uint8_t kind) {
   return v3Request(static_cast<protocol_v1::FrameKind>(kind));
 }
@@ -3262,7 +3273,7 @@ Result validateV3Settings(ByteView p) {
 THINGDAQ_PROTOCOL_COLD_CODE(".flashmem.protocol.bank")
 Result encodeBank(const Request& request, std::uint32_t run_id, ByteView payload, ControlFrame& output) {
   return encodeFrame(responseFields(static_cast<protocol_v1::FrameKind>(
-      protocol_v3::FrameKind::kStaticBankResponse), request, run_id), payload, output);
+      static_cast<std::uint8_t>(request.kind) | 0x80U), request, run_id), payload, output);
 }
 #endif
 
@@ -3489,7 +3500,9 @@ Result decodeRequest(ByteView input, Request &request) {
     if (static_cast<protocol_v3::CommandKind>(decoded.kind) == protocol_v3::CommandKind::kStaticBank)
       for (std::size_t i = 0; i < protocol_v3::kStaticBankRequestPayloadSize; ++i)
         decoded.settings[i] = frame.payload.data[i];
-    if (decoded.kind == protocol_v1::CommandKind::kConfigure)
+    static_assert(protocol_v3::kPatternRequestPayloadSize == decoded.settings.size());
+    if (decoded.kind == protocol_v1::CommandKind::kConfigure ||
+        static_cast<protocol_v3::CommandKind>(decoded.kind) == protocol_v3::CommandKind::kPattern)
       for (std::size_t i = 0U; i < decoded.settings.size(); ++i)
         decoded.settings[i] = frame.payload.data[i];
     request = decoded;

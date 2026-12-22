@@ -1,0 +1,203 @@
+"""Generated v3 bytes through the actual dispatch and fake i.MX RT adapter."""
+
+import struct
+import zlib
+
+import pytest
+from thingdone_daq._generated import protocol_v3_constants as c
+from thingdone_daq.models_v3 import decode_v3_response
+from thingdone_daq.protocol_v3 import decode_v3_frame
+from thingdone_daq.simulator_v3 import SimulatedV3Device
+
+from firmware.tests.test_v3_control_contract import command, exchange
+from firmware.tools.stream131_pattern import (
+    CELL,
+    PROGRAMS,
+    case_settings,
+    check,
+    compile_peer,
+    oracle,
+    registers,
+    simulate,
+)
+
+
+@pytest.fixture(scope="module")
+def peer(tmp_path_factory):
+    return compile_peer(tmp_path_factory.mktemp("pattern") / "peer")
+
+
+def packet(i, op=0, state=0, index=0, ticket=0, generation=0, arg=0, plays=0):
+    return command(
+        33, struct.pack("<BBHIIII", op, state, index, ticket, generation, arg, plays), i
+    )
+
+
+def uploaded():
+    crc = zlib.adler32(struct.pack("<IBHIIIB", 1, 64, 1, 4, 2, 4, 7))
+    return [
+        command(17, case_settings(CELL).to_bytes(), 1),
+        packet(2, 1, 64, 1, 1, 1, 4, 2),
+        packet(3, 2, 7, 0, 2, 1, 4),
+        packet(4, 3, 0, 0, 3, 1, crc),
+    ]
+
+
+def test_atomic_replacement_and_ownership(peer):
+    wire = uploaded() + [
+        packet(5, 1, 0, 1, 4, 4, 20, 1),
+        packet(6, 2, 0, 0, 5, 1, 20),
+        packet(7, 2, 4, 1, 5, 4, 20),
+        packet(8, 3, 0, 0, 5, 4, 42),
+        packet(9, 2, 4, 0, 5, 4, 20),
+        packet(10, 3, 0, 0, 6, 4, 1),
+        packet(11),
+        packet(12, 4, 0, 0, 6, 1, 7),
+        command(18, request_id=13),
+        packet(14, 5, 0, 0, 7, 1),
+        packet(15, 1, 0, 1, 7, 7, 1, 1),
+        command(20, request_id=16),
+        packet(17, 5, 0, 0, 7, 1),
+        packet(18, 4, 0, 0, 7, 1, 7),
+    ]
+    replies = exchange(peer, b"".join(wire))
+    assert [i for i, r in enumerate(replies, 1) if not r.ok] == [
+        6,
+        7,
+        8,
+        10,
+        14,
+        15,
+        18,
+    ]
+    assert replies[9].error_code == c.ErrorCode.CHECKSUM_MISMATCH
+    assert replies[10].value.generation == 1 and replies[10].value.staging == 4
+    assert replies[11].value.latch == 64 and replies[11].value.direction == 255
+    assert replies[16].value.direction == 0
+    sim = SimulatedV3Device(pattern=True, experimental_rates=True)
+    wire[11] = packet(12, 4, 0, 0, 6, 1, 1)
+    other = [decode_v3_response(decode_v3_frame(sim.receive(w)[0])) for w in wire]
+    assert [r.ok for r in replies] == [r.ok for r in other]
+    assert [r.value for r in replies[:12]] == [r.value for r in other[:12]]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (1, 0, 0, 1, 1, 1, 1),
+        (1, 0, 1025, 1, 1, 1, 1),
+        (1, 0, 1, 1, 1, 0, 1),
+        (1, 0, 1, 1, 1, 2**32 - 1, 2**32 - 1),
+        (1, 0, 1, 1, 2, 1, 1),
+        (0, 1),
+        (6,),
+    ],
+)
+def test_bad_begin(peer, body):
+    result = exchange(peer, packet(1, *body) + packet(2))
+    assert not result[0].ok and not result[1].value.staging
+
+
+def test_lease_and_fixture(peer):
+    responses = exchange(
+        peer,
+        b"".join(
+            uploaded()
+            + [
+                packet(5, 4, 0, 0, 4, 1, 99),
+                packet(6),
+                packet(7, 4, 0, 0, 4, 1, 7),
+                packet(90),
+                packet(91),
+                packet(92, 4, 0, 0, 4, 1, 7),
+            ]
+        ),
+    )
+    assert not responses[4].ok and not responses[5].value.direction
+    assert responses[6].value.direction and not responses[7].ok
+    assert not responses[8].value.direction and not responses[8].value.generation
+    assert not responses[9].ok
+
+
+@pytest.mark.parametrize(
+    "n",
+    [0, 1, 2, 31, 32, 33, 1023, 1024, 1025, 2047, 2048, 2049, 3071, 3072, 3073, 10007],
+)
+def test_stop(peer, n):
+    program = (0xA5, 0, [(1, 1), (31, 0), (1, 128), (17, 4)])
+    reg = registers(peer, program, n)
+    _, expected = oracle(program, n)
+    assert all(reg[k] == v for k, v in expected.items())
+
+
+@pytest.mark.parametrize(
+    "mode,ticks",
+    [(1, 3072), (2, 1234), (3, 2029), (4, 0), (5, 0), (6, 0), (7, 1025), (8, 1024)],
+)
+def test_retirement_and_rejection(peer, mode, ticks):
+    program = (0, 1, [(1025, 123)]) if mode == 7 else PROGRAMS["every"]
+    result = registers(peer, program, ticks, mode)
+    if mode in (4, 5, 6):
+        assert result is None
+    else:
+        assert result["fault"] == (mode if mode <= 3 else 0)
+        assert result["emitted"] == ticks
+        assert result["completion"] == (8200 if mode == 7 else 0)
+
+
+@pytest.mark.parametrize("name", PROGRAMS)
+def test_oracle(peer, name):
+    program = PROGRAMS[name]
+    n = 2000000
+    record = {
+        "simulator": simulate(program, n),
+        "registers": registers(peer, program, n) if name != "off" else None,
+    }
+    case = {"pattern": name, "duration": 2, "warmup": 0}
+    check(case, record)
+    record["simulator"]["held"] ^= 1
+    with pytest.raises(ValueError):
+        check(case, record)
+
+
+def test_full_and_maximum_hold(peer):
+    assert (
+        registers(peer, (0, 3, [(1, i % 256) for i in range(1024)]), 5000)["completion"]
+        == 24576
+    )
+    assert registers(peer, (1, 1, [(2**32 - 1, 7)]), 4000)["held"] == 7
+
+
+def test_upload_cancellation_and_strict_fields(peer):
+    replies = exchange(
+        peer,
+        b"".join(
+            [
+                packet(1, 1, 0, 1, 1, 1, 5, 0),
+                packet(2, 2, 0, 0, 2, 1, 0),
+                packet(3, 2, 0, 0, 2, 1, 6),
+                packet(4, 5, 0, 0, 2, 0),
+                packet(5, 2, 1, 0, 3, 1, 5),
+                packet(6),
+            ]
+        ),
+    )
+    assert [r.ok for r in replies] == [True, False, False, True, False, True]
+    assert not replies[-1].value.generation and not replies[-1].value.staging
+
+
+def test_gpio16_rejects_pattern_arm(peer):
+    gpio16 = case_settings(dict(CELL, width=16))
+    replies = exchange(
+        peer,
+        b"".join(
+            uploaded()
+            + [
+                command(17, gpio16.to_bytes(), 5),
+                packet(6, 4, 0, 0, 4, 1, 7),
+                packet(7),
+            ]
+        ),
+    )
+    assert replies[4].ok and not replies[5].ok
+    assert replies[6].value.direction == 0

@@ -89,7 +89,16 @@ void registers() {
   assert(!pins.direction() && interrupts_enabled);
 }
 
+#if THINGDAQ_PATTERN
+#include "pattern_register_test.h"
+int main(int argc, char** argv) {
+  if (argc>1 && std::string(argv[1])=="trace") {
+    fake_imxrt::dr=0x10000002U;
+    return pattern::trace();
+  }
+#else
 int main() {
+#endif
   registers();
   control::ControlState state;
   assert(state.completeBoot(123));
@@ -107,7 +116,10 @@ int main() {
       fake_imxrt::open = true;
     }
     protocol::ControlFrame frame;
-    assert(state.dispatch(cmd.request,frame).responseReady());
+    const auto writes = fake_imxrt::toggles;
+    const auto result = state.dispatch(cmd.request,frame);
+    assert(result.responseReady());
+    if (!result.commandAccepted()) assert(fake_imxrt::toggles == writes);
     state.takePendingEvents();
     assert(fake_imxrt::interrupts_enabled);
     std::cout.write(reinterpret_cast<const char*>(frame.data()),frame.size());

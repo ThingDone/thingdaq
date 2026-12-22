@@ -92,7 +92,7 @@ void FirmwareRuntime::populateQueryReadiness(const protocol::Request& request,
       readiness.v3_diagnostics[15U + i * 4U] = layout.item_count;
       readiness.v3_diagnostics[16U + i * 4U] = layout.frame_bytes + packet_pipeline_.layout().prefixBytes();
       readiness.v3_diagnostics[17U + i * 4U] =
-          static_cast<std::uint64_t>(board::kPacketBufferCount) * layout.coverage_ticks;
+          static_cast<std::uint64_t>(board::kUsablePackets) * layout.coverage_ticks;
     }
     readiness.v3_diagnostic_validity = (std::uint64_t{1U} << 22U) - 1U;
     diagnostic(protocol_v3::kStatusResponseAdcLogicalBytesTransmittedOffset,
@@ -186,7 +186,8 @@ LoopReport FirmwareRuntime::service() {
       protocol::GpioCaptureDiagnosticResponse gpio_capture_response{};
 #if THINGDAQ_STATIC_BANK
       if (command.request.protocol_version == protocol_v3::kProtocolVersion &&
-          static_cast<protocol_v3::CommandKind>(command.request.kind) == protocol_v3::CommandKind::kStaticBank) {
+          (static_cast<protocol_v3::CommandKind>(command.request.kind) == protocol_v3::CommandKind::kStaticBank ||
+           static_cast<protocol_v3::CommandKind>(command.request.kind) == protocol_v3::CommandKind::kPattern)) {
         readiness.configuration_ready = dataPathQuiescent();
       } else if (control_.bankReserved() && command.request.protocol_version != protocol_v3::kProtocolVersion) {
         // Legacy diagnostics can claim both banks before dispatch. Skip all their preparation.

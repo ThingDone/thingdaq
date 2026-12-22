@@ -5,6 +5,10 @@
 #include "stream_layout.h"
 #if THINGDAQ_STATIC_BANK
 #include "static_bank_teensy.h"
+#if THINGDAQ_PATTERN
+#include "pattern_teensy.h"
+#include "pattern_engine.h"
+#endif
 #endif
 
 #if defined(__IMXRT1062__)
@@ -54,7 +58,13 @@ bool ControlState::completeBoot(
 
 THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.recover")
 bool ControlState::recoverToIdle() {
-#if THINGDAQ_STATIC_BANK
+#if THINGDAQ_PATTERN
+  // Fault recovery retains the direction and physical latch. Session teardown
+  // calls endHostSession only after the trigger and DMA owners have retired.
+  if (bank_.owner != outputs::Owner::Pattern) releaseBank();
+  else if (pattern::store().phase == protocol_v3::PatternPhase::kArmed)
+    pattern::stop(3);
+#elif THINGDAQ_STATIC_BANK
   releaseBank();
 #endif
   if (state_ == protocol_v1::DeviceState::kBoot) {
@@ -431,8 +441,57 @@ THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.release_bank")
 void ControlState::releaseBank() {
   interrupts::Guard guard;
   outputs::TeensyPins pins;
+#if THINGDAQ_PATTERN
+  if (pattern::cpu().routed) return;
+  if (bank_.owner == outputs::Owner::Pattern) {
+    pins.disable();
+    bank_.fault |= pins.direction() != 0;
+    bank_.owner = outputs::Owner::Free;
+  }
+  pattern::store().clear();
+  pattern::resetProgress();
+#endif
   bank_.teardown(pins);
 }
+
+#if THINGDAQ_PATTERN
+THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.pattern")
+DispatchResult ControlState::dispatchPattern(const protocol::Request& request,
+                                            protocol::ControlFrame& response, bool drained) {
+  using namespace protocol_v3;
+  const auto& b = request.settings;
+  const protocol::ByteView bytes{b.data(), b.size()};
+  pattern::Command c{};
+  c.op = static_cast<PatternOp>(b[kPatternRequestOpOffset]);
+  c.state = b[kPatternRequestStateOffset];
+  protocol::loadU16(bytes, kPatternRequestIndexOffset, c.index);
+  protocol::loadU32(bytes, kPatternRequestTicketOffset, c.ticket);
+  protocol::loadU32(bytes, kPatternRequestGenerationOffset, c.generation);
+  protocol::loadU32(bytes, kPatternRequestArgOffset, c.arg);
+  protocol::loadU32(bytes, kPatternRequestRepeatOffset, c.repeat);
+  std::array<std::uint8_t, kPatternResponsePayloadSize> ack{};
+  auto error = protocol_v1::ErrorCode::kInvalidState;
+  {
+    interrupts::Guard guard;
+    outputs::TeensyPins pins;
+    const outputs::Admission admission{hardware_serial_, THINGDAQ_STATIC_SERIAL,
+                                      THINGDAQ_STATIC_FIXTURE, carrier::snapshot()};
+    if (!usb::vendor::recoveryPending() && usb::vendor::bulkActive()) {
+      const auto& s = active_settings_.settings;
+      const bool idle = state_ == protocol_v1::DeviceState::kIdle && drained &&
+                        !pending_event_mask_;
+      const bool compatible = settings_known_ && s[kSettingsGpioWidthBitsOffset] == 8 &&
+          s[kSettingsStreamMaskOffset] == 3 && !s[kSettingsRateProfileOffset] &&
+          !s[kSettingsSourceOffset] && (!negotiated_version_ || negotiated_version_ == kProtocolVersion);
+      error = pattern::execute(bank_, pins, admission, c, idle, compatible,
+                               {ack.data(), ack.size()});
+    }
+  }
+  if (error != protocol_v1::ErrorCode::kOk) return reject(request, error, response);
+  return encoded(request, error, protocol::encodeBank(request, run_id_,
+                 {ack.data(), ack.size()}, response), response);
+}
+#endif
 
 THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.bank")
 DispatchResult ControlState::dispatchBank(const protocol::Request& request,
@@ -485,6 +544,24 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
     return reject(request, ErrorCode::kUnknownFrameKind, response);
   const auto kind = static_cast<CommandKind>(request.kind);
 #if THINGDAQ_STATIC_BANK
+  if (kind == CommandKind::kPattern) {
+#if THINGDAQ_PATTERN
+    return dispatchPattern(request, response, readiness.configuration_ready);
+#else
+    return reject(request, ErrorCode::kUnknownFrameKind, response);
+#endif
+  }
+#if THINGDAQ_PATTERN
+  if (bank_.owner == outputs::Owner::Pattern) {
+    if (kind == CommandKind::kConfigure ||
+        (kind == CommandKind::kStart &&
+         pattern::store().phase != protocol_v3::PatternPhase::kArmed))
+      return reject(request, ErrorCode::kBusy, response);
+    if (kind == CommandKind::kStop && state_ == protocol_v1::DeviceState::kIdle &&
+        pattern::store().phase == protocol_v3::PatternPhase::kArmed)
+      pattern::stop(0);
+  }
+#endif
   if (kind == CommandKind::kStaticBank)
     return dispatchBank(request, response, readiness.configuration_ready);
   if (bankReserved() && (kind == CommandKind::kConfigure || kind == CommandKind::kStart) &&

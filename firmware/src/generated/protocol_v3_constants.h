@@ -1,6 +1,6 @@
 // Generated public protocol-v3 constants. Do not edit by hand.
 // Source: protocol/protocol-v3.json
-// Source SHA-256: 7908ec91b080ee742d6c5fd1326d3bfa9bc2a12bba7da7aef159de187760251c
+// Source SHA-256: f7a03f340741850a1695a3eeaa9a93665a5f3737f5379da43bf015ad2da7ba8d
 #pragma once
 
 #include <cstdint>
@@ -16,7 +16,7 @@
 
 namespace thingdaq::protocol_v3 {
 
-inline constexpr char kSourceSha256[] = "7908ec91b080ee742d6c5fd1326d3bfa9bc2a12bba7da7aef159de187760251c";
+inline constexpr char kSourceSha256[] = "f7a03f340741850a1695a3eeaa9a93665a5f3737f5379da43bf015ad2da7ba8d";
 inline constexpr bool kWireIsLittleEndian = true;
 inline constexpr std::uint32_t kMagic = 3735928559U;
 inline constexpr std::uint32_t kProtocolVersion = 3U;
@@ -268,6 +268,37 @@ inline constexpr std::uint32_t kStaticBankResponseFaultOffset = 9U;
 inline constexpr std::uint32_t kStaticBankResponseHoldOnStopOffset = 10U;
 inline constexpr std::uint32_t kStaticBankResponseReservedTailOffset = 11U;
 inline constexpr std::uint32_t kStaticBankResponseTicketOffset = 12U;
+inline constexpr std::uint32_t kPatternRequestPayloadSize = 20U;
+inline constexpr std::uint32_t kPatternRequestOpOffset = 0U;
+inline constexpr std::uint32_t kPatternRequestStateOffset = 1U;
+inline constexpr std::uint32_t kPatternRequestIndexOffset = 2U;
+inline constexpr std::uint32_t kPatternRequestTicketOffset = 4U;
+inline constexpr std::uint32_t kPatternRequestGenerationOffset = 8U;
+inline constexpr std::uint32_t kPatternRequestArgOffset = 12U;
+inline constexpr std::uint32_t kPatternRequestRepeatOffset = 16U;
+inline constexpr std::uint32_t kPatternResponsePayloadSize = 64U;
+inline constexpr std::uint32_t kPatternResponseResponseStatusOffset = 0U;
+inline constexpr std::uint32_t kPatternResponseReservedOffset = 1U;
+inline constexpr std::uint32_t kPatternResponseErrorCodeOffset = 2U;
+inline constexpr std::uint32_t kPatternResponseOpOffset = 4U;
+inline constexpr std::uint32_t kPatternResponseAdvertisedOffset = 5U;
+inline constexpr std::uint32_t kPatternResponsePhaseOffset = 6U;
+inline constexpr std::uint32_t kPatternResponseFaultOffset = 7U;
+inline constexpr std::uint32_t kPatternResponseTicketOffset = 8U;
+inline constexpr std::uint32_t kPatternResponseGenerationOffset = 12U;
+inline constexpr std::uint32_t kPatternResponseStagingOffset = 16U;
+inline constexpr std::uint32_t kPatternResponseReceivedOffset = 20U;
+inline constexpr std::uint32_t kPatternResponseCapacityOffset = 22U;
+inline constexpr std::uint32_t kPatternResponseSegmentOffset = 24U;
+inline constexpr std::uint32_t kPatternResponseReadyOffset = 26U;
+inline constexpr std::uint32_t kPatternResponseLatchOffset = 27U;
+inline constexpr std::uint32_t kPatternResponseDirectionOffset = 28U;
+inline constexpr std::uint32_t kPatternResponseLoadingOffset = 29U;
+inline constexpr std::uint32_t kPatternResponseLeadOffset = 30U;
+inline constexpr std::uint32_t kPatternResponsePlaysOffset = 32U;
+inline constexpr std::uint32_t kPatternResponseScheduledOffset = 40U;
+inline constexpr std::uint32_t kPatternResponseEmittedOffset = 48U;
+inline constexpr std::uint32_t kPatternResponseCompletionOffset = 56U;
 
 enum class FrameKind : std::uint8_t {
   kAdcData = 1U,
@@ -291,6 +322,8 @@ enum class FrameKind : std::uint8_t {
   kErrorResponse = 159U,
   kStaticBankRequest = 32U,
   kStaticBankResponse = 160U,
+  kPatternRequest = 33U,
+  kPatternResponse = 161U,
 };
 
 enum class CommandKind : std::uint8_t {
@@ -303,6 +336,7 @@ enum class CommandKind : std::uint8_t {
   kGetSettings = 29U,
   kGetCarrier = 30U,
   kStaticBank = 32U,
+  kPattern = 33U,
 };
 
 enum class FrameFlag : std::uint16_t {
@@ -427,6 +461,24 @@ enum class BankOp : std::uint8_t {
   kEnable = 1U,
   kWrite = 2U,
   kRelease = 3U,
+};
+
+enum class PatternOp : std::uint8_t {
+  kStatus = 0U,
+  kBegin = 1U,
+  kAppend = 2U,
+  kCommit = 3U,
+  kArm = 4U,
+  kClear = 5U,
+};
+
+enum class PatternPhase : std::uint8_t {
+  kEmpty = 0U,
+  kCommitted = 1U,
+  kArmed = 2U,
+  kPlaying = 3U,
+  kHeld = 4U,
+  kFault = 5U,
 };
 
 inline constexpr std::uint8_t kDefaultSettings[][20] THINGDAQ_V3_TABLE_DATA("DEFAULT_SETTINGS") = {

@@ -111,7 +111,9 @@ def fixture(case, reason):
     decoded = {}
     stop = {"packet_owned_depth": 0}
     for s in streams(case):
-        logical = b["streams"][s]["items"] + 32
+        logical = b["streams"][s]["items"] + (
+            128 if "pattern" in case and s == "gpio" else 32
+        )
         frames = (logical * width(case, s) + 4031) // 4032
         decoded[s] = {"items": logical, "frames": frames}
         status.update(dict.fromkeys(stream_faults(s), 0))
@@ -416,6 +418,18 @@ def grade(case, summary, reference=None):
             cadence, pins = physical_checks(
                 case, raw, reference, row.get("request_sha256")
             )
+    if "pattern" in case:
+        from firmware.tools.stream131_pattern import check as check_pattern
+
+        try:
+            metrics["pattern"] = check_pattern(case, raw["pattern"])
+            if (
+                totals["gpio"]["items"]["decoded"]
+                != 4 * totals["adc"]["items"]["decoded"]
+            ):
+                failures.append("pattern input ratio")
+        except (KeyError, TypeError, ValueError, IndexError):
+            failures.append("pattern trace")
     if "bank" in case["cell"]:
         from firmware.tools.stream131_static import check
 
