@@ -191,6 +191,7 @@ def follow(work, attempt, case, service, *, allow_start=False):
             native.main(
                 [mode, "--output", str(job), "--service", service],
                 authorize_start=authorize_start,
+                bind_submission=True,
             )
         except UnacceptedSubmission:
             return None
@@ -230,7 +231,8 @@ def live_case(work, case, service, owner, manifest):
             "--hardware-serial",
             owner["hardware_serial"],
             *native_args(case),
-        ]
+        ],
+        bind_submission=True,
     )
     write_once(
         attempt / "seal.json",
@@ -253,7 +255,12 @@ def retained_jobs(work, service):
             continue
         if not (attempt / "grade.json").exists() and not any(
             (job / name).exists()
-            for name in ("submission.json", "start.json", "summary.json")
+            for name in (
+                "submission.json",
+                "preflight.json",
+                "start.json",
+                "summary.json",
+            )
         ):
             continue
         try:
