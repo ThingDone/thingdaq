@@ -3,6 +3,9 @@
 #include <cstddef>
 
 #include "stream_layout.h"
+#if THINGDAQ_STATIC_BANK
+#include "static_bank_teensy.h"
+#endif
 
 #if defined(__IMXRT1062__)
 #define THINGDAQ_CONTROL_COLD_CODE(section_name) \
@@ -49,7 +52,11 @@ bool ControlState::completeBoot(
   return transitionTo(protocol_v1::DeviceState::kIdle);
 }
 
+THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.recover")
 bool ControlState::recoverToIdle() {
+#if THINGDAQ_STATIC_BANK
+  releaseBank();
+#endif
   if (state_ == protocol_v1::DeviceState::kBoot) {
     return false;
   }
@@ -75,6 +82,9 @@ bool ControlState::recoverToIdle() {
 
 THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.host_session")
 void ControlState::beginHostSession() {
+#if THINGDAQ_STATIC_BANK
+  releaseBank();
+#endif
   request_history_.clear();
 }
 
@@ -102,6 +112,9 @@ DispatchResult ControlState::dispatch(const protocol::Request &request,
   if (request.protocol_version == protocol_v3::kProtocolVersion)
     return dispatchV3(request, response, readiness);
 
+#if THINGDAQ_STATIC_BANK
+  if (bankReserved()) return reject(request, protocol_v1::ErrorCode::kBusy, response);
+#endif
   // Legacy telemetry cannot describe public encoding/layouts. A probe must
   // not produce an invalid legacy reply or trigger response-path recovery.
   if (state_ == protocol_v1::DeviceState::kRunning &&
@@ -413,6 +426,55 @@ void ControlState::commitV3Start() {
   statistics_.recordCommandAccepted();
 }
 
+#if THINGDAQ_STATIC_BANK
+THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.release_bank")
+void ControlState::releaseBank() {
+  interrupts::Guard guard;
+  outputs::TeensyPins pins;
+  bank_.teardown(pins);
+}
+
+THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.bank")
+DispatchResult ControlState::dispatchBank(const protocol::Request& request,
+                                          protocol::ControlFrame& response, bool drained) {
+  using namespace protocol_v3;
+  using Error = protocol_v1::ErrorCode;
+  const auto& b = request.settings;
+  outputs::Request r{static_cast<BankOp>(b[kStaticBankRequestOpOffset]),
+      b[kStaticBankRequestValueOffset], b[kStaticBankRequestMaskOffset],
+      b[kStaticBankRequestReservedOffset], 0, 0};
+  protocol::loadU32({b.data(), b.size()}, kStaticBankRequestTicketOffset, r.ticket);
+  protocol::loadU32({b.data(), b.size()}, kStaticBankRequestFixtureOffset, r.fixture);
+  std::array<std::uint8_t, kStaticBankResponsePayloadSize> ack{};
+  Error error = Error::kInvalidState;
+  {
+    interrupts::Guard guard;
+    outputs::TeensyPins pins;
+    const outputs::Admission admission{hardware_serial_, THINGDAQ_STATIC_SERIAL,
+                                     THINGDAQ_STATIC_FIXTURE, carrier::snapshot()};
+    if (!usb::vendor::recoveryPending() && usb::vendor::bulkActive()) {
+      error = bank_.execute(pins, admission, r,
+          state_ == protocol_v1::DeviceState::kIdle && drained && !pending_event_mask_,
+          settings_known_ && active_settings_.settings[kSettingsGpioWidthBitsOffset] == 8 &&
+          (!negotiated_version_ || negotiated_version_ == kProtocolVersion));
+    } else {
+      bank_.teardown(pins);
+    }
+    ack[kStaticBankResponseOpOffset] = static_cast<std::uint8_t>(r.op);
+    ack[kStaticBankResponseAdvertisedOffset] = bank_.advertised(admission);
+    ack[kStaticBankResponseRequestedOffset] = bank_.requested;
+    ack[kStaticBankResponseLatchOffset] = pins.latch();
+    ack[kStaticBankResponseDirectionOffset] = pins.direction();
+    ack[kStaticBankResponseFaultOffset] = bank_.fault;
+    ack[kStaticBankResponseHoldOnStopOffset] = 1;
+    protocol::storeU32({ack.data(), ack.size()}, kStaticBankResponseTicketOffset, bank_.ticket);
+  }
+  if (error != Error::kOk) return reject(request, error, response);
+  return encoded(request, error, protocol::encodeBank(request, run_id_,
+                 {ack.data(), ack.size()}, response), response);
+}
+#endif
+
 THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.dispatch_v3")
 DispatchResult ControlState::dispatchV3(const protocol::Request& request,
                                         protocol::ControlFrame& response,
@@ -422,6 +484,14 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
   if (!protocol::isV3Command(static_cast<std::uint8_t>(request.kind)))
     return reject(request, ErrorCode::kUnknownFrameKind, response);
   const auto kind = static_cast<CommandKind>(request.kind);
+#if THINGDAQ_STATIC_BANK
+  if (kind == CommandKind::kStaticBank)
+    return dispatchBank(request, response, readiness.configuration_ready);
+  if (bankReserved() && (kind == CommandKind::kConfigure || kind == CommandKind::kStart) &&
+      (kind == CommandKind::kConfigure ? request.settings : active_settings_.settings)
+          [protocol_v3::kSettingsGpioWidthBitsOffset] != 8)
+    return reject(request, ErrorCode::kBusy, response);
+#endif
   if (isV3Query(kind)) {
     ErrorCode command_error;
     const auto encoding = encodeQuery(request, readiness, response, command_error);

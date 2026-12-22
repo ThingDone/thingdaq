@@ -817,8 +817,80 @@ class V3Carrier:
             raise V3FrameValidationError("invalid carrier observation") from exc
 
 
+@dataclass(frozen=True, slots=True)
+class OutputStatus:
+    """GPIO1 register readback, independent of any electrical observation."""
+
+    op: c.BankOp
+    advertised: bool
+    requested: int
+    latch: int
+    direction: int
+    fault: int
+    hold_on_stop: bool
+    ticket: int
+
+    def to_payload(self) -> bytes:
+        return _pack(
+            c.STATIC_BANK_RESPONSE_STRUCT_FORMAT,
+            0,
+            0,
+            0,
+            self.op,
+            self.advertised,
+            self.requested,
+            self.latch,
+            self.direction,
+            self.fault,
+            self.hold_on_stop,
+            0,
+            self.ticket,
+        )
+
+    @classmethod
+    def from_payload(cls, data: bytes) -> OutputStatus:
+        (
+            _,
+            _,
+            _,
+            op,
+            advertised,
+            requested,
+            latch,
+            direction,
+            fault,
+            hold,
+            reserved,
+            ticket,
+        ) = struct.unpack(c.STATIC_BANK_RESPONSE_STRUCT_FORMAT, data)
+        _require(
+            op in tuple(c.BankOp)
+            and advertised <= 1
+            and not reserved
+            and hold == 1
+            and ticket != 0,
+            "invalid bank response",
+        )
+        return cls(
+            c.BankOp(op),
+            bool(advertised),
+            requested,
+            latch,
+            direction,
+            fault,
+            bool(hold),
+            ticket,
+        )
+
+
 V3ResponseValue = (
-    V3Info | V3Capabilities | V3AppliedSettings | V3Stop | V3Status | V3Carrier
+    V3Info
+    | V3Capabilities
+    | V3AppliedSettings
+    | V3Stop
+    | V3Status
+    | V3Carrier
+    | OutputStatus
 )
 
 
@@ -828,6 +900,7 @@ class V3Command:
     request_id: int
     settings: V3Settings | None = None
     rate_page: c.RateProfile | None = None
+    bank: bytes = b""
 
     def to_bytes(self) -> bytes:
         _require(self.kind in tuple(c.CommandKind), "unknown command kind")
@@ -835,7 +908,11 @@ class V3Command:
             (self.kind == c.CommandKind.CONFIGURE) == (self.settings is not None),
             "only CONFIGURE carries settings",
         )
-        payload = self.settings.to_bytes() if self.settings else b""
+        _require(
+            bool(self.bank) == (self.kind == c.CommandKind.STATIC_BANK),
+            "invalid bank command",
+        )
+        payload = self.settings.to_bytes() if self.settings else self.bank
         if self.rate_page is not None:
             _require(
                 self.kind == c.CommandKind.GET_CAPABILITIES
@@ -867,6 +944,7 @@ class V3Command:
             c.RateProfile(frame.payload[0])
             if kind == c.CommandKind.GET_CAPABILITIES and frame.payload
             else None,
+            frame.payload if kind == c.CommandKind.STATIC_BANK else b"",
         )
 
 
@@ -1014,6 +1092,8 @@ def decode_v3_response(frame: V3Frame) -> V3Response:
         c.FrameKind.GET_SETTINGS_RESPONSE,
     ):
         value = V3AppliedSettings.from_payload(data)
+    elif kind == c.FrameKind.STATIC_BANK_RESPONSE:
+        value = OutputStatus.from_payload(data)
     elif kind == c.FrameKind.GET_CARRIER_RESPONSE:
         value = V3Carrier.from_payload(data)
     elif kind == c.FrameKind.GET_STATUS_RESPONSE:

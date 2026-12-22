@@ -88,6 +88,13 @@ def measure(request, case):
         req["case"].update(workload="read-pause", required_mbps=480)
     elif case.get("capacity"):
         req["case"].update(workload="capacity", required_mbps=480)
+    if "bank" in case:
+        req["bank"] = {
+            "mode": case["bank"],
+            "binding": request.get("binding"),
+            "declaration": request.get("declaration"),
+            "recovery": request["serial_hex_sha256"],
+        }
     raw = {"errors": [], "request": req, "container_before": container_limits()}
     try:
         capture_native(req, raw)

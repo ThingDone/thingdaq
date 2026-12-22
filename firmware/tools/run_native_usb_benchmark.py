@@ -13,6 +13,7 @@ import io
 import json
 import math
 import os
+import time
 import zipfile
 from pathlib import Path, PurePosixPath
 
@@ -184,6 +185,30 @@ def prepare(args, *, limits=None):
         "cases": cases,
         "physical_input": "unstimulated rig inputs; no pin-value or independent cadence claim",
     }
+    if getattr(args, "bank", None):
+        from firmware.tools.stream131_static import CELL, authorization
+
+        if (
+            cases != [CELL]
+            or args.transport != "usb"
+            or "static_bank" not in manifest["usb_profile"]
+        ):
+            raise ValueError("incompatible static case")
+        cases[0]["bank"] = args.bank
+        if args.bank == "walk":
+            from firmware.tools.stream131_campaign import assignment
+
+            if not args.assignment_dir:
+                raise ValueError("missing assignment")
+            owner = assignment(args.assignment_dir, args.service)
+            if (
+                owner["hardware_serial"] != args.hardware_serial
+                or owner["original_serial"]["hex_sha256"]
+                != request["serial_hex_sha256"]
+            ):
+                raise ValueError("wrong board or recovery")
+            request["declaration"] = authorization(owner, manifest)
+            request["binding"] = manifest["usb_profile"]["static_bank"]
     files = bundle_files(args.experiment)
     files["serial/firmware.ino.hex"] = serial_image
     files["serial/build-manifest.json"] = serial_manifest_bytes
@@ -216,6 +241,14 @@ def prepare(args, *, limits=None):
             "service": args.service,
             "version": version,
             "folder_sha256": rig.digest(bundle.getvalue()),
+            **(
+                {
+                    "fixture_checked_at": time.time(),
+                    "assignment_dir": str(args.assignment_dir.resolve()),
+                }
+                if "declaration" in request
+                else {}
+            ),
             "program_sha256": rig.digest(program.encode()),
             "firmware_sha256": rig.digest(firmware),
             "request_sha256": rig.digest(files["request.json"]),
@@ -333,6 +366,23 @@ def follow(directory, service):
             (directory / n).exists() for n in ("submission.json", "start.json")
         ):
             raise ValueError("legacy prepared job must be re-sealed before admission")
+        if any(c.get("bank") == "walk" for c in request.get("cases", [])) and not any(
+            (directory / n).exists() for n in ("submission.json", "start.json")
+        ):
+            from firmware.tools.stream131_campaign import assignment
+            from firmware.tools.stream131_static import authorization
+
+            owner = assignment(Path(saved["assignment_dir"]), service)
+            manifest_bytes = (directory / "build-manifest.json").read_bytes()
+            if (
+                rig.digest(manifest_bytes) != request["manifest_sha256"]
+                or owner["hardware_serial"] != request["hardware_serial"]
+                or owner["original_serial"]["hex_sha256"]
+                != request["serial_hex_sha256"]
+                or authorization(owner, json.loads(manifest_bytes))
+                != request["declaration"]
+            ):
+                raise ValueError("assignment changed before submission")
         auth = (
             os.environ.get("FW_RIG_AUTH")
             or (Path.home() / ".fw_api_key").read_text().strip()
@@ -400,6 +450,8 @@ def follow(directory, service):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bank", choices=("control", "walk"))
+    parser.add_argument("--assignment-dir", type=Path)
     parser.add_argument("--experiment", type=Path)
     parser.add_argument("--build-manifest", type=Path)
     parser.add_argument(

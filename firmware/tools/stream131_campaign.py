@@ -76,6 +76,19 @@ def verify_job(job, case, service, *, fresh=False):
         serial_hex_sha256=serial["hex_sha256"],
         serial_build_id=serial["build_id"],
     )
+    if case["cell"].get("bank") == "walk":
+        from firmware.tools.stream131_static import validate_fixture
+
+        manifest = load_json_object(job / "build-manifest.json")
+        validate_fixture(
+            request.get("declaration"),
+            request["hardware_serial"],
+            manifest["usb_profile"].get("static_bank"),
+            serial["hex_sha256"],
+            now=proof["fixture_checked_at"],
+        )
+    elif "declaration" in request:
+        raise ValueError("unexpected output authorization")
     if (
         any(request.get(k) != v for k, v in expected.items())
         or digest(request["hardware_serial"].encode()) != case["board"]
@@ -158,6 +171,14 @@ def follow(work, attempt, case, service):
     if not (job / "summary.json").exists():
         if not (job / "start.json").exists():
             owner = assignment(work, service)
+            if case["cell"].get("bank") == "walk":
+                from firmware.tools.stream131_static import authorization
+
+                if (
+                    authorization(owner, load_json_object(job / "build-manifest.json"))
+                    != load_json_object(job / "request.json")["declaration"]
+                ):
+                    raise ValueError("fixture changed before admission")
             if (
                 digest(owner["hardware_serial"].encode()) != case["board"]
                 or owner["original_serial"] != case["recovery"]
@@ -182,6 +203,10 @@ def follow(work, attempt, case, service):
 
 
 def live_case(work, case, service, owner, manifest):
+    if case["cell"].get("bank") == "walk":
+        from firmware.tools.stream131_static import authorization
+
+        authorization(owner, load_json_object(manifest))
     attempt = attempt_dir(work, case)
     job = attempt / "job"
     native.main(
@@ -200,6 +225,11 @@ def live_case(work, case, service, owner, manifest):
             "--hardware-serial",
             owner["hardware_serial"],
             *native_args(case),
+            *(
+                ["--assignment-dir", str(work)]
+                if case["cell"].get("bank") == "walk"
+                else []
+            ),
         ]
     )
     write_once(
@@ -305,6 +335,12 @@ def campaign(args):
         for case in cases:
             attempt = attempt_dir(work, case)
             summary = fixture(case, reason)
+            if "bank" in case["cell"]:
+                from firmware.tools.stream131_static import simulate
+
+                summary["evidence"][0]["raw"]["bank"] = simulate(
+                    case["cell"], case["duration"], case["warmup"]
+                )
             write_once(attempt / "fixture.json", summary)
             result = save_grade(attempt, case, summary)
             if result["fixture_check"] != "PASS":

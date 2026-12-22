@@ -1,0 +1,214 @@
+"""Real parser, control dispatch and fake Teensy GPIO registers."""
+
+import struct
+import subprocess
+from dataclasses import replace
+
+import pytest
+from thingdone_daq._generated import protocol_v3_constants as c
+from thingdone_daq.models_v3 import V3Settings
+
+from firmware.tests.test_v3_control_contract import ROOT, SOURCE, command, exchange
+from firmware.tools import stream131_static as bank
+
+
+@pytest.fixture(scope="module")
+def peer(tmp_path_factory):
+    path = tmp_path_factory.mktemp("static") / "peer"
+    subprocess.run(
+        [
+            "g++",
+            "-std=c++17",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-DTHINGDAQ_STATIC_BANK=1",
+            "-DTHINGDAQ_RELEASE_FIXED_1MHZ=1",
+            f"-I{SOURCE}",
+            f"-I{ROOT}/firmware/tests/fakes/teensy40",
+            ROOT / "firmware/tests/static_bank_test.cpp",
+            *(SOURCE / f"{f}.cpp" for f in ("statistics", "protocol", "checksum")),
+            "-o",
+            path,
+        ],
+        check=True,
+    )
+    return path
+
+
+def request(i, op=0, value=0, mask=0, ticket=0, fixture=0, reserved=0):
+    return command(
+        32, struct.pack("<BBBBII", op, value, mask, reserved, ticket, fixture), i
+    )
+
+
+def test_target(peer):
+    ack = exchange(
+        peer, (ROOT / "protocol/fixtures-v3/static_bank-request.bin").read_bytes()
+    )[0]
+    assert ack.value.advertised and ack.value.ticket == 1 and not ack.value.direction
+    gpio16 = replace(
+        V3Settings.defaults(), gpio_width_bits=16, aux_bank_mode=c.AuxBankMode.INPUT
+    )
+    wire = b"".join(
+        [
+            request(1, 1, 0, 255, 1, 9),
+            request(2, 1, 128, 255, 1, 7),
+            command(17, gpio16.to_bytes(), 3),
+            command(18, request_id=4),
+            request(5, 2, 5, 15, 2),
+            request(6, 2, 0, 0, 3),
+            request(7, 2, 0, 255, 2),
+            command(20, request_id=8),
+            request(9),
+            request(10, 3, ticket=3),
+            request(11, 3, ticket=4),
+            command(17, gpio16.to_bytes(), 12),
+            request(13, 1, 0, 255, 5, 7),
+        ]
+    )
+    replies = exchange(peer, wire)
+    assert [r.error_code for r in replies] == [
+        5,
+        0,
+        c.ErrorCode.BUSY,
+        0,
+        0,
+        5,
+        9,
+        0,
+        0,
+        0,
+        0,
+        0,
+        7,
+    ]
+    assert replies[4].value.latch == replies[8].value.latch == 133
+    assert replies[8].value.direction == 255 and not replies[9].value.direction
+
+
+def test_close_during_dispatch(peer):
+    replies = exchange(
+        peer,
+        request(1, 1, 1, 255, 1, 7)
+        + request(90, 2, 2, 255, 2)
+        + request(91, 2, 2, 255, 2)
+        + request(92),
+    )
+    assert [r.error_code for r in replies] == [0, 7, 9, 0]
+    assert replies[-1].value.direction == 0 and replies[-1].value.latch == 1
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"modes": ["input"]},
+        {"loads": "unknown"},
+        {"serial": "122"},
+        {"other_drivers": True},
+        {"observer": None},
+        {"pins": [16]},
+        {"expires_at": 0},
+        {"carrier": "rev-c"},
+        {"recovery_sha256": "changed"},
+        {"id": True},
+        {"extra": True},
+        None,
+    ],
+)
+def test_denial_before_any_drive(change, tmp_path, monkeypatch):
+    import json
+    import time
+    from types import SimpleNamespace
+
+    from firmware.tools import stream131_campaign as campaign
+
+    good = {
+        "id": 7,
+        "serial": "123",
+        "carrier": "bare",
+        "pins": list(range(16, 24)),
+        "other_drivers": False,
+        "modes": ["static"],
+        "loads": "isolated",
+        "observer": "scope",
+        "expires_at": time.time() + 3600,
+        "recovery_sha256": "a" * 64,
+    }
+    assert bank.validate_fixture(good, "123", [123, 7], "a" * 64) == 7
+    denied = None if change is None else {**good, **change}
+    owner = {
+        "hardware_serial": "123",
+        "static_bank": denied,
+        "original_serial": {"hex_sha256": "a" * 64},
+        "expires_at": time.time() + 4000,
+    }
+    image = tmp_path / "build.json"
+    image.write_text(
+        json.dumps(
+            {"target": {"carrier": "bare"}, "usb_profile": {"static_bank": [123, 7]}}
+        )
+    )
+    monkeypatch.setattr(campaign.native, "main", lambda *_: pytest.fail("submitted"))
+    with pytest.raises(ValueError):
+        campaign.live_case(
+            tmp_path, {"cell": {"bank": "walk"}}, "http://fixture", owner, image
+        )
+    record = {}
+    daq = SimpleNamespace(
+        outputs=None, device_info=SimpleNamespace(hardware_serial="123")
+    )
+    with pytest.raises(ValueError):
+        bank.Walk(daq, "walk", record).prepare(
+            daq, {"declaration": denied, "binding": [123, 7], "recovery": "a" * 64}
+        )
+    assert record == {"drive_requests": 0, "commands": []}
+
+
+@pytest.mark.parametrize("mode", ["control", "walk"])
+def test_independent_trace(mode):
+    record = bank.simulate(dict(bank.CELL, bank=mode))
+    result = bank.check(mode, record, True)
+    assert result["direction"] == 0 and result["electrical"] == "UNVERIFIED"
+    if mode == "walk":
+        assert [x[1] for x in record["trace"]] == [
+            0,
+            1,
+            2,
+            4,
+            8,
+            16,
+            32,
+            64,
+            128,
+            133,
+            133,
+        ]
+        record["trace"][4][1] = 9
+    else:
+        record["drive_requests"] = 1
+    with pytest.raises(ValueError):
+        bank.check(mode, record, True)
+
+
+def test_reject_malformed_preserves_ticket_and_latch(peer):
+    results = exchange(
+        peer,
+        request(1, 1, 64, 255, 1, 7)
+        + request(2, 7)
+        + request(3, reserved=7)
+        + request(4, 2, 1, 255, 2, 3)
+        + request(5, 3, 1, 0, 2)
+        + request(6),
+    )
+    assert [r.error_code for r in results] == [0, 5, 5, 5, 5, 0]
+    assert results[-1].value.ticket == 2 and results[-1].value.latch == 64
+
+
+def test_grade_detects_short_window_and_loss():
+    evidence = bank.simulate(dict(bank.CELL, bank="walk"), duration=0.15)
+    with pytest.raises(ValueError, match="window"):
+        bank.check("walk", evidence, True, 60)
+    evidence["streams"]["adc"]["decoded"] -= 1
+    with pytest.raises(ValueError, match="loss"):
+        bank.check("walk", evidence, True)

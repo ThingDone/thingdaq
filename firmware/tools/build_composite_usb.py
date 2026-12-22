@@ -273,6 +273,13 @@ def main() -> int:
         action="store_true",
         help="enable opt-in 600 MHz digital-rate capability pages",
     )
+    parser.add_argument(
+        "--static-bank",
+        nargs=2,
+        type=int,
+        metavar=("SERIAL", "FIXTURE"),
+        help="bare vendor research image, 0 0 for no-drive",
+    )
     args = parser.parse_args()
     if args.experimental_rates and args.profile != "composite":
         parser.error("--experimental-rates requires --profile composite")
@@ -286,6 +293,7 @@ def main() -> int:
             profile,
             buffer_profile=args.buffer_profile,
             experimental_rates=args.experimental_rates,
+            static_bank=tuple(args.static_bank) if args.static_bank else None,
             capacity=args.capacity,
         )
         base.build(

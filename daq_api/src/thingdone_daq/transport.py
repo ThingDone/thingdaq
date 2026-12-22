@@ -694,6 +694,7 @@ class InMemoryTransport:
                 self._pending.clear()
                 self._pending_data_bytes = 0
                 if isinstance(self.device, SimulatedV3Device):
+                    self.device.end_host_session()
                     self.device.discard_transport_data()
                 self._stream_credits = 0
 

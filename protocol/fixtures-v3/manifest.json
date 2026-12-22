@@ -645,10 +645,44 @@
       "run_id": 0,
       "sequence": 0,
       "total_length": 56
+    },
+    {
+      "checksum": "0xcff803fb",
+      "checksum_algorithm": "ADLER32",
+      "file": "static_bank-request.bin",
+      "first_sample_ticks": 0,
+      "flags": 0,
+      "frame_hex": "efbeadde032000002c0001003c0000000c00000000000000000000002a000000000000000000000000000000000000000000000000000000fb03f8cf",
+      "frame_sha256": "871411ba9db5434c4e65a2e2939da2bf750c08603131a2e29b3dfd5b771a328c",
+      "item_count": 0,
+      "kind": "STATIC_BANK_REQUEST",
+      "payload_length": 12,
+      "payload_sha256": "15ec7bf0b50732b49f8228e07d24365338f9e3ab994b00af08e5a3bffe55fd8b",
+      "request_id": 42,
+      "run_id": 0,
+      "sequence": 0,
+      "total_length": 60
+    },
+    {
+      "checksum": "0xfcde0485",
+      "checksum_algorithm": "ADLER32",
+      "file": "static_bank-response.bin",
+      "first_sample_ticks": 0,
+      "flags": 0,
+      "frame_hex": "efbeadde03a000002c000100400000001000000000000000000000002a000000000000000000000000000000000000000000000000000100010000008504defc",
+      "frame_sha256": "d8a160d6b49458a2f9c75eaedb9614eb285ca58ddf847857c82a891ee92801e5",
+      "item_count": 0,
+      "kind": "STATIC_BANK_RESPONSE",
+      "payload_length": 16,
+      "payload_sha256": "b129a49fa60e9833e40381284f93cc5b43568489b24d4b47012fdf34e1f5c1c2",
+      "request_id": 42,
+      "run_id": 0,
+      "sequence": 0,
+      "total_length": 64
     }
   ],
   "generator": "tools/generate_protocol.py",
   "protocol_version": 3,
   "source": "protocol/protocol-v3.json",
-  "source_sha256": "7b659b3cfc90e1e730bebadfe9b6ec7f18e366846b844043a08cd77028feee1d"
+  "source_sha256": "7908ec91b080ee742d6c5fd1326d3bfa9bc2a12bba7da7aef159de187760251c"
 }

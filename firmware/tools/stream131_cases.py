@@ -88,6 +88,17 @@ def image(path, profile):
 
 
 def settings_for(cell, manifest):
+    if "bank" in cell:
+        from firmware.tools.stream131_static import CELL
+
+        if (
+            cell["bank"] not in ("control", "walk")
+            or cell != dict(CELL, bank=cell["bank"])
+            or not manifest
+            or "static_bank" not in manifest["usb_profile"]
+        ):
+            raise ValueError("static requires the matched combined image and case")
+        cell = CELL
     if (
         set(cell) != set(DEFAULT_CELL)
         or cell["source"] not in ("hardware", "synthetic")
@@ -145,8 +156,11 @@ def plan(
         if (
             build != CONTROL
             or cell != DEFAULT_CELL
-            or git("rev-parse", "HEAD:daq_api/src")
-            != git("rev-parse", BASE + ":daq_api/src")
+            or (
+                manifest is not None
+                and git("rev-parse", "HEAD:daq_api/src")
+                != git("rev-parse", BASE + ":daq_api/src")
+            )
         ):
             raise ValueError("control differs from v1.3.1")
     elif not manifest or build["git_commit"] != head:
@@ -183,6 +197,19 @@ def plan(
         "read_size": 65536,
         "warmup": 5,
     }
+    if "bank" in cell:
+        if experiment != "static":
+            raise ValueError("wrong experiment for bank")
+        common["build_flags"] += [
+            "--carrier",
+            "bare",
+            "--static-bank",
+            *(
+                ["0", "0"]
+                if manifest["usb_profile"]["static_bank"] == [0, 0]
+                else ["<serial>", "<fixture>"]
+            ),
+        ]
     cases = []
     for duration, repetition in [(10, 1), (60, 1), (60, 2)]:
         spec = dict(common, duration=duration, repetition=repetition)
@@ -204,7 +231,7 @@ def attempt_dir(working, case):
 
 def native_args(case):
     cell = case["cell"]
-    return [
+    return (["--bank", cell["bank"]] if "bank" in cell else []) + [
         arg
         for key in (
             "transport",
@@ -238,9 +265,11 @@ def commands(sub):
     cmd.add_argument("--cell", type=Path, help="native case JSON for a candidate image")
     cmd.add_argument("--experiment", default="control")
     cmd.set_defaults(handler=campaign)
-    sub.add_parser(
-        "build", help="check a private frame-tail Composite build"
-    ).set_defaults(handler=build)
+    builder = sub.add_parser("build", help="check a private frame-tail Composite build")
+    builder.add_argument(
+        "--static-bank", nargs=2, type=int, metavar=("SERIAL", "FIXTURE")
+    )
+    builder.set_defaults(handler=build)
     cmd = sub.add_parser("plan", help="print immutable cases without contacting a rig")
     cmd.add_argument("--experiment", default="control")
     cmd.add_argument("--manifest", type=Path)

@@ -447,6 +447,24 @@
         "name": "OE_AND_DIR",
         "value": 3
       }
+    ],
+    "bank_op": [
+      {
+        "name": "STATUS",
+        "value": 0
+      },
+      {
+        "name": "ENABLE",
+        "value": 1
+      },
+      {
+        "name": "WRITE",
+        "value": 2
+      },
+      {
+        "name": "RELEASE",
+        "value": 3
+      }
     ]
   },
   "payload_schemas": {
@@ -1468,6 +1486,113 @@
           "type": "u8",
           "enum": "carrier_fault",
           "offset": 7
+        }
+      ]
+    },
+    "static_bank_request": {
+      "size": 12,
+      "fields": [
+        {
+          "name": "op",
+          "type": "u8",
+          "offset": 0,
+          "enum": "bank_op"
+        },
+        {
+          "name": "value",
+          "type": "u8",
+          "offset": 1
+        },
+        {
+          "name": "mask",
+          "type": "u8",
+          "offset": 2
+        },
+        {
+          "name": "reserved",
+          "type": "u8",
+          "offset": 3,
+          "required": 0
+        },
+        {
+          "name": "ticket",
+          "type": "u32",
+          "offset": 4
+        },
+        {
+          "name": "fixture",
+          "type": "u32",
+          "offset": 8
+        }
+      ]
+    },
+    "static_bank_response": {
+      "size": 16,
+      "fields": [
+        {
+          "name": "response_status",
+          "type": "u8",
+          "enum": "response_status",
+          "offset": 0
+        },
+        {
+          "name": "reserved",
+          "type": "u8",
+          "required": 0,
+          "offset": 1
+        },
+        {
+          "name": "error_code",
+          "type": "u16",
+          "enum": "error_code",
+          "offset": 2
+        },
+        {
+          "name": "op",
+          "type": "u8",
+          "offset": 4,
+          "enum": "bank_op"
+        },
+        {
+          "name": "advertised",
+          "type": "u8",
+          "offset": 5
+        },
+        {
+          "name": "requested",
+          "type": "u8",
+          "offset": 6
+        },
+        {
+          "name": "latch",
+          "type": "u8",
+          "offset": 7
+        },
+        {
+          "name": "direction",
+          "type": "u8",
+          "offset": 8
+        },
+        {
+          "name": "fault",
+          "type": "u8",
+          "offset": 9
+        },
+        {
+          "name": "hold_on_stop",
+          "type": "u8",
+          "offset": 10
+        },
+        {
+          "name": "reserved_tail",
+          "type": "u8",
+          "offset": 11,
+          "required": 0
+        },
+        {
+          "name": "ticket",
+          "type": "u32",
+          "offset": 12
         }
       ]
     }
@@ -2601,6 +2726,24 @@
       "allowed_flags": [
         "RESPONSE_ERROR"
       ]
+    },
+    {
+      "name": "STATIC_BANK_REQUEST",
+      "value": 32,
+      "class": "request",
+      "payload_schema": "static_bank_request",
+      "response_kind": "STATIC_BANK_RESPONSE",
+      "allowed_flags": []
+    },
+    {
+      "name": "STATIC_BANK_RESPONSE",
+      "value": 160,
+      "class": "response",
+      "payload_schema": "static_bank_response",
+      "error_payload_schema": "response_prefix",
+      "allowed_flags": [
+        "RESPONSE_ERROR"
+      ]
     }
   ],
   "command_kinds": [
@@ -2652,6 +2795,13 @@
       "request_kind": "GET_CARRIER_REQUEST",
       "response_kind": "GET_CARRIER_RESPONSE",
       "optional": true
+    },
+    {
+      "name": "STATIC_BANK",
+      "value": 32,
+      "request_kind": "STATIC_BANK_REQUEST",
+      "response_kind": "STATIC_BANK_RESPONSE",
+      "optional": true
     }
   ],
   "framing_rules": {
@@ -2680,7 +2830,8 @@
     "GET_STATUS": "STATUS uses existing GET_STATUS ID. Allowed in all states; snapshot of state, run_id, pending frames and per-stream run counters. Produced includes dropped; items are logical ADC pairs/GPIO samples regardless of encoding. Counters are u64 saturating, reset only on successful START or reboot; dropped <= produced. Queued/draining frames count as produced. STOPPED requires pending_frames=0; DRAINING requires pending_frames>0. Diagnostics append per-stream codec completed/RAW/deadline/resource counters, accumulated/max work and maximum age in 8 MHz ticks, transmitted complete wire-frame bytes, selected logical items per frame, maximum RAW frame bytes including prefix, and retention_ticks. Retention is an upper bound if every shared packet page belongs to that stream: page count * logical items * period; it is not guaranteed simultaneous retention or a compression ratio. Layout fields describe the active/most recent v3 run, unavailable before the first run and after legacy acquisition. Wire totals include the header, prefix and trailer and count only completed frames. Codec counters saturate at their source widths (u32 counts/maxima, u64 work), reset on START and remain queryable after STOP. STATUS payload is 384 bytes. Offsets 256/264 and 272/280 append ADC and GPIO logical/encoded byte totals for completed transmissions; logical bytes use 4 bytes per ADC pair and 1/2 bytes per GPIO sample, encoded bytes exclude all framing. Offsets 288 through 368 expose parser/transport errors, packet READY/transmit high-water, ADC DMA/ETC errors, GPIO hardware errors, ADC/GPIO raw invariant errors and packet invalid-operation/encoding errors. GPIO hardware/invariant totals include primary and auxiliary owners. Offset 376 holds diagnostic_validity: bit i marks availability of the diagnostic u64 at offset 80+8*i, for i=0..36. Reserved bits must be zero; unavailable fields must contain zero on wire and decode to None/null, never a measured zero. Availability is independent of saturation. Simulator/control-only peers leave unsupported diagnostics unavailable. Temperature, watchdog and full DMA conservation are not provided by this STATUS. Codec compressed completions equal completed minus RAW fallback; RAW policies bypass both counters.",
     "reboot": "Reset to STOPPED, run_id=0, empty queues/counters/replay history and board defaults. Settings are session-only, never persisted. CDC reconnect preserves settings/state; a host must query and STOP/drain as necessary. Wire version changes require a separate stopped, drained session; CONFIGURE wire_version is always 3.",
     "unsupported_commands": "IDs reserved from v1/v2 are not implemented in v3; return generic ERROR_RESPONSE with UNKNOWN_FRAME_KIND. No auxiliary OUTPUT, 528 MHz profile, or additional boards are selectable. Higher digital rates require an experimental rate page.",
-    "GET_CARRIER": "Optional read-only snapshot in every state. BARE skips probing and selects DIRECT. AUTO/STRICT select BUFFERED only on MATCH (48 reads of D4 high and D5 low, an electrical pattern external wiring can mimic, no board identity guarantee). First read mismatch is NO_MATCH, mismatch after any matches is UNSTABLE. Either selects DIRECT in AUTO or UNAVAILABLE in STRICT. CLOCK_UNAVAILABLE selects UNAVAILABLE in both. Only BUFFERED can have a non-NONE fault. First OE and/or DIR readback mismatch releases OE and blocks buffered GPIO until reset, retaining the boot path across STOP and START attempts. Older v3 peers return ERROR_RESPONSE with matching request_id, RESPONSE_ERROR, UNKNOWN_FRAME_KIND and rejected_kind 30."
+    "GET_CARRIER": "Optional read-only snapshot in every state. BARE skips probing and selects DIRECT. AUTO/STRICT select BUFFERED only on MATCH (48 reads of D4 high and D5 low, an electrical pattern external wiring can mimic, no board identity guarantee). First read mismatch is NO_MATCH, mismatch after any matches is UNSTABLE. Either selects DIRECT in AUTO or UNAVAILABLE in STRICT. CLOCK_UNAVAILABLE selects UNAVAILABLE in both. Only BUFFERED can have a non-NONE fault. First OE and/or DIR readback mismatch releases OE and blocks buffered GPIO until reset, retaining the boot path across STOP and START attempts. Older v3 peers return ERROR_RESPONSE with matching request_id, RESPONSE_ERROR, UNKNOWN_FRAME_KIND and rejected_kind 30.",
+    "STATIC_BANK": "Optional Composite vendor research extension, disabled by default. STATUS with zero arguments discovers drive advertisement and a single-use ticket. All mutations require that ticket. ENABLE requires matching nonzero fixture, stopped idle GPIO8-compatible settings, free bank and mask 255. WRITE accepts masks 1..255 while owned, including during GPIO8 capture. RELEASE requires zero value and mask and returns to input even after STOP. WRITE and RELEASE require fixture field zero. STOP holds ownership. Session loss releases and invalidates tickets. ACK echoes op with next ticket, requested byte, GPIO1 latch, direction bits, pending fault and STOP policy. No electrical measurement. Invalid fields, stale ticket, incompatible carrier or conflicting owner return prefix-only errors."
   },
   "data_semantics": {
     "prefix": "Every data payload begins with the 12-byte data_prefix, followed by encoded samples. item_count counts logical ADC pairs or GPIO samples, never runs or encoded bytes. decoded_bytes=item_count*item_bytes; require 1<=item_count<=kind/width maximum before multiplication or allocation. ADC item_bytes=4; GPIO item_bytes=active gpio_width_bits/8. run_count=0 for RAW/PACK12.",
@@ -4408,6 +4559,41 @@
       "flags": [
         "RESPONSE_ERROR"
       ]
+    },
+    {
+      "name": "static_bank-request",
+      "kind": "STATIC_BANK_REQUEST",
+      "payload": {
+        "schema": "static_bank_request",
+        "values": {
+          "op": 0,
+          "value": 0,
+          "mask": 0,
+          "ticket": 0,
+          "fixture": 0
+        }
+      },
+      "request_id": 42
+    },
+    {
+      "name": "static_bank-response",
+      "kind": "STATIC_BANK_RESPONSE",
+      "payload": {
+        "schema": "static_bank_response",
+        "values": {
+          "response_status": 0,
+          "error_code": 0,
+          "op": 0,
+          "advertised": 0,
+          "requested": 0,
+          "latch": 0,
+          "direction": 0,
+          "fault": 0,
+          "hold_on_stop": 1,
+          "ticket": 1
+        }
+      },
+      "request_id": 42
     }
   ],
   "data_layouts": {

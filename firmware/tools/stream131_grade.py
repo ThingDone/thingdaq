@@ -416,6 +416,18 @@ def grade(case, summary, reference=None):
             cadence, pins = physical_checks(
                 case, raw, reference, row.get("request_sha256")
             )
+    if "bank" in case["cell"]:
+        from firmware.tools.stream131_static import check
+
+        if "bank" not in raw:
+            missing.append("bank evidence")
+        else:
+            try:
+                metrics["bank"] = check(
+                    case["cell"]["bank"], raw["bank"], fixture_run, case["duration"]
+                )
+            except (ValueError, KeyError, TypeError, IndexError):
+                failures.append("bank sequence or release")
     verdict = "FAIL" if failures else "UNVERIFIED" if missing else "PASS"
     delivery = "UNVERIFIED" if fixture_run or (simulated and not failures) else verdict
     return {

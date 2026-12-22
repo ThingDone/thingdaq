@@ -96,6 +96,11 @@ def build(args):
                 sys.executable,
                 "firmware/tools/build_composite_usb.py",
                 *FLAGS,
+                *(
+                    ["--carrier", "bare", "--static-bank", *map(str, args.static_bank)]
+                    if getattr(args, "static_bank", None)
+                    else []
+                ),
                 "--working",
                 staging,
             ],

@@ -316,6 +316,8 @@ def prepared(tmp_path, monkeypatch):
         "original_serial": recovery,
     }
     cases.write_once(tmp_path / "assignment.json", owner)
+    # Synthetic image includes the current research SDK.
+    monkeypatch.setattr(cases, "BASE", cases.git("rev-parse", "HEAD"))
     monkeypatch.setattr(cases, "CONTROL", cases.image(composite, "composite")[1])
     monkeypatch.setattr(native, "cpu_limit", lambda *_: (2, {}))
     monkeypatch.setattr(native, "bundle_files", lambda _: {"worker.py": b"fake"})

@@ -1,6 +1,6 @@
 // Generated public protocol-v3 constants. Do not edit by hand.
 // Source: protocol/protocol-v3.json
-// Source SHA-256: 7b659b3cfc90e1e730bebadfe9b6ec7f18e366846b844043a08cd77028feee1d
+// Source SHA-256: 7908ec91b080ee742d6c5fd1326d3bfa9bc2a12bba7da7aef159de187760251c
 #pragma once
 
 #include <cstdint>
@@ -16,7 +16,7 @@
 
 namespace thingdaq::protocol_v3 {
 
-inline constexpr char kSourceSha256[] = "7b659b3cfc90e1e730bebadfe9b6ec7f18e366846b844043a08cd77028feee1d";
+inline constexpr char kSourceSha256[] = "7908ec91b080ee742d6c5fd1326d3bfa9bc2a12bba7da7aef159de187760251c";
 inline constexpr bool kWireIsLittleEndian = true;
 inline constexpr std::uint32_t kMagic = 3735928559U;
 inline constexpr std::uint32_t kProtocolVersion = 3U;
@@ -248,6 +248,26 @@ inline constexpr std::uint32_t kCarrierResponseModeOffset = 4U;
 inline constexpr std::uint32_t kCarrierResponsePathOffset = 5U;
 inline constexpr std::uint32_t kCarrierResponseProbeOffset = 6U;
 inline constexpr std::uint32_t kCarrierResponseFaultOffset = 7U;
+inline constexpr std::uint32_t kStaticBankRequestPayloadSize = 12U;
+inline constexpr std::uint32_t kStaticBankRequestOpOffset = 0U;
+inline constexpr std::uint32_t kStaticBankRequestValueOffset = 1U;
+inline constexpr std::uint32_t kStaticBankRequestMaskOffset = 2U;
+inline constexpr std::uint32_t kStaticBankRequestReservedOffset = 3U;
+inline constexpr std::uint32_t kStaticBankRequestTicketOffset = 4U;
+inline constexpr std::uint32_t kStaticBankRequestFixtureOffset = 8U;
+inline constexpr std::uint32_t kStaticBankResponsePayloadSize = 16U;
+inline constexpr std::uint32_t kStaticBankResponseResponseStatusOffset = 0U;
+inline constexpr std::uint32_t kStaticBankResponseReservedOffset = 1U;
+inline constexpr std::uint32_t kStaticBankResponseErrorCodeOffset = 2U;
+inline constexpr std::uint32_t kStaticBankResponseOpOffset = 4U;
+inline constexpr std::uint32_t kStaticBankResponseAdvertisedOffset = 5U;
+inline constexpr std::uint32_t kStaticBankResponseRequestedOffset = 6U;
+inline constexpr std::uint32_t kStaticBankResponseLatchOffset = 7U;
+inline constexpr std::uint32_t kStaticBankResponseDirectionOffset = 8U;
+inline constexpr std::uint32_t kStaticBankResponseFaultOffset = 9U;
+inline constexpr std::uint32_t kStaticBankResponseHoldOnStopOffset = 10U;
+inline constexpr std::uint32_t kStaticBankResponseReservedTailOffset = 11U;
+inline constexpr std::uint32_t kStaticBankResponseTicketOffset = 12U;
 
 enum class FrameKind : std::uint8_t {
   kAdcData = 1U,
@@ -269,6 +289,8 @@ enum class FrameKind : std::uint8_t {
   kGetCarrierRequest = 30U,
   kGetCarrierResponse = 158U,
   kErrorResponse = 159U,
+  kStaticBankRequest = 32U,
+  kStaticBankResponse = 160U,
 };
 
 enum class CommandKind : std::uint8_t {
@@ -280,6 +302,7 @@ enum class CommandKind : std::uint8_t {
   kGetCapabilities = 28U,
   kGetSettings = 29U,
   kGetCarrier = 30U,
+  kStaticBank = 32U,
 };
 
 enum class FrameFlag : std::uint16_t {
@@ -397,6 +420,13 @@ enum class CarrierFault : std::uint8_t {
   kOe = 1U,
   kDir = 2U,
   kOeAndDir = 3U,
+};
+
+enum class BankOp : std::uint8_t {
+  kStatus = 0U,
+  kEnable = 1U,
+  kWrite = 2U,
+  kRelease = 3U,
 };
 
 inline constexpr std::uint8_t kDefaultSettings[][20] THINGDAQ_V3_TABLE_DATA("DEFAULT_SETTINGS") = {

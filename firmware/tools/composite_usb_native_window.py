@@ -287,7 +287,21 @@ def capture_native(req, raw):
                 "host_queue_high_water_blocks": reader.block_queue_high_water,
             }
 
-        def timed_items(seconds):
+        walk = None
+        if "bank" in req:
+            from firmware.tools.stream131_static import Walk
+
+            if (
+                simulated
+                or not usb
+                or not req.get("owned_recovery")
+                or settings.gpio_width_bits != 8
+            ):
+                raise ValueError("bank requires owned vendor GPIO8")
+            walk = Walk(daq, req["bank"]["mode"], raw.setdefault("bank", {}))
+            walk.prepare(daq, req["bank"])
+
+        def timed_items(seconds, *, measure=False):
             deadline = time.monotonic() + seconds
             next_poll = (
                 time.monotonic()
@@ -297,6 +311,13 @@ def capture_native(req, raw):
                 if time.monotonic() >= next_poll:
                     status()
                     next_poll += req["controls"]["common"]["status_interval_ms"] / 1000
+                if (
+                    walk
+                    and measure
+                    and walk.index < 9
+                    and remaining <= seconds * (1 - walk.index / 10)
+                ):
+                    walk.step()
                 if simulated and usb:
                     link.grant_burst(1)
                 try:
@@ -406,7 +427,7 @@ def capture_native(req, raw):
         consume(timed_items(req["warmup_seconds"]))
         raw["begin"] = snapshot()
         latency = soak.BoundedLatency()
-        consume(timed_items(req["duration"]))
+        consume(timed_items(req["duration"], measure=True))
         raw["end"] = snapshot()
         if endurance:
             record_health()
@@ -419,6 +440,8 @@ def capture_native(req, raw):
         start = time.perf_counter()
         state = daq.stop()
         raw["stop_latency_seconds"] = time.perf_counter() - start
+        if walk:
+            walk.finish()
         final = daq.status()
         if (
             final.state != state

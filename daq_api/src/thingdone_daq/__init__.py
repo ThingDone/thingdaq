@@ -211,6 +211,7 @@ from .models import (
     interleave_adc,
 )
 from .models_v3 import (
+    OutputStatus,
     V3AppliedSettings,
     V3Capabilities,
     V3Carrier,
@@ -427,6 +428,7 @@ __all__ = [
     "MemoryTransport",
     "MultipleDevicesFoundError",
     "NominalEpoch",
+    "OutputStatus",
     "ParserCounters",
     "PendingRequestLimitError",
     "ProtocolError",
