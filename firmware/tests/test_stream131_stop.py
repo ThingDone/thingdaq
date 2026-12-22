@@ -17,6 +17,7 @@ from thingdone_daq.simulator_v3 import SimulatedV3Device
 from firmware.tests.rig_native_usb_benchmark import case_settings
 from firmware.tools import composite_usb_native_window as window
 from firmware.tools.stream131_cases import CONTROL, DEFAULT_CELL
+from firmware.tools.stream131_grade import check_control_bytes
 
 # SimulatedV3Device emits protocol maxima, larger than firmware packet pages.
 FRAME_ITEMS = {"gpio": v3.MAX_LOGICAL_PAYLOAD_BYTES, "adc": v3.MAX_ADC_PAIRS}
@@ -237,6 +238,55 @@ def capture(
             v3.DeviceState.STOPPED,
         ]
     return raw
+
+
+class DiagnosticInDrain(AssertionError):
+    """A valid v2 tail reply was counted as v3 traffic."""
+
+
+@pytest.mark.parametrize(
+    "args",
+    [{}, {"combined": True}, {"control": True, "fault": "no-tail"}],
+    ids=["gpio", "combined", "control"],
+)
+@pytest.mark.xfail(
+    strict=True, raises=DiagnosticInDrain, reason="P3: v2 reply in v3 drain"
+)
+def test_v3_snapshot_before_diagnostic(monkeypatch, args):
+    original = window.read_stop_tail
+    snapshots = []
+
+    def observe(daq, raw):
+        snapshots.append(daq.reader_counters)
+        original(daq, raw)
+        snapshots.append(daq.reader_counters)
+
+    monkeypatch.setattr(window, "read_stop_tail", observe)
+    raw = capture(monkeypatch, **args)
+    before, after = snapshots
+    assert not raw["errors"] and after.responses_matched == before.responses_matched + 1
+    saved = raw["final_reader"]
+    readers = [raw[k]["reader"] for k in ("begin", "end")] + [saved]
+    data = [
+        sum(r[s + "_wire_bytes_received"] for s in ("gpio", "adc")) for r in readers
+    ]
+    case = {
+        "experiment": "control" if args.get("control") else "gpio8",
+        "duration": 1,
+        "read_size": 65536,
+    }
+    errors, missing = [], []
+    check_control_bytes(case, raw, readers, data, errors, missing)
+    assert not missing
+    counts = saved["bytes_read"], saved["responses_matched"]
+    if counts == (after.bytes_read, after.responses_matched):
+        assert errors == ["control and data bytes"]
+        raise DiagnosticInDrain(after.bytes_read - before.bytes_read)
+    assert counts == (before.bytes_read, before.responses_matched)
+    assert not errors
+    saved["bytes_read"] += 1
+    check_control_bytes(case, raw, readers, data, errors, missing)
+    assert errors == ["control and data bytes"]
 
 
 def test_control_accepts_fully_delivered_backlog(monkeypatch):
