@@ -1,5 +1,21 @@
 // Included by the static-bank register peer to share its fake GPIO and lease.
+#include <functional>
+#include <utility>
+#include "gpio_dma_route_teensy.h"
+
+// DMA can advance once during a guarded STATUS read, without running the ISR.
+namespace fake_imxrt {
+static std::function<void()> onDmaIntRead;
+static std::uint32_t readDmaInt() {
+  if (onDmaIntRead) std::exchange(onDmaIntRead, nullptr)();
+  return dma_int;
+}
+}
+#pragma push_macro("DMA_INT")
+#undef DMA_INT
+#define DMA_INT fake_imxrt::readDmaInt()
 #include "pattern_teensy.cpp"
+#pragma pop_macro("DMA_INT")
 namespace thingdaq::pattern {
 Cpu testCpu{};
 Dma testDma{};
@@ -60,11 +76,11 @@ int trace() {
   for (unsigned i=0;i<256;++i) expected[i]=observedMask(i);
   Count digest=14695981039346656037ULL;
   IMXRT_PIT_CHANNELS[0].TCTRL=1;
-  while (tick<stopAt && (DMA_ERQ & 8)) {
+  auto transfer = [&](Count until) {
     const auto* src=static_cast<const volatile Word*>(t.SADDR);
     assert(t.DADDR==&GPIO1_DR_TOGGLE && t.SOFF==4 && t.DOFF==0 && t.NBYTES_MLNO==4);
     assert(t.CITER_ELINKNO);
-    const Index n=Index(std::min<Count>(t.CITER_ELINKNO,stopAt-tick));
+    const Index n=Index(std::min<Count>(t.CITER_ELINKNO,until-tick));
     for (unsigned i=0;i<n;++i) {
       GPIO1_DR_TOGGLE=src[i];
       assert((dr & 0x0fc30000U)==expected[values[segment]]);
@@ -78,7 +94,7 @@ int trace() {
     tick+=n;
     t.SADDR=src+n;
     t.CITER_ELINKNO-=n;
-    if (t.CITER_ELINKNO) break;
+    if (t.CITER_ELINKNO) return false;
     if (t.CSR & DMA_TCD_CSR_ESG) {
       auto& next=testDma.descriptors[(e.head+1)%depth];
       assert(Word(t.DLASTSGA)==Word(reinterpret_cast<std::uintptr_t>(&next)));
@@ -90,6 +106,31 @@ int trace() {
       t.CITER_ELINKNO=t.BITER_ELINKNO;
     }
     DMA_INT |= 8;
+    return true;
+  };
+  if (mode==11) {
+    auto progress = [&]() {
+      interrupts::Guard guard;
+      const Command status{Action::kStatus,0,0,0,0,0,0};
+      assert(execute(bank,pins,a,status,false,true,{ack,64})==Error::kOk);
+      Count emitted{};
+      assert(protocol::loadU64({ack,64},protocol_v3::kPatternResponseEmittedOffset,emitted));
+      return emitted;
+    };
+    assert(stopAt==1024 && !transfer(stopAt-1));
+    assert(t.CITER_ELINKNO==1 && (t.CSR & DMA_TCD_CSR_ESG) && !(DMA_INT & 8));
+    const auto before=progress();
+    onDmaIntRead=[&]() {
+      assert(!interrupts_enabled);
+      assert(transfer(stopAt));
+    };
+    const auto during=progress();
+    assert(!onDmaIntRead && tick==stopAt && (DMA_INT & 8));
+    const auto after=progress();
+    std::cerr<<before<<" "<<during<<" "<<after<<std::endl;
+  }
+  while (tick<stopAt && (DMA_ERQ & 8)) {
+    if (!transfer(stopAt)) break;
     // Defer all major IRQs until STOP, including a terminal successor.
     if (mode==9 || mode==10) continue;
     if (mode==7 && (DMA_ERQ & 8)) continue;
