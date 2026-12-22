@@ -104,8 +104,11 @@ PATTERN_FLASH Index partial() {
     const auto next = (e.head + 1) % depth;
     const auto& b = e.blocks[next];
     if (b.owner == Ownership::Ready && b.generation == e.generation &&
-        !(t.CSR & DMA_TCD_CSR_DONE) && remaining <= b.size)
-      return size + b.size - remaining;
+        b.first == e.emitted + size && remaining <= b.size) {
+      if (!(t.CSR & DMA_TCD_CSR_DONE)) return size + b.size - remaining;
+      // CITER reloads on DONE. Identify which descriptor actually finished.
+      if (t.SADDR == dmaStorage().samples[next].data + b.size) return size + b.size;
+    }
     return size;
   }
   if (t.CSR & DMA_TCD_CSR_DONE) return size;
@@ -118,19 +121,18 @@ PATTERN_FLASH void major() {
   route::barrier();
   auto& c = cpu();
   auto& e = c.engine;
-  if (!c.routed || !e.generation || e.completion || e.fault) return;
+  if (!c.routed || !e.generation || e.completion) return;
+  // A pending major still retires on DMA error. Never link more work on fault.
+  if (DMA_ERR & request) e.fault = 2;
   auto& t = route::auxEdmaTcd();
   // A terminal block can finish before a foreground refill publishes.
   // A late publication must never resurrect a channel which already stopped.
   const bool terminalHead = (t.CSR & DMA_TCD_CSR_DONE) &&
       reinterpret_cast<std::uintptr_t>(t.SADDR) ==
           reinterpret_cast<std::uintptr_t>(dmaStorage().samples[e.head].data + e.blocks[e.head].size);
-  if (!e.advance(c.linkedGeneration, c.linkedFirst)) e.fault = 2;
-  if (terminalHead && !e.completion) {
-    e.blocks[e.head].owner = Ownership::Free;
-    e.fault = 1;
-  }
-  if (!e.fault && !e.completion) {
+  if (!e.advance(c.linkedGeneration, c.linkedFirst, terminalHead)) {
+    e.fault = 2;
+  } else if (!terminalHead && e.blocks[e.head].owner == Ownership::Active) {
     // The very short final descriptor can already be DONE at IRQ entry.
     const auto first = reinterpret_cast<std::uintptr_t>(dmaStorage().samples[e.head].data);
     const auto address = reinterpret_cast<std::uintptr_t>(t.SADDR);
@@ -140,8 +142,8 @@ PATTERN_FLASH void major() {
       e.fault = 2;
     } else if (t.CSR & DMA_TCD_CSR_DONE) {
       DMA_CINT = channel;
-      if (!e.advance(e.generation, e.emitted) || !e.completion) e.fault = 1;
-    } else {
+      if (!e.advance(e.generation, e.emitted, true)) e.fault = 2;
+    } else if (!e.fault) {
       linkNext();
     }
   }

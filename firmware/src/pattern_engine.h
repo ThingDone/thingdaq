@@ -69,25 +69,27 @@ struct Engine {
     tail = (tail + 1) % depth;
     return true;
   }
-  bool activate() {
+  // Track the descriptor already loaded by DMA even after a latched error.
+  bool activate(bool loaded = false) {
     auto& b = blocks[head];
     if (!ready || b.owner != Ownership::Ready || b.generation != generation ||
-        b.first != emitted || fault) return false;
+        b.first != emitted || (fault && !loaded)) return false;
     --ready;
     b.owner = Ownership::Active;
     return true;
   }
-  __attribute__((section(".flashmem.pattern.advance"), noinline,noipa)) bool advance(Word tag, Count first) {
+  __attribute__((section(".flashmem.pattern.advance"), noinline,noipa)) bool advance(Word tag, Count first, bool terminal = false) {
     auto& b = blocks[head];
     if (!tag || b.owner != Ownership::Active || tag != generation ||
-        b.generation != tag || first != b.first || first != emitted || fault) return false;
+        b.generation != tag || first != b.first || first != emitted) return false;
     emitted += b.size;
     b.owner = Ownership::Free;
     head = (head + 1) % depth;
     if (emitted == limit) {
-      completion = emitted * 8;
-    } else if (!activate()) {
-      fault = 1;
+      if (!fault) completion = emitted * 8;
+    } else if (terminal || !activate(true)) {
+      // A terminal DONE belongs to the retired block, never the next ready one.
+      if (!fault) fault = 1;
     }
     return true;
   }

@@ -98,6 +98,7 @@ int trace() {
     if (mode!=1) assert(service());
   }
   if (mode==2 || mode==10) { DMA_ERR|=8; assert(!service()); }
+  if (mode==9 || mode==10) assert(e.emitted+partial()==tick);
   if (mode==1) assert(!IMXRT_PIT_CHANNELS[0].TCTRL);
   IMXRT_PIT_CHANNELS[0].TCTRL=0;
   if (mode==3) {
