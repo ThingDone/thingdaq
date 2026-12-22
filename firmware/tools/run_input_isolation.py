@@ -247,6 +247,13 @@ def wait_for_result(
         time.sleep(1)
 
 
+def load_submission(path: Path) -> dict:
+    submission = json.loads(path.read_text())
+    if not isinstance(submission, dict) or not submission:
+        raise ValueError("expected a saved submission object")
+    return submission
+
+
 def submit_program(
     service: str,
     auth: str,
@@ -279,7 +286,7 @@ def submit_program(
     start_path = evidence_dir / "start.json"
     resumed = submission_path.exists()
     if resumed:
-        submission = json.loads(submission_path.read_text())
+        submission = load_submission(submission_path)
         if any(submission.get(key) != value for key, value in identity.items()) or any(
             key in submission and key not in identity
             for key in ("folder_sha256", "cpus", "usb")
@@ -365,9 +372,7 @@ def resume_saved_program(service, auth, evidence_dir):
     if provenance["service"] != service:
         raise ValueError("saved service does not match resume request")
     submission_path = evidence_dir / "submission.json"
-    submission = (
-        json.loads(submission_path.read_text()) if submission_path.exists() else {}
-    )
+    submission = load_submission(submission_path) if submission_path.exists() else {}
     result = submit_program(
         service,
         auth,

@@ -34,7 +34,11 @@ def test_raw_frames_and_clock(seq, start, count):
     assert len(wire) == 44 + 12 + count + 4
     assert int.from_bytes(wire[-4:], "little") == zlib.adler32(wire[:-4])
     block = decode_v3_block(decode_v3_frame(wire), stream.SETTINGS)
-    assert (block.run_id, block.sequence, int(block.flags)) == (131, seq, 1)
+    assert (block.run_id, block.sequence, int(block.flags)) == (
+        131,
+        seq,
+        5 if seq == 0 else 1,
+    )
     assert block.item_count == count
     assert block.timestamp_hz == 8_000_000
     assert block.sample_period_ticks == 1
@@ -60,24 +64,12 @@ def test_read_boundaries(sizes):
     assert result["gaps"] == result["errors"] == []
 
 
-class WrongEpoch(AssertionError):
-    """Replay generates or expects a synthetic first frame without EPOCH_START."""
-
-
-@pytest.mark.xfail(
-    strict=True, raises=WrongEpoch, reason="P9: missing first-frame epoch"
-)
 def test_replay_epoch_flags():
     flags = [int(decode_v3_frame(w).header.flags) for w in stream.transmitted("none")]
-    if flags == [1, 1, 1, 1]:
-        raise WrongEpoch(flags)
     assert flags == [5, 1, 1, 1]  # SYNTHETIC throughout, EPOCH_START only once.
 
 
 @pytest.mark.parametrize("epoch", [True, False])
-@pytest.mark.xfail(
-    strict=True, raises=WrongEpoch, reason="P9: inverted replay epoch check"
-)
 def test_replay_epoch_validation(monkeypatch, epoch):
     frames = list(stream.transmitted("none"))
     first = decode_v3_frame(frames[0])
@@ -98,8 +90,6 @@ def test_replay_epoch_validation(monkeypatch, epoch):
     actual = result["verdict"], result["errors"]
     clean = ("OFFLINE_PASS", [])
     invalid = ("OFFLINE_FAIL", ["metadata at sequence 0"])
-    if actual == (invalid if epoch else clean):
-        raise WrongEpoch(epoch, actual)
     assert actual == (clean if epoch else invalid)
 
 

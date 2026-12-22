@@ -41,8 +41,19 @@ def block(seq, index, data):
 
 
 def test_rates_and_public_identity():
+    # Preserve the pre-epoch public codec vector separately from the START replay.
+    first = decode_v3_frame(lab.wire_frame(0))
+    historical = encode_v3_frame(
+        first.header.kind,
+        first.payload,
+        flags=c.FrameFlag.SYNTHETIC,
+        run_id=first.header.run_id,
+        sequence=first.header.sequence,
+        first_sample_ticks=first.header.first_sample_ticks,
+        item_count=first.header.item_count,
+    )
     assert (
-        hashlib.sha256(lab.wire_frame(0)).hexdigest()
+        hashlib.sha256(historical).hexdigest()
         == "b4b631a226881d08c2073a6961602452e94005aae4737cf86bd7788e6711d3a6"
     )
     for hz, load, cycles, deadline in [(8000000, 2, 75, 504), (12000000, 1, 50, 336)]:
