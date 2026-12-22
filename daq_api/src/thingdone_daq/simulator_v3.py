@@ -11,6 +11,7 @@ from ._incremental import BoundedIncrementalParser, BytesLike
 from .models_v3 import (
     V3AppliedSettings,
     V3Capabilities,
+    V3CaptureStatus,
     V3Carrier,
     V3Clocks,
     V3Info,
@@ -270,7 +271,8 @@ class SimulatedV3Device:
         )
 
     def status(self) -> V3Status:
-        return V3Status(
+        model = V3CaptureStatus if self._capture else V3Status
+        return model(
             self._state,
             self._run_id,
             int(self._pending_data),

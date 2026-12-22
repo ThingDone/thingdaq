@@ -233,7 +233,7 @@ The minimum DMA traffic counts one peripheral read and one memory write
 per 32-bit word. Descriptor fetches, cache operations and foreground
 expansion are additional costs. The control transfers 4,032 words and
 FlexIO2 transfers 504 per full frame. Both have a 2,076-byte USB frame.
-The packed images keep the legacy rate table, synthetic generation and
+The packed images keep planner rejection strings, synthetic generation and
 descriptor setup in flash to preserve ITCM for completion and packing.
 
 Run `python -m firmware.tools.stream131 flexio4-pairs --output pairs.json`

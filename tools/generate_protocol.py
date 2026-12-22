@@ -3435,11 +3435,7 @@ def render_cpp_v2(contract: Mapping[str, Any], source_sha256: str) -> bytes:
                 f"{int(layouts['INPUT']['gpio_items_per_frame'])}U;"
             ),
             "",
-            "inline constexpr RateProfileTiming kRateProfiles[]",
-            "#if defined(__IMXRT1062__) && defined(THINGDAQ_GPIO4_PACKED) && THINGDAQ_GPIO4_PACKED",
-            '    __attribute__((section(".progmem.thingdaq.legacy_rates")))',
-            "#endif",
-            "    = {",
+            "inline constexpr RateProfileTiming kRateProfiles[] = {",
         ]
     )
     for profile in contract["rate_profiles"]:

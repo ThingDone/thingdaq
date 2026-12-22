@@ -771,11 +771,6 @@ class V3Status(V3Stop):
     gpio_raw_invariant_errors: int | None = None
     packet_invalid_operations: int | None = None
     packet_encoding_rejections: int | None = None
-    gpio_capture_id: int | None = None
-    gpio_capture_root_hz: int | None = None
-    gpio_capture_compare: int | None = None
-    gpio_shifter_overflows: int | None = None
-    gpio_descriptor_errors: int | None = None
 
     def to_payload(self) -> bytes:
         prefix = V3Stop.to_payload(self)
@@ -835,7 +830,8 @@ class V3Status(V3Stop):
         tag = 1 << c.FLEXIO4_PROFILE[0][2]
         validity = values[-1] & ~tag
         _require(
-            validity < 1 << c.STATUS_DIAGNOSTIC_COUNT,
+            validity < 1 << c.STATUS_DIAGNOSTIC_COUNT
+            and (not values[-1] & tag or validity & 31 == 31),
             "unknown diagnostic validity bits",
         )
         diagnostics = tuple(
@@ -850,13 +846,24 @@ class V3Status(V3Stop):
             "unavailable diagnostic must have zero wire value",
         )
         if values[-1] & tag:
-            _require(validity & 31 == 31, "incomplete GPIO4 readback")
             diagnostics = (None,) * 5 + diagnostics[5:] + diagnostics[:5]
-        result = cls(
+        model = V3CaptureStatus if values[-1] & tag else cls
+        result = model(
             stop.state, stop.run_id, stop.pending_frames, *values[:8], *diagnostics
         )
         result.to_payload()
         return result
+
+
+@dataclass(frozen=True, slots=True)
+class V3CaptureStatus(V3Status):
+    """Packed hardware readback in the tagged, ADC-off research layout."""
+
+    gpio_capture_id: int | None = None
+    gpio_capture_root_hz: int | None = None
+    gpio_capture_compare: int | None = None
+    gpio_shifter_overflows: int | None = None
+    gpio_descriptor_errors: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

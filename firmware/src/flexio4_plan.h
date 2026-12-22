@@ -53,8 +53,35 @@ inline constexpr std::uint32_t kDividerMask = (7U << 9) | (7U << 25);
 inline constexpr std::uint32_t kPllRequired = 0x80003040U;  // LOCK, ENABLE, POWER, USB
 inline constexpr std::uint32_t kPllForbidden = (1U << 16) | (1U << 1);  // BYPASS, DIV_SELECT
 
+// Keep the register model's rejection text out of the aligned DTCM data bank.
+namespace reason {
+#if defined(__IMXRT1062__)
+#define THINGDAQ_FLEXIO_REASON(name) \
+  inline constexpr char name[] __attribute__((section(".progmem.flexio4.reasons"))) = #name
+#else
+#define THINGDAQ_FLEXIO_REASON(name) inline constexpr char name[] = #name
+#endif
+THINGDAQ_FLEXIO_REASON(unplanned);
+THINGDAQ_FLEXIO_REASON(pin_map);
+THINGDAQ_FLEXIO_REASON(parallel_width);
+THINGDAQ_FLEXIO_REASON(external_clock);
+THINGDAQ_FLEXIO_REASON(requires_direct_dma);
+THINGDAQ_FLEXIO_REASON(shifter_timer);
+THINGDAQ_FLEXIO_REASON(dma_route);
+THINGDAQ_FLEXIO_REASON(pads_unavailable);
+THINGDAQ_FLEXIO_REASON(flexio_param);
+THINGDAQ_FLEXIO_REASON(flexio2_busy);
+THINGDAQ_FLEXIO_REASON(stale_or_interrupt);
+THINGDAQ_FLEXIO_REASON(dma_busy);
+THINGDAQ_FLEXIO_REASON(shared_request_busy);
+THINGDAQ_FLEXIO_REASON(unverified_clock);
+THINGDAQ_FLEXIO_REASON(no_exact_divider);
+THINGDAQ_FLEXIO_REASON(shared_clock_busy);
+#undef THINGDAQ_FLEXIO_REASON
+}  // namespace reason
+
 struct Plan {
-  const char *rejection = "unplanned";
+  const char *rejection = reason::unplanned;
   std::uint32_t cscmr2 = 0, cs1cdr = 0, timcmp = 0;
   bool change_root = false;
   constexpr bool ok() const { return rejection == nullptr; }
@@ -94,28 +121,28 @@ __attribute__((section(".flashmem.flexio4.plan"), noinline, noipa))
 #endif
 constexpr Plan plan(const Request &q, const Resources &r) {
   for (unsigned i = 0; i < kLanePins.size(); ++i)
-    if (q.pins[i] != kLanePins[i]) return {"pin_map"};
-  if (q.width != Plan::bits || !q.simultaneous) return {"parallel_width"};
-  if (!q.internal_clock) return {"external_clock"};
-  if (!q.direct_dma) return {"requires_direct_dma"};
-  if (q.shifter != kShifter || q.timer != kTimer) return {"shifter_timer"};
-  if (q.source != kSource || q.channel != kChannel) return {"dma_route"};
-  if (!r.bare || !r.pads_free) return {"pads_unavailable"};
-  if (r.param != 0x02200808U) return {"flexio_param"};
-  if (!r.flexio2_exclusive || (r.ctrl & 7U)) return {"flexio2_busy"};
+    if (q.pins[i] != kLanePins[i]) return {reason::pin_map};
+  if (q.width != Plan::bits || !q.simultaneous) return {reason::parallel_width};
+  if (!q.internal_clock) return {reason::external_clock};
+  if (!q.direct_dma) return {reason::requires_direct_dma};
+  if (q.shifter != kShifter || q.timer != kTimer) return {reason::shifter_timer};
+  if (q.source != kSource || q.channel != kChannel) return {reason::dma_route};
+  if (!r.bare || !r.pads_free) return {reason::pads_unavailable};
+  if (r.param != 0x02200808U) return {reason::flexio_param};
+  if (!r.flexio2_exclusive || (r.ctrl & 7U)) return {reason::flexio2_busy};
   if (((r.shiftstat | r.shifterr | r.shiftsien | r.shifteien) & Plan::flags) ||
-      ((r.timien | r.timstat) & (1U << kTimer))) return {"stale_or_interrupt"};
-  if (!r.channel_free || !r.tcd_free || !r.irq_free) return {"dma_busy"};
-  if (!r.source65_free || (r.shiftsden & (0xCU | Plan::gateflag))) return {"shared_request_busy"};
+      ((r.timien | r.timstat) & (1U << kTimer))) return {reason::stale_or_interrupt};
+  if (!r.channel_free || !r.tcd_free || !r.irq_free) return {reason::dma_busy};
+  if (!r.source65_free || (r.shiftsden & (0xCU | Plan::gateflag))) return {reason::shared_request_busy};
   if (r.ipg_hz != 150000000U || (r.ccsr & 1U) ||
       (r.pll_usb1 & (kPllRequired | kPllForbidden)) != kPllRequired)
-    return {"unverified_clock"};
+    return {reason::unverified_clock};
 
   // Never change the PLLs or PFDs. Prefer the current root, then the
   // fastest exact root within the run-mode limit. Test before dividing.
-  if (!q.hz || kPllHz % q.hz) return {"no_exact_divider"};
+  if (!q.hz || kPllHz % q.hz) return {reason::no_exact_divider};
   const unsigned total = kPllHz / q.hz;
-  Plan best{"no_exact_divider"};
+  Plan best{reason::no_exact_divider};
   for (unsigned pre = 1; pre <= 8; ++pre) {
     for (unsigned post = 1; post <= 8; ++post) {
       const unsigned div = pre * post;
@@ -133,7 +160,7 @@ constexpr Plan plan(const Request &q, const Resources &r) {
     }
   }
   if (best.ok() && (!r.flexio3_exclusive || (r.ccgr7 & (3U << 12))))
-    return {"shared_clock_busy"};
+    return {reason::shared_clock_busy};
   return best;
 }
 
