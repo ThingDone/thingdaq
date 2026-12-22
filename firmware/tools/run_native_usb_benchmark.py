@@ -85,7 +85,7 @@ def cpu_limit(service):
     return cpus, version
 
 
-def prepare(args, *, limits=None):
+def prepare(args, *, limits=None, bind_submission=False):
     manifest_bytes = args.build_manifest.read_bytes()
     manifest = json.loads(manifest_bytes)
     firmware = args.build_manifest.with_name("firmware.ino.hex").read_bytes()
@@ -209,6 +209,9 @@ def prepare(args, *, limits=None):
                 raise ValueError("wrong board or recovery")
             request["declaration"] = authorization(owner, manifest)
             request["binding"] = manifest["usb_profile"]["static_bank"]
+    if bind_submission:
+        # The request is hashed in provenance and retained inside folder.zip.
+        request["submission"] = rig.new_submission_identity()
     files = bundle_files(args.experiment)
     files["serial/firmware.ino.hex"] = serial_image
     files["serial/build-manifest.json"] = serial_manifest_bytes
@@ -335,7 +338,7 @@ def reseal_schedule(args):
     )
 
 
-def follow(directory, service, *, authorize_start=None):
+def follow(directory, service, *, authorize_start=None, bind_submission=False):
     import fcntl
 
     with (directory / "client.lock").open("a+b") as lock:
@@ -389,6 +392,14 @@ def follow(directory, service, *, authorize_start=None):
             ):
                 raise ValueError("assignment changed before submission")
 
+        # Direct --resume of a legacy campaign job has only its enclosing
+        # attempt seal to distinguish it from a standalone native request.
+        retained_attempt = (directory.parent / "seal.json").is_file() and any(
+            (directory / name).exists()
+            for name in ("submission.json", "preflight.json")
+        )
+        if bind_submission or "submission" in request or retained_attempt:
+            options["sealed_request"] = request
         auth = (
             os.environ.get("FW_RIG_AUTH")
             or (Path.home() / ".fw_api_key").read_text().strip()
@@ -455,7 +466,7 @@ def follow(directory, service, *, authorize_start=None):
         return 0 if summary["outcome"] == "PASS" else 1
 
 
-def main(argv=None, *, authorize_start=None):
+def main(argv=None, *, authorize_start=None, bind_submission=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bank", choices=("control", "walk"))
     parser.add_argument("--assignment-dir", type=Path)
@@ -545,10 +556,15 @@ def main(argv=None, *, authorize_start=None):
             parser.error(
                 "new jobs require --experiment, --build-manifest, --serial-manifest and --transport"
             )
-        prepare(args)
+        prepare(args, bind_submission=bind_submission)
         if args.prepare_only:
             return 0
-    return follow(args.output, args.service, authorize_start=authorize_start)
+    return follow(
+        args.output,
+        args.service,
+        authorize_start=authorize_start,
+        bind_submission=bind_submission,
+    )
 
 
 if __name__ == "__main__":
