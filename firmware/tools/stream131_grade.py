@@ -221,17 +221,30 @@ def physical_checks(case, raw, reference, request_id):
         v["independent_hz"] and v["timestamp_derived_hz"] for v in result.values()
     ):
         cadence = "PASS"
-    if any(v["mismatches"] for v in result.values()):
-        pins = "FAIL"
-    elif raw.get("request", {}).get("reference_patterns") == patterns and all(
-        patterns.get(s)
-        and v["mismatches"] == 0
-        and v["values_checked"] > 0
-        and v["values_checked"] == metrics[s + "_device_index_span"]
-        for s, v in result.items()
-    ):
-        pins = "PASS"
-    return cadence, pins
+    # The sweep covers the measured interval. The owned worker also checks
+    # warmup and every block drained after the last running snapshot.
+    complete = raw.get("request", {}).get("reference_patterns") == patterns
+    start, end = (raw.get(k) or {} for k in ("begin", "end"))
+    for s, values in result.items():
+        if (
+            not patterns.get(s)
+            or values["values_checked"] <= 0
+            or values["values_checked"] != metrics[s + "_device_index_span"]
+        ):
+            complete = False
+        decoded = (raw.get("final_decoded") or {}).get(s) or {}
+        for point, prefix, expected in (
+            (start, "", stream_snapshot(start, s).get("index")),
+            (end, "", stream_snapshot(end, s).get("index")),
+            (raw, "final_", decoded.get("items")),
+        ):
+            checked = (point.get(prefix + "checked") or {}).get(s)
+            mismatches = (point.get(prefix + "mismatches") or {}).get(s)
+            if mismatches is not None and (not valid_counter(mismatches) or mismatches):
+                return cadence, "FAIL"
+            if mismatches is None or not valid_counter(checked) or checked != expected:
+                complete = False
+    return cadence, "PASS" if complete else "UNVERIFIED"
 
 
 def valid_payload(case, stream, capacity, frames, items, encoded, fallbacks=None):
@@ -337,6 +350,37 @@ def check_control_bytes(case, raw, readers, data, failures, missing):
         failures.append("control and data bytes")
 
 
+def check_transfers(case, points, counter, failures):
+    """USB is sampled after the reader. Read-ahead can vary within one lease."""
+    generation = None
+    last_bytes = 0
+    last_count = last_completed = 0
+    for point in points:
+        transfers = point.get("transfers") or {}
+        if "generation" in transfers:
+            current = counter(transfers, "generation")
+            if generation is not None and current != generation:
+                failures.append("USB generation")
+            generation = current
+        if "in_bytes" not in transfers and "in_completions" not in transfers:
+            continue
+        completed = counter(transfers, "in_bytes")
+        if completed is None:
+            continue
+        read = (point.get("reader") or {}).get("bytes_read")
+        if completed < last_bytes or (valid_counter(read) and completed < read):
+            failures.append("in_bytes")
+        last_bytes = completed
+        if "in_completions" in transfers:
+            count = counter(transfers, "in_completions")
+            if count is not None:
+                # Both totals advance under the same lock, including short reads.
+                capacity = (count - last_count) * case["transfer_bytes"]
+                if completed - last_completed > capacity:
+                    failures.append("USB completion capacity")
+                last_count, last_completed = count, completed
+
+
 def check_reader(case, raw, expect, failures, missing):
     """Reconcile warmup, window and drain separately from foreground delivery."""
 
@@ -353,6 +397,7 @@ def check_reader(case, raw, expect, failures, missing):
     points = [raw.get(k) or {} for k in ("begin", "end")]
     readers = [p.get("reader") or {} for p in points] + [raw.get("final_reader") or {}]
     final = raw.get("final_status") or {}
+    statuses = [p.get("status") or {} for p in points] + [final]
     data_bytes = [0, 0, 0]
     decoded = [0, 0]
     queued = [0, 0]
@@ -364,26 +409,12 @@ def check_reader(case, raw, expect, failures, missing):
         limit = 64
     high_water = 0
     last_frames = 0
-    last_usb_bytes = 0
-    generation = None
+    min_other_frames = 0
+    check_transfers(case, points, counter, failures)
     for i, r in enumerate(readers):
         total = counter(r, "bytes_read")
         if i < len(points) and total is not None:
             expect(points[i], "wire_bytes", total)
-            # The worker samples USB completions after the reader. Read-ahead
-            # may vary, but both totals are cumulative within a single lease.
-            transfers = points[i].get("transfers") or {}
-            if "generation" in transfers:
-                current = counter(transfers, "generation")
-                if generation is not None and current != generation:
-                    failures.append("USB generation")
-                generation = current
-            if "in_bytes" in transfers:
-                completed = counter(transfers, "in_bytes")
-                if completed is not None:
-                    if completed < max(total, last_usb_bytes):
-                        failures.append("in_bytes")
-                    last_usb_bytes = completed
         if "block_queue_high_water" in r:
             high = counter(r, "block_queue_high_water")
             if high is not None:
@@ -395,24 +426,55 @@ def check_reader(case, raw, expect, failures, missing):
             if depth > limit or ("block_queue_high_water" in r and depth > high_water):
                 failures.append("queued_blocks")
             high_water = max(high_water, depth)
-        # Dispatch counts the envelope before the reply or per-stream block.
-        # Events and an in-flight dispatch can increase the aggregate further.
+        # Events stay in the aggregate. At most one envelope can be counted
+        # before its block or reply is dispatched by the single reader.
         if "frames_received" in r:
             frames = counter(r, "frames_received")
             counts = [r.get(s + "_frames_received") for s in streams(case)]
             counts.append(r.get("responses_matched", 0))
             if frames is not None:
-                if frames < last_frames or (
-                    all(map(valid_counter, counts)) and frames < sum(counts)
-                ):
+                if frames < last_frames:
                     failures.append("frames_received")
                 last_frames = frames
+                if all(map(valid_counter, counts)):
+                    extra = frames - sum(counts)
+                    if extra < min_other_frames:
+                        failures.append("frames_received")
+                    min_other_frames = max(min_other_frames, extra - 1)
+    # The worker snapshots the drained parser before the v2 diagnostic.
+    parser = raw.get("final_parser") or {}
+    if "frames_decoded" in parser or "bytes_received" in parser:
+        for source, key in (
+            ("frames_received", "frames_decoded"),
+            ("bytes_read", "bytes_received"),
+        ):
+            received = counter(readers[-1], source)
+            if received is not None:
+                expect(parser, key, received)
     fields = ("items", "frames", "wire_bytes")
     if "adc" not in streams(case):
+        # Older captures omit inactive counters. Any supplied activity or
+        # loss still contradicts the GPIO-only tuple.
+        def inactive(record, *keys):
+            for key in keys:
+                if key in record:
+                    expect(record, key, 0)
+
         for r in readers:
-            for field in (*fields, "decoded_bytes"):
-                if r.get(f"adc_{field}_received"):
-                    failures.append("unexpected ADC data")
+            inactive(
+                r, *(f"adc_{field}_received" for field in (*fields, "decoded_bytes"))
+            )
+        for status in statuses:
+            inactive(
+                status,
+                "adc_frames_produced",
+                "adc_items_produced",
+                "adc_frames_dropped",
+                "adc_items_dropped",
+            )
+        inactive((raw.get("final_decoded") or {}).get("adc") or {}, "items", "frames")
+        inactive(raw.get("stop_counters") or {}, *STOP["adc"], "adc_raw_ring_overruns")
+        inactive(raw.get("stop_tail_items") or {}, "adc")
     settings = bytes.fromhex(case["settings_hex"])
     compressed = case["cell"]["codecs"] == "compressed"
     for s in streams(case):
@@ -435,17 +497,28 @@ def check_reader(case, raw, expect, failures, missing):
 
         # STATUS can lag the same snapshot's reader, but must cover all
         # frames and items already received at the preceding boundary.
-        statuses = [p.get("status") or {} for p in points] + [final]
+        previous_frames = previous_items = 0
+        previous_wire = previous_encoded = 0
         for status in statuses:
             frames = status.get(s + "_frames_produced")
             items = status.get(s + "_items_produced")
-            if (
-                capacity
-                and valid_counter(frames)
-                and valid_counter(items)
-                and not frames <= items <= frames * capacity
-            ):
-                failures.append(s + " production capacity")
+            if capacity and valid_counter(frames) and valid_counter(items):
+                added = frames - previous_frames
+                if not added <= items - previous_items <= added * capacity:
+                    failures.append(s + " production capacity")
+                previous_frames, previous_items = frames, items
+            # Packet release credits the encoded payload and one framing
+            # overhead together, independent of the host reader position.
+            wire = status.get(s + "_wire_bytes_transmitted")
+            encoded = status.get(s + "_encoded_bytes_transmitted")
+            if valid_counter(wire) and valid_counter(encoded):
+                payload = encoded - previous_encoded
+                framed, remainder = divmod(
+                    wire - previous_wire - payload, FRAME_OVERHEAD
+                )
+                if remainder or not framed <= payload <= framed * FULL:
+                    failures.append(s + " transmitted framing")
+                previous_wire, previous_encoded = wire, encoded
         for i, status in enumerate(statuses[1:]):
             for unit in ("frames", "items"):
                 key = f"{s}_{unit}_produced"
@@ -553,10 +626,24 @@ def valid_run_id(value):
     return valid_counter(value) and 0 < value < 1 << 32
 
 
-def matching_stop_run(raw):
+def valid_stop(raw):
+    """Recheck the run and drain even for a retained foreign grade."""
     run_id = raw.get("run_id")
-    stopped = (raw.get("final_status") or {}).get("run_id")
-    return valid_run_id(run_id) and valid_run_id(stopped) and stopped == run_id
+    final = raw.get("final_status") or {}
+    reader = raw.get("final_reader") or {}
+    depths = (
+        final.get("pending_frames"),
+        (raw.get("stop_counters") or {}).get("packet_owned_depth"),
+        *(reader.get(k) for k in DRAIN),
+    )
+    return (
+        valid_run_id(run_id)
+        and valid_run_id(final.get("run_id"))
+        and final["run_id"] == run_id
+        and valid_counter(final.get("state"))
+        and final["state"] == DeviceState.STOPPED
+        and all(valid_counter(depth) and depth == 0 for depth in depths)
+    )
 
 
 def grade(case, summary, reference=None):
@@ -641,9 +728,18 @@ def grade(case, summary, reference=None):
         for key in ("in_transfers", "transfer_bytes"):
             expect(point.get("transfers") or {}, key, case[key])
         zero(point, ("parser_errors", "sequence_errors", "checksum_errors"))
-        for key in ("pressure_evictions", "pool_exhaustions", "short_writes"):
-            if (point.get("diagnostics") or {}).get(key):
-                failures.append(key)
+        diagnostics = point.get("diagnostics")
+        if diagnostics is not None:
+            if isinstance(diagnostics, dict):
+                expect(diagnostics, "run_valid", 1)
+                if run_id:
+                    expect(diagnostics, "run_id", run_id)
+                zero(
+                    diagnostics,
+                    ("pressure_evictions", "pool_exhaustions", "short_writes"),
+                )
+            else:
+                failures.append("diagnostics")
         status = point.get("status") or {}
         expect(status, "state", DeviceState.RUNNING)
         if run_id:
@@ -779,11 +875,7 @@ def grade(case, summary, reference=None):
                 not simulated
                 and board.get("hardware_serial") is not None
                 and digest(board["hardware_serial"].encode()) == case["board"]
-                and matching_stop_run(raw)
-                and final.get("state") == DeviceState.STOPPED
-                and final.get("pending_frames") == 0
-                and stop.get("packet_owned_depth") == 0
-                and all(reader.get(k) == 0 for k in DRAIN)
+                and valid_stop(raw)
             )
         if not simulated:
             cadence, pins = physical_checks(
