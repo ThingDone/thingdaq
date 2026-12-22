@@ -1,5 +1,7 @@
 """Render the frozen December campaign. Offline observations never set live bounds."""
 
+from firmware.tools.stream131_report import evidence_lines
+
 REPO = "https://github.com/ThingDone/thingdaq"
 RELEASE_DOC = "70fa15fb20b4daac4cc34cad915a68d52b507203"
 # Source report verdicts are kept separately from next-revision decisions.
@@ -134,7 +136,9 @@ def observations(reports):
     if "pattern" in reports:
         p = reports["pattern"]
         out["register_ticks"] = sum(
-            a["metrics"]["pattern"]["register_ticks_checked"] for a in p["attempts"]
+            a["metrics"]["pattern"]["register_ticks_checked"]
+            for a in p["attempts"]
+            if a["kind"] != "incomplete"
         )
         out["linked_pages"] = {k: v["pages"] for k, v in p["builds"].items()}
     return out
@@ -215,6 +219,17 @@ def markdown(manifest, analysis):
         lines.append(
             f"- {gap['experiment']} {gap.get('case_id', '')} UNVERIFIED ({gap['reason']})"
         )
+    interrupted = [a for a in attempts if a["kind"] == "incomplete"]
+    if interrupted:
+        lines += ["", "## Incomplete attempts"]
+        for a in interrupted:
+            lines += [
+                "",
+                f"### {a['attempt']} — UNVERIFIED, excluded from rankings",
+                "",
+                f"- Missing {', '.join(a['missing'])}",
+                *evidence_lines(a),
+            ]
     lines += ["", "## Acquisition", ""]
     if "historical_only" in off:
         h = off["historical_only"]

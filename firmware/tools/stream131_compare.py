@@ -8,7 +8,7 @@ from firmware.tools import aggregate_experiments as agg
 from firmware.tools import experiment_evidence as evidence
 from firmware.tools.stream131_cases import BASE, CONTROL, ROOT, fingerprint, git
 from firmware.tools.stream131_decisions import decisions, markdown, navigation
-from firmware.tools.stream131_report import RESULTS
+from firmware.tools.stream131_report import RECEIPTS, RESULTS
 from firmware.tools.stream131_series import series
 
 LAB = "c50731f6c8378a04e3018b18d33b7e77ebf0d5c5"
@@ -79,6 +79,7 @@ def sealed_case(row):
 
 def validate_row(name, pin, row, trees):
     case = sealed_case(row)
+    case_hash = fingerprint(case)
     ident = case.pop("case_id")
     require(ident == row["case_id"] == fingerprint(case), "stale case")
     require(
@@ -101,13 +102,32 @@ def validate_row(name, pin, row, trees):
     require(
         re.fullmatch("[0-9a-f]{64}", row["evidence_sha256"]), "invalid evidence digest"
     )
+    hashes = pin["records"].get(row["attempt"], {})
+    require(hashes.get("case.json") == case_hash, "stale case seal")
     if row["kind"] == "incomplete":
+        require(
+            row["evidence_sha256"] == case_hash
+            and {"grade.json", "fixture.json", "job/summary.json"}.isdisjoint(hashes)
+            and row["delivery"] == row["cadence"] == row["pin_values"] == "UNVERIFIED"
+            and row["rankable"] is False
+            and not row.get("metrics")
+            and row.get("missing"),
+            "inconsistent incomplete evidence",
+        )
+        receipts = row.get("receipt_sha256", {})
+        require(
+            receipts == {k: hashes[k] for k in RECEIPTS if k in hashes},
+            "stale receipt",
+        )
+        for filename, (_, key) in RECEIPTS.items():
+            require(
+                bool(row.get(key)) == (filename in receipts),
+                "missing receipt identity",
+            )
         return
-    hashes = pin["records"][row["attempt"]]
     source = "fixture.json" if row["kind"] == "simulation" else "job/summary.json"
     require(
-        hashes["case.json"] == fingerprint(sealed_case(row))
-        and hashes[source] == row["evidence_sha256"]
+        hashes[source] == row["evidence_sha256"]
         and hashes["grade.json"] == fingerprint({k: row[k] for k in GRADE_KEYS}),
         "stale evidence or grade",
     )

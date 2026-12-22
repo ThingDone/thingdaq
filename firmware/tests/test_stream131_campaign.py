@@ -615,7 +615,22 @@ def test_interrupted_control_report(control_history, tmp_path, monkeypatch):
         if (path / "job/start.json").exists():
             assert row["job_id"] == "job-retained" and row["job_id"] in md
         if row["kind"] == "incomplete":
+            assert row["case_id"] == case["case_id"]
             assert row["evidence_sha256"] == cases.sha256_file(path / "case.json")
+            assert row["evidence_sha256"] in md
+            if "job_id" in row:
+                job = path / "job"
+                proof = cases.load_json_object(job / "provenance.json")
+                submission = cases.load_json_object(job / "submission.json")
+                assert row["request_sha256"] == proof["request_sha256"]
+                assert row["submission_tag"] == submission["agent_name"]
+                assert row["request_sha256"] in md and row["submission_tag"] in md
+                assert row["receipt_sha256"] == {
+                    f"job/{name}": cases.sha256_file(job / name)
+                    for name in ("submission.json", "start.json")
+                }
+                assert all(h in md for h in row["receipt_sha256"].values())
+                assert SERVICE not in md
             assert (
                 row["delivery"] == row["cadence"] == row["pin_values"] == "UNVERIFIED"
             )
@@ -635,11 +650,20 @@ def test_interrupted_control_report(control_history, tmp_path, monkeypatch):
     )
 
 
-@pytest.mark.xfail(strict=True, raises=KeyError, reason="Incomplete row omits case_id")
 def test_interrupted_control_case_id(tmp_path):
     attempt = cases.attempt_dir(tmp_path, cases.plan()[0])
     (row,) = report.collect(tmp_path, "control")["attempts"]
     assert row["case_id"] == attempt.parent.name
+
+
+@pytest.mark.parametrize("control_history", ["saved"], indirect=True)
+def test_interrupted_control_rejects_changed_seal(control_history):
+    work, _, _ = control_history
+    (seal,) = work.glob("runs/control/*/attempt-*/seal.json")
+    record = cases.load_json_object(seal)
+    seal.write_text(json.dumps(dict(record, provenance="0" * 64)))
+    with pytest.raises(ValueError, match="unrelated job"):
+        report.collect(work, "control")
 
 
 @pytest.mark.parametrize("fault", ["case", "graded"])

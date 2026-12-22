@@ -705,18 +705,21 @@ def test_branch_exclusion_blocks_screen_and_delta(
     assert not windows[verdict]["statistics"] and windows[verdict]["excluded"] == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="Incomplete rows skip the pinned case digest",
-)
-def test_interrupted_control_case_seal(tmp_path):
+@pytest.mark.parametrize("receipt", [None, "job/start.json", "job/submission.json"])
+def test_interrupted_control_case_seal(tmp_path, receipt):
     case = cases.plan()[0]
     attempt = cases.attempt_dir(tmp_path, case)
-    (row,) = report.collect(tmp_path, "control")["attempts"]
-    # Isolate the seal check from the separate missing-key failure in collection.
-    row = dict(row, case_id=case["case_id"])
     hashes = {"case.json": cases.sha256_file(attempt / "case.json")}
+    if receipt:
+        (attempt / "job").mkdir()
+        record = (
+            {"test_id": "job-retained"}
+            if receipt == "job/start.json"
+            else {"agent_name": "teensy_daq-fixture"}
+        )
+        cases.write_once(attempt / receipt, record)
+        hashes[receipt] = cases.sha256_file(attempt / receipt)
+    (row,) = report.collect(tmp_path, "control")["attempts"]
     pin = {
         "branch": case["branch"],
         "source": case["branch_sha"],
@@ -725,33 +728,31 @@ def test_interrupted_control_case_seal(tmp_path):
     }
     trees = {key: case[key] for key in ("runner_tree", "sdk_tree", "worker_blob")}
     compare.validate_row("control", pin, row, trees)
+    if receipt:
+        assert row["receipt_sha256"] == {receipt: hashes[receipt]}
+        assert ("job_id" in row) == (receipt == "job/start.json")
+        assert ("submission_tag" in row) == (receipt == "job/submission.json")
+        with pytest.raises(ValueError, match="stale receipt"):
+            compare.validate_row(
+                "control", pin, dict(row, receipt_sha256={receipt: "0" * 64}), trees
+            )
+    for change in (
+        {"evidence_sha256": "0" * 64},
+        {"rankable": True},
+        {"delivery": "PASS"},
+        {"missing": []},
+    ):
+        with pytest.raises(ValueError, match="incomplete evidence"):
+            compare.validate_row("control", pin, dict(row, **change), trees)
+    hashes["grade.json"] = "1" * 64
+    with pytest.raises(ValueError, match="incomplete evidence"):
+        compare.validate_row("control", pin, row, trees)
+    del hashes["grade.json"]
     hashes["case.json"] = "0" * 64
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="case seal"):
         compare.validate_row("control", pin, row, trees)
 
 
-class MissingCaseId(KeyError):
-    """Only the observed sort failure is expected while the report fix is pending."""
-
-
-missing_case_id = pytest.mark.xfail(
-    strict=True, raises=MissingCaseId, reason="unique_rows requires the missing case_id"
-)
-
-
-@pytest.mark.parametrize(
-    "control_history",
-    [
-        pytest.param("empty", marks=missing_case_id),
-        pytest.param("saved", marks=missing_case_id),
-        pytest.param("retry", marks=missing_case_id),
-        pytest.param("later", marks=missing_case_id),
-        pytest.param("duplicate", marks=missing_case_id),
-        "completed",
-        "conflict",
-    ],
-    indirect=True,
-)
 def test_interrupted_control_comparison(control_history, tmp_path, monkeypatch):
     work, case, scenario = control_history
     reports = {"control": report.collect(work, "control")}
@@ -780,14 +781,7 @@ def test_interrupted_control_comparison(control_history, tmp_path, monkeypatch):
             main(args)
         assert not output.exists()
         return
-    try:
-        assert main(args) == 0
-    except KeyError as error:
-        if error.args == ("case_id",) and any(
-            "case_id" not in row for row in reports["control"]["attempts"]
-        ):
-            raise MissingCaseId("case_id") from error
-        raise
+    assert main(args) == 0
     assert main([*args, "--check"]) == 0
     rows = compare.unique_rows(reports)
     assert len(rows) == (2 if scenario in ("retry", "later") else 1)
@@ -816,23 +810,46 @@ def test_interrupted_control_comparison(control_history, tmp_path, monkeypatch):
             assert not window["statistics"]
             assert groups[kind]["bounds_hz"]["screened"] is None
     (interrupted,) = windows["incomplete"]["attempts"]
-    assert not interrupted["metrics"]
+    assert not interrupted["metrics"] and interrupted["rankable"] is False
     assert (
         interrupted["delivery"]
         == interrupted["cadence"]
         == interrupted["pin_values"]
+        == interrupted["integrity"]
         == "UNVERIFIED"
     )
     (source,) = [r for r in rows if r["kind"] == "incomplete"]
     assert set(source["missing"]) <= set(interrupted["exclusions"])
+    assert interrupted["missing"] == source["missing"]
+    assert interrupted["evidence_sha256"] == source["evidence_sha256"]
+    assert case["case_id"] in md and interrupted["evidence_sha256"] in md
     if scenario in ("saved", "duplicate"):
         assert interrupted["job_id"] == "job-retained"
+        for key in ("submission_tag", "request_sha256", "receipt_sha256"):
+            assert interrupted[key] == source[key]
+        assert (
+            interrupted["submission_tag"] in md and interrupted["request_sha256"] in md
+        )
+        assert all(h in md for h in interrupted["receipt_sha256"].values())
     if scenario == "retry":
         assert {a["kind"] for a in attempts} == {"incomplete", "simulation"}
     assert interrupted["attempt"] in md and "UNVERIFIED" in md
     assert all(reason in md for reason in source["missing"])
     if interrupted["job_id"]:
         assert interrupted["job_id"] in md
+
+
+def test_interrupted_pattern_arms_do_not_contribute_ticks_or_matches(tmp_path):
+    pattern = retained("pattern")
+    for row in pattern["attempts"]:
+        if row["case"]["duration"] == 10:
+            cases.attempt_dir(tmp_path, row["case"])
+    pattern["attempts"] = report.collect(tmp_path, "pattern")["attempts"]
+    groups, matches = ranking.series(pattern["attempts"], {})
+    assert len(groups) > 1 and not matches
+    analysis = {"groups": groups, "missing": []}
+    compare.decisions(retained("inputs"), {"pattern": pattern}, analysis)
+    assert analysis["offline"]["register_ticks"] == 0
 
 
 def test_fabricated_metrics_and_duplicate_job(capture):

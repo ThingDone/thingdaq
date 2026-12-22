@@ -392,7 +392,7 @@ def assess(row, summary=None):
     )
     if kind == "physical" and case["experiment"] == "zero" and delivery != "PASS":
         integrity = "UNVERIFIED"
-    return {
+    attempt = {
         "attempt": row["attempt"],
         "case_id": row["case_id"],
         "job_id": row.get("job_id"),
@@ -408,6 +408,18 @@ def assess(row, summary=None):
         "pin_values": pins if kind == "physical" else "UNVERIFIED",
         "integrity": integrity,
     }
+    if kind == "incomplete":
+        attempt.update(rankable=False, integrity="UNVERIFIED")
+        for key in (
+            "evidence_sha256",
+            "request_sha256",
+            "submission_tag",
+            "receipt_sha256",
+            "missing",
+        ):
+            if key in row:
+                attempt[key] = row[key]
+    return attempt
 
 
 def stats(records):
@@ -468,6 +480,8 @@ def series(rows, summaries):
             raise ValueError("conflicting clock")
         window = rate["windows"].setdefault(d["seconds"], {"attempts": []})
         window["attempts"].append(a)
+        if a["kind"] == "incomplete":
+            continue
         contrast = "gpio8" if d["experiment"] == "control" else d["experiment"]
         arm = {
             "gpio8": d["experiment"],
