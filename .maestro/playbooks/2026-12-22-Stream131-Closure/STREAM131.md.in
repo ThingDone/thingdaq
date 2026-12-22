@@ -1,0 +1,77 @@
+# Stream131 follow-up for the four open findings from review 3
+
+This is a single task-based run on `auto-run-experiments-1221`. Launch only
+17–19 in order. Keep the completed December 21 playbook and all its evidence.
+From this folder, generate missing editable documents once. Repeating this
+command preserves checkboxes and notes.
+
+```bash
+python3 - <<'PYTHON'
+import re
+from pathlib import Path
+
+text = Path("STREAM131.md.in").read_text(encoding="utf-8")
+blocks = re.split(r"^<!-- (STREAM131-[0-9]{2}\.md) -->\n", text, flags=re.M)
+rules = blocks[0].split("<!-- Shared instructions -->\n")[-1].strip()
+for name, body in zip(blocks[1::2], blocks[2::2], strict=True):
+    if not Path(name).exists():
+        with open(name, "x", encoding="utf-8") as output:
+            output.write(body.replace("{{rules}}", rules).rstrip() + "\n")
+PYTHON
+```
+
+<!-- Shared instructions -->
+Read these instructions on every task. The prior folder is `../2026-12-21-Teensydaq` relative to this document. Use its absolute `Working` path for `$WORKING`, its `stream131.json` for the interpreter `$PY` and campaign, and its `review/review-3.md` for starting revisions, V7–V10 and validation. The independent offline pytest file `$WORKING/review/pass3-verify.HSBeEFCt/test_final.py` is `$PROBE`. Read it before use. The recheck on those heads reproduced 39 failing assertions across branches and 19 passing controls. Write new logs and handoffs under **this** folder's `Working/`. Record exact commands, heads, results and remaining issues in the current document for the next task.
+
+Use the existing Maestro checkouts at `benchmark-scratch/stream131/<slug>` from the experiment agent. Resolve physical paths, read `AGENTS.md` and confirm the branch, remote, ancestry and status before changes. Use the local SDK with `PYTHONPATH=daq_api/src:.` and private scratch. Preserve pre-existing edits. For each task read the relevant prior notes on disk. Leave new regression tests local for the matching fix and validation task. Identify those edits in the handoff. Do not publish a failing intermediate commit.
+
+Work offline with fake rig and USB peers only. No actual job, rig access, flash, output drive, archived client, board assignment or release. Keep all 112 simulations, frozen pins, reports, builds, receipts, campaign index and prior review files unchanged. Keep machine paths, raw traces and local notes out of Git. Continue independent tasks if one is blocked and report any failures.
+
+For each publish step run the affected tests with `--runxfail`, Ruff and format checks on changed Python, any required branch gates and `git diff --check`. Commit only a green, cohesive change to the owning `experiment/stream131-<slug>` branch. Push to its matching origin ref and verify the remote SHA. No main changes, merges, force pushes, bypasses or automatic reruns.
+
+<!-- STREAM131-17.md -->
+# Phase 17 — Reject contradictory delivery evidence
+
+{{rules}}
+
+- [ ] On results, add V7–V9 regressions in `firmware/tests/test_stream131_campaign.py` using `gpio8_worker_totals` and `complete_worker_totals`. Reproduce the three independent mutations in `$PROBE`. Require FAIL and no ranking even with a consistent drain. Cover a length histogram that is possible at each endpoint but impossible over the interval, a genuine short read, zero length, a timeout with data, and running and final STATUS contradictions. Keep valid lag, partial frames and absent legacy diagnostics as controls.
+
+- [ ] On results, extend `firmware/tests/test_stream131_compare.py` using `matched_campaign` and `assert_windows_excluded`. Independently corrupt the short count and histogram at full byte capacity, RAW logical count by one, and inactive ADC transmission. Verify that each mutation across all windows removes all bounds and pair deltas. Keep the clean synthetic 8 MS/s confirmation and four deltas, and isolate a single failed repeat from unrelated valid pairs. Run the new cases before corrections and record which assertions fail.
+
+- [ ] On results, fix V7 in `firmware/tools/stream131_grade.py` at `check_transfers`. Derive feasible bytes from the SDK's `usb_bulk.py` completion and `transfer_stats` code. Check supplied length bins, short and timeout counts, transfer size, generation and totals cumulatively and by interval. Respect `actual.bit_length()`, including zero, short lengths in a top bin when possible, and partial timeout reads. Reject malformed, regressing or impossible evidence without crashing. Preserve legitimate reader lag. Missing required proof must never grant eligibility.
+
+- [ ] On results, fix V8 and V9 in `stream131_grade.check_reader`. Reconcile transmitted logical, encoded and wire bytes with whole-frame release and available production at begin, end, drain and across intervals. Check `packet_buffer_pipeline.cpp` and `firmware_runtime.cpp`. Reuse `valid_payload` where its preconditions hold. Cover RAW equality, packed odd tails, ADC pairs, PACK12 and RLE_AUTO fallback. Respect independent reader timing. Reject supplied activity or loss on an inactive stream including transmitted bytes. Allow legitimate capacity metadata. Preserve historical omissions without fabricating measurements.
+
+- [ ] Validate and publish the V7–V9 fixes and tests together on results. Run `"$PY" -m pytest -q --runxfail firmware/tests/test_stream131*.py` and separately `"$PY" -m pytest -q --runxfail "$PROBE" -k 'grading or comparison'` from the physical results checkout. Require all eight selected probes including controls. Check the frozen comparison with and without `--index "$WORKING/stream131.json"`. Record the validated commit for phase 19.
+
+<!-- STREAM131-18.md -->
+# Phase 18 — Keep interrupted submissions recoverable
+
+{{rules}}
+
+- [ ] On results, extend `firmware/tests/test_stream131_campaign.py` using `RecoveryRig` and `check_damaged_submission`. Reproduce V10 in `$PROBE` with an accepted fake job and a damaged tag after interruption. Test suffix, truncation, wrong prefix, and a valid-looking one-digit substitution. Test a fresh candidate after the journal misses a damaged identity. Require admission to stay closed, no second start, no receipt overwrite and continued tracking of unrelated saved IDs. Include genuine absence, late acceptance and recovery after lease expiry as controls. Record pre-fix failures.
+
+- [ ] On results, correct Stream131 recovery in `firmware/tools/run_input_isolation.py`, `stream131_campaign.py` and the existing native submission path as needed. Validate the generated `teensy_daq-` prefix and exactly 32 lowercase hex digits. Bind the original identity and time to independent retained request evidence before submission so a well-shaped substitution cannot turn acceptance into a trusted absence. Reuse existing receipt and integrity mechanisms. Hold uncertain admissions. Preserve recovery of valid saved IDs via `--resume` and reconcile the original tag against the journal before any retry. Preserve legitimate legacy recovery and unrelated runner clients. Never alter old receipts or infer acceptance from a 5xx.
+
+- [ ] Validate and publish V10 with its tests on results. Run all `firmware/tests/test_stream131*.py`, `firmware/tests/test_rig_http_retry.py` and the complete unmodified `$PROBE` under pytest. Require 10 passing probe cases including the comparison tests. Verify fake 599 after acceptance, queue residence outside execution and retry budgets, 30-second 5xx retries for up to 10 continuous minutes per request, unreadable journals and continued tracking despite damaged neighbors. Record the verified commit for phase 19.
+
+<!-- STREAM131-19.md -->
+# Phase 19 — Apply the corrections and independently verify all nine heads
+
+{{rules}}
+
+Read `STREAM131-17.md` and `STREAM131-18.md` in this folder for the verified results changes. For each port below, reuse only the validated common fixes and campaign regressions. Leave comparison-only code on results. Check branch-specific differences and preserve independent history. Run pytest on `firmware/tests/test_stream131*.py`, `firmware/tests/test_rig_http_retry.py` and `"$PROBE"` from each physical checkout with its local SDK. Require the six probe cases per non-results branch plus the original report check. Publish each validated port separately.
+
+- [ ] Port V7–V10 and their tests to lab and gpio8. Verify the control and indexed GPIO8 cases, including read-ahead, STOP and combined capture. The lab report slug is `control`.
+
+- [ ] Port V7–V10 and their tests to zero and rle. Exercise both negotiated trailer modes, RLE strict savings, RAW fallback and ADC handling on the applicable branches.
+
+- [ ] Port V7–V10 and their tests to gpio4 and flexio4. Check packed odd and even tails, lane order and existing FlexIO fault exclusions.
+
+- [ ] Port V7–V10 and their tests to static and pattern. Preserve the no-drive controls, output observation checks and STOP accounting.
+
+- [ ] Reconcile `doc/protocol/protocol-v3.md` on each affected experiment branch against that branch's compiled options and SDK tables. Check the stock statements around lines 41–42, 213–218 and 280–282. Document only applicable opt-ins for settings byte 11 (0x5A and four zero trailer bytes), page 6 RLE or packed GPIO4, and indexed rate byte 1 with sample positions. Preserve stock semantics, wire definitions and generated content. Verify examples against the protocol tests and generator checks, then publish the scoped documentation changes.
+
+- [ ] Independently recheck all nine final remote heads using the complete, unmodified `$PROBE` with `--runxfail`. Verify collection of six tests per experiment and ten on results, 58 total. Add separate offline boundary probes in new scratch for histogram interval feasibility, STATUS coherence and damaged identities through fresh planning. Include positive controls and exercise comparison regrading. Record exact inputs and actual outcomes. Confirm that unrelated valid jobs remain trackable. Keep any remaining failure reproducible.
+
+- [ ] Repeat the offline full suites, preservation and report checks from `$WORKING/review/review-3.md` on the new heads. Use fresh logs and the actual tested revisions. Reproduce eight reports with `"$PY" -m firmware.tools.stream131 report --working "$WORKING" --experiment <slug> --check` and both results `compare --check` modes, including the explicit index. Confirm 112 excluded simulations, 82 UNVERIFIED windows, no bounds in 19 groups and no deltas in 41 matched sets. Check frozen digests and unmodified v1.3.1. Write `Working/closure.md` here with per-finding verdicts, final local and remote SHAs, test counts, skips, remaining risks and the hardware questions still unmeasured. Report RECHECK for unresolved software defects or incomplete checks. End this run without scheduling another.
