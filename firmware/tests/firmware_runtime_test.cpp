@@ -2437,6 +2437,109 @@ struct WireVisit {
   }
 };
 
+// Exercise both the production rings and the target adapters with identical requests.
+template <class Complete>
+void transitionMatrix(WireVisit &visit, const char *backend, Complete complete) {
+  using Kind = v3::CommandKind;
+  using Error = constants::ErrorCode;
+  auto &firmware = visit.firmware;
+  auto &stream = visit.stream;
+  unsigned reported = 0U;
+  for (unsigned pass : {1U, 2U}) {
+    for (unsigned from : {8U, 16U, 0U, 108U, 116U}) {
+      for (unsigned to : {0U, 8U, 16U, 108U, 116U}) {
+        if (from == to) continue;
+        if (((from == 8 || from == 16) && to == 108) ||
+            (from == 0 && to > 100)) ++reported;
+        for (unsigned mode : {from, to}) {
+          const bool adc_on = mode == 0 || mode > 100;
+          const auto width = static_cast<std::uint8_t>(mode % 100);
+          const auto settings = thingdaq::test::rawRunSettings(
+              !width ? packet::kAdcStreamMask :
+              adc_on ? packet::kAllStreamMask : packet::kGpioStreamMask,
+              width ? width : 8U);
+          auto run = firmware.runId();
+          std::cerr << backend << " pass=" << pass << " pair=" << from << "->" << to
+                    << " adc=" << adc_on << " gpio=" << unsigned(width);
+          for (auto kind : {Kind::kConfigure, Kind::kGetSettings, Kind::kStart}) {
+            if (kind == Kind::kStart) ++run;
+            const auto reply = visit.send(kind, run, Error::kOk, kind == Kind::kConfigure
+                ? wire::ByteView{settings.data(), settings.size()} : wire::ByteView{});
+            std::cerr << " req=" << visit.id << "/" << unsigned(responseError(reply));
+            assert(reply.payload.size == v3::kSettingsResponsePayloadSize &&
+                   std::equal(settings.begin(), settings.end(),
+                              reply.payload.data + v3::kSettingsResponseSettingsOffset));
+          }
+          assert(firmware.runId() == run && firmware.state() == constants::DeviceState::kRunning);
+          stream.output.clear();
+          complete(adc_on, width);
+          assert(drain(firmware, stream).quiescent);
+          constexpr auto size = thingdaq::settings::kRawFrameBytes;
+          assert(stream.output.size() == size * (unsigned(adc_on) + unsigned(width != 0)));
+          unsigned seen = 0;
+          for (std::size_t i = 0; i < stream.output.size(); i += size) {
+            wire::ByteView frame{stream.output.data() + i, size};
+            std::uint32_t epoch{}, seq{}, count{};
+            std::uint64_t ticks{};
+            assert((frame.data[v3::kHeaderFlagsOffset] & unsigned(v3::FrameFlag::kEpochStart)) &&
+                   wire::validV3DataView(frame) &&
+                   wire::loadU32(frame, v3::kHeaderRunIdOffset, epoch) && epoch == run &&
+                   wire::loadU32(frame, v3::kHeaderSequenceOffset, seq) && seq == 0 &&
+                   wire::loadU64(frame, v3::kHeaderFirstSampleTicksOffset, ticks) && ticks == 0 &&
+                   wire::loadU32(frame, v3::kHeaderItemCountOffset, count) && count);
+            seen |= frame.data[v3::kHeaderKindOffset];
+            std::cerr << " items=" << count << " ticks=" << ticks;
+          }
+          assert(seen == settings[v3::kSettingsStreamMaskOffset]);
+          visit.send(Kind::kStop, run);
+          visit.stopped(run);
+          assert(firmware.packetSnapshot().ready_for_start && !firmware.physicalDrainPending());
+          std::cerr << " run=" << run << " STOPPED/0 released=1" << std::endl;
+        }
+      }
+    }
+  }
+  assert(reported == 8 && firmware.runId() == 80);
+  visit.send(Kind::kStart, 81);
+  visit.send(Kind::kStart, 81, Error::kInvalidState);
+  visit.send(Kind::kStop, 81);
+  visit.stopped(81);
+}
+
+void testRingTransitions() {
+  FakeCdcStream stream;
+  stream.max_read_size = 128U;
+  stream.max_write_size = constants::kDataFrameBytes;
+  packet::OwnedPacketBufferStorage storage;
+  FakeTickClock clock;
+  std::vector<std::string> operations;
+  ReadyAdcPlatform converters;
+  adc::Initializer initializer{converters};
+  LifecycleTriggerPlatform trigger{operations};
+  adc_trigger::Scheduler triggers{trigger};
+  thingdaq::test::FakeSchedulePlatform platform;
+  thingdaq::variable_rate::Scheduler rates{platform};
+  thingdaq::test::RuntimeAdc capture;
+  thingdaq::test::RuntimeGpio8 gpio8;
+  thingdaq::test::RuntimeGpio16 gpio16;
+  adc_packer::AdcFramePacker adc_frames{capture};
+  gpio_packer::PackedBufferStorage packed{};
+  gpio_packer::GpioBatchPacker gpio_frames{gpio8, packed};
+  thingdaq::gpio_aux_packer::AuxiliaryBatchPacker paired_frames{gpio16};
+  app::FirmwareRuntime firmware{
+      stream, storage, clock, synthetic::Mode::kRealtime, nullptr, nullptr,
+      &gpio8, &gpio_frames, nullptr, &initializer, &triggers, &capture,
+      &adc_frames, &rates, &gpio16, &paired_frames};
+  assert(firmware.begin(12345678U));
+  std::uint32_t id{};
+  WireVisit visit{firmware, stream, id};
+  transitionMatrix(visit, "ring", [&](bool analog, unsigned width) {
+    if (analog) capture.complete();
+    if (width == 8) gpio8.complete();
+    if (width == 16) gpio16.complete();
+  });
+}
+
 void exerciseRejectedEpoch(unsigned gpio_width, bool permanent = false) {
   using Kind = thingdaq::protocol_v3::CommandKind;
   using Rate = thingdaq::protocol_v2::RateProfile;
@@ -2896,6 +2999,7 @@ void testV3ControlsTraverseRuntimeAndUsbQueue() {
 }  // namespace
 
 int main() {
+  testRingTransitions();
   testV3ControlsTraverseRuntimeAndUsbQueue();
   testVendorRecoveryDuringV3Data();
   testIndependentSerialQueries();

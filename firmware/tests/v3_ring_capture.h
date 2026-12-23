@@ -88,7 +88,9 @@ struct RuntimeGpio8 final : gpio_capture::HardwareCapture {
   }
   Status start(protocol_v2::RateProfile profile) override {
     return inspectStart(profile) == Status::kOk &&
-                   ring.prime(stream_layout::kV3Gpio8Samples).ok()
+                   ring.prime(profile == protocol_v2::RateProfile::kAdc1mhzGpio1mhz
+                                  ? protocol_v1::kGpioSamplesPerFrame
+                                  : stream_layout::kV3Gpio8Samples).ok()
                ? Status::kOk : Status::kHardwareError;
   }
   void complete() { assert(ring.onMajorLoopComplete().ok()); }

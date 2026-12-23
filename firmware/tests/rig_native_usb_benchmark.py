@@ -5,7 +5,8 @@ import json
 import platform
 import time
 import traceback
-from dataclasses import replace
+from contextlib import contextmanager
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from thingdone_daq._generated import protocol_v3_constants as v3
@@ -24,6 +25,59 @@ def container_limits():
         except OSError:
             result[name] = None
     return result
+
+
+@contextmanager
+def trace_leg(daq, leg):
+    """Record matched responses before the SDK turns a refusal into an exception."""
+    reader = daq.reader
+    request = reader.request
+    responses = leg["responses"] = []
+    leg["start_attempts"] = 0
+
+    def traced(kind, *args, **kwargs):
+        if kwargs.get("protocol_version") != 3:
+            return request(kind, *args, **kwargs)
+        if kind == v3.CommandKind.START:
+            leg["start_attempts"] += 1
+        entry = {"command": kind.name, "time_ns": time.monotonic_ns()}
+        if len(responses) < 32:
+            responses.append(entry)
+        else:
+            leg["trace_truncated"] = True
+        try:
+            reply = request(kind, *args, **kwargs)
+        except Exception as exc:
+            entry.update(request_id=getattr(exc, "request_id", None), error=str(exc))
+            raise
+        entry.update(
+            request_id=reply.request_id,
+            run_id=reply.run_id,
+            error_code=int(reply.error_code),
+        )
+        if kind in (
+            v3.CommandKind.START,
+            v3.CommandKind.CONFIGURE,
+            v3.CommandKind.GET_SETTINGS,
+            v3.CommandKind.STOP,
+        ):
+            entry["response_hex"] = reply.to_bytes().hex()
+        return reply
+
+    reader.request = traced
+    try:
+        yield
+    except Exception:
+        # One bounded diagnostic sample per command, before close can issue STOP.
+        for name in ("status", "get_carrier"):
+            try:
+                value = getattr(daq, name)()
+                leg[name] = asdict(value) if value is not None else None
+            except Exception as exc:  # noqa: BLE001 - preserve original failure
+                leg[name + "_error"] = str(exc)
+        raise
+    finally:
+        del reader.request
 
 
 def case_settings(case):

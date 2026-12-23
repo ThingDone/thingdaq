@@ -123,6 +123,7 @@ class FirmwareRuntimeTests(unittest.TestCase):
                 check=False,
                 text=True,
             )
+            print(run_result.stderr)
             self.assertEqual(
                 0,
                 run_result.returncode,

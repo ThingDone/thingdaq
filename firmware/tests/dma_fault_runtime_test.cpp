@@ -3,7 +3,17 @@
 #define __IMXRT1062__ 1
 #define THINGDAQ_HOST_REGISTER_TEST 1
 #define THINGDAQ_ADC_DMA_FAULT_DIAGNOSTIC 1
+#include "dma_capture.h"
+// Model eDMA dropping ERQ at standalone GPIO8's DREQ boundary, as for ADC below.
+static std::uint32_t gpioRequests() {
+  if (IMXRT_DMA_TCD[2].CSR & DMA_TCD_CSR_DREQ) DMA_ERQ &= ~4U;
+  return DMA_ERQ;
+}
+#undef DMA_ERQ
+#define DMA_ERQ gpioRequests()
 #include "gpio_capture.h"
+#undef DMA_ERQ
+#define DMA_ERQ fake_imxrt::dma_erq
 constexpr unsigned DMA_ES = 0U;
 // A peer can fault during teardown, after the last pair service.
 static bool inject_peer_on_clear;
@@ -29,6 +39,8 @@ static std::uint32_t adcRequests() {
 #define DMA_ERQ fake_imxrt::dma_erq
 #undef DMA_CERR
 #define DMA_CERR fake_imxrt::clear_error
+#include "../src/variable_rate_scheduler_teensy.cpp"
+#include "../src/adc_trigger_teensy.cpp"
 #undef ARDUINO_TEENSY40
 #undef __IMXRT1062__
 #define main existing_runtime_tests
@@ -46,7 +58,7 @@ using Kind = v3::CommandKind;
 using Rate = thingdaq::protocol_v2::RateProfile;
 
 struct DmaRuntime {
-  const bool wide;
+  bool wide;
   static constexpr auto previous = Rate::kAdc500khzGpio2mhz;
   FakeCdcStream stream;
   packet::OwnedPacketBufferStorage storage;
@@ -57,7 +69,7 @@ struct DmaRuntime {
   LifecycleTriggerPlatform trigger{operations};
   adc_trigger::Scheduler triggers{trigger};
   thingdaq::test::FakeSchedulePlatform platform;
-  thingdaq::variable_rate::Scheduler rates{platform};
+  thingdaq::variable_rate::Scheduler rates;
   adc_capture::TeensyAdcDmaCapture &capture = adc_capture::teensyAdcDmaCapture();
   adc_packer::AdcFramePacker adc_frames{capture};
   gpio_capture::TeensyRawCapture &gpio8 = gpio_capture::teensyRawCapture();
@@ -71,7 +83,8 @@ struct DmaRuntime {
       &adc_frames, &rates, &gpio16, &paired_frames};
   std::uint32_t id = 0U;
 
-  explicit DmaRuntime(bool paired) : wide(paired) {
+  explicit DmaRuntime(bool paired, thingdaq::variable_rate::Platform *target = nullptr)
+      : wide(paired), rates(target ? *target : platform) {
     stream.max_read_size = 128U;
     stream.max_write_size = constants::kDataFrameBytes;
     trigger.trigger_hook = [](bool armed) {
@@ -249,6 +262,29 @@ struct DmaRuntime {
     restart();
   }
 
+  void completeAdc() {
+    for (unsigned i = 0; i < 2U; ++i)
+      adc_capture::hardwareTcd(i) = adc_capture::g_adc_dma_descriptors.descriptors[i][1];
+    DMA_INT |= 3U;
+    fake_imxrt::interrupt_vectors[IRQ_DMA_CH1]();
+  }
+
+  void transitions() {
+    WireVisit visit{firmware, stream, id};
+    adc_trigger::TeensyPlatform timers;
+    trigger.trigger_hook = [&](bool armed) {
+      assert(armed ? timers.armFromStopped(false) : timers.stop());
+    };
+    transitionMatrix(visit, "register", [&](bool analog, unsigned width) {
+      wide = width == 16;
+      std::cerr << " ERQ=" << DMA_ERQ;
+      assert(DMA_ERQ == ((analog ? 3U : 0U) | (wide ? 12U : width ? 4U : 0U)));
+      if (analog) completeAdc();
+      if (width) completeGpio(false);
+    });
+    assert(!DMA_ERQ);
+  }
+
   void lockout(bool unavailable) {
     if (unavailable) {
       ARM_DWT_CTRL = 0U;
@@ -269,10 +305,7 @@ struct DmaRuntime {
     };
     configure(packet::kAdcStreamMask);
     visit.send(Kind::kStart, 1U);
-    for (unsigned i = 0; i < 2U; ++i)
-      adc_capture::hardwareTcd(i) = adc_capture::g_adc_dma_descriptors.descriptors[i][1];
-    DMA_INT |= 3U;
-    fake_imxrt::interrupt_vectors[IRQ_DMA_CH1]();
+    completeAdc();
     assert(drain(firmware, stream).quiescent);
     visit.send(Kind::kStop, 1U);
     const auto prior = visit.stopped(1U);
@@ -574,6 +607,8 @@ int main() {
   ARM_DWT_CTRL = ARM_DWT_CTRL_CYCCNTENA;
   fake_imxrt::gpio9_inputs = CORE_PIN4_BITMASK;
   dual::initializeCarrier();
+  thingdaq::variable_rate::TeensyRatePlatform target;
+  DmaRuntime(false, &target).transitions();
   testIdleSnapshotCannotVerifyStop();
   testStickyAdcErrors();
   DmaRuntime(true).invariantStatus();
