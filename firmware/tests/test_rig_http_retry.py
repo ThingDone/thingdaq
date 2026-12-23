@@ -251,21 +251,21 @@ def test_recovered_job_is_persisted_and_resume_never_submits(
         rig.submit_program("http://rig", "secret", b"different", "pass", tmp_path, 5)
 
 
+def journal_reply(messages):
+    return SimpleNamespace(
+        stdout="\n".join(json.dumps({"MESSAGE": line}) for line in messages),
+        stderr="",
+        returncode=0 if messages else 1,
+    )
+
+
 def test_journal_matches_only_this_submission(monkeypatch, tmp_path):
     job = "cafe0000-1111-2222-3333-444444444444"
     messages = [
         f"Starting new test {job} for board teensy (agent unique-token)",
         "Starting new test dead0000-1111-2222-3333-444444444444 for board teensy (agent someone-else)",
     ]
-    monkeypatch.setattr(
-        rig.subprocess,
-        "run",
-        lambda *a, **k: SimpleNamespace(
-            stdout="\n".join(json.dumps({"MESSAGE": line}) for line in messages),
-            stderr="",
-            returncode=0,
-        ),
-    )
+    monkeypatch.setattr(rig.subprocess, "run", lambda *a, **k: journal_reply(messages))
     found = rig.recover_submission(
         "http://rig", {"agent_name": "unique-token", "created_at": 123}, tmp_path
     )

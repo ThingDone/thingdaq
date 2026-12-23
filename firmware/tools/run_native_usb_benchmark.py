@@ -318,7 +318,7 @@ def reseal_schedule(args):
             output=args.output / row["id"],
             service=args.service,
         )
-        prepare(job_args, limits=limits)
+        prepare(job_args, limits=limits, bind_submission=True)
         prepared = json.loads((job_args.output / "request.json").read_bytes())
         if prepared["cases"] != cases:
             raise ValueError("resealing changed case order or contents")

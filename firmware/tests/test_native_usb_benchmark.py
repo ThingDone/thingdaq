@@ -7,6 +7,9 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import pytest
+import requests
+
+from firmware.tests.test_rig_http_retry import journal_reply, reply
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "firmware/tools"))
@@ -270,7 +273,7 @@ def prepared(tmp_path, monkeypatch):
     path.write_text(json.dumps(manifest))
     monkeypatch.setattr(runner, "bundle_files", lambda _: {"code.py": b"pass"})
     monkeypatch.setattr(
-        runner.rig, "request_json", lambda *a: {"job_limits": {"cpus_max": 2.5}}
+        requests, "get", lambda *a, **k: reply(body={"job_limits": {"cpus_max": 2.5}})
     )
     args = SimpleNamespace(
         build_manifest=path,
@@ -384,21 +387,11 @@ def test_worker_rolls_back_after_failed_or_successful_windows(
     assert worker.main() == 1
 
 
-@pytest.mark.parametrize("transitions", [False, True])
-def test_reseal_preserves_cases_images_and_originals(
-    prepared, monkeypatch, transitions
-):
+def reseal(prepared):
     import json
 
-    if transitions:
-        prepared.output = prepared.output.with_name("transitions")
-        prepared.transitions = True
-        prepared.source = "hardware"
-        prepared.codecs = "raw"
-        runner.prepare(prepared)
     old = prepared.output
-    before = {p.name: p.read_bytes() for p in old.iterdir()}
-    provenance = json.loads(before["provenance.json"])
+    provenance = json.loads((old / "provenance.json").read_text())
     schedule = old.parent / "schedule.json"
     runner.save(
         schedule,
@@ -410,16 +403,35 @@ def test_reseal_preserves_cases_images_and_originals(
             ],
         },
     )
+    prepared.reseal_schedule = schedule
+    prepared.output = old.parent / "resealed"
+    runner.reseal_schedule(prepared)
+    return json.loads((prepared.output / "schedule.json").read_text())
+
+
+@pytest.mark.parametrize("transitions", [False, True])
+def test_reseal_preserves_cases_images_and_originals(
+    prepared, monkeypatch, transitions
+):
+    import json
+    import zipfile
+
+    if transitions:
+        prepared.output = prepared.output.with_name("transitions")
+        prepared.transitions = True
+        prepared.source = "hardware"
+        prepared.codecs = "raw"
+        runner.prepare(prepared)
+    old = prepared.output
+    before = {p.name: p.read_bytes() for p in old.iterdir()}
+    provenance = json.loads(before["provenance.json"])
     limits = []
     monkeypatch.setattr(
         runner,
         "cpu_limit",
         lambda service: limits.append(service) or (3, {"job_limits": {"cpus_max": 3}}),
     )
-    prepared.reseal_schedule = schedule
-    prepared.output = old.parent / "resealed"
-    runner.reseal_schedule(prepared)
-    new = json.loads((prepared.output / "schedule.json").read_text())
+    new = reseal(prepared)
     assert limits == ["offline"]
     assert new["submission_status"] == "NOT_SUBMITTED"
     assert new["cpus"] == 3 and new["usb"] is True
@@ -427,15 +439,79 @@ def test_reseal_preserves_cases_images_and_originals(
     row = new["schedule"][0]
     assert row["firmware_sha256"] == provenance["firmware_sha256"]
     assert row["request_sha256"] != provenance["request_sha256"]
-    request = json.loads((Path(row["directory"]) / "request.json").read_text())
+    directory = Path(row["directory"])
+    request = json.loads((directory / "request.json").read_text())
     assert request["cases"] == json.loads(before["request.json"])["cases"]
+    submission = request["submission"]
+    assert runner.rig.submission_identity(submission) == submission
+    with zipfile.ZipFile(directory / "folder.zip") as archive:
+        encoded = archive.read("request.json")
+    assert json.loads(encoded) == request
+    assert runner.rig.digest(encoded) == row["request_sha256"]
 
 
-@pytest.mark.parametrize("fault", [None, "quota", "missing_rollback", "throttled"])
-def test_result_retains_rig_resources_and_grades_cleanup(prepared, monkeypatch, fault):
+@pytest.mark.parametrize("scenario", ["changed-tag", "accepted", "empty-journal"])
+def test_resealed_resume_after_interrupted_start(prepared, monkeypatch, scenario):
     import json
 
-    directory = prepared.output
+    directory = Path(reseal(prepared)["schedule"][0]["directory"])
+    args = ["--service", prepared.service, "--output", str(directory)]
+    accepted = "cafe0000-1111-2222-3333-444444444444"
+    starts, events, messages = [], [], []
+
+    def post(url, **kwargs):
+        endpoint = url.rsplit("/", 1)[1]
+        events.append(endpoint)
+        fields = kwargs["json"]
+        if endpoint == "start":
+            starts.append(fields["agent_name"])
+            if len(starts) == 1:
+                if scenario != "empty-journal":
+                    messages.append(
+                        f"Starting new test {accepted} for board teensy (agent {starts[0]})"
+                    )
+                raise requests.ConnectionError("lost start response")
+            assert scenario == "empty-journal", f"duplicate /start: {starts}"
+            return reply(body={"test_id": "retry"})
+        assert fields["test_id"] == (accepted if scenario == "accepted" else "retry")
+        if endpoint == "results":
+            return reply(body=benchmark_result(directory))
+        return reply(body={"status": "success"})
+
+    def journal(command, **kwargs):
+        events.append("journal")
+        return journal_reply(messages if starts[0] in command[-1] else [])
+
+    monkeypatch.setenv("FW_RIG_AUTH", "fake")
+    monkeypatch.setattr(runner.rig, "service_preflight", lambda _: {})
+    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr(runner.rig.subprocess, "run", journal)
+    with pytest.raises(requests.ConnectionError, match="lost start response"):
+        runner.main([*args, "--submit-prepared"])
+    assert not (directory / "start.json").exists()
+    path = directory / "submission.json"
+    receipt = json.loads(path.read_text())
+    tag = receipt["agent_name"]
+    assert starts == [tag]
+    if scenario == "changed-tag":
+        receipt["agent_name"] = tag[:-1] + ("0" if tag[-1] != "0" else "1")
+        runner.save(path, receipt)
+        with pytest.raises(runner.rig.InvalidSubmission, match="differs from sealed"):
+            runner.main([*args, "--resume"])
+        assert events == ["start"]
+        return
+
+    assert runner.main([*args, "--resume"]) == 0
+    if scenario == "accepted":
+        assert events == ["start", "journal", "status", "results"]
+    else:
+        assert events == ["start", "journal", "start", "status", "results"]
+        assert starts == [tag, tag]
+
+
+def benchmark_result(directory, fault=None):
+    import json
+
     request = json.loads((directory / "request.json").read_text())
     provenance = json.loads((directory / "provenance.json").read_text())
     rows = [
@@ -458,20 +534,30 @@ def test_result_retains_rig_resources_and_grades_cleanup(prepared, monkeypatch, 
         "memory_peak_bytes": 56000000,
     }
 
+    return {
+        "results": {
+            "completed": True,
+            "program_success": True,
+            "exit_code": 0,
+            "stdout": stdout,
+            "resources": resources,
+            "usb": {"requested": True},
+            "in_job_flashes": [{"ok": True}],
+        }
+    }
+
+
+@pytest.mark.parametrize("fault", [None, "quota", "missing_rollback", "throttled"])
+def test_result_retains_rig_resources_and_grades_cleanup(prepared, monkeypatch, fault):
+    import json
+
+    directory = prepared.output
+    result = benchmark_result(directory, fault)
+
     def submit(*args, **kwargs):
         assert kwargs["folder"] == (directory / "folder.zip").read_bytes()
         assert kwargs["usb"] is True and kwargs["cpus"] == 2.5
-        return {
-            "results": {
-                "completed": True,
-                "program_success": True,
-                "exit_code": 0,
-                "stdout": stdout,
-                "resources": resources,
-                "usb": {"requested": True},
-                "in_job_flashes": [{"ok": True}],
-            }
-        }
+        return result
 
     monkeypatch.setenv("FW_RIG_AUTH", "test")
     monkeypatch.setattr(runner.rig, "submit_program", submit)
@@ -479,7 +565,7 @@ def test_result_retains_rig_resources_and_grades_cleanup(prepared, monkeypatch, 
         fault in ("quota", "missing_rollback")
     )
     summary = json.loads((directory / "summary.json").read_text())
-    assert summary["resources"] == resources
+    assert summary["resources"] == result["results"]["resources"]
     assert summary["performance_comparable"] == (fault is None)
 
 
