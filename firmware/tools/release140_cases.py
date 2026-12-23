@@ -20,6 +20,23 @@ DEFAULT_CELL = {
 }
 
 
+def measured_paths(worker):
+    """Git pathspecs for the production inputs and native worker bundle."""
+    return [
+        "firmware/src",
+        "firmware/firmware.ino",
+        "firmware/tools",
+        "daq_api",
+        "webusb",
+        "protocol",
+        "experiments",
+        # Deleted workers outside the trees above disappear from bundle_files.
+        ":(glob)firmware/tests/rig_*.py",
+        ":(glob)firmware/soak/*.py",
+        *worker,
+    ]
+
+
 def fingerprint(obj):
     return digest(canonical_json_text(obj).encode())
 

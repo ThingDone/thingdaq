@@ -4,6 +4,7 @@ import json
 import os
 import pwd
 import re
+import subprocess
 import time
 import uuid
 import zipfile
@@ -16,7 +17,7 @@ from firmware.tools.experiment_evidence import (
     sha256_file,
 )
 from firmware.tools.release140_bench import git, record
-from firmware.tools.release140_cases import fingerprint, restored
+from firmware.tools.release140_cases import fingerprint, measured_paths, restored
 from firmware.tools.release140_static import authorization
 from firmware.tools.run_input_isolation import digest, verify_hex
 
@@ -124,9 +125,53 @@ def permissions(owner, spec, manifest):
     return opts
 
 
+def worker_inputs(revision):
+    """Bind the worker only from a clean checkout compatible with the plan."""
+    dirty = git("status", "--porcelain", "--untracked-files=all")
+    if dirty:
+        raise ValueError(f"dirty checkout for plan revision {revision}\n{dirty}")
+    head = git("rev-parse", "HEAD")
+    if head != revision:
+        if not re.fullmatch("[a-f0-9]{40}", revision):
+            raise ValueError(f"invalid plan revision {revision}")
+        try:
+            base = git("merge-base", revision, head)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode != 1:
+                raise ValueError(f"cannot verify plan revision {revision}") from exc
+            base = None  # No common ancestor.
+        if base != revision:
+            paths = git("diff", "--name-only", revision, head, "--")
+            raise ValueError(
+                f"HEAD {head} does not descend from plan revision {revision}\n{paths}"
+            )
+    try:
+        worker = native.bundle_files(ROOT)
+    except OSError as exc:
+        raise ValueError(
+            f"unreadable worker for plan revision {revision} - {exc}"
+        ) from exc
+    if head != revision:
+        changed = git(
+            "diff", "--name-only", revision, head, "--", *measured_paths(worker)
+        )
+        if changed:
+            raise ValueError(
+                f"measured inputs changed since plan revision {revision}\n{changed}"
+            )
+    tracked = set(git("ls-files").splitlines())
+    for name in worker:
+        if name not in tracked and name.startswith(
+            ("daq_api/", "firmware/", "webusb/", "protocol/", "experiments/")
+        ):
+            raise ValueError(
+                f"untracked bundle member for plan revision {revision} - {name}"
+            )
+    return {k: digest(v) for k, v in worker.items()}
+
+
 def bind(root, spec, revision):
-    if git("status", "--porcelain") or git("rev-parse", "HEAD") != revision:
-        raise ValueError("clean plan revision required")
+    members = worker_inputs(revision)
     owner = load_json_object(root / "assignment.json")
     service = os.environ.get("FW_RIG_SERVICE") or owner["service"]
     owner = assignment(root, service)
@@ -146,7 +191,7 @@ def bind(root, spec, revision):
         ):
             raise ValueError("wrong control")
     elif build["git_commit"] != revision:
-        raise ValueError("wrong candidate revision")
+        raise ValueError(f"wrong candidate revision in {path}, required {revision}")
     options = permissions(owner, spec, manifest)
     capture = {}
     flags = []
@@ -185,16 +230,6 @@ def bind(root, spec, revision):
             },
         }
         options["capture"] = capture
-    members = {k: digest(v) for k, v in native.bundle_files(ROOT).items()}
-    tracked = set(git("ls-files").splitlines())
-    if any(
-        k not in tracked
-        and k.startswith(
-            ("daq_api/", "firmware/", "webusb/", "protocol/", "experiments/")
-        )
-        for k in members
-    ):
-        raise ValueError("untracked bundle member")
     cpus, _ = native.cpu_limit(service)
     return {
         "service": service,

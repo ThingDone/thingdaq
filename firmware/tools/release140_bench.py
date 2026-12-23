@@ -2,6 +2,9 @@
 
 Use plan --root W, then a generated run or grade command. Live runs read
 W/assignment.json and W/bindings.json (stage -> profile -> manifest path).
+New admissions and retries require a clean checkout at the plan revision
+or a descendant with unchanged measured inputs, including the worker bundle.
+Candidate images must still be built at the plan revision.
 A stimulus requires assignment.stimuli[name] with an authorized independent
 instrument, fixture_id and periodic_words_from_sample_zero. Store measurements
 as job/reference.json keyed to request_id (the native request digest).

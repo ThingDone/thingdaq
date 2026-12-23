@@ -19,7 +19,7 @@ from firmware.tools import release140_freeze as freeze
 from firmware.tools import release140_report as report
 from firmware.tools.build_composite_usb import require_production
 from firmware.tools.release140_bench import git, plan, read
-from firmware.tools.release140_cases import fingerprint
+from firmware.tools.release140_cases import fingerprint, measured_paths
 
 ROOT = freeze.base.REPOSITORY_ROOT
 VERSION = "1.4.0"
@@ -97,27 +97,21 @@ def inputs(path, seal, revision):
     require(
         git("merge-base", revision, "origin/main") == revision, "candidate outside main"
     )
-    measured = [
-        "firmware/src",
-        "firmware/firmware.ino",
-        "firmware/tools",
-        "daq_api",
-        "webusb",
-        "protocol",
-        "experiments",
-        *[n for n in f["files"] if n.startswith("firmware/tests/")],
-    ]
+    worker = admission.native.bundle_files(ROOT)
+    measured = measured_paths(worker)
+    measured.extend(n for n in f["files"] if n.startswith("firmware/tests/"))
     for tip in ("origin/main", "HEAD"):
+        changed = git("diff", "--name-only", revision, tip, "--", *measured)
         require(
-            not git("diff", "--name-only", revision, tip, "--", *measured),
-            f"measured inputs changed on {tip}",
+            not changed,
+            f"measured inputs changed on {tip} since {revision}\n{changed}",
         )
-    require(not git("status", "--porcelain", "--", *measured), "dirty measured inputs")
+    dirty = git("status", "--porcelain", "--", *measured)
+    require(not dirty, f"dirty measured inputs for {revision}\n{dirty}")
     require(
         f["inputs"] == input_identity() and f["inputs"]["sdk_version"] == VERSION,
         "SDK or runner identity",
     )
-    worker = admission.native.bundle_files(ROOT)
     with zipfile.ZipFile(ROOT / f["worker"]) as z:
         require(
             sorted(z.namelist()) == sorted(worker)

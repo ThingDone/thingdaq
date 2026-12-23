@@ -19,6 +19,7 @@ from firmware.tests.test_rig_http_retry import reply
 from firmware.tools import release140_admission as admission
 from firmware.tools import release140_bench as bench
 from firmware.tools import run_input_isolation as rig
+from firmware.tools.release140_bench import git
 from firmware.tools.release140_plan import plan
 from firmware.tools.release140_report import report
 
@@ -26,7 +27,7 @@ ARGS = ["--stage", "candidate", "--case", "usb-8m"]
 REV = "1" * 40
 
 
-def image(root, profile):
+def image(root, profile, revision):
     folder = root / profile
     folder.mkdir()
     data = profile.encode()
@@ -36,7 +37,7 @@ def image(root, profile):
         path,
         {
             "source": {
-                "git_commit": REV,
+                "git_commit": revision,
                 "source_id": rig.digest(data),
                 "build_id": "thingdaq-" + rig.digest(data)[:16],
                 "firmware_inputs_clean": True,
@@ -62,10 +63,46 @@ def image(root, profile):
 
 
 @pytest.fixture
-def service(tmp_path, monkeypatch, request):
+def checkout(tmp_path, monkeypatch):
+    repo = tmp_path / "checkout"
+    repo.mkdir()
+    monkeypatch.setattr(bench.native, "ROOT", repo)
+    monkeypatch.setattr(admission, "ROOT", repo)
+    monkeypatch.setattr(
+        bench.native,
+        "usb_binding_files",
+        lambda: {"usb1/__init__.py": (repo / "usb1/__init__.py").read_bytes()},
+    )
+    # Git hooks can export the caller's repository and index.
+    for name in git("rev-parse", "--local-env-vars").splitlines():
+        monkeypatch.delenv(name, raising=False)
+    git("init", "-q")
+    assert Path(git("rev-parse", "--show-toplevel")) == repo
+    git("config", "user.name", "Offline test")
+    git("config", "user.email", "offline@example.invalid")
+    for name in (
+        "firmware/tests/rig_native_usb_benchmark.py",
+        "firmware/tools/rig_board_adapter.py",
+        "firmware/soak/validator.py",
+        "usb1/__init__.py",
+    ):
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fake")
+    git("add", ".")
+    git("commit", "-qm", "worker")
+    (repo / "README.md").write_text("plan")
+    git("add", ".")
+    git("commit", "-qm", "plan")
+    return repo
+
+
+@pytest.fixture
+def service(tmp_path, monkeypatch, request, checkout):
     capture = request.getfixturevalue("worker_capture")
-    original = image(tmp_path, "serial")
-    candidate = image(tmp_path, "composite")
+    revision = git("rev-parse", "HEAD")
+    original = image(tmp_path, "serial", revision)
+    candidate = image(tmp_path, "composite", revision)
     recovery = admission.image(original, "serial")[1]
     owner = {
         "original_serial": recovery,
@@ -87,14 +124,6 @@ def service(tmp_path, monkeypatch, request):
     )
     monkeypatch.setenv("FW_RIG_AUTH", "fake")
     monkeypatch.delenv("FW_RIG_SERVICE", raising=False)
-    worker = "firmware/tests/rig_native_usb_benchmark.py"
-    monkeypatch.setattr(bench.native, "bundle_files", lambda root: {worker: b"fake"})
-    monkeypatch.setattr(bench, "git", lambda *a: REV)
-    monkeypatch.setattr(
-        admission,
-        "git",
-        lambda cmd, *a: {"ls-files": worker, "status": "", "rev-parse": REV}[cmd],
-    )
     calls = []
     state = {"calls": calls, "owner": owner}
 
@@ -182,6 +211,83 @@ def service(tmp_path, monkeypatch, request):
 
 def run(root):
     return bench.main(["run", "--root", str(root), *ARGS])
+
+
+def test_bind_unchanged_descendant(tmp_path, checkout, service):
+    document = bench.read(tmp_path / "plan.json")
+    revision = document["revision"]
+    spec = next(
+        s
+        for s in document["jobs"]
+        if s["stage"] == "candidate" and s["name"] == "usb-8m"
+    )
+    binding = admission.bind(tmp_path, spec, revision)
+    (checkout / "README.md").write_text("updated")
+    (checkout / "firmware/tests/test_release140_packet.py").write_text("test")
+    git("add", ".")
+    git("commit", "-qm", "packet and docs")
+    assert admission.bind(tmp_path, spec, revision) == binding
+    assert run(tmp_path) == 0
+    assert service["calls"].count("http://fake/start") == 1
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "firmware/src/input.cpp",
+        "firmware/firmware.ino",
+        "firmware/tools/nested/input.py",
+        "daq_api/src/input.py",
+        "webusb/input.js",
+        "protocol/input.json",
+        "experiments/input.json",
+        "firmware/tests/rig_native_usb_benchmark.py",
+        "firmware/soak/validator.py",
+        "usb1/__init__.py",
+    ],
+)
+def test_bind_changed_inputs(tmp_path, checkout, service, name):
+    path = checkout / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"changed")
+    git("add", ".")
+    git("commit", "-qm", "changed input")
+    with pytest.raises(ValueError) as error:
+        run(tmp_path)
+    assert bench.read(tmp_path / "plan.json")["revision"] in str(error.value)
+    assert name in str(error.value)
+    assert not service["calls"]
+
+
+@pytest.mark.parametrize(
+    "fault", ["dirty", "sibling", "unrelated", "removed worker", "wrong build"]
+)
+def test_bind_wrong_checkout_or_image(tmp_path, checkout, service, fault):
+    revision = git("rev-parse", "HEAD")
+    name = "README.md"
+    if fault == "removed worker":
+        name = "firmware/soak/validator.py"
+        (checkout / name).rename(checkout / "retired.txt")
+    else:
+        if fault == "sibling":
+            git("switch", "-qc", "sibling", "HEAD^")
+        elif fault == "unrelated":
+            root = git("commit-tree", "HEAD^{tree}", "-m", "independent root")
+            git("switch", "-q", "--detach", root)
+        (checkout / name).write_text("updated")
+    if fault != "dirty":
+        git("add", ".")
+        git("commit", "-qm", fault)
+    if fault == "wrong build":
+        name = "composite/build-manifest.json"
+        manifest = bench.read(tmp_path / name)
+        manifest["source"]["git_commit"] = git("rev-parse", "HEAD")
+        bench.native.save(tmp_path / name, manifest)
+    with pytest.raises(ValueError) as error:
+        run(tmp_path)
+    assert revision in str(error.value)
+    assert name in str(error.value)
+    assert not service["calls"]
 
 
 @pytest.fixture
@@ -272,12 +378,13 @@ def test_missing_job_with_seal_never_starts(tmp_path, service, unsealed_job):
 
 
 def test_unsealed_job_waits_for_other_pending_attempt(tmp_path, service, unsealed_job):
+    document = bench.read(tmp_path / "plan.json")
     other = next(
         s
-        for s in bench.read(tmp_path / "plan.json")["jobs"]
+        for s in document["jobs"]
         if s["stage"] == "candidate" and s["name"] == "usb-8m-long"
     )
-    bench.prepare_attempt(tmp_path, other, REV, False)
+    bench.prepare_attempt(tmp_path, other, document["revision"], False)
     with pytest.raises(ValueError, match="suspended|missing job"):
         run(tmp_path)
     assert "http://fake/start" not in service["calls"]

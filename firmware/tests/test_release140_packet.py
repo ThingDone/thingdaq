@@ -17,6 +17,41 @@ def save(path, data):
     return path
 
 
+@pytest.mark.parametrize(
+    "tip,changed",
+    [
+        ("origin/main", "usb1/__init__.py"),
+        ("HEAD", "firmware/soak/validator.py"),
+        ("HEAD", "firmware/tests/test_frozen.py"),
+    ],
+)
+def test_packet_checks_worker_and_frozen_tests(tmp_path, monkeypatch, tip, changed):
+    path = save(
+        tmp_path / "freeze.json",
+        {
+            "revision": REV,
+            "production": "HOLD",
+            "files": {"firmware/tests/test_frozen.py": "hash"},
+        },
+    )
+    worker = {"usb1/__init__.py": b"binding", "firmware/soak/validator.py": b"worker"}
+    monkeypatch.setattr(packet.freeze, "verify", lambda *a: None)
+    monkeypatch.setattr(packet.admission.native, "bundle_files", lambda root: worker)
+
+    def git(command, *args):
+        if command == "merge-base":
+            return REV
+        if command == "diff" and tip in args:
+            assert changed in args
+            return changed
+        return ""
+
+    monkeypatch.setattr(packet, "git", git)
+    with pytest.raises(ValueError, match=f"measured inputs changed on {tip}") as error:
+        packet.inputs(path, packet.sha(path), REV)
+    assert REV in str(error.value) and changed in str(error.value)
+
+
 def campaign(w, monkeypatch, bare=False):
     monkeypatch.setattr(packet, "ROOT", w)
     save(
