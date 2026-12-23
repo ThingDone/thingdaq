@@ -3,56 +3,63 @@ type: note
 title: ThingDAQ firmware backlog
 created: 2026-12-21
 tags: [firmware, gpio, usb]
-related: ['[[release-1.3.1]]', '[[firmware-builds]]', '[[composite-usb-browser]]']
+related: ['[[release-1.4.0-rig]]', '[[release-1.3.1]]', '[[firmware-builds]]', '[[composite-usb-browser]]']
 ---
 
 # Firmware backlog
 
 ## 1.4.0 candidate on HOLD
 
-Keep [[release-1.3.1]] available for recovery. Use the
-[shared rig](guides/composite-usb-platforms.md#shared-rig-recovery-on-port-15)
-for delivery checks while the [Composite allocation](architecture/composite-usb-descriptors.md#device-identity-and-allocation)
-is pending. After allocation, rebuild and qualify the exact production images.
+**Host delivery GO, production HOLD.** The [2026-12-23 rig results](results/release-1.4.0-rig.md)
+cover the internal pair at `53a3126`. All 33 final jobs passed, including the
+uninterrupted 600 s GPIO8 RAW capture and three post-fault captures. All 67
+comparison and final jobs restored the original Serial image. Keep
+[v1.3.1](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.1) available for recovery.
 
-For the stock Serial and Composite pair, set `qualification_scope` to
-`host-delivery` in both `freeze.json` and `qualification.json` before sealing.
-Generate the case plan with `tools.release140_packet.schedule`. This scope
-requires the 34 control and candidate jobs and 33 final jobs, including
-both first-START matrices, fault recovery, an uninterrupted 600-second
-GPIO8 RAW run and verified Serial restoration after every job.
+### Production gates
 
-The six acquisition controls must pass. Preserve a v1.3.1 transition START
-refusal as `FAIL` in the comparison record. Store verified refusal counts by
-transport in `controls/results.json` under `control_start_refusals`. Only
-matched ADC START errors with complete traces and verified restoration qualify
-as comparison findings. The candidate and final images must pass every START
-without a retry.
+- [ ] **08 · Composite USB identity.** Obtain a written ThingDAQ allocation
+  covering firmware distribution. Record and verify the
+  [allocation and digest](architecture/composite-usb-descriptors.md#device-identity-and-allocation).
+  Composite `16c0:04f2` remains `internal-experiment`. Serial uses stock `16c0:0483`.
+- [ ] **12 · Production freeze.** Update the affected firmware and host IDs,
+  rebuild both images, freeze the exact pair and repeat qualification with
+  verified Serial restoration after every job. The internal results apply
+  only to the tested builds.
 
-External stimulus, independent sample timing, electrical checks and physical
-WebUSB are follow-ups. The validation asset labels them unverified. Delivery
-alone cannot establish a new sample rate. Omitting the scope keeps the full
-campaign, including independent trials.
+### Host delivery
 
-GPIO8 at 12 MS/s, adaptive RLE endurance, bare FlexIO4 and static drive
-remain deferred. Run `python daq_api/examples/static_bank.py` with the
-candidate SDK to exercise simulated outputs only.
+- [x] **First START into ADC+GPIO.** Both final
+  [transition matrices](guides/composite-usb-platforms.md#first-start-transitions)
+  passed on the first attempt, 80/80 STARTs per transport. Each v1.3.1
+  matrix retains its FAIL grade with 14 refusals. The six acquisition
+  controls and all 26 candidate comparisons passed separately.
+
+For a repeat on the stock pair, set `qualification_scope` to `host-delivery`
+in both `freeze.json` and `qualification.json` before sealing. In the
+[release checker](../tools/release140_packet.py), `supporting_plan` selects
+the 34 comparisons and `schedule` selects the 33 final jobs. Omitting the
+scope keeps the full campaign, including independent trials.
+
+Require all six acquisition controls to pass. Keep verified v1.3.1 ADC
+START refusals as `FAIL` with complete traces and restoration evidence.
+Record counts by transport in `controls/results.json` under
+`control_start_refusals`. Every candidate and final START must pass without
+a retry.
 
 ## Independent follow-ups
 
 High-rate GPIO remains Composite-only. CR-002 for Serial is out of scope.
 
-- [ ] **First START into ADC+GPIO.** Fix or add rig coverage for transitions
-  from ADC-only or GPIO-only. On 2026-12-12, firmware 1.2.0 returned
-  `INTERNAL_ERROR` on the same four transitions in both passes. Repeating
-  CONFIGURE/START succeeded all eight times. Confirm first-attempt success
-  before retiring the site's retry. The 1.3.0 web checkpoint
-  `50a77185-fc62-490c-9a30-9fcac7e3a6f7` also reports all eight retries.
-  The portable and register matrices passed on main. First-attempt hardware
-  behavior remains unverified. See the [transition worker](guides/composite-usb-platforms.md#first-start-transitions).
-- [ ] **Composite USB identity.** Before the site switches, resolve the
-  `internal-experiment` status of `16c0:04f2` for production. The candidate
-  already advertises `https://daq.thingdone.com/app/`. Verify it on hardware.
-- [ ] **Hardware evidence.** Retain a browser run against physical WebUSB
-  (coordinate with the web app's `webusb` branch) and hardware captures at
-  both 2 and 4 MS/s. Existing browser results used a fixture.
+- [ ] **Physical WebUSB.** Verify the advertised `https://daq.thingdone.com/app/`
+  and first STARTs with the web app's `webusb` branch before retiring the
+  site's retry. The 1.3.0 web checkpoint `50a77185-fc62-490c-9a30-9fcac7e3a6f7`
+  reported eight retries, as did firmware 1.2.0 on 2026-12-12.
+- [ ] **Bench measurements.** The eight combined 2 and 4 MS/s cases passed
+  host delivery. Verify pin mapping and values with external stimulus,
+  measure sampling cadence against an independent clock and check electrical
+  performance and signal quality. No new rate is qualified.
+
+GPIO8 at 12 MS/s, adaptive RLE endurance, bare FlexIO4 and static drive
+remain deferred. Run `python daq_api/examples/static_bank.py` with the
+candidate SDK to exercise simulated outputs only.

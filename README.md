@@ -1,8 +1,11 @@
 # ThingDAQ
 
-The 1.4.0 source candidate is on **HOLD** pending production USB allocation
-and shared-rig delivery checks. Independent electrical and timing tests
-are separate follow-ups. See the [firmware backlog](doc/firmware-backlog.md).
+**1.4.0 remains on production HOLD.** The internal Serial and Composite
+images passed [33/33 final host-delivery jobs](doc/results/release-1.4.0-rig.md),
+including 160 first STARTs without retries. Production requires a Composite
+USB VID/PID allocation and qualification of the rebuilt pair. Independent
+timing, signal quality and physical WebUSB remain
+[unverified](doc/firmware-backlog.md#independent-follow-ups).
 
 **[Download ThingDAQ v1.3.1](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.1)**
 for Teensy 4.0. Choose `firmware.ino.hex` for USB Serial (default) or
