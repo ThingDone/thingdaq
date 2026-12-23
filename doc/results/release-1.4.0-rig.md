@@ -91,11 +91,16 @@ source leaves the destination unattempted. A retry fails the case.
 | 1.4.0 final | `c0e5c4b2-a31d-4702-8a39-93490de56834` | `40af26ed-f60a-4fe0-97a3-40ca8c8c374d` | PASS, 40/40 pairs, 80/80 first STARTs |
 
 On both control images, ADC-only → ADC+GPIO8 and ADC-only → ADC+GPIO16
-failed at the destination in both passes. Across transports, all 24 combined
-starts where the previous ADC use was standalone failed, even with GPIO-only
-runs in between. Four standalone ADC starts also failed. Settings matched,
-but the first START returned `INTERNAL_ERROR`, left the run ID unchanged
-and reported STOPPED with one ADC start error and no resource conflicts.
+failed at the destination in both passes. After each successful ADC-only
+run, the next START requesting ADC failed. Across both transports, 24 of
+these requests were for ADC+GPIO and four were for ADC alone. GPIO-only
+runs intervened in 12 of the 28 cases.
+
+Each refused START returned `INTERNAL_ERROR` despite matching settings.
+The run ID stayed unchanged and STATUS showed STOPPED with one ADC start
+error and no resource conflicts. After each refusal, the next START
+requesting ADC succeeded in a separate matrix leg (16 combined, 12 ADC-only).
+
 The final pair passed all 160 first STARTs and STOPs without retries.
 
 Standalone ADC STOP disables DMA requests at a buffer boundary using DREQ
