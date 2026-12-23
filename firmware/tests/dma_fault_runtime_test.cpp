@@ -27,14 +27,37 @@ struct AdcClearError {
 #define DMA_CERR adc_clear_error
 // The register fake has no advancing PIT. Model the paired request disable
 // when standalone ADC STOP arms both descriptors with DREQ.
+static bool latch_boundary_pulse;
+static unsigned pending_transfers;
+static unsigned stale_acks;
 static std::uint32_t adcRequests() {
-  if ((IMXRT_DMA_TCD[0].CSR & IMXRT_DMA_TCD[1].CSR & DMA_TCD_CSR_DREQ) != 0U)
+  if ((IMXRT_DMA_TCD[0].CSR & IMXRT_DMA_TCD[1].CSR & DMA_TCD_CSR_DREQ) != 0U) {
+    if (latch_boundary_pulse && (DMA_ERQ & 3U) == 3U) pending_transfers = 1U;
     DMA_ERQ &= ~3U;
+  }
   return DMA_ERQ;
 }
+// ACK the last ADC_ETC pulse as soon as the next ADC2 TCD is enabled.
+struct AdcEnable {
+  void operator=(std::uint8_t channel) {
+    DMA_SERQ = channel;
+    if (channel != 1U || pending_transfers == 0U) return;
+    auto &tcd = IMXRT_DMA_TCD[channel];
+    while (pending_transfers) {
+      --pending_transfers;
+      ++stale_acks;
+      --tcd.CITER_ELINKNO;
+      tcd.DADDR = static_cast<volatile std::uint8_t *>(tcd.DADDR) + tcd.DOFF;
+    }
+  }
+} adc_enable;
+#undef DMA_SERQ
+#define DMA_SERQ adc_enable
 #undef DMA_ERQ
 #define DMA_ERQ adcRequests()
 #include "../src/adc_dma_capture_teensy.cpp"
+#undef DMA_SERQ
+#define DMA_SERQ fake_imxrt::set_request
 #undef DMA_ERQ
 #define DMA_ERQ fake_imxrt::dma_erq
 #undef DMA_CERR
@@ -275,14 +298,31 @@ struct DmaRuntime {
     trigger.trigger_hook = [&](bool armed) {
       assert(armed ? timers.armFromStopped(false) : timers.stop());
     };
+    latch_boundary_pulse = true;
     transitionMatrix(visit, "register", [&](bool analog, unsigned width) {
       wide = width == 16;
       std::cerr << " ERQ=" << DMA_ERQ;
       assert(DMA_ERQ == ((analog ? 3U : 0U) | (wide ? 12U : width ? 4U : 0U)));
-      if (analog) completeAdc();
+      if (analog) {
+        const auto &tcd = IMXRT_DMA_TCD[1];
+        assert(tcd.CITER_ELINKNO == tcd.BITER_ELINKNO);
+        assert(tcd.DADDR == adc_capture::g_adc_dma_descriptors.descriptors[1][0].DADDR);
+        completeAdc();
+      }
       if (width) completeGpio(false);
     });
-    assert(!DMA_ERQ);
+    latch_boundary_pulse = false;
+    assert(!DMA_ERQ && stale_acks > 0U && pending_transfers == 0U);
+    // Two unsolicited samples are a fault, even after an ADC-only stop.
+    configureCombined();
+    adc_capture::g_boundary_request_possible = true;
+    pending_transfers = 2U;
+    const auto previous_run = firmware.runId();
+    stream.appendInput(v3Request(Kind::kStart, ++id));
+    const auto failed = firmware.service();
+    assert(failed.internal_error && !DMA_ERQ && firmware.runId() == previous_run);
+    assert(drain(firmware, stream).quiescent);
+    restart();
   }
 
   void lockout(bool unavailable) {

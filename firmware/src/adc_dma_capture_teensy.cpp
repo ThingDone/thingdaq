@@ -173,6 +173,7 @@ constexpr bool g_adc_etc_request = input_experiment::kAdcEtcRequest;
 #endif
 
 bool adcEtcRequest() { return (g_public_v3 || g_adc_etc_request) && !g_legacy_v2; }
+bool g_boundary_request_possible = false;
 
 std::uint32_t address32(const volatile void *address) {
   return static_cast<std::uint32_t>(
@@ -456,6 +457,35 @@ bool appendFutureGeneration() {
       reserved.destination;
   syncPublishedPipelineState();
   return true;
+}
+
+// Standalone STOP uses DREQ before stopping PIT. A last trigger-4 pulse
+// can outlive its W1C flag until eDMA acknowledges it (RT1060 RM 67.6.1.2).
+// Before arming PIT, accept only a single minor transfer into the first
+// ADC2 slot. The first real conversion will overwrite that entire slot.
+THINGDAQ_ADC_DMA_TARGET_COLD_CODE(".flashmem.adc_dma.retire_request")
+void retireBoundaryRequest() {
+  if (!g_boundary_request_possible || !adcEtcRequest()) return;
+  g_boundary_request_possible = false;
+  constexpr std::size_t converter = kPairDispatchConverter;
+  constexpr auto channel = board::kAdcConverterConfigurations[converter].edma_channel;
+  constexpr auto mask = channelMask(converter);
+  auto &tcd = hardwareTcd(converter);
+  if (tcd.CITER_ELINKNO == g_pairs_per_buffer) return;
+  DMA_CERQ = channel;
+  barrier();
+  const auto &first = g_adc_dma_descriptors.descriptors[converter][
+      descriptorSlot(g_pipeline_generations[0])];
+  if (!triggersStopped() || ((DMA_ERQ | DMA_INT | DMA_ERR) & mask) != 0U ||
+      tcd.CSR != kTcdControl || tcd.CITER_ELINKNO + 1U != g_pairs_per_buffer ||
+      tcd.DADDR != static_cast<volatile std::uint8_t *>(first.DADDR) + sizeof(SamplePair)) {
+    return;  // Leave ERQ clear so the normal admission check fails closed.
+  }
+  tcd.DADDR = first.DADDR;
+  tcd.CITER_ELINKNO = g_pairs_per_buffer;
+  barrier();
+  DMA_SERQ = channel;
+  barrier();
 }
 
 bool configuredHardwareValid() {
@@ -964,6 +994,7 @@ StartStatus prepareHardware(std::uint32_t epoch,
   }
   barrier();
 
+  retireBoundaryRequest();
   if (!configuredHardwareValid()) {
     disableRequests();
     disableInterrupts();
@@ -1140,7 +1171,9 @@ bool TeensyAdcDmaCapture::stopAtBoundaryBeforeTriggers() {
     const interrupts::Guard interrupt_guard;
     if (dmaFaulted()) return false;
   }
-  return waitForCompleteStopBoundary();
+  const bool complete = waitForCompleteStopBoundary();
+  if (complete && adcEtcRequest()) g_boundary_request_possible = true;
+  return complete;
 }
 
 StopReport TeensyAdcDmaCapture::stopAfterTriggers() {
