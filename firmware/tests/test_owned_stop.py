@@ -10,7 +10,11 @@ from thingdone_daq import session_v3
 from thingdone_daq._generated import protocol_v2_constants as v2
 from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq.client import UnexpectedMessageError
-from thingdone_daq.protocol_v3 import decode_v3_frame, encode_v3_frame
+from thingdone_daq.protocol_v3 import (
+    decode_v3_frame,
+    encode_gpio_payload,
+    encode_v3_frame,
+)
 from thingdone_daq.reader import BackgroundReader, StreamStoppedError
 from thingdone_daq.simulator import SimulatedDevice
 from thingdone_daq.simulator_v3 import SimulatedV3Device
@@ -59,6 +63,18 @@ class StopPeer(window.SeededDevice):
         # frame ahead of STOP_RESPONSE and hold the other for DRAINING.
         before = self.next_data_frame()
         self.late = self.next_data_frame()
+        if self.fault == "partial":
+            header = decode_v3_frame(self.late).header
+            self._items[1] -= header.item_count - 16
+            self.late = encode_v3_frame(
+                header.kind,
+                encode_gpio_payload([0x55, 0xAA] * 8, policy=v3.GpioPolicy.RAW),
+                flags=header.flags,
+                run_id=header.run_id,
+                sequence=header.sequence,
+                first_sample_ticks=header.first_sample_ticks,
+                item_count=16,
+            )
         if self.fault == "extra":
             self.extra = self.late
         self.set_transport_pending_data(True)
@@ -429,9 +445,9 @@ def test_owned_stop_restores_reader_and_reopens(monkeypatch, fault):
         else:
             drain = window._stop_items
 
-            def interrupt(reader, final):
+            def interrupt(reader, final, baseline):
                 assert final.state == v3.DeviceState.STOPPED
-                yield next(drain(reader, final))
+                yield next(drain(reader, final, baseline))
                 raise KeyboardInterrupt
 
             patch.setattr(window, "_stop_items", interrupt)
@@ -458,3 +474,24 @@ def test_owned_stop_restores_reader_and_reopens(monkeypatch, fault):
         assert not peer.link.is_open
     assert len(readers) == 4
     assert all(not reader.is_running for reader in readers)
+
+
+def test_partial_final_frame(monkeypatch):
+    raw = capture(monkeypatch, "partial")
+    assert not raw["errors"]
+    expected = 4 * FRAME_ITEMS["gpio"] + 16
+    assert raw["final_decoded"]["gpio"] == {"frames": 5, "items": expected}
+    assert raw["final_reader"]["gpio_items_received"] == expected
+    assert raw["final_status"]["gpio_items_produced"] == expected
+
+
+def test_lost_lease_during_drain_releases_usb(monkeypatch):
+    peer = StopPeer()
+
+    def lost(reader, final, baseline):
+        raise ConnectionError("USB lease lost")
+
+    monkeypatch.setattr(window, "_stop_items", lost)
+    with pytest.raises(ConnectionError, match="USB lease lost"):
+        capture(monkeypatch, peer=peer)
+    assert not peer.link.is_open

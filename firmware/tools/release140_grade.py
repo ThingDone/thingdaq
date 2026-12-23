@@ -64,6 +64,8 @@ STOP = {
 
 
 def streams(case):
+    if case["cell"]["streams"] == "adc":
+        return ("adc",)
     return ("gpio", "adc") if case["cell"]["streams"] == "combined" else ("gpio",)
 
 
@@ -650,7 +652,7 @@ def check_transmissions(case, s, capacity, statuses, observations, counter, fail
                 failures.append(s + " transmitted payload")
 
 
-def check_reader(case, raw, expect, failures, missing):
+def check_reader(case, raw, expect, failures, missing, *, zero_start=False):
     """Reconcile warmup, window and drain separately from foreground delivery."""
 
     def counter(record, key):
@@ -834,7 +836,9 @@ def check_reader(case, raw, expect, failures, missing):
             data = stream_snapshot(point, s)
             index = counter(data, "index")
             if index is not None:
-                if index <= previous_index:
+                if index <= previous_index and not (
+                    zero_start and i == 0 and index == 0
+                ):
                     failures.append(s + " index")
                 previous_index = index
                 if foreground or indexed or "consumed" in data:
@@ -865,6 +869,96 @@ def check_reader(case, raw, expect, failures, missing):
         if queued[i] is not None:
             expect(readers[i], "queued_blocks", queued[i])
     check_control_bytes(case, raw, readers, data_bytes, failures, missing)
+
+
+def delivery_totals(final, reader, consumed, stream, unit):
+    key = f"{stream}_{unit}"
+    return {
+        "produced": final.get(key + "_produced"),
+        "received": reader.get(key + "_received"),
+        "decoded": consumed.get(unit),
+        "dropped": final.get(key + "_dropped"),
+    }
+
+
+def grade_transition_leg(cell, leg, simulated, controls):
+    """Grade a single epoch without assuming a fresh reader or USB-only geometry."""
+    errors = leg["errors"]
+    case = {
+        "cell": cell,
+        "duration": 1,
+        "experiment": "transition",
+        "settings_hex": leg["settings_hex"],
+        "read_size": controls["native"]["read_size"],
+        **controls["vendor"],
+    }
+    if not valid_stop(leg):
+        errors.append("incomplete STOP")
+    if (
+        leg["applied_settings_hex"] != leg["settings_hex"]
+        or leg["settings_hex"] != settings_for(cell).to_bytes().hex()
+    ):
+        errors.append("wrong applied layout")
+    if leg["start_attempts"] != 1:
+        errors.append("expected exactly one START")
+    ids = [r.get("request_id") for r in leg["responses"]]
+    if len(set(ids)) != len(ids) or not all(map(valid_run_id, ids)):
+        errors.append("invalid or repeated request ID")
+    for command in ("CONFIGURE", "START", "STOP"):
+        replies = [r for r in leg["responses"] if r["command"] == command]
+        if len(replies) != 1 or replies[0].get("error_code") != 0:
+            errors.append(command + " response")
+        elif command != "CONFIGURE" and replies[0]["run_id"] != leg["run_id"]:
+            errors.append(command + " run ID")
+    begin, end = leg["begin"], leg["end"]
+    if not simulated and end["time_ns"] - begin["time_ns"] < 10**9:
+        errors.append("short window")
+
+    def expect(record, key, value):
+        if record.get(key) != value:
+            errors.append(key)
+
+    reader = leg["final_reader"]
+    check_reader(case, leg, expect, errors, errors, zero_start=True)
+    if set(leg.get("first_data", {})) != set(streams(case)):
+        errors.append("first data streams")
+    for first in leg.get("first_data", {}).values():
+        if (
+            first["run_id"] != leg["run_id"]
+            or first["sequence"]
+            or first["index"]
+            or first["ticks"]
+            or not first["items"]
+            or not first["flags"] & v3.FrameFlag.EPOCH_START
+        ):
+            errors.append("invalid initial epoch")
+    for record, keys in ((reader, READER_ZERO), (leg["final_parser"], PARSER_ZERO)):
+        errors.extend(k for k in keys if record.get(k) != 0)
+    final = leg["final_status"]
+    for status in (begin["status"], end["status"], final):
+        errors.extend(k for k in STATUS_ZERO if status.get(k))
+    for stream in streams(case):
+        if end["streams"][stream]["items"] <= begin["streams"][stream]["items"]:
+            errors.append(stream + " empty window")
+        errors.extend(k for k in stream_faults(stream) if final.get(k))
+        errors.extend(
+            k
+            for k in (*STOP[stream], stream + "_raw_ring_overruns")
+            if leg.get("stop_counters", {}).get(k) != 0
+        )
+        for unit in ("frames", "items"):
+            totals = delivery_totals(
+                final, reader, leg["final_decoded"][stream], stream, unit
+            )
+            n = totals["produced"]
+            if (
+                not valid_counter(n)
+                or not n
+                or totals["dropped"] != 0
+                or n != totals["received"]
+                or n != totals["decoded"]
+            ):
+                errors.append(stream + " " + unit + " delivery")
 
 
 def valid_run_id(value):
@@ -1060,12 +1154,7 @@ def grade(case, summary, reference=None):
         consumed = (raw.get("final_decoded") or {}).get(s) or {}
         for unit in ("items", "frames"):
             key = f"{s}_{unit}"
-            values = {
-                "produced": final.get(key + "_produced"),
-                "received": reader.get(key + "_received"),
-                "decoded": consumed.get(unit),
-                "dropped": final.get(key + "_dropped"),
-            }
+            values = delivery_totals(final, reader, consumed, s, unit)
             totals[s][unit] = values
             known = [
                 values[k]

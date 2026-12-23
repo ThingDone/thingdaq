@@ -5,7 +5,7 @@ import platform
 import struct
 import time
 from contextlib import contextmanager, nullcontext
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from operator import ne
 from pathlib import Path
 
@@ -118,7 +118,7 @@ def _queued_items(reader, snapshot):
         yield reader.get_stream_item()
 
 
-def _stop_items(reader, final):
+def _stop_items(reader, final, baseline=None):
     """Drain the bounded queues, then allow one second total for in-flight data."""
     snapshot = reader.counters
     yield from _queued_items(reader, snapshot)
@@ -129,7 +129,8 @@ def _stop_items(reader, final):
             0,
             getattr(final, f"{s}_frames_produced")
             - getattr(final, f"{s}_frames_dropped")
-            - getattr(snapshot, f"{s}_frames_received"),
+            - getattr(snapshot, f"{s}_frames_received")
+            + getattr(baseline, f"{s}_frames_received", 0),
         )
         for s in ("gpio", "adc")
     )
@@ -144,7 +145,21 @@ def _stop_items(reader, final):
             break
 
 
-def capture_native(req, raw):
+def _leg_reader(reader, baseline):
+    """Keep lifetime loss and queue state. Scope stream totals to this START."""
+    if baseline is None:
+        return reader
+    return replace(
+        reader,
+        **{
+            key: value - getattr(baseline, key)
+            for key, value in asdict(reader).items()
+            if key.startswith(("adc_", "gpio_")) and key.endswith("_received")
+        },
+    )
+
+
+def capture_native(req, raw, *, transition=None, peer=None):
     simulated = req["simulate"]
     owned = req.get("owned_recovery", False)
     workload = req["case"].get("workload")
@@ -163,7 +178,9 @@ def capture_native(req, raw):
         return
     link = None
     if simulated:
-        if workload == "capacity":
+        if peer is not None:
+            device = peer
+        elif workload == "capacity":
             device = CapacityDevice()
         elif workload in RECOVERY or synthetic:
             device = SimulatedV3Device(experimental_rates="sweep" in req["case"])
@@ -226,37 +243,9 @@ def capture_native(req, raw):
         kwargs["device"] = host_transport(
             link, fake_libusb=usb, **req["controls"]["vendor"]
         )
-    with ThingDAQ.open(**kwargs) as daq:
-        info = daq.device_info
-        if info.simulated != simulated or info.hardware_serial != serial:
-            raise ValueError("INFO differs from requested board or evidence kind")
-        raw["board"] = asdict(info)
-        if usb and not simulated:
-            device = daq.transport.device
-            raw.setdefault("usb", {}).update(
-                locator=device.locator, packet_bytes=device.packet_bytes
-            )
-            speed = {"full": 12, "high": 480}.get(device.speed)
-            if speed is not None:
-                raw["usb"]["negotiated_mbps"] = speed
-        if workload in RECOVERY[1:]:
-            before_restart = daq.status()
-            raw["recovery"]["before_restart"] = asdict(before_restart)
-            if before_restart.state.name != "STOPPED" or before_restart.pending_frames:
-                raise ValueError("interrupted vendor run did not stop and drain")
-            check_reopen(
-                daq.transport.firmware_diagnostics(), raw["recovery"], workload
-            )
-        expected_speed = req["case"].get("required_mbps")
-        if (
-            expected_speed
-            and not simulated
-            and raw.get("usb", {}).get("negotiated_mbps") != expected_speed
-        ):
-            raw["unavailable"] = (
-                f"no observed {expected_speed} Mb/s path for this board"
-            )
-            return
+
+    def window(daq, settings, raw):
+        baseline = daq.reader_counters if transition else None
         if (
             "sweep" in req["case"]
             and settings.rate_profile != daq.capabilities.defaults.rate_profile
@@ -284,7 +273,8 @@ def capture_native(req, raw):
         synthetic_errors = checked.copy()
         if settings != applied.settings:
             raise ValueError("CONFIGURE echo differs from matrix")
-        cursors = {s: {"index": None, "tick": None} for s in ("gpio", "adc")}
+        initial = 0 if transition else None
+        cursors = {s: {"index": initial, "tick": initial} for s in ("gpio", "adc")}
         decoded = {s: {"frames": 0, "items": 0} for s in cursors}
         sequence_errors = transition_pairs = changed_pairs = 0
         all_pairs = all_changes = source_cycles = capacity_frames = 0
@@ -310,7 +300,7 @@ def capture_native(req, raw):
                 not diagnostics["run_valid"] or diagnostics["run_id"] != raw["run_id"]
             ):
                 raise ValueError("vendor diagnostic run ID mismatch")
-            reader = daq.reader_counters
+            reader = _leg_reader(daq.reader_counters, baseline)
             return {
                 "time_ns": time.monotonic_ns(),
                 "checked": checked.copy(),
@@ -347,6 +337,13 @@ def capture_native(req, raw):
             }
 
         def timed_items(seconds):
+            if transition and simulated:
+                # Two deterministic rounds per virtual second. No throughput claim.
+                for _ in range(2 * int(settings.stream_mask).bit_count() * seconds):
+                    if usb:
+                        link.grant_burst(1)
+                    yield daq.read_block(timeout=1)
+                return
             deadline = time.monotonic() + seconds
             next_poll = (
                 time.monotonic()
@@ -385,6 +382,15 @@ def capture_native(req, raw):
                             sequence_errors += 1
                             # Never credit an invalid block toward delivery.
                             continue
+                        if transition and not counts["frames"]:
+                            raw.setdefault("first_data", {})[stream] = {
+                                "sequence": item.sequence,
+                                "run_id": item.run_id,
+                                "index": index,
+                                "ticks": item.first_sample_ticks,
+                                "items": item.item_count,
+                                "flags": int(item.flags),
+                            }
                         counts["frames"] += 1
                         counts["items"] += item.item_count
                     if stream in patterns:
@@ -499,11 +505,11 @@ def capture_native(req, raw):
             ):
                 raise ValueError("incomplete STOP or mismatched run ID")
             if deferred:
-                consume(_stop_items(daq.reader, final))
+                consume(_stop_items(daq.reader, final, baseline))
         raw.update(
             final_status=asdict(final),
             final_decoded=decoded,
-            final_reader=asdict(daq.reader_counters),
+            final_reader=asdict(_leg_reader(daq.reader_counters, baseline)),
             final_parser=asdict(daq.parser_counters),
             gaps=gaps,
             sequence_errors=sequence_errors,
@@ -555,17 +561,57 @@ def capture_native(req, raw):
             errors.append("parser, sequence or host queue loss")
         raw["errors"].extend(errors)
 
+    with ThingDAQ.open(**kwargs) as daq:
+        info = daq.device_info
+        if info.simulated != simulated or info.hardware_serial != serial:
+            raise ValueError("INFO differs from requested board or evidence kind")
+        raw["board"] = asdict(info)
+        if usb and not simulated:
+            device = daq.transport.device
+            raw.setdefault("usb", {}).update(
+                locator=device.locator, packet_bytes=device.packet_bytes
+            )
+            speed = {"full": 12, "high": 480}.get(device.speed)
+            if speed is not None:
+                raw["usb"]["negotiated_mbps"] = speed
+        if workload in RECOVERY[1:]:
+            before_restart = daq.status()
+            raw["recovery"]["before_restart"] = asdict(before_restart)
+            if before_restart.state.name != "STOPPED" or before_restart.pending_frames:
+                raise ValueError("interrupted vendor run did not stop and drain")
+            check_reopen(
+                daq.transport.firmware_diagnostics(), raw["recovery"], workload
+            )
+        expected_speed = req["case"].get("required_mbps")
+        if (
+            expected_speed
+            and not simulated
+            and raw.get("usb", {}).get("negotiated_mbps") != expected_speed
+        ):
+            raw["unavailable"] = (
+                f"no observed {expected_speed} Mb/s path for this board"
+            )
+            return
+        if transition:
+            transition(daq, window)
+            if not raw["legs"] or "final_reader" not in raw["legs"][-1]:
+                return
+            last = raw["legs"][-1]
+        else:
+            window(daq, settings, raw)
+            last = raw
+
     if owned:
         # Context exit performs another STOP and joins the reader. An extra
         # frame here must not disappear behind the earlier empty-queue sample.
         closed = daq.reader_counters
         if (
             closed.stale_blocks_discarded
-            != raw["final_reader"]["stale_blocks_discarded"]
+            != last["final_reader"]["stale_blocks_discarded"]
             or closed.boundary_blocks_discarded
-            != raw["final_reader"]["boundary_blocks_discarded"]
+            != last["final_reader"]["boundary_blocks_discarded"]
             or daq.parser_counters.corruption_events
-            != raw["final_parser"]["corruption_events"]
+            != last["final_parser"]["corruption_events"]
             or daq.parser_counters.buffered_bytes
         ):
             raw.update(

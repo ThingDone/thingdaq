@@ -50,7 +50,15 @@ def settings_for(cell):
     if (
         set(cell) - {"adc_policy", "bank"} != set(DEFAULT_CELL)
         or cell["source"] not in ("hardware", "synthetic")
-        or cell["streams"] not in ("combined", "gpio")
+        or cell["streams"] not in ("combined", "gpio", "adc")
+        or (
+            cell["streams"] == "adc"
+            and (
+                cell["width"] != 8
+                or cell["codecs"] != "raw"
+                or cell["rate_profile"] != 4
+            )
+        )
         or cell["width"] not in (4, 8, 16)
         or (
             cell["width"] == 4

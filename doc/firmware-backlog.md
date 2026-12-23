@@ -37,7 +37,10 @@ is `docs/change-requests/cr-002-high-rate-gpio-on-serial.md` (2026-12-21).
   from ADC-only or GPIO-only. On 2026-12-12, firmware 1.2.0 returned
   `INTERNAL_ERROR` on the same four transitions in both passes. Repeating
   CONFIGURE/START succeeded all eight times. Confirm first-attempt success
-  before retiring the site's retry. No fix confirmed in 1.3.0 or 1.3.1.
+  before retiring the site's retry. The 1.3.0 web checkpoint
+  `50a77185-fc62-490c-9a30-9fcac7e3a6f7` also reports all eight retries.
+  The portable and register matrices passed on main. First-attempt hardware
+  behavior remains unverified. See the [transition worker](guides/composite-usb-platforms.md#first-start-transitions).
 - [ ] **Composite USB identity.** Before the site switches, resolve the
   `internal-experiment` status of `16c0:04f2` for production and change the
   WebUSB landing URL from `http://localhost:8000/` to `https://daq.thingdone.com/app/`.

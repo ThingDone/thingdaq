@@ -25,6 +25,31 @@ these checks. The [rig migration](../results/native-usb-rig-interface-20261205.m
 and [completed campaign](../results/native-usb-campaign-20261208.md) supersede
 the December 2 recovery instructions below.
 
+### First START transitions
+
+Use the current checkout for the SDK and worker. Prepare separate directories
+for `serial` and `usb` with the corresponding measured manifest and an
+independently verified frozen Serial recovery image.
+
+```bash
+PYTHONPATH=daq_api/src:. .venv/bin/python firmware/tools/run_native_usb_benchmark.py \
+  --experiment . --transitions --transport "$TRANSPORT" --hardware-serial "$BOARD" \
+  --build-manifest "$MEASURED" --serial-manifest "$RECOVERY" \
+  --output "$JOB" --prepare-only
+```
+
+With `FW_RIG_SERVICE` set, use the same runner with `--output "$JOB" --submit-prepared`
+for initial admission or `--output "$JOB" --resume` for a retained submission.
+Each of the 40 cases opens a session for both legs, measures one second per
+leg at 1 MS/s RAW and drains through final STATUS. Check both entries in
+`raw.legs` for the first CONFIGURE and START responses, first samples,
+run ID, delivery totals and STOP state. A source refusal leaves only one leg.
+Any second START fails the case.
+
+Run `PYTHONPATH=daq_api/src:. .venv/bin/python -m pytest -q firmware/tests/test_native_transitions.py`
+offline. The SDK fakes use two rounds of frame credits per window. They
+cannot establish physical timing or first-attempt hardware success.
+
 ### Historical loader failure
 
 The December 2 composite smoke read the expected CDC identity for serial `20428100` at 480 Mb/s. The Linux container lacked both its raw USB node and the Python USB binding. The next job failed to restore the matched Serial image. The service ran its loader before it started the uploaded Python program. The loader waited 75 seconds for HalfKay and returned before it wrote the image. The last confirmed image at that checkpoint was `thingdaq-b0837465283b04ef`. [Retained job IDs and evidence hashes](../results/composite-usb-rig-smoke.json)

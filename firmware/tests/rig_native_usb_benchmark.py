@@ -92,7 +92,7 @@ def case_settings(case):
         **rate,
         stream_mask=(v3.StreamMask.ADC | v3.StreamMask.GPIO)
         if case["streams"] == "combined"
-        else v3.StreamMask.GPIO,
+        else {"gpio": v3.StreamMask.GPIO, "adc": v3.StreamMask.ADC}[case["streams"]],
         source=v3.Source.SYNTHETIC
         if case["source"] == "synthetic"
         else v3.Source.HARDWARE,
@@ -110,7 +110,7 @@ def case_settings(case):
     )
 
 
-def measure(request, case):
+def capture_request(request, case):
     settings = case_settings(case)
     req = {
         "simulate": False,
@@ -145,6 +145,11 @@ def measure(request, case):
         req["case"].update(workload="read-pause", required_mbps=480)
     elif case.get("capacity"):
         req["case"].update(workload="capacity", required_mbps=480)
+    return req
+
+
+def measure(request, case):
+    req = capture_request(request, case)
     raw = {"errors": [], "request": req, "container_before": container_limits()}
     try:
         capture_native(req, raw)
@@ -197,12 +202,62 @@ def measure(request, case):
     return raw
 
 
+def measure_transition(request, case, *, peer=None):
+    from firmware.tools.native_transitions import transition_cases, transition_cell
+    from firmware.tools.release140_cases import settings_for
+    from firmware.tools.release140_grade import grade_transition_leg
+
+    if case not in transition_cases() or request["transport"] not in ("serial", "usb"):
+        raise ValueError("invalid transition")
+    cells = [transition_cell(name) for name in case["transition"]]
+    req = capture_request(request, cells[0])
+    req.update(duration=1, warmup_seconds=0)
+    if peer is not None:
+        req.update(simulate=True, hardware_serial=peer.info().hardware_serial)
+    raw = {"errors": [], "legs": [], "simulated": peer is not None}
+
+    def run_pair(daq, window):
+        previous = daq.status().run_id
+        for role, cell in zip(("source", "destination"), cells, strict=True):
+            settings = settings_for(cell)
+            leg = {
+                "role": role,
+                "cell": cell,
+                "settings_hex": settings.to_bytes().hex(),
+                "errors": [],
+            }
+            raw["legs"].append(leg)
+            with trace_leg(daq, leg):
+                window(daq, settings, leg)
+            grade_transition_leg(cell, leg, peer is not None, req["controls"])
+            if leg["run_id"] != ((previous + 1) & 0xFFFFFFFF or 1):
+                leg["errors"].append("unexpected run ID")
+            if leg["errors"]:
+                raw["errors"].append(role + " failed")
+                return
+            previous = leg["run_id"]
+
+    try:
+        capture_native(req, raw, transition=run_pair, peer=peer)
+    except Exception as exc:  # noqa: BLE001 - preserve failed leg and primary error
+        message = f"{type(exc).__name__}: {exc}"
+        raw["errors"].append(message)
+        if raw["legs"]:
+            raw["legs"][-1]["errors"].append(message)
+        raw["traceback"] = traceback.format_exc()
+    return raw
+
+
 def measure_cases(request, wire):
     failed = False
     for case in request["cases"]:
         started = time.time_ns()
-        raw = measure(request, case)
-        okay = not raw["errors"] and "metrics" in raw and not raw.get("unavailable")
+        if "transition" in case:
+            raw = measure_transition(request, case)
+            okay = len(raw["legs"]) == 2 and not raw["errors"]
+        else:
+            raw = measure(request, case)
+            okay = not raw["errors"] and "metrics" in raw and not raw.get("unavailable")
         failed |= not okay
         print(
             "EVIDENCE "

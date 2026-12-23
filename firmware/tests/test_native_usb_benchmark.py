@@ -384,9 +384,18 @@ def test_worker_rolls_back_after_failed_or_successful_windows(
     assert worker.main() == 1
 
 
-def test_reseal_preserves_cases_images_and_originals(prepared, monkeypatch):
+@pytest.mark.parametrize("transitions", [False, True])
+def test_reseal_preserves_cases_images_and_originals(
+    prepared, monkeypatch, transitions
+):
     import json
 
+    if transitions:
+        prepared.output = prepared.output.with_name("transitions")
+        prepared.transitions = True
+        prepared.source = "hardware"
+        prepared.codecs = "raw"
+        runner.prepare(prepared)
     old = prepared.output
     before = {p.name: p.read_bytes() for p in old.iterdir()}
     provenance = json.loads(before["provenance.json"])
@@ -478,3 +487,21 @@ def test_rejects_rate_missing_from_build(prepared):
     prepared.gpio_rate_hz = 8_000_000
     with pytest.raises(ValueError, match="rate absent"):
         runner.prepare(prepared)
+
+
+def test_sealed_transitions(prepared):
+    import json
+
+    prepared.output = prepared.output.with_name("transitions")
+    prepared.transitions = True
+    prepared.source = "hardware"
+    prepared.codecs = "raw"
+    runner.prepare(prepared)
+    request = json.loads((prepared.output / "request.json").read_text())
+    assert request["duration"] == 1 and request["warmup"] == 0
+    names = ("adc", "gpio8", "gpio16", "adc+gpio8", "adc+gpio16")
+    assert request["cases"] == [
+        {"transition": list(pair), "pass": n}
+        for n in (1, 2)
+        for pair in itertools.permutations(names, 2)
+    ]

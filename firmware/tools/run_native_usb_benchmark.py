@@ -104,6 +104,21 @@ def prepare(args, *, limits=None):
         for m in streams
         for c in codecs
     ]
+    if getattr(args, "transitions", False):
+        from native_transitions import transition_cases
+
+        if (
+            args.gpio_rate_hz != 1_000_000
+            or args.pressure
+            or args.capacity
+            or args.codecs != "raw"
+            or args.source == "synthetic"
+            or args.width != "both"
+            or args.streams != "both"
+        ):
+            raise ValueError("transitions require all hardware input sets at 1 MHz RAW")
+        cases = transition_cases()
+        args.duration, args.warmup = 1, 0
     if args.gpio_rate_hz != 1_000_000:
         if args.pressure or args.capacity:
             raise ValueError("experimental rates require a paced acquisition")
@@ -147,6 +162,8 @@ def prepare(args, *, limits=None):
         ]
     # Leave 150 s at the rig deadline for rollback; bound flash + CDC verification.
     budget = len(cases) * (args.duration + args.warmup + 8) + 45 + 180
+    if getattr(args, "transitions", False):
+        budget += len(cases) * args.duration
     if not 0 < args.duration <= 600 or not 0 <= args.warmup <= 30 or budget > 850:
         raise ValueError("split the matrix into jobs below the rig's 900 s limit")
     cpus, version = limits if limits is not None else cpu_limit(args.service)
@@ -239,6 +256,7 @@ def reseal_schedule(args):
         if row["id"] != Path(row["id"]).name:
             raise ValueError("invalid schedule job id")
         cases = request["cases"]
+        transitions = "transition" in cases[0]
 
         def selection(key, cases=cases):
             values = {str(case[key]) for case in cases}
@@ -258,10 +276,11 @@ def reseal_schedule(args):
                 )
             },
             gpio_rate_hz=cases[0].get("gpio_rate_hz", 1_000_000),
-            width=selection("width"),
-            streams=selection("streams"),
-            source=selection("source"),
-            codecs=selection("codecs"),
+            transitions=transitions,
+            width="both" if transitions else selection("width"),
+            streams="both" if transitions else selection("streams"),
+            source="hardware" if transitions else selection("source"),
+            codecs="raw" if transitions else selection("codecs"),
             pressure=bool(cases[0].get("pressure")),
             capacity=bool(cases[0].get("capacity")),
             build_manifest=original / "build-manifest.json",
@@ -411,6 +430,11 @@ def main():
     mode.add_argument("--submit-prepared", action="store_true")
     parser.add_argument("--prepare-only", action="store_true")
     workload = parser.add_mutually_exclusive_group()
+    workload.add_argument(
+        "--transitions",
+        action="store_true",
+        help="two passes over all stock input changes, one second per leg",
+    )
     workload.add_argument(
         "--pressure",
         action="store_true",
