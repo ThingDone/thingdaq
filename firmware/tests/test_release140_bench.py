@@ -184,6 +184,106 @@ def run(root):
     return bench.main(["run", "--root", str(root), *ARGS])
 
 
+@pytest.fixture
+def unsealed_job(tmp_path, service, monkeypatch):
+    native_main = bench.native.main
+
+    def interrupt(argv, **kwargs):
+        assert "--prepare-only" in argv
+        assert native_main(argv, **kwargs) == 0
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(bench.native, "main", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            run(tmp_path)
+    job = next((tmp_path / "jobs").glob("*/job"))
+    assert not (job.parent / "seal.json").exists()
+    assert "http://fake/start" not in service["calls"]
+    return job
+
+
+@pytest.mark.parametrize("truncated", [False, True], ids=["complete", "truncated"])
+def test_resume_interrupted_preparation(tmp_path, service, unsealed_job, truncated):
+    job = unsealed_job
+    if truncated:
+        (job / "provenance.json").rename(job / "provenance.json.tmp")
+    original = {p.name: p.read_bytes() for p in job.iterdir()}
+    meta = bench.read(job.parent / "attempt.json")
+
+    assert run(tmp_path) == 0
+    assert bench.read(job.parent / "seal.json") == admission.verify(meta)
+    assert (
+        service["tag"] == bench.read(job / "request.json")["submission"]["agent_name"]
+    )
+    assert service["calls"].count("http://fake/start") == 1
+    if truncated:
+        (partial,) = job.parent.glob("job.partial-*")
+        assert {p.name: p.read_bytes() for p in partial.iterdir()} == original
+    else:
+        assert all((job / name).read_bytes() == data for name, data in original.items())
+
+
+@pytest.mark.parametrize(
+    "marker",
+    ["submission.json", "preflight.json", "start.json", "status.json", "results.json"],
+)
+def test_unsealed_job_with_receipt_never_starts(
+    tmp_path, service, unsealed_job, marker
+):
+    job = unsealed_job
+    receipt = {"test_id": "owned"} if marker == "start.json" else {}
+    if marker == "submission.json":
+        proof = bench.read(job / "provenance.json")
+        request = bench.read(job / "request.json")
+        receipt = dict(request["submission"], cpus=request["cpus"], usb=True)
+        for key in ("service", "firmware_sha256", "program_sha256", "folder_sha256"):
+            receipt[key] = proof[key]
+    bench.native.save(job / marker, receipt)
+
+    with pytest.raises((ValueError, RuntimeError), match="seal"):
+        run(tmp_path)
+    assert "http://fake/start" not in service["calls"]
+    assert not (job.parent / "seal.json").exists()
+    assert bench.read(job / marker) == receipt
+    if marker == "start.json":
+        assert "http://fake/status" in service["calls"]
+
+
+def test_unsealed_job_rechecks_assignment(tmp_path, service, unsealed_job):
+    bench.native.save(
+        tmp_path / "assignment.json", dict(service["owner"], expires_at=1)
+    )
+    with pytest.raises(ValueError, match="assignment"):
+        run(tmp_path)
+    assert "http://fake/start" not in service["calls"]
+
+
+def test_missing_job_with_seal_never_starts(tmp_path, service, unsealed_job):
+    directory = unsealed_job.parent
+    seal = admission.verify(bench.read(directory / "attempt.json"))
+    bench.record(directory / "seal.json", seal)
+    unsealed_job.rename(directory / "relocated")
+    with pytest.raises(ValueError, match="missing job"):
+        run(tmp_path)
+    assert "http://fake/start" not in service["calls"]
+    assert not unsealed_job.exists()
+    assert bench.read(directory / "seal.json") == seal
+
+
+def test_unsealed_job_waits_for_other_pending_attempt(tmp_path, service, unsealed_job):
+    other = next(
+        s
+        for s in bench.read(tmp_path / "plan.json")["jobs"]
+        if s["stage"] == "candidate" and s["name"] == "usb-8m-long"
+    )
+    bench.prepare_attempt(tmp_path, other, REV, False)
+    with pytest.raises(ValueError, match="suspended|missing job"):
+        run(tmp_path)
+    assert "http://fake/start" not in service["calls"]
+    assert not (unsealed_job.parent / "seal.json").exists()
+
+
 def test_resume_download_and_duplicate_invocation(tmp_path, service):
     service["interrupt"] = True
     with pytest.raises(requests.ConnectionError):

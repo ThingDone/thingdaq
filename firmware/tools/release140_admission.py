@@ -5,11 +5,16 @@ import os
 import pwd
 import re
 import time
+import uuid
 import zipfile
 from pathlib import Path
 
 from firmware.tools import run_native_usb_benchmark as native
-from firmware.tools.experiment_evidence import load_json_object, sha256_file
+from firmware.tools.experiment_evidence import (
+    EvidenceError,
+    load_json_object,
+    sha256_file,
+)
 from firmware.tools.release140_bench import git, record
 from firmware.tools.release140_cases import fingerprint, restored
 from firmware.tools.release140_static import authorization
@@ -320,17 +325,44 @@ def follow(root, meta, allow):
     spec, b = meta["spec"], meta["binding"]
     directory = Path(spec["evidence"])
     job = directory / "job"
+    seal = directory / "seal.json"
+    summary = job / "summary.json"
+    if summary.exists():
+        return load_json_object(summary)
+    if (directory / "grade.json").exists():
+        raise ValueError("graded evidence removed")
     base = ["--service", b["service"], "--output", str(job)]
 
     def authorize():
-        if not allow or bind(root, spec, meta["revision"]) != b:
-            raise ValueError("admission suspended or assignment changed")
-        if verify(meta) != load_json_object(directory / "seal.json"):
+        if not allow:
+            raise ValueError("admission suspended")
+        if not seal.is_file():
+            raise ValueError("unsealed job requires reconciliation")
+        if bind(root, spec, meta["revision"]) != b:
+            raise ValueError("assignment changed")
+        if verify(meta) != load_json_object(seal):
             raise ValueError("job changed before admission")
         assignment(root, b["service"])
 
+    # A kill during --prepare-only can leave anything from an empty directory
+    # to a complete archive. Never replace or reseal a possible submission.
+    receipts = {"start.json", "submission.json"}
+    markers = receipts | {"preflight.json", "status.json", "results.json"}
+    if (
+        allow
+        and job.is_dir()
+        and not seal.exists()
+        and markers.isdisjoint(path.name for path in job.iterdir())
+    ):
+        try:
+            verified = verify(meta)
+        except (EvidenceError, ValueError, KeyError, zipfile.BadZipFile):
+            job.rename(directory / f"job.partial-{uuid.uuid4().hex}")
+        else:
+            record(seal, verified)
+
     if not job.exists():
-        if not allow or (directory / "seal.json").exists():
+        if not allow or seal.exists():
             raise ValueError("missing job")
         owner = assignment(root, b["service"])
         native.main(
@@ -363,19 +395,16 @@ def follow(root, meta, allow):
             ],
             campaign=(spec, dict(b["options"], attempt_sha256=fingerprint(meta))),
         )
-        record(directory / "seal.json", verify(meta))
-    retained = any((job / n).exists() for n in ("start.json", "submission.json"))
-    if not (job / "summary.json").exists():
-        if (directory / "grade.json").exists():
-            raise ValueError("graded evidence removed")
-        if not retained:
-            authorize()
-        native.main(
-            [*base, "--resume" if retained else "--submit-prepared"],
-            authorize_start=authorize,
-            bind_submission=True,
-        )
-    return load_json_object(job / "summary.json")
+        record(seal, verify(meta))
+    retained = any((job / name).exists() for name in receipts)
+    if not retained:
+        authorize()
+    native.main(
+        [*base, "--resume" if retained else "--submit-prepared"],
+        authorize_start=authorize,
+        bind_submission=True,
+    )
+    return load_json_object(summary)
 
 
 def resume_all(root, attempts, selected):
