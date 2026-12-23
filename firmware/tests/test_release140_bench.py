@@ -368,3 +368,23 @@ def test_campaign_regrades_first_transition_requests(tmp_path):
         replies.pop(index)
     source["trace_truncated"] = True
     assert offline(meta, data)["verdict"] == "FAIL"
+
+
+@pytest.mark.parametrize("mode", ["control", "walk"])
+def test_static_simulation_has_bank_evidence(tmp_path, mode):
+    from firmware.tools.release140_report import offline
+
+    spec = next(
+        j
+        for j in plan(tmp_path, REV, True)["jobs"]
+        if j["name"] == f"static-{mode}-10s" and j["stage"] == "trial"
+    )
+    spec.update(warmup=0, duration=1)
+    meta = bench.prepare_attempt(tmp_path, spec, REV, True)
+    summary = bench.simulate(meta)
+    result = offline(meta, summary)
+    assert result["windows"][0]["fixture_check"] == "PASS"
+    assert result["verdict"] == "UNVERIFIED" and not result["rankable"]
+    assert summary["windows"][0]["evidence"][0]["raw"]["bank"]["drive_requests"] == (
+        10 if mode == "walk" else 0
+    )

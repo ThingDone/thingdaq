@@ -78,6 +78,10 @@ def simulate(meta):
         return {
             "matrix": [measure_transition(req, c, peer=peer) for c in spec["cells"]]
         }
+    if spec["experiment"] == "static":
+        from firmware.tools.release140_static import simulate_case
+
+        return {"windows": [simulate_case(case) for case in windows(meta)]}
     return {
         "windows": [fixture(case, "offline counters only") for case in windows(meta)]
     }

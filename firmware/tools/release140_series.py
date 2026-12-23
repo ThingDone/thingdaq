@@ -44,6 +44,8 @@ def dimensions(case):
     capture = case.get("capture", {})
     return {
         "experiment": case["experiment"],
+        "stage": case.get("stage"),
+        "recovery": case.get("recovery"),
         "revision": case["build"]["git_commit"],
         "build": case["build"]["build_id"],
         "board": case["board"],
@@ -366,6 +368,9 @@ def series(rows, summaries):
     tags = set()
     groups = {}
     pairs = defaultdict(list)
+    # Count histories before exclusions split throttled or unreferenced
+    # attempts into separate reporting groups.
+    histories = defaultdict(list)
     for row in sorted(rows, key=lambda r: (r["case_id"], r["attempt"])):
         case = row["case"]
         identity = row["case_id"], row["attempt"]
@@ -392,6 +397,11 @@ def series(rows, summaries):
                 d["capture"] = {k: final[k] for k in d["capture"]}
             else:
                 d["capture"] = None
+        history = fingerprint(
+            {k: v for k, v in d.items() if k not in ("seconds", "capture")}
+        )
+        if d["seconds"] in (10, 60):
+            histories[history].append((d["seconds"], case["repetition"]))
         verified = a["cadence"] == "PASS" and a["pin_values"] == "PASS"
         coverage = (
             "independent"
@@ -409,7 +419,13 @@ def series(rows, summaries):
             fingerprint(profile), {"profile": profile, "rates": {}}
         )
         rate = group["rates"].setdefault(
-            d["hz"], {"page": d["page"], "clock": d["capture"], "windows": {}}
+            d["hz"],
+            {
+                "page": d["page"],
+                "clock": d["capture"],
+                "windows": {},
+                "history": history,
+            },
         )
         if physical_capture and rate["clock"] is None:
             rate["clock"] = d["capture"]
@@ -440,11 +456,13 @@ def series(rows, summaries):
         bounds = {
             "screened": None,
             "repeated": None,
+            "independent_repeated": None,
             "confirmed_600s": None,
             "first_reproducible_failure": None,
             "next_untested": None,
         }
         for hz, rate in sorted(group["rates"].items()):
+            history = histories[rate.pop("history")]
             passed = set()
             for duration, window in rate["windows"].items():
                 attempts = window["attempts"]
@@ -472,6 +490,14 @@ def series(rows, summaries):
                 bounds["screened"] = hz
                 if 60 in passed:
                     bounds["repeated"] = hz
+                    profile = group["profile"]
+                    if (
+                        profile["kind"] == "physical"
+                        and profile["coverage"] == "independent"
+                        and not profile["throttled"]
+                        and sorted(history) == [(10, 1), (60, 1), (60, 2)]
+                    ):
+                        bounds["independent_repeated"] = hz
                     if 600 in passed:
                         bounds["confirmed_600s"] = hz
             elif bounds["next_untested"] is None and all(

@@ -334,3 +334,82 @@ def test_exclusions(capture, fault):
             ranking.series(rows, summaries)
     else:
         assert not ranking.assess(row, summary)["metrics"]
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        None,
+        "loss",
+        "reference",
+        "throttle",
+        "firmware",
+        "restore",
+        "stage",
+        "fallback",
+        "duplicate",
+    ],
+)
+def test_independent_repeats(capture, fault):
+    def observe(case, summary, raw):
+        case["stage"] = "trial"
+        second = case["repetition"] == 2
+        if second and fault == "firmware":
+            case["build"] = dict(case["build"], git_commit="d" * 40)
+        if second and fault == "stage":
+            case["stage"] = "final"
+        worker.add_reference(case, summary, raw)
+        worker.bind_request(case, summary)
+        summary["reference"]["request_id"] = summary["evidence"][0]["request_sha256"]
+        if case["cell"]["rate_profile"] == 7:
+            summary["test_id"] += "-fast"
+            summary["evidence"][0]["case"] = case["cell"]
+            raw["advertised_settings_hex"] = raw["applied_settings_hex"] = case[
+                "settings_hex"
+            ]
+            for snapshot in ("begin", "end"):
+                stream = raw[snapshot]["streams"]["gpio"]
+                stream["consumed"] = stream["index"]
+            count = raw["final_decoded"]["gpio"]["items"]
+            summary["reference"].update(
+                instrument="counter",
+                gpio_edges=count,
+                gpio_elapsed_ns=round(count * 1e9 / 12000000),
+                gpio_measured_hz=12000000,
+            )
+            if second:
+                raw["sequence_errors"] = 1
+        if second:
+            if fault == "loss":
+                raw["sequence_errors"] = 1
+            if fault == "reference":
+                del raw["final_checked"]
+            if fault == "throttle":
+                summary["resources"]["cpu_throttled_periods"] = 1
+            if fault == "restore":
+                summary["rollback"][0]["build_id"] = "stale"
+
+    rows, summaries = campaign(capture, observe)
+    if fault == "fallback":
+        fast = deepcopy(capture)
+        fast[0]["cell"] = dict(fast[0]["cell"], rate_profile=7, gpio_rate_hz=12000000)
+        fast[0]["settings_hex"] = (
+            worker.cases.settings_for(fast[0]["cell"]).to_bytes().hex()
+        )
+        more, evidence = campaign(fast, observe)
+        rows.extend(more)
+        summaries.update(evidence)
+    if fault == "duplicate":
+        extra = deepcopy(rows[2])
+        extra["attempt"] = extra["job_id"] = "conflicting"
+        extra.update(delivery="FAIL", rankable=False)
+        extra.pop("submission_tag")
+        rows.append(extra)
+    groups, _ = ranking.series(rows, summaries)
+    if fault == "fallback":
+        assert len(groups) == 1
+        assert groups[0]["bounds_hz"]["screened"] == 12000000
+        assert groups[0]["rates"][12000000]["windows"][60]["verdict"] == "FAIL"
+    assert {g["bounds_hz"]["independent_repeated"] for g in groups} == (
+        {8000000} if fault in (None, "fallback") else {None}
+    )
