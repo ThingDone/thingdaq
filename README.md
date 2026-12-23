@@ -1,10 +1,12 @@
 # ThingDAQ
 
 **1.4.0 remains on production HOLD.** The internal Serial and Composite
-images passed [33/33 final host-delivery jobs](doc/results/release-1.4.0-rig.md),
-including 160 first STARTs without retries. Production requires a Composite
-USB VID/PID allocation and qualification of the rebuilt pair. Independent
-timing, signal quality and physical WebUSB remain
+images passed [29 of 33 final host-delivery jobs](doc/results/release-1.4.0-rig.md),
+including 160 first STARTs without retries. The four combined ADC + GPIO8
+jobs at 4 MS/s remain **UNRESOLVED** because their STOP counts fail the
+[shared-clock check](doc/results/release-1.4.0-rig.md#dma-and-stop-accounting).
+Production requires a Composite USB VID/PID allocation and qualification
+of the rebuilt pair. Independent timing, signal quality and physical WebUSB remain
 [unverified](doc/firmware-backlog.md#independent-follow-ups).
 
 **[Download ThingDAQ v1.3.1](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.1)**
