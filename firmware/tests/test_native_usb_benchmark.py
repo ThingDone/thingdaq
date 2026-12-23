@@ -21,6 +21,7 @@ def worker(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT))
     native = ModuleType("firmware.tools.composite_usb_native_window")
     native.capture_native = lambda req, raw: raw.update(captured=req)
+    native.legacy_observation = lambda daq, kind, raw: None
     monkeypatch.setitem(sys.modules, native.__name__, native)
     spec = importlib.util.spec_from_file_location(
         "native_benchmark_worker", ROOT / "firmware/tests/rig_native_usb_benchmark.py"
