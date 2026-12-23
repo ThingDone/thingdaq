@@ -405,6 +405,8 @@ def capture_native(req, raw, *, transition=None, peer=None):
             value = daq.status()
             latency.add(time.perf_counter() - start)
             if value.run_id != raw["run_id"] or value.state.name != "RUNNING":
+                raw["unexpected_status"] = asdict(value)
+                raw["unexpected_reader"] = asdict(daq.reader_counters)
                 raise ValueError("unexpected STATUS during capture")
             return asdict(value)
 
