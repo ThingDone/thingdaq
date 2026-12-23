@@ -156,7 +156,20 @@ def stimulus_patterns(stimulus, reference, cell, request_id):
         runs = _run_lengths(words)
         shape = STIMULUS_RUNS[stimulus]
         valid = words[0] != words[-1] and runs == shape * (len(runs) // len(shape))
-    elif stimulus in ("counter", "alternating", "dense"):
+    elif stimulus == "counter":
+        modulus = 1 << width
+        lengths = _run_lengths(words)
+        hold = lengths[0]
+        # Whole cycles guarantee the increment back to sample zero at any phase.
+        valid = (
+            len(set(lengths)) == 1
+            and len(lengths) % modulus == 0
+            and all(
+                value == (words[0] + i) % modulus
+                for i, value in enumerate(words[::hold])
+            )
+        )
+    elif stimulus in ("alternating", "dense"):
         toggled = 0
         for word in words:
             toggled |= word ^ words[0]

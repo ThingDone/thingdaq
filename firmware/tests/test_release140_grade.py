@@ -1640,6 +1640,22 @@ def test_all_low_cannot_verify_stimulus(capture, stimulus):
     assert not result["rankable"]
 
 
+def test_gpio4_counter_must_distinguish_lanes(capture):
+    case, summary, raw = capture
+    cell = dict(cases.DEFAULT_CELL, width=4)
+    settings = cases.settings_for(cell).to_bytes().hex()
+    worker_case(capture, cell, settings, experiment="gpio4")
+    add_reference(case, summary, raw, "counter", range(16))
+    assert grade(case, summary, summary["reference"])["rankable"]
+
+    # All four lanes match even if D11 and D12 are exchanged.
+    add_reference(case, summary, raw, "counter", [0, 15])
+    result = grade(case, summary, summary["reference"])
+    assert result["pin_values"] == "UNVERIFIED"
+    assert "invalid counter stimulus for GPIO4" in result["missing"]
+    assert not result["rankable"]
+
+
 @pytest.mark.parametrize("stimulus", ["burst-short", "burst-nominal", "burst-long"])
 def test_periodic_burst_needs_streaming_reference(capture, stimulus):
     case, summary, raw = capture
