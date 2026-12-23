@@ -11,7 +11,7 @@ from firmware.tests.rig_native_usb_benchmark import case_settings
 from firmware.tools import release140_cases as cases
 from firmware.tools import release140_series as ranking
 from firmware.tools.release140_cases import fingerprint
-from firmware.tools.release140_grade import fixture, grade
+from firmware.tools.release140_grade import check_transmissions, fixture, grade
 from firmware.tools.release140_replay import FULL
 
 SERIAL = "123456"
@@ -23,10 +23,23 @@ STOP_BYTES = v3.MIN_FRAME_BYTES + v3.STOP_RESPONSE_PAYLOAD_SIZE
 def reader_snapshots(case, raw):
     """Build worker-shaped observations independently of the legacy fixture."""
     cell = case["cell"]
+    capture_bytes = 0
+    if case["experiment"] == "gpio4":
+        raw.update(gpio_capture_id=4, gpio_encoding=int(v3.Encoding.GPIO4_PACKED))
+        capture_bytes = v3.MIN_FRAME_BYTES + v3.GPIO_CAPTURE_RESPONSE_PAYLOAD_SIZE
+        for status in raw["begin"]["status"], raw["end"]["status"], raw["final_status"]:
+            status.update(
+                gpio_capture_id=4,
+                gpio_capture_root_hz=24000000,
+                gpio_capture_compare=8 - cell["rate_profile"],
+                active_page=cell["rate_profile"],
+                gpio_descriptor_errors=0,
+            )
+    poll = STATUS_BYTES + capture_bytes
     for point, queued, controls in (
-        (raw["begin"], 0, STATUS_BYTES),
-        (raw["end"], 1, 2 * STATUS_BYTES),
-        (None, 0, 3 * STATUS_BYTES + STOP_BYTES),
+        (raw["begin"], 0, poll),
+        (raw["end"], 1, 2 * poll),
+        (None, 0, 3 * poll + STOP_BYTES),
     ):
         reader = dict(raw["final_reader"], bytes_read=controls, queued_blocks=queued)
         decoded = 0
@@ -397,6 +410,7 @@ STATUS = {
     "queued-over": "FAIL",
     "queued-over-sparse": "FAIL",
     "prefix": "FAIL",
+    "production-only": "FAIL",
     "raw-framing": "FAIL",
     "wire-only": "FAIL",
     "adc-layout": "PASS",
@@ -443,6 +457,11 @@ def status_change(raw, name):
         set_release(s, "gpio", n, n * FULL - 1, n * FULL - 1)
         assert s["gpio_wire_bytes_transmitted"] == r["gpio_wire_bytes_received"] - 1
         assert s["gpio_items_produced"] == r["gpio_items_received"] - 1
+    elif name == "production-only":
+        for status in raw["begin"]["status"], s:
+            for field in ("logical", "encoded", "wire"):
+                del status[f"gpio_{field}_bytes_transmitted"]
+        s["gpio_items_produced"] -= 1
     elif name == "raw-framing":
         s["gpio_encoded_bytes_transmitted"] -= 1
         s["gpio_wire_bytes_transmitted"] -= 1
@@ -655,19 +674,38 @@ def test_single_dispatch_in_flight(capture):
     assert grade(case, summary)["delivery"] == "FAIL"
 
 
-def test_partial_production_span(capture):
+@pytest.mark.parametrize("queued", [False, True])
+def test_partial_production_span(capture, queued):
     case, summary, raw = capture
     complete_worker_totals(raw)
+    if queued:
+        for status in raw["begin"]["status"], raw["end"]["status"]:
+            frames = status["gpio_frames_produced"] - 1
+            set_release(status, "gpio", frames, frames * FULL, frames * FULL)
     for reader in raw["begin"]["reader"], raw["end"]["reader"], raw["final_reader"]:
         reader["frames_received"] += 2  # Unrelated events remain in the total.
+    assert grade(case, summary)["rankable"]
     # A short warmup frame cannot add room to the next interval.
     raw["begin"]["status"]["gpio_items_produced"] -= 1
     result = grade(case, summary)
     assert result["delivery"] == "FAIL"
     assert "gpio production capacity" in result["failures"]
-    # A one-item lag at both boundaries leaves a valid short STOP tail.
+    # Both production spans fit, but the reader saw the very same frames.
     raw["end"]["status"]["gpio_items_produced"] -= 1
+    result = grade(case, summary)
+    assert result["delivery"] == "FAIL" and not result["rankable"]
+    assert "gpio prefix items" in result["failures"]
+
+
+def test_production_before_reader(capture):
+    case, summary, raw = capture
+    frames = raw["begin"]["reader"]["gpio_frames_received"] - 1
+    status = raw["begin"]["status"]
+    status.update(gpio_frames_produced=frames, gpio_items_produced=frames * FULL)
     assert grade(case, summary)["rankable"]
+    # The single intervening frame would have to hold FULL + 1 items.
+    status["gpio_items_produced"] -= 1
+    assert grade(case, summary)["delivery"] == "FAIL"
 
 
 def test_usb_completion_span(capture):
@@ -1188,6 +1226,73 @@ def combined_capture(capture, codecs):
     )
     assert worker_case(capture, cell, case_settings(cell).to_bytes().hex())["rankable"]
     return capture
+
+
+@pytest.mark.parametrize("width", [8, 4])
+def test_sparse_wire_status(capture, width):
+    case, summary, raw = capture
+    if width == 8:
+        combined_capture(capture, "compressed")
+    else:
+        cell = dict(cases.DEFAULT_CELL, width=4)
+        settings = cases.settings_for(cell).to_bytes().hex()
+        result = worker_case(capture, cell, settings, experiment="gpio4", tail=1)
+        assert result["rankable"]
+    status = raw["begin"]["status"]
+    key = "gpio_wire_bytes_transmitted"
+    # Later frames prove that the first was full. A constant RLE page
+    # uses one three-byte record and a packed page has a fixed length.
+    first = OVERHEAD + (3 if width == 8 else FULL // 2)
+    for wire in (0, first, raw["begin"]["reader"]["gpio_wire_bytes_received"]):
+        status[key] = wire
+        before = status.copy()
+        assert grade(case, summary)["rankable"] and status == before
+    for wire in (1, first - 1, first + 1):
+        status[key] = wire
+        result = grade(case, summary)
+        assert result["delivery"] == "FAIL" and not result["rankable"]
+    # The last release can include the actual short STOP tail.
+    del status[key]
+    raw["end"]["status"][key] = raw["final_status"][key]
+    assert grade(case, summary)["rankable"]
+
+
+@pytest.mark.parametrize(
+    "width,wire,produced,valid",
+    [
+        # Without a later frame, one item can be a RAW fallback or a packed nibble.
+        (8, 0, 0, True),
+        (8, OVERHEAD, None, False),
+        (8, OVERHEAD + 1, None, True),
+        (8, OVERHEAD + 2, None, True),
+        (4, 0, 0, True),
+        (4, OVERHEAD, None, False),
+        (4, OVERHEAD + 1, None, True),
+        (4, OVERHEAD + 2, None, True),
+        (16, OVERHEAD + 1, None, False),
+        (16, OVERHEAD + 2, None, True),
+        # Two full packed frames, then the gap before the smallest third.
+        (4, 2 * (OVERHEAD + FULL // 2), None, True),
+        (4, 2 * (OVERHEAD + FULL // 2) + OVERHEAD, None, False),
+        (4, 2 * (OVERHEAD + FULL // 2) + OVERHEAD + 1, None, True),
+        (4, 2 * (OVERHEAD + FULL // 2) + OVERHEAD + 1, 2, False),
+        (8, OVERHEAD + FULL + 3, None, True),
+        (8, OVERHEAD + FULL + 3, 1, False),
+    ],
+)
+def test_sparse_wire_frame_bounds(width, wire, produced, valid):
+    cell = dict(
+        cases.DEFAULT_CELL, width=width, codecs="raw" if width == 4 else "compressed"
+    )
+    status = {"gpio_wire_bytes_transmitted": wire}
+    if produced is not None:
+        status["gpio_frames_produced"] = produced
+    failures = []
+    capacity = FULL // (2 if width == 16 else 1)
+    check_transmissions(
+        {"cell": cell}, "gpio", capacity, [status], [], dict.get, failures
+    )
+    assert failures == ([] if valid else ["gpio transmitted framing"])
 
 
 @pytest.mark.parametrize("codecs", ["raw", "compressed"])

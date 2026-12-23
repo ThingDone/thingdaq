@@ -533,9 +533,8 @@ def check_transmissions(case, s, capacity, statuses, observations, counter, fail
         return value
 
     previous_frames = previous_items = 0
-    # Compare with run start and every earlier release, including across
-    # gaps in the optional running diagnostics.
-    releases = [(0, 0, 0, 0, 0)]
+    previous_release = 0
+    prefixes = [(0, 0, 0, 0, 0)]
     for i, status in enumerate(statuses):
         produced = supplied(status, "frames_produced")
         count = supplied(status, "items_produced")
@@ -544,6 +543,8 @@ def check_transmissions(case, s, capacity, statuses, observations, counter, fail
             if not added <= count - previous_items <= added * capacity:
                 failures.append(s + " production capacity")
             previous_frames, previous_items = produced, count
+            # Production fixes the items in this prefix before encoding.
+            prefixes.append((produced, count, None, 0, produced))
 
         logical = supplied(status, "logical_bytes_transmitted")
         encoded = supplied(status, "encoded_bytes_transmitted")
@@ -579,6 +580,23 @@ def check_transmissions(case, s, capacity, statuses, observations, counter, fail
             # that layout without filling in any missing evidence.
             frames = (items + capacity - 1) // capacity
             if wire is not None:
+                encoded = wire - frames * FRAME_OVERHEAD
+        elif capacity and wire is not None:
+            # Wire alone bounds the number of variable-size frames. Each
+            # full frame needs a packed page or at least one RLE record.
+            # A short last frame can carry just one item (RAW for RLE_AUTO).
+            packed = case["cell"]["width"] == 4
+            max_full = FRAME_OVERHEAD + (capacity // 2 if packed else capacity * size)
+            min_full = max_full if packed else FRAME_OVERHEAD + 2 + size
+            min_tail = FRAME_OVERHEAD + size
+            min_frames = (wire + max_full - 1) // max_full
+            max_frames = 1 + (wire - min_tail) // min_full
+            if produced is not None:
+                max_frames = min(max_frames, produced)
+            if min_frames > max_frames:
+                failures.append(s + " transmitted framing")
+            elif min_frames == max_frames:
+                frames = min_frames
                 encoded = wire - frames * FRAME_OVERHEAD
 
         if capacity and frames is not None and items is None:
@@ -640,24 +658,25 @@ def check_transmissions(case, s, capacity, statuses, observations, counter, fail
             failures.append("ADC PACK12 fallback")
         if frames is None:
             continue
-        if releases[-1][0] > frames:
+        if previous_release > frames:
             failures.append(s + " release regression")
+        previous_release = frames
         # Deferred codec completions may include READY frames awaiting USB.
         least, most = 0, frames
         if compressed and completed is not None and raw is not None:
             least = max(0, raw - (completed - frames))
             most = min(frames, raw)
-        releases.append((frames, items, encoded, least, most))
+        prefixes.append((frames, items, encoded, least, most))
 
     # A prefix is identified by its frame count, regardless of snapshot
     # order. Check every pair so a sparse middle point cannot mask a gap.
     for items, frames, wire in observations:
         if frames is not None:
             payload = None if wire is None else wire - frames * FRAME_OVERHEAD
-            releases.append((frames, items, payload, 0, frames))
-    releases.sort(key=lambda prefix: prefix[0])
-    for i, (frames, items, encoded, least, most) in enumerate(releases):
-        for old_frames, old_items, old_encoded, low, high in releases[:i]:
+            prefixes.append((frames, items, payload, 0, frames))
+    prefixes.sort(key=lambda prefix: prefix[0])
+    for i, (frames, items, encoded, least, most) in enumerate(prefixes):
+        for old_frames, old_items, old_encoded, low, high in prefixes[:i]:
             blocks = frames - old_frames
             if None not in (items, old_items) and capacity:
                 count = items - old_items
