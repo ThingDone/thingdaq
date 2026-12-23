@@ -578,9 +578,14 @@ def test_counter_periods(stimulus_slots, profile):
     modulus = 1 << spec["cells"][0]["width"]
     counter = list(range(modulus))
     phased = counter[5:] + counter[:5]
-    held = [word for word in phased for _ in range(4096 // modulus)]
-    for words in (counter, phased, held, counter * 2):
+    for words in (counter, phased, counter * 2):
         assert admit_stimulus(spec, words)["stimulus"] == "counter"
+    for hold in (2, 4096 // modulus):
+        held = [word for word in phased for _ in range(hold)]
+        for offset in range(hold + 1):
+            words = held[offset:] + held[:offset]
+            opts = admit_stimulus(spec, words)
+            assert opts["reference"]["periodic_words_from_sample_zero"]["gpio"] == words
 
 
 @pytest.mark.parametrize("profile", ["gpio4", "flexio4"])
@@ -588,6 +593,9 @@ def test_counter_periods(stimulus_slots, profile):
 def test_counter_lane_coverage(stimulus_slots, profile, words):
     with pytest.raises(ValueError, match="counter"):
         admit_stimulus(stimulus_slots[profile, "counter"], words)
+
+
+HELD_GPIO8_COUNTER = [word for word in range(256) for _ in range(2)]
 
 
 @pytest.mark.parametrize(
@@ -606,6 +614,8 @@ def test_counter_lane_coverage(stimulus_slots, profile, words):
         ("counter", [i + j for i in range(0, 256, 4) for j in (0, 2, 1, 3)]),
         ("counter", [*range(256), 255]),  # Uneven hold.
         ("counter", [*range(256), 0, 1]),  # Invalid wrap to sample zero.
+        ("counter", [*HELD_GPIO8_COUNTER, 0]),  # Three zeros across the wrap.
+        ("counter", [*HELD_GPIO8_COUNTER[1:-1], 0]),  # Split zero, only one 255.
         ("alternating", [0, 127]),
         ("alternating", [0, 255, 0]),
         ("long", list(STIMULUS_WORDS["long"][:-1])),

@@ -1756,6 +1756,15 @@ def test_gpio4_counter_must_distinguish_lanes(capture):
     add_reference(case, summary, raw, "counter", range(16))
     assert grade(case, summary, summary["reference"])["rankable"]
 
+    held = [word for word in range(16) for _ in range(2)]
+    add_reference(case, summary, raw, "counter", held)
+    aligned = grade(case, summary, summary["reference"])
+    assert aligned["rankable"]
+    add_reference(case, summary, raw, "counter", held[1:] + held[:1])
+    rotated = grade(case, summary, summary["reference"])
+    assert "invalid counter stimulus for GPIO4" not in rotated["missing"]
+    assert rotated == aligned
+
     # All four lanes match even if D11 and D12 are exchanged.
     add_reference(case, summary, raw, "counter", [0, 15])
     result = grade(case, summary, summary["reference"])

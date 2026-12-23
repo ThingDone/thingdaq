@@ -175,9 +175,14 @@ def stimulus_patterns(stimulus, reference, cell, request_id):
         valid = words[0] != words[-1] and runs == shape * (len(runs) // len(shape))
     elif stimulus == "counter":
         modulus = 1 << width
+        # Join a hold split at sample zero by rotating only the validation copy.
+        if words[0] == words[-1]:
+            boundary = _run_lengths(words, 1)[0]
+            if boundary < len(words):
+                words = words[boundary:] + words[:boundary]
         lengths = _run_lengths(words)
         hold = lengths[0]
-        # Whole cycles guarantee the increment back to sample zero at any phase.
+        # Whole cycles guarantee the modulo increment across the aligned wrap.
         valid = (
             len(set(lengths)) == 1
             and len(lengths) % modulus == 0
