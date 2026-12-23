@@ -1358,16 +1358,120 @@ def test_status_partial_release(capture, omit):
     assert grade(case, summary)["delivery"] == "FAIL"
 
 
-def combined_capture(capture, codecs):
+def combined_capture(capture, codecs, *, width=8):
     cell = dict(
         cases.DEFAULT_CELL,
         streams="combined",
         rate_profile=0,
         gpio_rate_hz=4_000_000,
         codecs=codecs,
+        width=width,
     )
     assert worker_case(capture, cell, case_settings(cell).to_bytes().hex())["rankable"]
     return capture
+
+
+@pytest.mark.parametrize(
+    "codecs,stream", [("raw", "gpio"), ("compressed", "gpio"), ("compressed", "adc")]
+)
+@pytest.mark.parametrize("omit_frames", [False, True])
+def test_nonfinal_production(capture, codecs, stream, omit_frames):
+    case, summary, raw = capture
+    if codecs == "compressed":
+        combined_capture(capture, codecs)
+    # Insert a full frame between the end reader and the short drained tail.
+    final = raw["final_status"]
+    capacity = final[stream + "_items_per_frame"]
+    totals = raw["final_decoded"][stream]
+    totals["frames"] += 1
+    totals["items"] += capacity
+    final[stream + "_frames_produced"] = totals["frames"]
+    final[stream + "_items_produced"] = totals["items"]
+    reader_snapshots(case, raw)
+    if codecs == "raw":
+        gpio8_worker_totals(raw)
+        assert totals == {"frames": 29763, "items": 120004064}
+    assert grade(case, summary)["rankable"]
+
+    end = raw["end"]["status"]
+    frames = totals["frames"] - 1
+    assert frames * capacity < totals["items"] < (frames + 1) * capacity
+    for n, items in ((frames + 1, totals["items"]), (frames, frames * capacity)):
+        end[stream + "_frames_produced"] = n
+        end[stream + "_items_produced"] = items
+        assert grade(case, summary)["rankable"]
+
+    # Both increments fit, but the second frame proves the first was full.
+    if omit_frames:
+        del end[stream + "_frames_produced"]
+        assert grade(case, summary)["rankable"]
+    end[stream + "_items_produced"] -= 1
+    result = grade(case, summary)
+    assert (result["delivery"], result["rankable"]) == ("FAIL", False)
+    assert stream + " prefix items" in result["failures"]
+
+
+@pytest.mark.parametrize(
+    "width,feasible,impossible",
+    [(8, (63, 123, 126, 129), 127), (16, (64, 124, 128, 132), 130)],
+)
+def test_sparse_wire_alignment(capture, width, feasible, impossible):
+    case, summary, raw = combined_capture(capture, "compressed", width=width)
+    status = raw["begin"]["status"]
+    for wire in feasible:
+        status["gpio_wire_bytes_transmitted"] = wire
+        before = status.copy()
+        assert grade(case, summary)["rankable"] and status == before
+
+    # One or two full frames could fit by size, but neither payload aligns.
+    status["gpio_wire_bytes_transmitted"] = impossible
+    result = grade(case, summary)
+    assert (result["delivery"], result["rankable"]) == ("FAIL", False)
+    assert "gpio transmitted framing" in result["failures"]
+
+
+def test_sparse_wire_observed_prefix(capture):
+    case, summary, raw = combined_capture(capture, "compressed")
+    begin = raw["begin"]
+    wire = begin["reader"]["gpio_wire_bytes_received"]
+    # All three totals align, but no whole frame can bridge a three-byte gap.
+    for delta in (63, 0):
+        begin["status"]["gpio_wire_bytes_transmitted"] = wire - delta
+        assert grade(case, summary)["rankable"]
+    begin["status"]["gpio_wire_bytes_transmitted"] = wire - 3
+    result = grade(case, summary)
+    assert (result["delivery"], result["rankable"]) == ("FAIL", False)
+    assert "gpio transmitted framing" in result["failures"]
+
+
+def test_two_sparse_wire_prefixes(capture):
+    case, summary, raw = combined_capture(capture, "compressed")
+    key = "gpio_wire_bytes_transmitted"
+    wire = raw["begin"]["reader"]["gpio_wire_bytes_received"]
+    # Each STATUS could be one or two frames ahead of the begin reader.
+    # The releases must also agree with each other.
+    raw["begin"]["status"][key] = wire + 126
+    end = raw["end"]["status"]
+    for delta in (126, 189):
+        end[key] = wire + delta
+        assert grade(case, summary)["rankable"]
+    end[key] = wire + 129
+    result = grade(case, summary)
+    assert (result["delivery"], result["rankable"]) == ("FAIL", False)
+    assert "gpio transmitted framing" in result["failures"]
+
+
+def test_sparse_wire_codec_limits(capture):
+    case, summary, raw = combined_capture(capture, "compressed")
+    status = raw["begin"]["status"]
+    status.update(gpio_wire_bytes_transmitted=126, gpio_codec_completed=2)
+    # One RLE release and one queued RAW frame fit. Two RAW frames do not.
+    status["gpio_codec_raw"] = 1
+    assert grade(case, summary)["rankable"]
+    status["gpio_codec_raw"] = 2
+    result = grade(case, summary)
+    assert (result["delivery"], result["rankable"]) == ("FAIL", False)
+    assert "gpio transmitted framing" in result["failures"]
 
 
 @pytest.mark.parametrize("width", [8, 4])
@@ -1413,6 +1517,10 @@ def test_sparse_wire_status(capture, width):
         (4, OVERHEAD + 2, None, True),
         (16, OVERHEAD + 1, None, False),
         (16, OVERHEAD + 2, None, True),
+        # A RAW tail need only align to the sample width.
+        (8, 127, None, True),
+        (16, 129, None, False),
+        (16, 130, None, True),
         # Two full packed frames, then the gap before the smallest third.
         (4, 2 * (OVERHEAD + FULL // 2), None, True),
         (4, 2 * (OVERHEAD + FULL // 2) + OVERHEAD, None, False),

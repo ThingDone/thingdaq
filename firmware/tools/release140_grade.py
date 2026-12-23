@@ -582,6 +582,63 @@ def check_transfers(case, points, counter, failures, missing):
             previous[direction] = totals
 
 
+def prefix_errors(case, s, capacity, a, b):
+    """Compare two snapshots of the same lossless stream in frame order."""
+    if a[0] > b[0]:
+        a, b = b, a
+    old_frames, old_items, old_encoded, low, high = a
+    frames, items, encoded, least, most = b
+    blocks = frames - old_frames
+    # Only STOP can leave a short frame. Production can prove a later
+    # frame even when neither prefix has an encoded byte count.
+    if blocks and capacity:
+        if old_items is not None and old_items != old_frames * capacity:
+            yield s + " prefix items"
+        if old_items is None:
+            old_items = old_frames * capacity
+    if (
+        capacity
+        and None not in (items, old_items)
+        and not blocks <= items - old_items <= blocks * capacity
+    ):
+        yield s + " prefix items"
+    if encoded is None or old_encoded is None:
+        return
+    payload = encoded - old_encoded
+    if not blocks <= payload <= blocks * FULL:
+        yield s + " transmitted framing"
+    if (
+        capacity
+        and None not in (items, old_items)
+        and not valid_payload(
+            case,
+            s,
+            capacity,
+            blocks,
+            items - old_items,
+            payload,
+            (least - high, most - low),
+        )
+    ):
+        yield s + " transmitted payload"
+
+
+def wire_frame_bounds(wire, prefixes, min_full, max_full, min_tail):
+    """Intersect the wire-length bounds on each side of every known prefix."""
+    lower, upper = 0, wire // min_tail
+    for frames, _, encoded, _, _ in prefixes:
+        if encoded is None:
+            continue
+        delta = wire - frames * FRAME_OVERHEAD - encoded
+        fewest = (abs(delta) + max_full - 1) // max_full
+        most = 1 + (abs(delta) - min_tail) // min_full
+        if delta < 0:
+            fewest, most = -most, -fewest
+        lower = max(lower, frames + fewest)
+        upper = min(upper, frames + most)
+    return lower, upper
+
+
 def check_transmissions(case, s, capacity, statuses, observations, counter, failures):
     """Reconcile packet production and release independently of reader timing."""
     size = width(case, s)
@@ -601,18 +658,31 @@ def check_transmissions(case, s, capacity, statuses, observations, counter, fail
             previous[key] = value
         return value
 
+    def release_prefix(frames, items, encoded, completed, raw):
+        # Deferred codec completions may include READY frames awaiting USB.
+        least, most = 0, frames
+        if compressed and completed is not None and raw is not None:
+            least = max(0, raw - (completed - frames))
+            most = min(frames, raw)
+        return frames, items, encoded, least, most
+
     previous_frames = previous_items = 0
-    previous_release = 0
+    releases = {}
+    sparse = []
     prefixes = [(0, 0, 0, 0, 0)]
     for i, status in enumerate(statuses):
         produced = supplied(status, "frames_produced")
         count = supplied(status, "items_produced")
+        if capacity and count is not None and produced is None:
+            # An item total fixes the frame count even for a short STOP tail.
+            produced = (count + capacity - 1) // capacity
         if capacity and produced is not None and count is not None:
             added = produced - previous_frames
             if not added <= count - previous_items <= added * capacity:
                 failures.append(s + " production capacity")
             previous_frames, previous_items = produced, count
-            # Production fixes the items in this prefix before encoding.
+        if produced is not None:
+            # Even a frame count alone can rule out an earlier short tail.
             prefixes.append((produced, count, None, 0, produced))
 
         logical = supplied(status, "logical_bytes_transmitted")
@@ -649,23 +719,6 @@ def check_transmissions(case, s, capacity, statuses, observations, counter, fail
             # that layout without filling in any missing evidence.
             frames = (items + capacity - 1) // capacity
             if wire is not None:
-                encoded = wire - frames * FRAME_OVERHEAD
-        elif capacity and wire is not None:
-            # Wire alone bounds the number of variable-size frames. Each
-            # full frame needs a packed page or at least one RLE record.
-            # A short last frame can carry just one item (RAW for RLE_AUTO).
-            packed = case["cell"]["width"] == 4
-            max_full = FRAME_OVERHEAD + (capacity // 2 if packed else capacity * size)
-            min_full = max_full if packed else FRAME_OVERHEAD + 2 + size
-            min_tail = FRAME_OVERHEAD + size
-            min_frames = (wire + max_full - 1) // max_full
-            max_frames = 1 + (wire - min_tail) // min_full
-            if produced is not None:
-                max_frames = min(max_frames, produced)
-            if min_frames > max_frames:
-                failures.append(s + " transmitted framing")
-            elif min_frames == max_frames:
-                frames = min_frames
                 encoded = wire - frames * FRAME_OVERHEAD
 
         if capacity and frames is not None and items is None:
@@ -726,16 +779,14 @@ def check_transmissions(case, s, capacity, statuses, observations, counter, fail
         if s == "adc" and raw:
             failures.append("ADC PACK12 fallback")
         if frames is None:
+            if capacity and wire is not None:
+                # Wait for all production, release and reader prefixes.
+                sparse.append((i, wire, produced, completed, raw))
             continue
-        if previous_release > frames:
+        if max(releases.values(), default=0) > frames:
             failures.append(s + " release regression")
-        previous_release = frames
-        # Deferred codec completions may include READY frames awaiting USB.
-        least, most = 0, frames
-        if compressed and completed is not None and raw is not None:
-            least = max(0, raw - (completed - frames))
-            most = min(frames, raw)
-        prefixes.append((frames, items, encoded, least, most))
+        releases[i] = frames
+        prefixes.append(release_prefix(frames, items, encoded, completed, raw))
 
     # A prefix is identified by its frame count, regardless of snapshot
     # order. Check every pair so a sparse middle point cannot mask a gap.
@@ -743,31 +794,76 @@ def check_transmissions(case, s, capacity, statuses, observations, counter, fail
         if frames is not None:
             payload = None if wire is None else wire - frames * FRAME_OVERHEAD
             prefixes.append((frames, items, payload, 0, frames))
-    prefixes.sort(key=lambda prefix: prefix[0])
-    for i, (frames, items, encoded, least, most) in enumerate(prefixes):
-        for old_frames, old_items, old_encoded, low, high in prefixes[:i]:
-            blocks = frames - old_frames
-            if None not in (items, old_items) and capacity:
-                count = items - old_items
-                if not blocks <= count <= blocks * capacity:
-                    failures.append(s + " prefix items")
-            if encoded is None or old_encoded is None:
-                continue
-            payload = encoded - old_encoded
-            if not blocks <= payload <= blocks * FULL:
-                failures.append(s + " transmitted framing")
-            if not capacity or items is None or old_items is None:
-                continue
-            if not valid_payload(
-                case,
-                s,
-                capacity,
-                blocks,
-                items - old_items,
-                payload,
-                (least - high, most - low),
+    for i, prefix in enumerate(prefixes):
+        for other in prefixes[:i]:
+            failures.extend(prefix_errors(case, s, capacity, other, prefix))
+
+    if not sparse:
+        return
+
+    # A full frame needs a packed page or at least one RLE record. A short
+    # last frame can carry just one item (RAW for RLE_AUTO).
+    packed = case["cell"]["width"] == 4
+    max_full = FRAME_OVERHEAD + (capacity // 2 if packed else capacity * size)
+    min_full = max_full if packed else FRAME_OVERHEAD + 2 + size
+    min_tail = FRAME_OVERHEAD + size
+    last = max(p[0] for p in prefixes)
+    tail = next((n for f, n, *_ in prefixes if f == last and n is not None), None)
+
+    def fits(index, observed):
+        # At most three STATUS snapshots. Try a joint layout without
+        # promoting a possible count to an observed counter.
+        if index == len(sparse):
+            return True
+        i, wire, produced, completed, raw = sparse[index]
+        if wire % size:
+            return False  # Even a short GPIO16 RAW tail carries whole samples.
+        lower, upper = wire_frame_bounds(wire, observed, min_full, max_full, min_tail)
+        for j, frames in releases.items():
+            if j < i:
+                lower = max(lower, frames)
+            else:
+                upper = min(upper, frames)
+        for _, blocks, _ in observations[:i]:
+            if blocks is not None:
+                lower = max(lower, blocks)
+        if produced is not None:
+            upper = min(upper, produced)
+        if compressed and completed is not None:
+            upper = min(upper, completed)
+            if raw is not None:
+                # At most completed - raw frames can save space through
+                # RLE. Allow one additional short frame at STOP.
+                savings = (completed - raw) * (max_full - min_full)
+                upper = min(upper, (wire + savings + max_full - min_tail) // max_full)
+        if tail is not None and tail < last * capacity:
+            upper = min(upper, last)
+        # Full RAW blocks and the header are also record-aligned for
+        # GPIO8 and GPIO16. Only a short RAW tail could break alignment.
+        later_wire = sparse[-1][1] > wire
+        if not packed and wire % (2 + size):
+            if later_wire or (completed is not None and raw == 0):
+                return False
+            lower = max(lower, last)
+
+        for frames in range(lower, upper + 1):
+            items = tail if frames == last else None
+            if frames < last or later_wire:
+                items = frames * capacity
+            encoded = wire - frames * FRAME_OVERHEAD
+            candidate = release_prefix(frames, items, encoded, completed, raw)
+            if any(
+                error
+                for p in observed
+                for error in prefix_errors(case, s, capacity, p, candidate)
             ):
-                failures.append(s + " transmitted payload")
+                continue
+            if fits(index + 1, [*observed, candidate]):
+                return True
+        return False
+
+    if not fits(0, prefixes):
+        failures.append(s + " transmitted framing")
 
 
 def check_packed(case, raw, statuses, expect, failures):
