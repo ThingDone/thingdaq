@@ -160,7 +160,12 @@ class FixedBuildApplication final : public Application {
     return true;
   }
 };
+// Emit the virtual adapter and its lookup literals once on the target.
+#if defined(__IMXRT1062__) && !defined(THINGDAQ_HOST_REGISTER_TEST)
+extern FixedBuildApplication kFixedBuildApplication;
+#else
 inline FixedBuildApplication kFixedBuildApplication{};
+#endif
 
 static_assert(sizeof(Record) == 20U && sizeof(Clocks) == 24U);
 static_assert(sizeof(Applied) == 44U);

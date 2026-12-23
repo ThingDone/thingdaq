@@ -599,7 +599,6 @@ void GpioBatchPacker::resetCurrentFrame() {
   filling_buffer_ = kInvalidBuffer;
 }
 
-THINGDAQ_GPIO_PACKER_COLD_CODE(".flashmem.gpio_packer.packetize")
 bool GpioBatchPacker::packetizeOne(
     packet::PacketBufferPipeline &pipeline, ServiceReport &report) {
   const std::uint8_t *front = ready_queue_.front();

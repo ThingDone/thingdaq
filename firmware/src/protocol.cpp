@@ -17,6 +17,12 @@
 #define THINGDAQ_PROTOCOL_COLD_CODE(section_name)
 #endif
 
+#if defined(__IMXRT1062__) && !defined(THINGDAQ_HOST_REGISTER_TEST)
+namespace thingdaq::settings {
+FixedBuildApplication kFixedBuildApplication{};
+}
+#endif
+
 namespace thingdaq::protocol {
 namespace {
 
