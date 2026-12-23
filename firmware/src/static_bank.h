@@ -39,6 +39,7 @@ struct Bank {
     return a.permits() && !fault && ticket < UINT32_MAX - 1;
   }
   template<class Pins> void teardown(Pins& pins) {
+    pins.input_latch = requested;
     if (owner == Owner::Static || fault) {
       pins.disable();
       fault |= pins.direction() != 0;
@@ -50,8 +51,10 @@ struct Bank {
   template<class Pins>
   __attribute__((always_inline)) Error execute(Pins& pins, const Admission& a, Request r, bool idle, bool compatible) {
     if (r.reserved || r.op > Op::kRelease) return Error::kInvalidPayload;
-    if (r.op == Op::kStatus)
+    if (r.op == Op::kStatus) {
+      pins.input_latch = requested;
       return (r.value || r.bits || r.ticket || r.fixture) ? Error::kInvalidPayload : Error::kOk;
+    }
     if (r.ticket != ticket || ticket == UINT32_MAX) return Error::kInvalidRequestId;
     if (owner == Owner::Pattern) return Error::kBusy;
     if (!a.permits()) return Error::kUnsupportedConfiguration;
@@ -62,24 +65,31 @@ struct Bank {
     }
     if (!advertised(a)) return Error::kUnsupportedConfiguration;
     if (!compatible) return Error::kInvalidState;
+    const Byte next = (requested & ~r.bits) | (r.value & r.bits);
     if (r.op == Op::kEnable) {
       if (!idle || owner != Owner::Free) return Error::kInvalidState;
       if (r.bits != 255 || r.fixture != a.fixture) return Error::kInvalidPayload;
       if (pins.direction()) return Error::kBusy;
+      if (!pins.leased()) return lostLease(pins);
       owner = Owner::Static;
       if (!pins.prepare()) return rollback(pins);
+      // DR reads pad levels until direction changes. Program both levels
+      // absolutely while the drivers are off, even after a previous lease.
+      if (!pins.leased()) return lostLease(pins);
+      pins.clear(static_cast<Byte>(~next));
+      if (!pins.leased()) return lostLease(pins);
+      pins.set(next);
+      if (!pins.ready() || pins.direction()) return rollback(pins);
+      if (!pins.leased()) return lostLease(pins);
+      pins.enable();
     } else {
       if (!r.bits || r.fixture) return Error::kInvalidPayload;
       if (owner != Owner::Static) return Error::kInvalidState;
       if (!pins.ready() || pins.direction() != 255 || pins.latch() != requested)
         return rollback(pins);
+      if (!pins.leased()) return lostLease(pins);
+      pins.toggle(requested ^ next);
     }
-    const Byte next = (requested & ~r.bits) | (r.value & r.bits);
-    if (!pins.leased()) return lostLease(pins);
-    pins.toggle(pins.latch() ^ next);
-    if (pins.latch() != next || !pins.ready()) return rollback(pins);
-    if (!pins.leased()) return lostLease(pins);
-    if (r.op == Op::kEnable) pins.enable();
     if (pins.direction() != 255 || !pins.ready() || pins.latch() != next)
       return rollback(pins);
     if (!pins.leased()) return lostLease(pins);

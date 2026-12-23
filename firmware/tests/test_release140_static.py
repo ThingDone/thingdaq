@@ -47,6 +47,36 @@ def request(i, op=0, value=0, mask=0, ticket=0, fixture=0, reserved=0):
     )
 
 
+def test_registers(peer):
+    exchange(peer, b"", mode="registers")
+
+
+def test_enable_with_pads_high(peer):
+    reply = exchange(peer, request(1, 1, 0x5A, 255, 1, 7), mode="pulled-high")[0]
+    assert reply.error_code == c.ErrorCode.OK
+    assert not reply.value.fault and reply.value.direction == 255
+    assert reply.value.latch == reply.value.requested == 0x5A
+
+
+def test_enable_after_release_with_stale_latch(peer):
+    replies = exchange(
+        peer,
+        request(1, 1, 0, 255, 1, 7)
+        + request(2, 2, 0x80, 255, 2)
+        + request(3, 2, 5, 15, 3)
+        + request(4, 3, ticket=4)
+        + request(5)
+        + request(6, 1, 0, 255, 5, 7),
+    )
+    assert all(r.error_code == c.ErrorCode.OK for r in replies)
+    for released in replies[3:5]:
+        assert released.value.latch == released.value.requested == 0x85
+        assert not released.value.direction and not released.value.fault
+    enabled = replies[-1].value
+    assert not enabled.fault and enabled.direction == 255
+    assert enabled.latch == enabled.requested == 0
+
+
 def test_target(peer):
     ack = exchange(
         peer, (ROOT / "protocol/fixtures-v3/static_bank-request.bin").read_bytes()

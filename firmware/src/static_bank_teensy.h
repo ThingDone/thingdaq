@@ -29,11 +29,21 @@ constexpr Byte pack(Word value) {
 }
 
 struct TeensyPins {
+  // The dispatcher also builds a reply on rejection. Unbound images must
+  // leave the GPIO registers alone even when collecting status.
+  static constexpr bool bound = THINGDAQ_STATIC_SERIAL && THINGDAQ_STATIC_FIXTURE;
+  // Per-reply snapshot of Bank::requested for STATUS and RELEASE.
+  Byte input_latch = 0;
+
   bool leased() const {
     return !usb::vendor::recoveryPending() && usb::vendor::bulkActive();
   }
-  Byte direction() const { return pack(GPIO1_GDIR | GPIO6_GDIR); }
-  Byte latch() const { return pack(GPIO1_DR); }
+  Byte direction() const { return bound ? pack(GPIO1_GDIR | GPIO6_GDIR) : 0; }
+  Byte latch() const {
+    return bound && (GPIO1_GDIR & mask) == mask ? pack(GPIO1_DR) : input_latch;
+  }
+  void clear(Byte bits) { GPIO1_DR_CLEAR = expand(bits); }
+  void set(Byte bits) { GPIO1_DR_SET = expand(bits); }
   void toggle(Byte bits) { GPIO1_DR_TOGGLE = expand(bits); }
   void disable() {
     GPIO1_GDIR &= ~mask;
