@@ -62,7 +62,7 @@ def settings_for(cell):
         or cell["width"] not in (4, 8, 16)
         or (
             cell["width"] == 4
-            and (cell["streams"] != "gpio" or cell["codecs"] != "raw")
+            and (cell["streams"] != "gpio" or cell["codecs"] != "raw" or "bank" in cell)
         )
         or cell["codecs"] not in ("raw", "compressed")
         or type(cell["rate_profile"]) is not int

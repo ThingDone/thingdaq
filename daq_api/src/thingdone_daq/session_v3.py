@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from time import monotonic, sleep
 
 from ._generated import protocol_v3_constants as c
@@ -9,6 +10,7 @@ from .models_v3 import (
     V3AppliedSettings,
     V3Capabilities,
     V3Carrier,
+    V3GpioCapture,
     V3Info,
     V3Response,
     V3Settings,
@@ -113,6 +115,11 @@ class V3Session:
             or value.rate_profiles[0].rate_profile != expected
         ):
             raise UnexpectedMessageError("wrong capability rate page")
+        if value.gpio4_supported:
+            capture = self.get_gpio_capture()
+            if not capture.supports(expected):
+                raise UnexpectedMessageError("GPIO4 backend/page mismatch")
+            value = replace(value, gpio_capability=capture.gpio_capture_id)
         self._pages[expected] = value
         return value
 
@@ -127,6 +134,15 @@ class V3Session:
             ):
                 return page
         return self.capabilities
+
+    def get_gpio_capture(self) -> V3GpioCapture:
+        reply = self.command(c.CommandKind.GET_GPIO_CAPTURE)
+        if self.run_id and reply.run_id != self.run_id:
+            from .client import UnexpectedMessageError
+
+            raise UnexpectedMessageError("capture run ID mismatch")
+        assert isinstance(reply.value, V3GpioCapture)
+        return reply.value
 
     def get_carrier(self) -> V3Carrier | None:
         from .client import CommandTimeoutError, ThingDAQError, UnexpectedMessageError
@@ -206,7 +222,10 @@ class V3Session:
 
         assert self.capabilities is not None
         self.selection_page(settings.rate_profile, None).require_supported(settings)
-        if settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ:
+        if (
+            settings.gpio_width_bits == 4
+            or settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
+        ):
             self.get_rate_page(settings.rate_profile).require_supported(settings)
         response = self.command(c.CommandKind.CONFIGURE, settings.to_bytes())
         value = response.value
@@ -226,9 +245,9 @@ class V3Session:
         from .client import UnexpectedMessageError
 
         requested = self.applied
-        if (
-            requested
-            and requested.settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
+        if requested and (
+            requested.settings.gpio_width_bits == 4
+            or requested.settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
         ):
             self.get_rate_page(requested.settings.rate_profile).require_supported(
                 requested.settings

@@ -15,6 +15,9 @@
 
 #include "board_config.h"
 #include "carrier_teensy.h"
+#if THINGDAQ_FLEXIO4
+#include "flexio4_teensy.h"
+#endif
 #include "gpio_dma_route_teensy.h"
 #include "interrupt_guard_teensy.h"
 #include "interrupt_vectors_teensy.h"
@@ -132,13 +135,54 @@ std::int32_t descriptorAddress(std::uint8_t destination) {
       &g_gpio_raw_dma_descriptors.descriptors[destination]));
 }
 
+bool g_packed = false;
+#if THINGDAQ_FLEXIO4
+flexio4::Route g_route{};
+bool g_flexio = false;
+std::uint32_t g_shifter_overflows = 0, g_descriptor_errors = 0;
+#else
+constexpr bool g_flexio = false;
+#endif
+
+std::uint16_t transfersPerBlock() {
+#if THINGDAQ_FLEXIO4
+  if (g_flexio) return flexio4::kWords;
+#endif
+  return g_ring.samplesPerBlock();
+}
+
+std::uint32_t inputMask() {
+  return g_packed ? board::kGpio4Mask : board::kGpio2PsrCaptureMask;
+}
+
 void forceSafeInputs() {
+  if (g_flexio) return;  // Already input-only. Restore the lease after DMA retires.
   carrier::disableInputs();
-  selectStandardGpioInputs(IOMUXC_GPR_GPR27, GPIO2_GDIR);
+#if THINGDAQ_GPIO4_PACKED
+  if (g_packed) {
+    GPIO7_GDIR &= ~board::kGpio4Mask;
+    GPIO2_GDIR &= ~board::kGpio4Mask;
+    // ALT5 with SION set, confined to the four GPIO2 inputs.
+    constexpr std::uint32_t mux = 5U | 0x10U;
+    CORE_PIN10_CONFIG = mux;
+    CORE_PIN11_CONFIG = mux;
+    CORE_PIN12_CONFIG = mux;
+    CORE_PIN13_CONFIG = mux;
+    selectStandardGpioInputs(IOMUXC_GPR_GPR27, GPIO2_GDIR, true);
+  } else
+#endif
+  {
+    selectStandardGpioInputs(IOMUXC_GPR_GPR27, GPIO2_GDIR);
+  }
   gpio_dma_route::barrier();
 }
 
 bool resourcesBusy() {
+#if THINGDAQ_FLEXIO4
+  if (g_flexio && g_hardware_prepared)
+    return gpio_dma_route::edmaRequestBusy() || flexio4::port().SHIFTSDEN ||
+           (flexio4::port().CTRL & 1U);
+#endif
   const IMXRT_PIT_CHANNEL_t &pit =
       IMXRT_PIT_CHANNELS[board::kGpioPitChannel];
   return pit.TCTRL != 0U || gpio_dma_route::edmaRequestBusy() ||
@@ -147,7 +191,11 @@ bool resourcesBusy() {
 
 void configureDescriptor(IMXRT_DMA_TCD_t &descriptor,
                          std::uint8_t destination) {
+#if THINGDAQ_FLEXIO4
+  descriptor.SADDR = g_flexio ? flexio4::source() : &GPIO2_PSR;
+#else
   descriptor.SADDR = &GPIO2_PSR;
+#endif
   descriptor.SOFF = 0;
   descriptor.ATTR = kTcdAttributes;
   descriptor.NBYTES_MLNO = sizeof(std::uint32_t);
@@ -157,10 +205,10 @@ void configureDescriptor(IMXRT_DMA_TCD_t &descriptor,
       destination == kOverflowDestination
           ? 0
           : static_cast<std::int16_t>(sizeof(std::uint32_t));
-  descriptor.CITER_ELINKNO = g_ring.samplesPerBlock();
+  descriptor.CITER_ELINKNO = transfersPerBlock();
   descriptor.DLASTSGA = 0;
   descriptor.CSR = kTcdControl;
-  descriptor.BITER_ELINKNO = g_ring.samplesPerBlock();
+  descriptor.BITER_ELINKNO = transfersPerBlock();
 }
 
 void copyDescriptorToHardware(const IMXRT_DMA_TCD_t &source,
@@ -179,6 +227,9 @@ void copyDescriptorToHardware(const IMXRT_DMA_TCD_t &source,
   destination.BITER_ELINKNO = source.BITER_ELINKNO;
 }
 
+#if THINGDAQ_GPIO4_PACKED
+THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.configure_descriptors")
+#endif
 void configureDescriptors(const PrimeResult &prime) {
   std::int32_t fallback = descriptorAddress(kOverflowDestination);
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
@@ -208,18 +259,21 @@ bool hardwareDestinationMatches(std::uint8_t destination) {
   const std::uintptr_t current =
       reinterpret_cast<std::uintptr_t>(gpio_dma_route::edmaTcd().DADDR);
   const std::uintptr_t first = reinterpret_cast<std::uintptr_t>(begin);
-  return containsDmaDestination(first, current, g_ring.samplesPerBlock(),
+  return containsDmaDestination(first, current, transfersPerBlock(),
                                 destination == kOverflowDestination);
 }
 
 void disableDmaAndRoute() {
+#if THINGDAQ_FLEXIO4
+  if (g_flexio) return g_route.stopRequests();
+#endif
   gpio_dma_route::disableEdmaRequest();
   gpio_dma_route::disableXbarRequest();
   gpio_dma_route::barrier();
 }
 
 void disableHardware() {
-  IMXRT_PIT_CHANNELS[board::kGpioPitChannel].TCTRL = 0U;
+  if (!g_flexio) IMXRT_PIT_CHANNELS[board::kGpioPitChannel].TCTRL = 0U;
   disableDmaAndRoute();
 }
 
@@ -229,6 +283,11 @@ THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.fault")
 void latchCaptureFault() {
   if (!g_hardware_running) return;
   g_faulted = true;
+#if THINGDAQ_FLEXIO4
+  // A completion can still latch INT while the last bus write retires.
+  // Block re-entry until foreground teardown acknowledges our channel.
+  if (g_flexio) NVIC_DISABLE_IRQ(IRQ_DMA_CH2);
+#endif
   g_hardware_running = false;
   g_ring.recordHardwareError();
   // The scheduler owns PIT0 in combined mode. Stop only our requests here.
@@ -238,12 +297,44 @@ void latchCaptureFault() {
 
 // Foreground callers hold interrupts::Guard through observation and latch.
 void pollDmaError() {
+#if THINGDAQ_FLEXIO4
+  if (g_hardware_running && g_flexio) {
+    const auto errors = flexio4::port().SHIFTERR & flexio4::Plan::flags;
+    if (errors & flexio4::Plan::shiftsden) saturatingIncrement(g_shifter_overflows);
+    if (errors) latchCaptureFault();
+  }
+#endif
   if (g_hardware_running && (DMA_ERR & gpio_dma_route::kEdmaChannelMask) != 0U) {
     latchCaptureFault();
   }
 }
 
+#if THINGDAQ_FLEXIO4
+void descriptorFault() {
+  saturatingIncrement(g_descriptor_errors);
+  latchCaptureFault();
+}
+
+// The prebuilt one-transfer DREQ fallback catches missed ESG updates.
+// Never relink that descriptor or publish a block from an ambiguous epoch.
+bool flexioDescriptorValid(std::uint8_t destination) {
+  const auto &t = gpio_dma_route::edmaTcd();
+  return destination < kOverflowDestination && t.SADDR == flexio4::source() &&
+         t.BITER_ELINKNO == flexio4::kWords &&
+         (t.CSR & (DMA_TCD_CSR_ESG | DMA_TCD_CSR_DREQ)) == DMA_TCD_CSR_ESG &&
+         !(address32(t.DADDR) & 3U) && hardwareDestinationMatches(destination);
+}
+#endif
+
 void dmaMajorLoopIsr() {
+#if THINGDAQ_FLEXIO4
+  if (g_flexio && (!g_hardware_running || !(DMA_INT & flexio4::kMask))) {
+    // A pending vector alone is not a new completion. Never acknowledge
+    // another owner's channel after releasing our lease.
+    saturatingIncrement(g_stale_dma_completions);
+    return;
+  }
+#endif
   DMA_CINT = board::kGpioEdmaChannel;
   if (!g_hardware_running) {
     saturatingIncrement(g_stale_dma_completions);
@@ -256,6 +347,11 @@ void dmaMajorLoopIsr() {
     return;
   }
 
+#if THINGDAQ_FLEXIO4
+  if (g_flexio) {
+    if (!flexioDescriptorValid(g_ring.queuedDestination())) return descriptorFault();
+  } else
+#endif
   if (!hardwareDestinationMatches(g_ring.queuedDestination())) {
     latchCaptureFault();
     return;
@@ -265,6 +361,11 @@ void dmaMajorLoopIsr() {
     latchCaptureFault();
     return;
   }
+#if THINGDAQ_FLEXIO4
+  if (g_flexio && (completed.queued_destination == kOverflowDestination ||
+                   !flexioDescriptorValid(completed.active_destination) ||
+                   (DMA_INT & flexio4::kMask))) return descriptorFault();
+#endif
   const std::int32_t next =
       descriptorAddress(completed.queued_destination);
   if (next == 0) {
@@ -273,17 +374,25 @@ void dmaMajorLoopIsr() {
   }
   gpio_dma_route::edmaTcd().DLASTSGA = next;
   gpio_dma_route::barrier();
+#if THINGDAQ_FLEXIO4
+  if (g_flexio && !flexioDescriptorValid(completed.active_destination))
+    descriptorFault();
+#endif
 }
 
 std::uint32_t activeSamples() {
   const IMXRT_DMA_TCD_t &tcd = gpio_dma_route::edmaTcd();
   const std::uint16_t biter = tcd.BITER_ELINKNO;
   const std::uint16_t citer = tcd.CITER_ELINKNO;
-  if (biter != g_ring.samplesPerBlock() || citer > biter) {
+  if (biter != transfersPerBlock() || citer > biter) {
     if (!g_faulted) g_ring.recordHardwareError();
     return 0U;
   }
-  return static_cast<std::uint32_t>(biter - citer);
+  const auto transfers = static_cast<std::uint32_t>(biter - citer);
+#if THINGDAQ_FLEXIO4
+  if (g_flexio) return transfers * flexio4::Plan::shifts;
+#endif
+  return transfers;
 }
 
 bool waitForCompleteStopBoundary() {
@@ -358,14 +467,20 @@ bool waitForCompleteStopBoundary() {
 }
 
 THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.target_start")
-StartStatus inspectHardwareStart(protocol_v2::RateProfile profile) {
-  if (!variable_rate::derive(profile).ok()) {
-    return StartStatus::kHardwareError;
-  }
+StartStatus inspectHardwareStart(protocol_v2::RateProfile profile, bool flexio = false) {
+  if (!flexio && !variable_rate::derive(profile).ok()) return StartStatus::kHardwareError;
+#if THINGDAQ_FLEXIO4
+  if (flexio && !flexio4::sampleHz(profile)) return StartStatus::kHardwareError;
+#endif
   if (g_hardware_prepared || g_hardware_running) {
     return StartStatus::kAlreadyRunning;
   }
-  if (resourcesBusy() || !g_dma_vector.available() ||
+#if THINGDAQ_FLEXIO4
+  if (flexio && (!flexio4::padsFree() || !flexio4::vectorFree() ||
+                 (dma_channel_allocated_mask & flexio4::kReserved)))
+    return StartStatus::kResourceBusy;
+#endif
+  if ((!flexio && resourcesBusy()) || !g_dma_vector.available() ||
       !rawStorageAvailable(RawStorageOwner::kLegacy)) {
     return StartStatus::kResourceBusy;
   }
@@ -391,12 +506,12 @@ bool preparedHardwareValid() {
          tcd.BITER_ELINKNO == g_ring.samplesPerBlock() &&
          tcd.CSR == kTcdControl &&
          hardwareDestinationMatches(g_ring.snapshot().active_destination) &&
-         (GPIO2_GDIR & board::kGpio2PsrCaptureMask) == 0U &&
-         (IOMUXC_GPR_GPR27 & board::kGpio7ToGpio2Gpr27ClearMask) == 0U;
+         (GPIO2_GDIR & inputMask()) == 0U &&
+         (IOMUXC_GPR_GPR27 & inputMask()) == 0U;
 }
 
 THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.target_prepare")
-StartStatus prepareHardware(protocol_v2::RateProfile profile) {
+StartStatus prepareHardware(protocol_v2::RateProfile profile, bool packed = false) {
   const variable_rate::DeriveResult derived =
       variable_rate::derive(profile);
   const StartStatus readiness = inspectHardwareStart(profile);
@@ -419,6 +534,10 @@ StartStatus prepareHardware(protocol_v2::RateProfile profile) {
     return StartStatus::kResourceBusy;
   }
 
+#if THINGDAQ_FLEXIO4
+  g_flexio = false;
+#endif
+  g_packed = packed;
   // One high-rate completion is one v3 GPIO8 frame. This avoids an extra
   // pack/copy visit and leaves only the active DMA block partial at STOP.
   std::uint16_t samples = protocol_v1::kGpioSamplesPerFrame;
@@ -471,8 +590,8 @@ StartStatus prepareHardware(protocol_v2::RateProfile profile) {
 }
 
 THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.target_start")
-StartStatus startHardware(protocol_v2::RateProfile profile) {
-  const StartStatus prepared = prepareHardware(profile);
+StartStatus startHardware(protocol_v2::RateProfile profile, bool packed = false) {
+  const StartStatus prepared = prepareHardware(profile, packed);
   if (prepared != StartStatus::kOk) {
     return prepared;
   }
@@ -489,6 +608,131 @@ StartStatus startHardware(protocol_v2::RateProfile profile) {
   return StartStatus::kOk;
 }
 
+#if THINGDAQ_FLEXIO4
+THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.flexio_start")
+StartStatus startFlexio4(protocol_v2::RateProfile profile) {
+  const interrupts::Guard guard;
+  const auto ready = inspectHardwareStart(profile, true);
+  if (ready != StartStatus::kOk) return ready;
+  // Check the real vector before VectorLease replaces its handler.
+  if (!g_route.claim({flexio4::sampleHz(profile)})) {
+    saturatingIncrement(g_resource_conflicts);
+    return StartStatus::kResourceBusy;
+  }
+  if (!g_dma_vector.claim(dmaMajorLoopIsr) || !claimRawStorage(RawStorageOwner::kLegacy)) {
+    g_dma_vector.release();
+    g_route.releaseClaim();
+    return StartStatus::kResourceBusy;
+  }
+  const auto prime = g_ring.prime(settings::kGpio4Samples);
+  if (!prime.ok()) {
+    releaseRawStorage(RawStorageOwner::kLegacy);
+    g_dma_vector.release();
+    g_route.releaseClaim();
+    return StartStatus::kNotQuiescent;
+  }
+  g_flexio = g_packed = true;
+  g_hardware_prepared = true;
+  g_rollback = g_faulted = false;
+  g_shifter_overflows = g_descriptor_errors = 0;
+  const auto fail = [] {
+    g_faulted = g_rollback = true;
+    (void)g_facade.stopAfterTriggers();
+    saturatingIncrement(g_start_errors);
+    return StartStatus::kHardwareError;
+  };
+  if (!g_route.configureStopped()) return fail();
+  gpio_dma_route::clearEdmaChannelState();
+  configureDescriptors(prime);
+  gpio_dma_route::configureEdmaPriority();
+  gpio_dma_route::barrier();
+  const auto &t = gpio_dma_route::edmaTcd();
+  if (t.SADDR != flexio4::source() || t.SOFF || t.SLAST || t.ATTR != kTcdAttributes ||
+      t.DADDR != g_ring.destinationWords(prime.active_destination) ||
+      address32(t.DADDR) % board::kCacheLineBytes || t.DOFF != 4 || t.NBYTES_MLNO != 4 ||
+      t.CITER_ELINKNO != flexio4::kWords || t.BITER_ELINKNO != flexio4::kWords ||
+      t.DLASTSGA != descriptorAddress(prime.queued_destination) || t.CSR != kTcdControl ||
+      gpio_dma_route::edmaPriority() != board::kGpioEdmaPriority) return fail();
+
+  NVIC_SET_PRIORITY(IRQ_DMA_CH2, board::kGpioEdmaIrqPriority);
+  NVIC_CLEAR_PENDING(IRQ_DMA_CH2);
+  NVIC_ENABLE_IRQ(IRQ_DMA_CH2);
+  gpio_dma_route::enableEdmaRequest(flexio4::Plan::chcfg);
+  gpio_dma_route::barrier();
+  if (*gpio_dma_route::dmamuxChannelRegister() != flexio4::Plan::chcfg ||
+      !(DMA_ERQ & flexio4::kMask) || ((DMA_ERR | DMA_INT | DMA_HRS) & flexio4::kMask) ||
+      !NVIC_IS_ENABLED(IRQ_DMA_CH2) ||
+      NVIC_GET_PRIORITY(IRQ_DMA_CH2) != board::kGpioEdmaIrqPriority ||
+      !g_route.run()) return fail();
+  g_resource_conflicts = g_start_errors = g_stop_errors = g_stale_dma_completions = 0;
+  g_hardware_running = true;
+  return StartStatus::kOk;
+}
+
+// Called with interrupts masked and the vector owned. A failed START or
+// cancelled epoch may discard data, but must obey the same retirement rules.
+THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.flexio_stop")
+StopReport stopFlexio4() {
+  constexpr auto mask = flexio4::kMask;
+  NVIC_DISABLE_IRQ(IRQ_DMA_CH2);
+  pollDmaError();
+  if (g_hardware_running && !g_rollback && !g_route.finishWord()) {
+    pollDmaError();
+    latchCaptureFault();
+  }
+  g_route.stopRequests();
+  pollDmaError();
+  auto &t = gpio_dma_route::edmaTcd();
+  if (resourcesBusy() || (DMA_HRS & mask) || (t.CSR & DMA_TCD_CSR_ACTIVE)) {
+    latchCaptureFault();
+    saturatingIncrement(g_stop_errors);
+    return {OperationStatus::kInvalidCompletion};
+  }
+
+  const bool pending = (DMA_INT & mask) != 0;
+  const auto ring = g_ring.snapshot();
+  const auto active = pending ? ring.queued_destination : ring.active_destination;
+  const auto remaining = t.CITER_ELINKNO;
+  std::uint32_t samples = 0;
+  if (!g_rollback) {
+    // Only trust a stable CITER that agrees with the post-ESG destination.
+    if (!flexioDescriptorValid(active) || !remaining || remaining > flexio4::kWords ||
+        t.DADDR != g_ring.destinationWords(active) + (flexio4::kWords - remaining)) {
+      if (!g_faulted) descriptorFault();
+    } else {
+      samples = (flexio4::kWords - remaining) * flexio4::Plan::shifts;
+    }
+  }
+
+  gpio_dma_route::clearEdmaChannelState();
+  gpio_dma_route::barrier();
+  if ((DMA_INT | DMA_ERR) & mask) {
+    latchCaptureFault();
+    saturatingIncrement(g_stop_errors);
+    return {OperationStatus::kInvalidCompletion};
+  }
+  // Commit a pending handoff only after CINT readback. A retry after a
+  // sticky interrupt must never complete the same block twice.
+  if (pending && !g_rollback && !g_faulted && !g_ring.onMajorLoopComplete().ok())
+    descriptorFault();
+  copyDescriptorToHardware(IMXRT_DMA_TCD_t{}, 0);
+  g_hardware_running = false;
+  g_dma_vector.release();
+  g_route.release();
+  g_hardware_prepared = false;
+  const bool rejected = g_rollback;
+  g_rollback = false;
+  auto report = (rejected || g_faulted) ? g_ring.stop(samples)
+                                        : g_ring.finishTail(samples);
+  if (g_faulted && !rejected) {
+    saturatingIncrement(g_stop_errors);
+    report.status = OperationStatus::kInvalidCompletion;
+  }
+  if (g_ring.quiescent()) releaseRawStorage(RawStorageOwner::kLegacy);
+  return report;
+}
+#endif
+
 THINGDAQ_GPIO_RAW_TARGET_COLD_CODE(".flashmem.gpio_raw.target_stop")
 StopReport stopHardwareImpl(bool preserve_complete_boundary) {
   if (!g_dma_vector.owned()) {
@@ -501,10 +745,13 @@ StopReport stopHardwareImpl(bool preserve_complete_boundary) {
     return report;
   }
   const bool boundary_stop_requested =
-      preserve_complete_boundary && g_hardware_running && !g_faulted;
+      preserve_complete_boundary && !g_flexio && g_hardware_running && !g_faulted;
   const bool boundary_stop_completed =
       boundary_stop_requested && waitForCompleteStopBoundary();
   interrupts::Guard interrupt_guard;
+#if THINGDAQ_FLEXIO4
+  if (g_flexio) return stopFlexio4();
+#endif
   if (preserve_complete_boundary) {
     disableHardware();
   } else {
@@ -547,6 +794,10 @@ StopReport stopHardwareImpl(bool preserve_complete_boundary) {
   g_hardware_prepared = false;
   g_rollback = false;
   g_dma_vector.release();
+#if THINGDAQ_FLEXIO4
+  // Retire our descriptor before a later FlexIO lease checks both TCDs.
+  copyDescriptorToHardware(IMXRT_DMA_TCD_t{}, 0);
+#endif
   interrupt_guard.release();
 
   StopReport report = g_ring.stop(partial_samples);
@@ -560,7 +811,8 @@ StopReport stopHardwareImpl(bool preserve_complete_boundary) {
       report.status != OperationStatus::kNotRunning) {
     saturatingIncrement(g_stop_errors);
   }
-  if (boundary_failed && report.status == OperationStatus::kOk) {
+  if (boundary_failed &&
+      report.status == OperationStatus::kOk) {
     report.status = OperationStatus::kInvalidCompletion;
   }
   if (g_ring.quiescent()) {
@@ -584,6 +836,10 @@ HardwareSnapshot hardwareSnapshot() {
   pollDmaError();
   HardwareSnapshot value{};
   value.ring = g_ring.snapshot();
+#if THINGDAQ_FLEXIO4
+  value.shifter_overflows = g_shifter_overflows;
+  value.descriptor_errors = g_descriptor_errors;
+#endif
   value.ring.resource_conflicts = g_resource_conflicts;
   value.ring.start_errors = g_start_errors;
   value.ring.stop_errors = g_stop_errors;
@@ -722,6 +978,22 @@ StartStatus TeensyRawCapture::start(protocol_v2::RateProfile profile) {
   return startHardware(profile);
 }
 
+#if THINGDAQ_FLEXIO4
+StartStatus TeensyRawCapture::inspectGpio4(protocol_v2::RateProfile profile) {
+  return inspectHardwareStart(profile, true);
+}
+#endif
+
+#if THINGDAQ_GPIO4_PACKED
+StartStatus TeensyRawCapture::startGpio4(protocol_v2::RateProfile profile) {
+#if THINGDAQ_FLEXIO4
+  return startFlexio4(profile);
+#else
+  return startHardware(profile, true);
+#endif
+}
+#endif
+
 void TeensyRawCapture::disableInputs() {
   // Reject the epoch before an ISR can sample the commanded OE transition.
   const interrupts::Guard guard;
@@ -736,6 +1008,16 @@ StopReport TeensyRawCapture::stopAfterTriggers() {
 StopReport TeensyRawCapture::stop() { return stopHardware(); }
 
 AcquireResult TeensyRawCapture::acquireReady() {
+#if THINGDAQ_FLEXIO4
+  if (g_flexio) {
+    auto result = g_ring.acquireReady();
+    if (result.ok()) {
+      flexio4::expand(g_ring.destinationWords(result.handle.buffer_index),
+                      result.handle.sample_count);
+    }
+    return result;
+  }
+#endif
   return g_ring.acquireReady();
 }
 
@@ -753,6 +1035,20 @@ Snapshot TeensyRawCapture::rawSnapshot() {
   const interrupts::Guard interrupt_guard;
   pollDmaError();
   Snapshot value = g_ring.snapshot();
+#if THINGDAQ_GPIO4_PACKED
+  // START verified these values against MMIO. STOP restores the original registers.
+  if (g_packed) {
+#if THINGDAQ_FLEXIO4
+    value.progress.capture_root_hz = g_route.image.rootHz();
+    value.progress.capture_compare = g_route.image.timcmp;
+    value.progress.shifter_overflows = g_shifter_overflows;
+    value.progress.descriptor_errors = g_descriptor_errors;
+#else
+    value.progress.capture_root_hz = variable_rate::kContractClocks.pit_hz;
+    value.progress.capture_compare = g_pit_load;
+#endif
+  }
+#endif
   value.resource_conflicts = g_resource_conflicts;
   value.start_errors = g_start_errors;
   value.stop_errors = g_stop_errors;

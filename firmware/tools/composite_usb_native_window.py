@@ -177,12 +177,15 @@ def capture_native(req, raw, *, transition=None, peer=None):
         )
         return
     link = None
-    high = settings.rate_profile in (6, 7)
+    packed = settings.gpio_width_bits == 4
+    high = packed or settings.rate_profile in (6, 7)
     if high and not usb:
-        raise ValueError("GPIO8 qualification requires vendor USB")
+        raise ValueError("GPIO qualification requires vendor USB")
     if simulated:
         modes = {
             "experimental_rates": high or "sweep" in req["case"],
+            "gpio4_packed": packed,
+            "flexio4": packed,
             "gpio8_index": high,
             "gpio8_rle": high,
             "gpio12_rle": high,
@@ -256,7 +259,12 @@ def capture_native(req, raw, *, transition=None, peer=None):
         if (
             "sweep" in req["case"] or high
         ) and settings.rate_profile != daq.capabilities.defaults.rate_profile:
-            daq.get_capabilities(settings.rate_profile).require_supported(settings)
+            page = daq.get_capabilities(settings.rate_profile)
+            page.require_supported(settings)
+            if packed:
+                if not page.flexio4:
+                    raise ValueError("expected FlexIO2 packed input")
+                raw["gpio_capture_id"] = page.gpio_capability
             raw["advertised_settings_hex"] = settings.to_bytes().hex()
         applied = daq.configure(settings)
         raw["applied_settings_hex"] = applied.settings.to_bytes().hex()
@@ -273,7 +281,7 @@ def capture_native(req, raw, *, transition=None, peer=None):
                 "I"
                 if stream == "adc"
                 else "B"
-                if settings.gpio_width_bits == 8
+                if settings.gpio_width_bits <= 8
                 else "H"
             )
             patterns[stream] = struct.pack(f"<{len(words)}{fmt}", *words)
@@ -301,6 +309,8 @@ def capture_native(req, raw, *, transition=None, peer=None):
 
         def snapshot():
             device = status()
+            if packed:
+                device.update(asdict(daq.get_gpio_capture()))
             bulk = isinstance(daq.transport, UsbBulkTransport)
             diagnostics = (
                 daq.transport.firmware_diagnostics() if bulk and not simulated else None
@@ -375,6 +385,10 @@ def capture_native(req, raw, *, transition=None, peer=None):
             for item in items:
                 if isinstance(item, (GPIOBlock, ADCBlock)):
                     adc = isinstance(item, ADCBlock)
+                    if packed:
+                        if adc or item.encoding != v3.Encoding.GPIO4_PACKED:
+                            raise ValueError("unexpected packed input frame")
+                        raw["gpio_encoding"] = int(item.encoding)
                     stream = "adc" if adc else "gpio"
                     index = item.first_pair_index if adc else item.first_sample_index
                     if owned:
@@ -432,7 +446,7 @@ def capture_native(req, raw, *, transition=None, peer=None):
                         or req["context"].get("input_condition") in PIN_WORKLOADS
                     ):
                         samples = memoryview(item.payload).cast(
-                            "B" if settings.gpio_width_bits == 8 else "H"
+                            "B" if settings.gpio_width_bits <= 8 else "H"
                         )
                         if (
                             last_gpio is not None
@@ -517,7 +531,8 @@ def capture_native(req, raw, *, transition=None, peer=None):
             if deferred:
                 consume(_stop_items(daq.reader, final, baseline))
         raw.update(
-            final_status=asdict(final),
+            final_status=asdict(final)
+            | (asdict(daq.get_gpio_capture()) if packed else {}),
             final_decoded=decoded,
             final_reader=asdict(_leg_reader(daq.reader_counters, baseline)),
             final_parser=asdict(daq.parser_counters),

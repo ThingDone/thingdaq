@@ -125,6 +125,10 @@ struct DispatchReadiness {
   carrier::Reader carrier_reader = nullptr;
   std::uint32_t pending_frames = 0U;
   std::array<std::uint64_t, protocol_v3::kStatusDiagnosticCount> v3_diagnostics{};
+#if THINGDAQ_GPIO4_PACKED
+  protocol::CaptureReply capture{0, 0, 0, 0,
+      settings::kGpio4Capability, THINGDAQ_GPIO4_MASK, 0, protocol_v3::kPackedEncoding};
+#endif
   std::uint64_t v3_diagnostic_validity = 0U;
 };
 
@@ -244,7 +248,8 @@ class ControlState {
   bool applySettings(const settings::Record& candidate);
   bool settings_known_ = true;
 #if THINGDAQ_INDEXED_PAGE
-  bool index_page_seen_ = false;
+  bool backend_seen_ = false;
+  std::uint8_t index_page_seen_ = 0;
   bool index_readback_ = false;
 #endif
   settings::Application& settings_application_;

@@ -6,6 +6,10 @@
 
 #include "gpio_batch_packer.h"
 #include "gpio_replay_source.h"
+#if THINGDAQ_GPIO4_PACKED
+#include "flexio4_receive.h"
+#endif
+#include "gpio_raw_capture.h"
 #include "packet_buffer_pipeline.h"
 #include "protocol.h"
 #include "statistics.h"
@@ -534,9 +538,91 @@ void testTargetProcessingProfileHandlesCounterWrap() {
   fixture.pipeline.stopProduction();
 }
 
+#if THINGDAQ_GPIO4_PACKED
+void testGpio4() {
+  // Independently constructed SHIFTBUF then a partially filled shifter.
+  // The earliest uncommitted nibble is at 32 - 4*n, including odd tails.
+  constexpr unsigned expected[] = {1, 2, 4, 8, 0, 15, 5, 10, 12, 3, 7, 11, 13, 14, 6, 9};
+  for (unsigned n = 0; n <= 8; ++n) {
+    std::uint32_t words[17] = {0xC3F08241, 0x96EBD75A};
+    if (n && n < 8) words[1] <<= 4 * (8 - n);
+    words[8 + n] = 0xDEADBEEF;
+    thingdaq::flexio4::expand(words, 8 + n);
+    std::uint8_t bytes[8]{};
+    expect(packer::packGpio4Batch(words, 8 + n, bytes, 8) == 8 + n &&
+           words[8 + n] == 0xDEADBEEF, "exact FlexIO tail extent");
+    for (unsigned i = 0; i < 8 + n; ++i)
+      expect(((static_cast<unsigned>(bytes[i / 2]) >> (4 * (i % 2))) & 15U) == expected[i],
+             "FlexIO low-first wire order");
+    if (n % 2) expect(bytes[(8 + n) / 2] < 16, "clear high padding");
+  }
+  // Independent PSR literals in D10..D13 logical order. All unrelated bits high.
+  constexpr std::uint32_t psr[] = {0,1,4,5,2,3,6,7,8,9,12,13,10,11,14,15};
+  for (unsigned pair = 0; pair < 256; ++pair) {
+    const std::uint32_t words[] = {0xfffffff0U | psr[pair & 15U], psr[pair >> 4U]};
+    std::uint8_t bytes[] = {0xff,0x55};
+    expect(packer::packGpio4Batch(words, 2, bytes, 0) == 0 && bytes[0] == 255, "bounded write");
+    expect(packer::packGpio4Batch(words, 1, bytes, 1) == 1 && bytes[0] == (pair & 15U), "odd pad");
+    expect(packer::packGpio4Batch(words+1, 1, bytes, 1, 1) == 1 && bytes[0] == pair, "split pair");
+    expect(packer::packGpio4Batch(words, 2, bytes, 1) == 2 && bytes[0] == pair && bytes[1] == 0x55, "pair");
+  }
+  volatile std::uint32_t gpr = 0xffffffffU, dir = 0xffffffffU;
+  capture::selectStandardGpioInputs(gpr, dir, true);
+  expect(gpr == 0xfffffff0U && dir == gpr, "only D10..D13");
+  const auto record = thingdaq::settings::record(thingdaq::protocol_v3::kGpio4Configurations[2]);
+  const auto selected = layout::publicV3(record);
+  expect(selected.ok() && selected.layout.gpio4(), "indexed GPIO4");
+  PipelineFixture fixture{};
+  auto &pipe = fixture.pipeline;
+  FakeRawSource source{};
+  packer::GpioBatchPacker gpio{source, fixture.packed_storage};
+  const auto checksum = constants::ChecksumAlgorithm::kAdler32;
+  for (unsigned epoch = 1; epoch <= 2; ++epoch) {
+    expect(pipe.startRun(epoch,checksum,packet::kGpioStreamMask,selected.layout) ==
+           packet::OperationStatus::kOk, "pipeline restart");
+    expect(gpio.startRun(epoch,checksum,pipe) == packer::OperationStatus::kOk, "restart");
+    expect(source.add(0,17) && source.add(17,4032), "odd DMA boundary");
+    expect(gpio.service(pipe,8,8).frames_framed == 1, "full frame");
+    expect(gpio.stopProduction(4049).partial_samples_discarded == 0, "retain tail");
+    expect(gpio.service(pipe,0,8).frames_framed == 1, "drain odd tail");
+    pipe.serviceReadyFrames();
+    for (unsigned i = 0; i < 2; ++i) {
+      const auto view = pipe.frontFrame();
+      const auto count = i ? 17U : 4032U;
+      expect(view.size == 60U + (count+1U)/2U && wire::validV3DataView(view), "frame bounds");
+      if (view.size < 61U) return;
+      std::uint32_t actual = 0;
+      std::uint64_t index = 0;
+      wire::loadU32(view,40U,actual);
+      wire::loadU64(view,32U,index);
+      expect(actual == count && index == 4032U*i && view.data[44] == 3, "logical counts");
+      for (unsigned j = 0; j < count; ++j)
+        expect(((static_cast<unsigned>(view.data[56+j/2]) >> (4*(j%2))) & 15U) ==
+               (((index+j) >> 4) & 15U), "projected value");
+      if (i) {
+        std::array<std::uint8_t,69> bad{};
+        for (unsigned j=0; j<bad.size(); ++j) bad[j]=view.data[j];
+        bad[64] |= 0x10U;
+        expect(!wire::validV3DataView({bad.data(),bad.size()}), "reject dirty pad");
+      }
+      pipe.releaseFrontFrame();
+    }
+    pipe.stopProduction();
+    const auto stats = pipe.sourceCounters(packet::Stream::kGpio);
+    expect(stats.items_transmitted == 4049 && !stats.items_dropped, "logical STOP total");
+  }
+}
+#endif
+
 }  // namespace
 
 int main() {
+#if THINGDAQ_GPIO4_PACKED
+  testGpio4();
+#else
+  expect(!thingdaq::settings::boardSupports(thingdaq::settings::record(
+      thingdaq::protocol_v3::kGpio4Configurations[0])), "stock image rejects GPIO4");
+#endif
   testPublicGpio8Blocks(thingdaq::settings::kBoardDefaults, constants::kGpioSamplesPerFrame);
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
   for (const auto &rate : thingdaq::protocol_v3::kExperimentalRateProfiles) {

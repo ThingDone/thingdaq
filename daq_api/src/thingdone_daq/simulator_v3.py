@@ -15,6 +15,7 @@ from .models_v3 import (
     V3Capabilities,
     V3Carrier,
     V3Clocks,
+    V3GpioCapture,
     V3Info,
     V3Rate,
     V3Response,
@@ -100,6 +101,8 @@ class SimulatedV3Device:
         gpio8_rle: bool = False,
         gpio12_rle: bool = False,
         static_bank: bool = False,
+        gpio4_packed: bool = False,
+        flexio4: bool = False,
         carrier: V3Carrier | None = _DIRECT,
         max_receive_bytes: int = c.MAX_CONTROL_FRAME_BYTES,
         max_requests_per_receive: int = 8,
@@ -138,7 +141,24 @@ class SimulatedV3Device:
             ),
         )
         self._experimental_pages: dict[int, V3Capabilities] = {}
-        if (gpio8_index or gpio8_rle or gpio12_rle) and not experimental_rates:
+        if gpio4_packed and carrier is _DIRECT:
+            carrier = V3Carrier(
+                c.CarrierMode.BARE,
+                c.CarrierPath.DIRECT,
+                c.CarrierProbe.SKIPPED,
+                c.CarrierFault.NONE,
+            )
+        if gpio4_packed and (
+            not carrier
+            or carrier.mode != c.CarrierMode.BARE
+            or carrier.path != c.CarrierPath.DIRECT
+        ):
+            raise ValueError("packed GPIO4 requires bare direct input")
+        if flexio4 and not gpio4_packed:
+            raise ValueError("FlexIO2 requires packed GPIO4")
+        if (
+            gpio4_packed or gpio8_index or gpio8_rle or gpio12_rle
+        ) and not experimental_rates:
             raise ValueError("indexed GPIO8 requires experimental rates")
         if experimental_rates:
             candidates = tuple(
@@ -158,11 +178,19 @@ class SimulatedV3Device:
                         row
                         for row in c.GPIO8_CONFIGURATIONS
                         if gpio8_rle and row[c.SETTINGS_GPIO_POLICY_OFFSET]
-                    ),
+                    )
+                    + (c.GPIO4_CONFIGURATIONS if gpio4_packed else ())
+                    + (c.FLEXIO4_CONFIGURATIONS if flexio4 else ()),
                 )
             )
-            for raw in c.EXPERIMENTAL_RATE_PROFILES + (
-                c.INDEXED_RATE_PROFILES if gpio8_index or gpio12_rle else ()
+            for raw in (
+                c.EXPERIMENTAL_RATE_PROFILES
+                + (
+                    c.INDEXED_RATE_PROFILES
+                    if gpio8_index or gpio12_rle or gpio4_packed
+                    else ()
+                )
+                + (c.FLEXIO4_RATE_PROFILES if flexio4 else ())
             ):
                 rate = V3Rate.from_bytes(raw)
                 settings = tuple(
@@ -172,6 +200,9 @@ class SimulatedV3Device:
                     self._capabilities,
                     defaults=settings[0],
                     configurations=settings,
+                    gpio_capability=(5 if flexio4 else 4)
+                    if any(s.gpio_width_bits == 4 for s in settings)
+                    else 0,
                     rate_profiles=(rate,),
                 )
         self._request_parser = BoundedIncrementalParser(
@@ -211,7 +242,9 @@ class SimulatedV3Device:
         return self._experimental_pages.get(profile)
 
     def _reset_epoch(self) -> None:
-        self._index_page_seen = self._index_readback = False
+        self._backend_seen = False
+        self._index_page_seen = 0
+        self._index_readback = False
         self._parser_errors = 0
         self._frames = [0, 0]
         self._items = [0, 0]
@@ -234,6 +267,7 @@ class SimulatedV3Device:
         self._settings = self._capabilities.defaults
         self._state = c.DeviceState.STOPPED
         self._run_id = 0
+        self._capture = {}
         self._pending_data = False
         self._arm_failure = False
         self._rollback_pending = False
@@ -244,7 +278,7 @@ class SimulatedV3Device:
 
     def begin_host_session(self) -> None:
         """Reconnect clears parser/replay state, preserving settings and run."""
-        self._index_page_seen = self._index_readback = False
+        self._backend_seen = self._index_page_seen = self._index_readback = False
         self.end_host_session()
         self._request_parser.reset_session()
         self._recent_request_ids.clear()
@@ -455,9 +489,16 @@ class SimulatedV3Device:
             try:
                 candidate = V3Settings.from_bytes(wire[c.HEADER_SIZE : -4])
                 page = self._page(candidate.rate_profile)
-                if page is None or (
-                    candidate.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
-                    and not self._index_page_seen
+                if (
+                    page is None
+                    or (candidate.gpio_width_bits == 4 and not self._backend_seen)
+                    or (
+                        (
+                            candidate.gpio_width_bits == 4
+                            or candidate.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
+                        )
+                        and self._index_page_seen != candidate.rate_profile
+                    )
                 ):
                     unsupported = True
                 else:
@@ -497,6 +538,23 @@ class SimulatedV3Device:
         value: V3ResponseValue
         if kind == c.CommandKind.INFO:
             value = self.info()
+        elif kind == c.CommandKind.GET_GPIO_CAPTURE:
+            pages = [
+                p
+                for p, caps in self._experimental_pages.items()
+                if caps.gpio4_supported
+            ]
+            if not pages:
+                return self._reply(
+                    kind, request_id, error=c.ErrorCode.UNSUPPORTED_CONFIGURATION
+                )
+            if self._state == c.DeviceState.STOPPED:
+                self._backend_seen = self._index_page_seen in pages
+            value = V3GpioCapture(
+                self._experimental_pages[pages[0]].gpio_capability,
+                sum(1 << (p - 6) for p in pages),
+                **self._capture,
+            )
         elif kind == c.CommandKind.GET_CAPABILITIES:
             profile = (
                 wire[c.HEADER_SIZE]
@@ -509,11 +567,10 @@ class SimulatedV3Device:
                     kind, request_id, error=c.ErrorCode.UNSUPPORTED_CONFIGURATION
                 )
             value = page
-            if (
-                profile == c.RateProfile.GPIO8_INDEX_12MHZ
-                and self._state == c.DeviceState.STOPPED
-            ):
-                self._index_page_seen = True
+            if self._state == c.DeviceState.STOPPED:
+                self._index_readback = False
+                self._backend_seen = False
+                self._index_page_seen = int(profile)
         elif kind == c.CommandKind.GET_CARRIER:
             assert self._carrier is not None
             value = self._carrier
@@ -530,12 +587,14 @@ class SimulatedV3Device:
                 self._settings = candidate
                 self._index_readback = False
             elif kind == c.CommandKind.GET_SETTINGS:
-                self._index_readback = self._index_page_seen
+                self._index_readback = (
+                    self._settings.gpio_width_bits != 4 or self._backend_seen
+                ) and self._index_page_seen == self._settings.rate_profile
             elif kind == c.CommandKind.START:
                 if (
-                    self._settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
-                    and not self._index_readback
-                ):
+                    self._settings.gpio_width_bits == 4
+                    or self._settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
+                ) and not self._index_readback:
                     return self._reply(
                         kind, request_id, error=c.ErrorCode.UNSUPPORTED_CONFIGURATION
                     )
@@ -554,8 +613,34 @@ class SimulatedV3Device:
                     return self._reply(
                         kind, request_id, error=c.ErrorCode.INTERNAL_ERROR
                     )
+                self._index_page_seen = 0
+                self._index_readback = False
                 self._run_id = (self._run_id + 1) & 0xFFFFFFFF or 1
                 self._reset_epoch()
+                self._capture = {}
+                if (
+                    self._settings.gpio_width_bits == 4
+                    and self._settings.source == c.Source.HARDWARE
+                ):
+                    page = self._page(self._settings.rate_profile)
+                    assert page is not None
+                    root, compare = (
+                        24_000_000,
+                        24_000_000 // self._settings.gpio_sample_rate_hz - 1,
+                    )
+                    if page.flexio4:
+                        _, _, root, compare = next(
+                            struct.unpack("<BIIH", row)
+                            for row in c.FLEXIO4_CLOCKS
+                            if row[0] == self._settings.rate_profile
+                        )
+                    self._capture = {
+                        "active_page": int(self._settings.rate_profile),
+                        "gpio_capture_root_hz": root,
+                        "gpio_capture_compare": compare,
+                        "gpio_shifter_overflows": 0,
+                        "gpio_descriptor_errors": 0,
+                    }
                 self._state = c.DeviceState.RUNNING
             value = V3AppliedSettings(
                 self._settings, V3Clocks.for_profile(self._settings.cpu_profile)
@@ -599,14 +684,18 @@ class SimulatedV3Device:
             payload = encode_adc_payload(pairs, policy=settings.adc_policy)
             kind = c.FrameKind.ADC_DATA
         else:
-            count = c.MAX_LOGICAL_PAYLOAD_BYTES // (settings.gpio_width_bits // 8)
-            if rate.gpio_indexed or (
-                settings.rate_profile == 6 and settings.gpio_policy
+            count = c.MAX_LOGICAL_PAYLOAD_BYTES // ((settings.gpio_width_bits + 7) // 8)
+            if (
+                settings.gpio_width_bits == 4
+                or rate.gpio_indexed
+                or (settings.rate_profile == 6 and settings.gpio_policy)
             ):
                 count = c.FIRMWARE_PAGE_BYTES
             raw = self._gpio_payload(first, count, sequence)
             samples = (
-                tuple(raw)
+                tuple(x >> 4 for x in raw)
+                if settings.gpio_width_bits == 4
+                else tuple(raw)
                 if settings.gpio_width_bits == 8
                 else tuple(value for (value,) in struct.iter_unpack("<H", raw))
             )

@@ -154,7 +154,7 @@ struct StopReport {
 
 struct Snapshot {
   stats::GpioRawCaptureProgress progress{};
-  // Exclusive end of completed DMA blocks, excluding any active STOP tail.
+  // Exclusive end of completed blocks, including a verified READY tail.
   std::uint64_t completed_samples = 0U;
   std::array<BufferState, board::kGpioRawDmaRingDepth> buffer_states{};
   std::uint8_t active_destination = kInvalidDestination;
@@ -206,6 +206,16 @@ class HardwareCapture : public RawWordSource {
                ? start()
                : StartStatus::kHardwareError;
   }
+#if THINGDAQ_GPIO4_PACKED
+#if THINGDAQ_FLEXIO4
+  virtual StartStatus inspectGpio4(protocol_v2::RateProfile) {
+    return StartStatus::kHardwareError;
+  }
+#endif
+  virtual StartStatus startGpio4(protocol_v2::RateProfile) {
+    return StartStatus::kHardwareError;
+  }
+#endif
   // Isolate the carrier even if the shared clock cannot stop yet.
   virtual void disableInputs() {}
   // Combined STOP calls this only after the common PIT/ADC_ETC source has
@@ -246,6 +256,10 @@ class RawCaptureRing final : public RawWordSource {
   // partially filled active destination is then accounted exactly; complete
   // READY buffers remain drainable and PACKING leases remain valid.
   StopReport stop(std::uint32_t active_samples);
+#if THINGDAQ_FLEXIO4
+  // Only for an idle channel with a verified final store.
+  StopReport finishTail(std::uint32_t samples);
+#endif
   void recordHardwareError();
 
   Snapshot snapshot();
@@ -259,8 +273,12 @@ class RawCaptureRing final : public RawWordSource {
     BufferState state = BufferState::kFree;
     std::uint64_t first_sample = 0U;
     std::uint32_t lease = 0U;
+#if THINGDAQ_FLEXIO4
+    std::uint16_t valid_samples = 0;
+#endif
   };
 
+  void markReady(BufferRecord &record);
   std::uint8_t takeFreeBuffer(BufferState state,
                               std::uint64_t first_sample);
   std::uint8_t scheduleFutureDestination();
@@ -296,9 +314,11 @@ class RawCaptureRing final : public RawWordSource {
 // Pure read-modify-write helper used by both target START and all STOP/error
 // paths. GPIO2 direction is made safe before pads are switched from GPIO7.
 inline void selectStandardGpioInputs(volatile std::uint32_t &gpr27,
-                                     volatile std::uint32_t &gpio2_gdir) {
-  gpio2_gdir = gpio2_gdir & ~board::kGpio2PsrCaptureMask;
-  gpr27 = gpr27 & ~board::kGpio7ToGpio2Gpr27ClearMask;
+                                     volatile std::uint32_t &gpio2_gdir,
+                                     bool packed = false) {
+  const auto mask = packed ? board::kGpio4Mask : board::kGpio2PsrCaptureMask;
+  gpio2_gdir = gpio2_gdir & ~mask;
+  gpr27 = gpr27 & ~mask;
 }
 
 static_assert(board::kGpioRawDmaRingDepth >= 2U);

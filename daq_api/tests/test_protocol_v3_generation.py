@@ -131,7 +131,7 @@ def test_v3_determinism_source_hashes_and_schema_formats() -> None:
     validate(contract)
     outputs = GEN.expected_v3_outputs(contract, source)
     assert outputs == GEN.expected_v3_outputs(contract, source)
-    assert len(outputs) == 37
+    assert len(outputs) == 39
     js = outputs[ROOT / "webusb/public/generated-v3.js"]
     assert hashlib.sha256(source).hexdigest().encode() in js
     assert v3.SOURCE_SHA256 == hashlib.sha256(source).hexdigest()
@@ -161,7 +161,7 @@ def test_preserve_pre_carrier_vectors_and_decoding() -> None:
     )
     digest = hashlib.sha256()
     for path in sorted((ROOT / "protocol/fixtures-v3").glob("*.bin")):
-        if path.name.startswith(("get_carrier-", "static_bank-")):
+        if path.name.startswith(("get_carrier-", "static_bank-", "get_gpio_capture-")):
             continue
         wire = path.read_bytes()
         digest.update(path.name.encode() + wire)

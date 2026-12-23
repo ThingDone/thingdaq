@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cassert>
 #include "gpio_batch_packer.h"
+#include "flexio4_receive.h"
 #include "../tests/gpio_replay_source.h"
 #include <iostream>
 #include "deferred_codec.h"
@@ -129,10 +130,25 @@ int main(int argc, char **argv) {
   std::uint64_t position = 0;
   for (const auto count : {4032U, 4032U, 4032U, 37U}) {
     std::uint8_t samples[4032];
-    if (!std::cin.read(reinterpret_cast<char *>(samples), count)) return 2;
+    std::uint32_t words[4032];
+    if (selected.layout.gpio4()) {
+      const auto requests = THINGDAQ_FLEXIO4 ? (count + 7) / 8 : count;
+      for (unsigned i = 0; i < requests; ++i) {
+        words[i] = 0;
+        for (unsigned shift = 0; shift < 32; shift += 8) {
+          const auto byte = std::cin.get();
+          if (byte < 0) return 2;
+          words[i] |= static_cast<unsigned>(byte) << shift;
+        }
+      }
+      if (THINGDAQ_FLEXIO4) flexio4::expand(words, count);
+      assert(source.add(position, count, nullptr, words));
+    } else {
+      if (!std::cin.read(reinterpret_cast<char *>(samples), count)) return 2;
+      assert(source.add(position, count, samples));
+    }
     const auto ticks = position * 8000000U / hz;
     pipeline.setDeferredClock(ticks);
-    assert(source.add(position, count, samples));
     const auto report = gpio.service(pipeline, 1U, 1U);
     assert(report.samples_consumed == count && !report.pipeline_error && !report.source_error);
     position += count;

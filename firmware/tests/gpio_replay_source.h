@@ -26,7 +26,7 @@ class FakeRawSource final : public capture::RawWordSource {
   };
 
   bool add(std::uint64_t first_sample, std::uint32_t sample_count,
-           const std::uint8_t *samples = nullptr) {
+           const std::uint8_t *samples = nullptr, const std::uint32_t *raw = nullptr) {
     if (batch_count_ >= batches_.size() || sample_count == 0U ||
         sample_count > constants::kGpioSamplesPerFrame) {
       return false;
@@ -36,7 +36,7 @@ class FakeRawSource final : public capture::RawWordSource {
     batch.sample_count = sample_count;
     for (std::size_t index = 0U; index < sample_count; ++index) {
       const std::uint64_t sample = first_sample + index;
-      batch.words[index] = rawWord(
+      batch.words[index] = raw ? raw[index] : rawWord(
           samples ? samples[index] : static_cast<std::uint8_t>(sample & 0xFFU),
           static_cast<std::uint32_t>(0xA5A00000U ^ sample));
     }

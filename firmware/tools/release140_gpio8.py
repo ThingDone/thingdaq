@@ -39,7 +39,7 @@ def signals():
     yield "noise", random.Random(SEED).randbytes(n)
 
 
-def compile_pipe(out):
+def compile_pipe(out, backend=None):
     src = evidence.REPOSITORY_ROOT / "firmware/src"
     files = (
         "gpio_batch_packer",
@@ -51,7 +51,10 @@ def compile_pipe(out):
         "protocol",
         "checksum",
     )
-    binary = out / "gpio8-pipe"
+    binary = out / ((backend or "gpio8") + "-pipe")
+    flags = []
+    if backend:
+        flags = ["-DTHINGDAQ_CARRIER_REV_C=0", f"-DTHINGDAQ_{backend}=1"]
     subprocess.run(
         [
             "g++",
@@ -61,6 +64,7 @@ def compile_pipe(out):
             "-Wextra",
             "-Werror",
             f"-I{src}",
+            *flags,
             "-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1",
             "-DTHINGDAQ_GPIO8_INDEX=1",
             "-DTHINGDAQ_GPIO8_RLE=1",

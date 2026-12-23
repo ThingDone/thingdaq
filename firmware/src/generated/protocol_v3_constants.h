@@ -1,6 +1,6 @@
 // Generated public protocol-v3 constants. Do not edit by hand.
 // Source: protocol/protocol-v3.json
-// Source SHA-256: f593847281324dd58a9422b79c8acd3e7ccc7c6ca4c291e644473bbe8922fac8
+// Source SHA-256: 8e6417d1b2b01caf50fc15424e4dc3dfeaa82e1fc920cadbd344646fdc44f4d9
 #pragma once
 
 #include <cstdint>
@@ -16,7 +16,7 @@
 
 namespace thingdaq::protocol_v3 {
 
-inline constexpr char kSourceSha256[] = "f593847281324dd58a9422b79c8acd3e7ccc7c6ca4c291e644473bbe8922fac8";
+inline constexpr char kSourceSha256[] = "8e6417d1b2b01caf50fc15424e4dc3dfeaa82e1fc920cadbd344646fdc44f4d9";
 inline constexpr bool kWireIsLittleEndian = true;
 inline constexpr std::uint32_t kMagic = 3735928559U;
 inline constexpr std::uint32_t kProtocolVersion = 3U;
@@ -266,6 +266,18 @@ inline constexpr std::uint32_t kCarrierResponseModeOffset = 4U;
 inline constexpr std::uint32_t kCarrierResponsePathOffset = 5U;
 inline constexpr std::uint32_t kCarrierResponseProbeOffset = 6U;
 inline constexpr std::uint32_t kCarrierResponseFaultOffset = 7U;
+inline constexpr std::uint32_t kGpioCaptureResponsePayloadSize = 24U;
+inline constexpr std::uint32_t kGpioCaptureResponseResponseStatusOffset = 0U;
+inline constexpr std::uint32_t kGpioCaptureResponseReservedOffset = 1U;
+inline constexpr std::uint32_t kGpioCaptureResponseErrorCodeOffset = 2U;
+inline constexpr std::uint32_t kGpioCaptureResponseGpioCaptureIdOffset = 4U;
+inline constexpr std::uint32_t kGpioCaptureResponsePageMaskOffset = 5U;
+inline constexpr std::uint32_t kGpioCaptureResponseActivePageOffset = 6U;
+inline constexpr std::uint32_t kGpioCaptureResponseEncodingOffset = 7U;
+inline constexpr std::uint32_t kGpioCaptureResponseGpioCaptureRootHzOffset = 8U;
+inline constexpr std::uint32_t kGpioCaptureResponseGpioCaptureCompareOffset = 12U;
+inline constexpr std::uint32_t kGpioCaptureResponseGpioShifterOverflowsOffset = 16U;
+inline constexpr std::uint32_t kGpioCaptureResponseGpioDescriptorErrorsOffset = 20U;
 inline constexpr std::uint32_t kStaticBankRequestPayloadSize = 12U;
 inline constexpr std::uint32_t kStaticBankRequestOpOffset = 0U;
 inline constexpr std::uint32_t kStaticBankRequestValueOffset = 1U;
@@ -309,6 +321,8 @@ enum class FrameKind : std::uint8_t {
   kErrorResponse = 159U,
   kStaticBankRequest = 32U,
   kStaticBankResponse = 160U,
+  kGetGpioCaptureRequest = 33U,
+  kGetGpioCaptureResponse = 161U,
 };
 
 enum class CommandKind : std::uint8_t {
@@ -321,6 +335,7 @@ enum class CommandKind : std::uint8_t {
   kGetSettings = 29U,
   kGetCarrier = 30U,
   kStaticBank = 32U,
+  kGetGpioCapture = 33U,
 };
 
 enum class FrameFlag : std::uint16_t {
@@ -396,6 +411,9 @@ enum class RateProfile : std::uint8_t {
   kAdc1mhzGpio4mhz = 0U,
   kAdc1mhzGpio8mhz = 6U,
   kGpio8Index12mhz = 7U,
+  kFlexio4Index16mhz = 8U,
+  kFlexio4Index20mhz = 9U,
+  kFlexio4Index24mhz = 10U,
 };
 
 enum class GpioPolicy : std::uint8_t {
@@ -412,6 +430,7 @@ enum class Encoding : std::uint8_t {
   kRaw = 0U,
   kGpioRle = 1U,
   kAdcPack12 = 2U,
+  kGpio4Packed = 3U,
 };
 
 enum class CarrierMode : std::uint8_t {
@@ -624,11 +643,83 @@ inline constexpr std::uint8_t kGpio8Configurations[][20] THINGDAQ_V3_TABLE_DATA(
   {2U, 1U, 1U, 3U, 1U, 6U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
 };
 
+inline constexpr std::uint8_t kGpio8WithPacked[][20] THINGDAQ_V3_TABLE_DATA("GPIO8_WITH_PACKED") = {
+  {2U, 0U, 1U, 3U, 1U, 6U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 6U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 6U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 6U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 6U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 6U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+};
+
 inline constexpr std::uint8_t kIndexedConfigurations[][20] THINGDAQ_V3_TABLE_DATA("INDEXED_CONFIGURATIONS") = {
   {2U, 0U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
   {2U, 1U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
   {2U, 0U, 1U, 3U, 1U, 7U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
   {2U, 1U, 1U, 3U, 1U, 7U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+};
+
+inline constexpr std::uint8_t kIndexedWithPacked[][20] THINGDAQ_V3_TABLE_DATA("INDEXED_WITH_PACKED") = {
+  {2U, 0U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 7U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 7U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 7U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 7U, 0U, 8U, 1U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+};
+
+inline constexpr std::uint8_t kGpio4Configurations[][20] THINGDAQ_V3_TABLE_DATA("GPIO4_CONFIGURATIONS") = {
+  {2U, 0U, 1U, 3U, 1U, 6U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 6U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 7U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 7U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+};
+
+inline constexpr std::uint8_t kGpio4Trial[][20] THINGDAQ_V3_TABLE_DATA("GPIO4_TRIAL") = {
+  {2U, 0U, 1U, 3U, 1U, 6U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 6U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 7U, 0U, 8U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 6U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 6U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 18U, 122U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 7U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 7U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 27U, 183U, 0U},
+};
+
+inline constexpr std::uint8_t kGpio4Profile[][5] THINGDAQ_V3_TABLE_DATA("GPIO4_PROFILE") = {
+  {4U, 192U, 15U, 224U, 7U},
+};
+
+inline constexpr std::uint8_t kGpio4Map[][4] THINGDAQ_V3_TABLE_DATA("GPIO4_MAP") = {
+  {10U, 11U, 12U, 13U},
+  {0U, 2U, 1U, 3U},
+};
+
+inline constexpr std::uint8_t kFlexio4Profile[][6] THINGDAQ_V3_TABLE_DATA("FLEXIO4_PROFILE") = {
+  {5U, 8U, 10U, 12U, 11U, 13U},
+};
+
+inline constexpr std::uint8_t kFlexio4Clocks[][11] THINGDAQ_V3_TABLE_DATA("FLEXIO4_CLOCKS") = {
+  {6U, 0U, 18U, 122U, 0U, 0U, 216U, 184U, 5U, 5U, 15U},
+  {7U, 0U, 27U, 183U, 0U, 0U, 14U, 39U, 7U, 4U, 15U},
+  {8U, 0U, 36U, 244U, 0U, 0U, 216U, 184U, 5U, 2U, 15U},
+  {9U, 0U, 45U, 49U, 1U, 0U, 14U, 39U, 7U, 2U, 15U},
+  {10U, 0U, 54U, 110U, 1U, 0U, 216U, 184U, 5U, 1U, 15U},
+};
+
+inline constexpr std::uint8_t kFlexio4RateProfiles[][20] THINGDAQ_V3_TABLE_DATA("FLEXIO4_RATE_PROFILES") = {
+  {8U, 0U, 0U, 0U, 64U, 66U, 15U, 0U, 0U, 36U, 244U, 0U, 8U, 0U, 0U, 0U, 4U, 0U, 0U, 0U},
+  {9U, 0U, 0U, 0U, 64U, 66U, 15U, 0U, 0U, 45U, 49U, 1U, 8U, 0U, 0U, 0U, 4U, 0U, 0U, 0U},
+  {10U, 0U, 0U, 0U, 64U, 66U, 15U, 0U, 0U, 54U, 110U, 1U, 8U, 0U, 0U, 0U, 4U, 0U, 0U, 0U},
+};
+
+inline constexpr std::uint8_t kFlexio4Configurations[][20] THINGDAQ_V3_TABLE_DATA("FLEXIO4_CONFIGURATIONS") = {
+  {2U, 0U, 1U, 3U, 1U, 8U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 36U, 244U, 0U},
+  {2U, 1U, 1U, 3U, 1U, 8U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 36U, 244U, 0U},
+  {2U, 0U, 1U, 3U, 1U, 9U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 45U, 49U, 1U},
+  {2U, 1U, 1U, 3U, 1U, 9U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 45U, 49U, 1U},
+  {2U, 0U, 1U, 3U, 1U, 10U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 54U, 110U, 1U},
+  {2U, 1U, 1U, 3U, 1U, 10U, 0U, 4U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 0U, 54U, 110U, 1U},
 };
 
 inline constexpr std::uint8_t kGpioTimings[][7] THINGDAQ_V3_TABLE_DATA("GPIO_TIMINGS") = {

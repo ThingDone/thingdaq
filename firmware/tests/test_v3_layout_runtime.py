@@ -13,7 +13,14 @@ from thingdone_daq.protocol_v3 import V3FrameParser
 
 @pytest.fixture(
     scope="module",
-    params=[(450, False), (600, False), (600, True), (600, "indexed"), (600, "rle")],
+    params=[
+        (450, False),
+        (600, False),
+        (600, True),
+        (600, "indexed"),
+        (600, "rle"),
+        (600, "flexio4"),
+    ],
 )
 def runtime_binary(request, tmp_path_factory):
     output = tmp_path_factory.mktemp("v3-layout") / "runtime"
@@ -26,6 +33,8 @@ def runtime_binary(request, tmp_path_factory):
         "-DTHINGDAQ_RELEASE_FIXED_1MHZ=1",
         f"-DTHINGDAQ_EXPERIMENT_CPU_HZ={cpu}000000U",
     ]
+    if experimental == "flexio4":
+        flags.extend(["-DTHINGDAQ_FLEXIO4=1", "-DTHINGDAQ_CARRIER_REV_C=0"])
     compiled = subprocess.run(
         [
             "g++",
@@ -168,7 +177,7 @@ def test_stopped_raw_loss_and_restart(runtime_binary):
                     loss = getattr(final, dropped_key)
                     expected = dropped * scale if stream == name else 0
                     if (
-                        experimental in ("indexed", "rle")
+                        experimental in ("indexed", "rle", "flexio4")
                         and source == "gpio8"
                         and stream == "gpio"
                         and run == 2
@@ -185,7 +194,7 @@ def test_stopped_raw_loss_and_restart(runtime_binary):
 
 def test_indexed_stop_accounting(runtime_binary):
     binary, _, mode = runtime_binary
-    if mode not in ("indexed", "rle"):
+    if mode not in ("indexed", "rle", "flexio4"):
         return
     raw = subprocess.run([str(binary), mode], capture_output=True, check=False)
     assert raw.returncode == 0, raw.stderr.decode()
@@ -201,15 +210,25 @@ def test_indexed_stop_accounting(runtime_binary):
         i
         for i, r in replies.items()
         if r.error_code == c.ErrorCode.UNSUPPORTED_CONFIGURATION
-    } == {1, 4, 12}
+    } == ({1, 5, 15} if mode == "flexio4" else {1, 4, 12})
     assert replies[2].value.rate_profiles[0].gpio_indexed
-    for run, status_id in [(1, 10), (2, 18)]:
+    for run, status_id in (
+        [(1, 13), (2, 23)] if mode == "flexio4" else [(1, 10), (2, 18)]
+    ):
         final = replies[status_id].value
         data = [
             f
             for f in frames
             if f.header.kind == c.FrameKind.GPIO_DATA and f.header.run_id == run
         ]
+        if mode == "flexio4":
+            assert replies[3].value.gpio_capture_id == 5
+            capture = replies[status_id + 1].value
+            assert capture.gpio_capture_root_hz == 96000000
+            assert capture.gpio_capture_compare == 0xF01
+            assert capture.gpio_shifter_overflows == 11
+            assert capture.gpio_descriptor_errors == 13
+            assert all(f.header.total_length == 2076 for f in data)
         if mode == "rle":
             assert len(replies[2].value.configurations) == 4
             assert final.gpio_codec_completed == len(data)
@@ -226,5 +245,5 @@ def test_indexed_stop_accounting(runtime_binary):
             assert f.header.first_sample_ticks == f.header.sequence * 4032
         assert final.gpio_items_dropped == (2 * 4032 if run == 1 else 6 * 4032 + 17)
         assert final.gpio_items_produced == len(data) * 4032 + final.gpio_items_dropped
-        assert final.gpio_retention_ticks == 200 * 2688
+        assert final.gpio_retention_ticks == 200 * (1344 if mode == "flexio4" else 2688)
         assert final.state == c.DeviceState.STOPPED

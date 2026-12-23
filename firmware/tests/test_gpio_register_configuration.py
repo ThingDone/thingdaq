@@ -34,6 +34,16 @@ class GpioRegisterConfigurationTests(unittest.TestCase):
             ]
         )
 
+    def test_packed_gpio2_control_and_flexio2(self):
+        flags = [
+            "-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1",
+            "-DTHINGDAQ_GPIO8_INDEX=1",
+            "-DTHINGDAQ_CARRIER_REV_C=0",
+            "-DUSB_THINGDAQ_COMPOSITE",
+        ]
+        self.check_registers([*flags, "-DTHINGDAQ_GPIO2_TEST=1"])
+        self.check_registers([*flags, "-DTHINGDAQ_FLEXIO4=1"])
+
     def check_registers(self, flags: list[str]) -> None:
         compiler = shutil.which("g++")
         if compiler is None:

@@ -93,6 +93,10 @@ struct AdcPackerProgress {
 // in the common model makes a DMA-ring loss visible even when no packet was
 // ever available to carry the affected samples.
 struct GpioRawCaptureProgress {
+#if THINGDAQ_GPIO4_PACKED
+  std::uint32_t capture_root_hz = 0, capture_compare = 0;
+  std::uint32_t shifter_overflows = 0, descriptor_errors = 0;
+#endif
   std::uint64_t major_loops_completed = 0U;
   std::uint64_t buffers_completed = 0U;
   std::uint64_t buffers_acquired = 0U;

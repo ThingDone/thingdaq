@@ -777,3 +777,8 @@ test('reject rate selectors before conversion to a byte or transport access', as
     await assert.rejects(new Capture(null).identify(page), /Unknown rate page/);
   }
 });
+
+test('refuse packed input before CONFIGURE and indexed page discovery', () => {
+  assert.throws(() => command(v.CommandKind.CONFIGURE, 1, Uint8Array.from([2,0,1,3,1,6,0,4,0,0,12,0,64,66,15,0,0,18,122,0])), /Packed GPIO4/);
+  assert.throws(() => command(v.CommandKind.GET_CAPABILITIES, 2, Uint8Array.of(10)), /Invalid/);
+});

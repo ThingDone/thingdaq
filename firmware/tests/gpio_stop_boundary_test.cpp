@@ -14,6 +14,7 @@ using namespace thingdaq;
 using namespace thingdaq::gpio_capture;
 
 constexpr bool fast = THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES;
+constexpr bool g_flexio = false;  // This harness advances the GPIO2 PIT.
 constexpr std::uint16_t samples = fast ? 4032 : 4048;
 constexpr std::uint16_t reserve = fast ? 3024 : 1000;
 constexpr std::uint32_t kStopBoundaryTimeoutCycles = input_experiment::kCpuHz / 100U;

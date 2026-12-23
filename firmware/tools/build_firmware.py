@@ -227,6 +227,7 @@ class StagedUsbProfile:
     capacity: bool = False
     buffer_profile: str | None = None
     experimental_rates: bool = False
+    flexio4_mask: int = 0
     gpio8_index: bool = False
     gpio8_rle: bool = False
     gpio12_rle: bool = False
@@ -1223,6 +1224,23 @@ def enabled_rate_pages(indexed, rle=False, indexed_rle=False):
     )
 
 
+def flexio4_pages(mask):
+    """Keep packed offers independent of all GPIO8 policy flags."""
+    if type(mask) is not int or not 1 <= mask <= 31:
+        raise BuildError("invalid FlexIO4 page mask")
+    return [
+        dict(
+            row,
+            samples=4032,
+            dma_requests=504,
+            frame_bytes=2076,
+            position="ticks" if row["page"] == 6 else "sample_index",
+        )
+        for row in V3_CONTRACT["flexio4_research"]["rates"]
+        if mask & (1 << (row["page"] - 6))
+    ]
+
+
 def experimental_capture_budgets(packet, gpio_raw, resources, *, indexed=False):
     """Compute RAW deadlines and shared-pool retention for the linked image."""
     pages = packet["total_frames"]
@@ -1852,6 +1870,10 @@ def profile_fingerprint(profile: StagedUsbProfile) -> str:
         fingerprint = hashlib.sha256(
             bytes.fromhex(fingerprint) + b"rate-pages-v1"
         ).hexdigest()
+    if profile.flexio4_mask:
+        fingerprint = hashlib.sha256(
+            bytes.fromhex(fingerprint) + f"flexio4:{profile.flexio4_mask}".encode()
+        ).hexdigest()
     for flag in GPIO_FLAGS:
         if getattr(profile, flag):
             fingerprint = hashlib.sha256(
@@ -2071,7 +2093,17 @@ def build(
     if profile and profile.experimental_rates:
         compiler_flags += " -DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1"
     gpio_flags = [flag for flag in GPIO_FLAGS if profile and getattr(profile, flag)]
-    if gpio_flags:
+    if profile and profile.flexio4_mask:
+        if (
+            profile.name != "composite"
+            or carrier != "bare"
+            or not 1 <= profile.flexio4_mask <= 31
+        ):
+            raise BuildError("FlexIO4 requires bare Composite and mask 1..31")
+        compiler_flags += (
+            f" -DTHINGDAQ_FLEXIO4=1 -DTHINGDAQ_GPIO4_MASK={profile.flexio4_mask}"
+        )
+    if gpio_flags or (profile and profile.flexio4_mask):
         if (
             not profile.experimental_rates
             or profile.capacity
@@ -2269,6 +2301,11 @@ def build(
             "ep0_dma_buffer": {"address": address, "bytes": size},
             "hardware_enumeration": "unverified",
         }
+        if profile.flexio4_mask:
+            manifest["usb_profile"]["flexio4_mask"] = profile.flexio4_mask
+            manifest["usb_profile"]["flexio4_pages"] = flexio4_pages(
+                profile.flexio4_mask
+            )
         if profile.static_bank is not None:
             manifest["usb_profile"]["static_bank"] = list(profile.static_bank)
         if profile.capacity:

@@ -28,7 +28,7 @@ class SeededDevice(SimulatedV3Device):
         self.seed = seed
 
     def _gpio_payload(self, first: int, count: int, sequence: int) -> bytes:
-        width = self.settings.gpio_width_bits // 8
+        width = (self.settings.gpio_width_bits + 7) // 8
         source = hashlib.shake_256(
             self.seed.to_bytes(4, "little") + first.to_bytes(8, "little")
         )

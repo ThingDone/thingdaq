@@ -679,10 +679,44 @@
       "run_id": 0,
       "sequence": 0,
       "total_length": 64
+    },
+    {
+      "checksum": "0x9d9b03e5",
+      "checksum_algorithm": "ADLER32",
+      "file": "get_gpio_capture-request.bin",
+      "first_sample_ticks": 0,
+      "flags": 0,
+      "frame_hex": "efbeadde032100002c000100300000000000000000000000000000002b000000000000000000000000000000e5039b9d",
+      "frame_sha256": "2cc57dcc09a0896e6ca5e48932fa626ee2053e06b119e2de4f428823bc015b2d",
+      "item_count": 0,
+      "kind": "GET_GPIO_CAPTURE_REQUEST",
+      "payload_length": 0,
+      "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "request_id": 43,
+      "run_id": 0,
+      "sequence": 0,
+      "total_length": 48
+    },
+    {
+      "checksum": "0x4034066c",
+      "checksum_algorithm": "ADLER32",
+      "file": "get_gpio_capture-response.bin",
+      "first_sample_ticks": 0,
+      "flags": 0,
+      "frame_hex": "efbeadde03a100002c000100480000001800000001000000000000002b00000000000000000000000000000000000000051f0a0300d8b805010f000000000000000000006c063440",
+      "frame_sha256": "1a1b9627c76609dbb5101cecf9ce91bef166b95a063d9c1be0ac71bab3f73757",
+      "item_count": 0,
+      "kind": "GET_GPIO_CAPTURE_RESPONSE",
+      "payload_length": 24,
+      "payload_sha256": "5569e2ec8ffd8895cd233d846408a981693ceec826ade15696240bfbb8223b5f",
+      "request_id": 43,
+      "run_id": 1,
+      "sequence": 0,
+      "total_length": 72
     }
   ],
   "generator": "tools/generate_protocol.py",
   "protocol_version": 3,
   "source": "protocol/protocol-v3.json",
-  "source_sha256": "f593847281324dd58a9422b79c8acd3e7ccc7c6ca4c291e644473bbe8922fac8"
+  "source_sha256": "8e6417d1b2b01caf50fc15424e4dc3dfeaa82e1fc920cadbd344646fdc44f4d9"
 }

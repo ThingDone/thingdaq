@@ -68,7 +68,12 @@ class StopPeer(window.SeededDevice):
             self._items[1] -= header.item_count - 16
             self.late = encode_v3_frame(
                 header.kind,
-                encode_gpio_payload([0x55, 0xAA] * 8, policy=v3.GpioPolicy.RAW),
+                encode_gpio_payload(
+                    ([5, 10] if self.settings.gpio_width_bits == 4 else [0x55, 0xAA])
+                    * 8,
+                    width_bits=self.settings.gpio_width_bits,
+                    policy=v3.GpioPolicy.RAW,
+                ),
                 flags=header.flags,
                 run_id=header.run_id,
                 sequence=header.sequence,
@@ -197,7 +202,9 @@ def capture(
             "vendor": {"in_transfers": 8, "transfer_bytes": 16384},
             "common": {"status_interval_ms": 1000},
         },
-        "reference_patterns": {} if synthetic else {"gpio": [0x55, 0xAA]},
+        "reference_patterns": {}
+        if synthetic
+        else {"gpio": [5, 10] if cell["width"] == 4 else [0x55, 0xAA]},
         "warmup_seconds": 1,
         "duration": 1,
     }
@@ -521,3 +528,17 @@ def test_gpio8_qualification_tail(monkeypatch, page, codecs, flag):
     assert raw["final_decoded"]["gpio"] == {"frames": 5, "items": 4 * 4032 + 16}
     cursor = raw["end"]["streams"]["gpio"]
     assert cursor["tick"] == (cursor["index"] if page == 6 else None)
+
+
+@pytest.mark.parametrize("page", range(6, 11))
+def test_flexio_worker_tail(monkeypatch, page):
+    cell = {"width": 4, "rate_profile": page, "gpio_rate_hz": (page - 4) * 4000000}
+    raw = capture(
+        monkeypatch,
+        "partial",
+        peer=StopPeer(gpio4_packed=True, flexio4=True),
+        qualification=cell,
+    )
+    assert not raw["errors"]
+    assert raw["gpio_capture_id"] == 5 and raw["gpio_encoding"] == 3
+    assert raw["final_decoded"]["gpio"] == {"frames": 5, "items": 4 * 4032 + 16}

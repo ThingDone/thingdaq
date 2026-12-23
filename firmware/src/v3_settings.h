@@ -20,6 +20,14 @@ static_assert(kDecodedPayloadBytes <= protocol_v3::kMaxLogicalPayloadBytes &&
               kRawFrameBytes == kDecodedPayloadBytes + protocol_v3::kFrameOverheadBytes &&
               kRawFrameBytes <= protocol_v3::kPacketStorageBytes);
 
+inline constexpr auto kGpio4Capability = THINGDAQ_FLEXIO4 ? protocol_v3::kFlexio4Profile[0][0] : protocol_v3::kGpio4Profile[0][0];
+inline constexpr auto kGpio4Samples = board_profile::field<1, 2>(protocol_v3::kGpio4Profile[0]);
+constexpr std::uint32_t gpio4Bytes(std::uint32_t count) {
+  return count / 2U + count % 2U;
+}
+static_assert(kGpio4Samples == kDecodedPayloadBytes &&
+              gpio4Bytes(kGpio4Samples) == board_profile::field<3, 2>(protocol_v3::kGpio4Profile[0]));
+
 using Record = std::array<std::uint8_t, protocol_v3::kSettingsPayloadSize>;
 using Clocks =
     std::array<std::uint8_t, protocol_v3::kCpuProfileInfoPayloadSize>;
@@ -47,6 +55,16 @@ constexpr TupleTable tuplesFor(std::uint8_t rate_id) {
   if (!board_profile::rateRecordFor(rate_id))
     return {kSelectableConfigurations, 0U};
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+#if THINGDAQ_GPIO4_PACKED
+  if (board_profile::packedPage(rate_id)) {
+    constexpr auto n = std::size(kIndexedWithPacked) / 3U;
+    if (rate_id == 6) return {kGpio8WithPacked, n * (2 + THINGDAQ_GPIO8_RLE)};
+    if (rate_id == 7)
+      return {kIndexedWithPacked + (THINGDAQ_GPIO8_INDEX ? 0 : n),
+              n * (1 + THINGDAQ_GPIO8_INDEX + THINGDAQ_GPIO12_RLE)};
+    return {kFlexio4Configurations + (rate_id - 8) * n, n};
+  }
+#endif
 #if THINGDAQ_GPIO8_RLE
   if (rate_id == kGpio8Configurations[0][kSettingsRateProfileOffset])
     return {kGpio8Configurations, std::size(kGpio8Configurations)};

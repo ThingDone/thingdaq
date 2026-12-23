@@ -262,6 +262,12 @@ def _add_acquisition_arguments(parser: argparse.ArgumentParser) -> None:
         help="select this exact advertised ADC pair rate before CONFIGURE",
     )
     parser.add_argument(
+        "--gpio-width-bits",
+        type=int,
+        choices=(4, 8, 16),
+        help="select an advertised v3 width (4 selects D10 through D13)",
+    )
+    parser.add_argument(
         "--gpio-sample-rate-hz",
         type=int,
         help="select this exact advertised GPIO rate before CONFIGURE",
@@ -295,7 +301,7 @@ def _add_acquisition_arguments(parser: argparse.ArgumentParser) -> None:
         help=(
             f"Standard v3 uses {standard.name.lower()}. "
             f"Optional v3 pages are {optional}. "
-            "Select an exact advertised tuple (8 and 12 MS/s require GPIO8 alone). "
+            "Select an exact advertised GPIO width, policy and rate. "
             f"Historical v2-only profiles are {v2_only}. "
             "The 1 and 4 MS/s GPIO profiles with 1 MHz ADC also exist on v2."
         ),
@@ -496,6 +502,8 @@ def _open_device(arguments: argparse.Namespace) -> ThingDAQ:
             gpio8_index=arguments.simulate_experimental_rates,
             gpio8_rle=arguments.simulate_experimental_rates,
             gpio12_rle=arguments.simulate_experimental_rates,
+            gpio4_packed=arguments.simulate_experimental_rates,
+            flexio4=arguments.simulate_experimental_rates,
             control_only=False,
             strict=strict,
             command_timeout=arguments.timeout,
@@ -631,6 +639,7 @@ def _configuration_from_arguments(
         cpu_profile=None
         if arguments.cpu_profile is None
         else v3.CpuProfile[arguments.cpu_profile.upper()],
+        gpio_width_bits=arguments.gpio_width_bits,
         gpio_policy=None
         if arguments.gpio_policy is None
         else v3.GpioPolicy[arguments.gpio_policy.upper()],
@@ -1127,6 +1136,16 @@ def _configuration_details(
         return {
             "protocol_version": 3,
             "settings": configuration.settings,
+            **(
+                {
+                    "pins_by_bit": tuple(v3.GPIO4_MAP[0]),
+                    "gpio4_profile": capabilities.gpio4_profile
+                    if isinstance(capabilities, V3Capabilities)
+                    else None,
+                }
+                if configuration.settings.gpio_width_bits == 4
+                else {}
+            ),
             "applied_timing": V3Rate.for_profile(configuration.settings.rate_profile),
             "clocks": configuration.clocks,
         }
@@ -1186,7 +1205,18 @@ def _run_monitor(
 
         command_started = monotonic()
         configuration = _configuration_from_arguments(daq, arguments)
+        page = daq.capabilities
+        if (
+            isinstance(configuration, V3AppliedSettings)
+            and configuration.settings.gpio_width_bits == 4
+        ):
+            page = daq.get_capabilities(configuration.settings.rate_profile)
         command_latencies_ms.append((monotonic() - command_started) * 1_000)
+        if (
+            isinstance(configuration, V3AppliedSettings)
+            and configuration.settings.gpio_width_bits == 4
+        ) and any(pin not in v3.GPIO4_MAP[0] for pin in gpio_pins):
+            raise ValueError("packed GPIO4 only supports D10 through D13")
         if any(pin >= 16 for pin in gpio_pins) and (
             (
                 configuration.settings
@@ -1200,7 +1230,7 @@ def _run_monitor(
             _print_configuration(
                 configuration,
                 output,
-                capabilities=daq.capabilities,
+                capabilities=page,
                 state=daq.state,
             )
 
@@ -1406,7 +1436,7 @@ def _run_monitor(
     return {
         **usb_metadata,
         "command": arguments.command,
-        "configuration": _configuration_details(configuration, daq.capabilities),
+        "configuration": _configuration_details(configuration, page),
         "run_id": run_id,
         "adc_output": arguments.adc_output,
         "gpio_channels": [f"D{pin}" for pin in gpio_pins],

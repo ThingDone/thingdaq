@@ -309,7 +309,12 @@ def check_control_bytes(case, raw, readers, data, failures, missing):
     # SDK stop() can poll STATUS again while DRAINING, before the worker's
     # final STATUS. Only bulk replies contribute to the reader byte count.
     polls = (raw.get("status_latency") or {}).get("count")
-    tail_bytes = STOP_BYTES + STATUS_BYTES
+    # One separate packed readback at each boundary and after final STATUS.
+    packed = case.get("cell", {}).get("width") == 4
+    capture_bytes = (
+        v3.MIN_FRAME_BYTES + v3.GPIO_CAPTURE_RESPONSE_PAYLOAD_SIZE if packed else 0
+    )
+    tail_bytes = STOP_BYTES + STATUS_BYTES + capture_bytes
     writes = 0
     if any("responses_matched" in r for r in readers):
         replies = [r.get("responses_matched") for r in readers]
@@ -320,8 +325,8 @@ def check_control_bytes(case, raw, readers, data, failures, missing):
             failures.append("responses_matched")
             return
         begin_count, end_count, final_count = replies
-        extra = final_count - end_count - 2
-        measured = end_count - begin_count
+        extra = final_count - end_count - 2 - int(packed)
+        measured = end_count - begin_count - int(packed)
         if case["experiment"] == "static":
             # Walk.step writes nine times in the measured interval. After
             # STOP, Walk.finish queries the bank twice and releases a walk.
@@ -344,7 +349,7 @@ def check_control_bytes(case, raw, readers, data, failures, missing):
     # partial frame from the previous read. No partial data remains at STOP.
     pending = case["read_size"] + v3.MAX_DATA_FRAME_BYTES - 1
     controls = drained - tail_bytes
-    before_writes = controls - writes * BANK_BYTES
+    before_writes = controls - writes * BANK_BYTES - capture_bytes
     if not (
         totals[0] < totals[1] <= totals[2] - tail_bytes
         and start >= STATUS_BYTES
@@ -652,6 +657,48 @@ def check_transmissions(case, s, capacity, statuses, observations, counter, fail
                 failures.append(s + " transmitted payload")
 
 
+def check_packed(case, raw, statuses, expect, failures):
+    cell = case["cell"]
+    if cell["width"] != 4:
+        if raw.get("gpio_encoding") == v3.Encoding.GPIO4_PACKED:
+            failures.append("unexpected packed encoding")
+        return
+    expect(raw, "gpio_capture_id", 5)
+    expect(raw, "gpio_encoding", int(v3.Encoding.GPIO4_PACKED))
+    if cell["source"] != "hardware":
+        return
+    expect(raw.get("stop_tail_items") or {}, "gpio", 0)
+    for status in statuses:
+        expect(status, "gpio_capture_id", 5)
+        expect(status, "active_page", cell["rate_profile"])
+        expect(status, "encoding", 3)
+        mask = status.get("page_mask")
+        if (
+            not valid_counter(mask)
+            or mask > 31
+            or not mask & (1 << (cell["rate_profile"] - 6))
+        ):
+            failures.append("packed page mask")
+        expect(status, "gpio_shifter_overflows", 0)
+        expect(status, "gpio_descriptor_errors", 0)
+        root = status.get("gpio_capture_root_hz")
+        compare = status.get("gpio_capture_compare")
+        if not (
+            valid_counter(root)
+            and 0 < root <= 120_000_000
+            and any(
+                root * a * b == 480_000_000 for a in range(1, 9) for b in range(1, 9)
+            )
+            and valid_counter(compare)
+            and compare >> 8 == 15
+            and root == 2 * ((compare & 255) + 1) * cell["gpio_rate_hz"]
+        ):
+            failures.append("FlexIO2 clock readback")
+    count = statuses[-1].get("gpio_items_produced")
+    if not valid_counter(count) or count % 8:
+        failures.append("FlexIO2 incomplete STOP word")
+
+
 def check_reader(case, raw, expect, failures, missing, *, zero_start=False):
     """Reconcile warmup, window and drain separately from foreground delivery."""
 
@@ -669,6 +716,7 @@ def check_reader(case, raw, expect, failures, missing, *, zero_start=False):
     readers = [p.get("reader") or {} for p in points] + [raw.get("final_reader") or {}]
     final = raw.get("final_status") or {}
     statuses = [p.get("status") or {} for p in points] + [final]
+    check_packed(case, raw, statuses, expect, failures)
     data_bytes = [0, 0, 0]
     decoded = [0, 0]
     queued = [0, 0]

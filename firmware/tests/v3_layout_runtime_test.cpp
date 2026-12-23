@@ -14,13 +14,16 @@ int runStoppedCapture(const std::string &source) {
   const bool analog = source == "adc";
   const bool paired = source == "gpio16";
   const bool rle = source == "rle";
-  const bool indexed = source == "indexed" || rle;
+  const bool indexed = source == "indexed" || source == "flexio4" || rle;
   const bool trial = indexed || (THINGDAQ_GPIO8_TRIAL && source == "gpio8");
-  const std::uint8_t page = 7U;
+  const std::uint8_t page = source == "flexio4" ? 10U : 7U;
   auto settings = thingdaq::test::rawRunSettings(
       analog ? packet::kAdcStreamMask : packet::kGpioStreamMask,
       paired ? 16U : 8U, source == "gpio8");
-  if (indexed) {
+  if (page == 10U) {
+    settings = thingdaq::settings::record(thingdaq::protocol_v3::kFlexio4Configurations[4]);
+    assert(!thingdaq::variable_rate::derive(settings).ok());
+  } else if (indexed) {
     settings = thingdaq::settings::record(thingdaq::protocol_v3::kIndexedConfigurations[0]);
     if (rle) settings[thingdaq::protocol_v3::kSettingsGpioPolicyOffset] = 1U;
     const auto timing = thingdaq::variable_rate::derive(settings);
@@ -74,6 +77,7 @@ int runStoppedCapture(const std::string &source) {
   if (indexed) {
     send(Kind::kConfigure, {settings.data(), settings.size()}); // page absent
     send(Kind::kGetCapabilities, {&page, 1U});
+    if (page == 10) send(Kind::kGetGpioCapture);
   }
   send(Kind::kConfigure, {settings.data(), settings.size()});
   for (unsigned run : {1U, 2U}) {
@@ -81,6 +85,7 @@ int runStoppedCapture(const std::string &source) {
       send(Kind::kStart); // no settings readback
       assert(firmware.runId() == run - 1U);
       send(Kind::kGetCapabilities, {&page, 1U});
+    if (page == 10) send(Kind::kGetGpioCapture);
       send(Kind::kGetSettings);
     }
     send(Kind::kStart);
@@ -107,6 +112,7 @@ int runStoppedCapture(const std::string &source) {
     send(Kind::kGetStatus);
     send(Kind::kGetStatus);
 
+    if (page == 10) send(Kind::kGetGpioCapture);
     const auto packet = firmware.packetSnapshot();
     const auto &counters = packet.sources[analog ? 0U : 1U];
     assert(packet.pending_frames == 0U);

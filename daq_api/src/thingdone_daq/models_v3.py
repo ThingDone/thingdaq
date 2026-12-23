@@ -10,6 +10,8 @@ from functools import lru_cache
 from ._generated import protocol_v3_constants as c
 from ._incremental import BytesLike
 from .protocol_v3 import (
+    GPIO4_MAX_BYTES,
+    GPIO4_MAX_SAMPLES,
     V3Frame,
     V3FrameValidationError,
     _bounded_bytes,
@@ -138,6 +140,8 @@ class V3Settings:
             and data not in c.EXPERIMENTAL_CONFIGURATIONS
             and data not in c.INDEXED_CONFIGURATIONS
             and data not in c.GPIO8_CONFIGURATIONS
+            and data not in c.GPIO4_CONFIGURATIONS
+            and data not in c.FLEXIO4_CONFIGURATIONS
         ):
             raise V3FrameValidationError(
                 "unsupported settings tuple",
@@ -231,7 +235,7 @@ class V3Rate:
 
     @property
     def gpio_indexed(self) -> bool:
-        return self.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
+        return self.gpio_sample_period_ticks == 0
 
     @property
     def gpio_position_step(self) -> int:
@@ -244,6 +248,7 @@ class V3Rate:
             *c.RATE_PROFILES,
             *c.EXPERIMENTAL_RATE_PROFILES,
             *c.INDEXED_RATE_PROFILES,
+            *c.FLEXIO4_RATE_PROFILES,
         ):
             rate = cls.from_bytes(raw)
             if rate.rate_profile == profile:
@@ -266,7 +271,8 @@ class V3Rate:
         _require(
             data in c.RATE_PROFILES
             or data in c.EXPERIMENTAL_RATE_PROFILES
-            or data in c.INDEXED_RATE_PROFILES,
+            or data in c.INDEXED_RATE_PROFILES
+            or data in c.FLEXIO4_RATE_PROFILES,
             "unknown or contradictory rate",
         )
         return data
@@ -277,7 +283,8 @@ class V3Rate:
         _require(
             data in c.RATE_PROFILES
             or data in c.EXPERIMENTAL_RATE_PROFILES
-            or data in c.INDEXED_RATE_PROFILES,
+            or data in c.INDEXED_RATE_PROFILES
+            or data in c.FLEXIO4_RATE_PROFILES,
             "unknown or contradictory rate record",
         )
         profile, _, _, adc, gpio, adc_ticks, gpio_ticks, phase, _ = _RATE.unpack(data)
@@ -429,6 +436,37 @@ class V3Capabilities:
     max_adc_pairs: int = c.MAX_ADC_PAIRS
     max_gpio8_samples: int = c.MAX_GPIO8_SAMPLES
     max_gpio16_samples: int = c.MAX_GPIO16_SAMPLES
+    gpio_capability: int = 0
+
+    @property
+    def flexio4(self) -> bool:
+        return self.gpio_capability == c.BACKEND_FLEXIO2
+
+    @property
+    def gpio4_supported(self) -> bool:
+        return any(s.gpio_width_bits == 4 for s in self.configurations)
+
+    @property
+    def gpio4_profile(self) -> dict[str, object] | None:
+        if not self.gpio4_supported or not self.gpio_capability:
+            return None
+        return {
+            "pins": tuple(c.GPIO4_MAP[0]),
+            **(
+                {
+                    "lane_pins": tuple(c.FLEXIO4_PROFILE[0][2:]),
+                    "backend": "FLEXIO2_SHIFTBUF3_DMA",
+                    "snapshots_per_request": c.FLEXIO4_PROFILE[0][1],
+                }
+                if self.flexio4
+                else {
+                    "gpio2_bits": tuple(c.GPIO4_MAP[1]),
+                    "backend": "GPIO2_PSR_DMA",
+                }
+            ),
+            "max_samples": GPIO4_MAX_SAMPLES,
+            "max_encoded_sample_bytes": GPIO4_MAX_BYTES,
+        }
 
     def to_payload(self) -> bytes:
         limits = (
@@ -441,6 +479,12 @@ class V3Capabilities:
             self.max_gpio16_samples,
         )
         _validate_limits(limits)
+        if self.gpio4_supported:
+            _require(
+                self.max_logical_payload_bytes >= GPIO4_MAX_SAMPLES
+                and self.max_encoded_sample_bytes >= GPIO4_MAX_BYTES,
+                "insufficient GPIO4 limits",
+            )
         counts = (
             len(self.cpu_profiles),
             len(self.rate_profiles),
@@ -494,7 +538,10 @@ class V3Capabilities:
         data = _success(payload, c.CAPABILITIES_RESPONSE_PAYLOAD_SIZE)
         fields = struct.unpack(c.CAPABILITIES_RESPONSE_STRUCT_FORMAT, data)
         _, _, _, nc, nr, ns, reserved, *tail = fields
-        _require(reserved == 0, "nonzero capability reserved field")
+        _require(
+            reserved == 0,
+            "nonzero capability reserved field",
+        )
         limits = tuple(tail[:7])
         _validate_limits(limits)
         default, cpus, rates, settings = tail[7:]
@@ -542,6 +589,7 @@ class V3Capabilities:
         cpu_profile: c.CpuProfile | int | None = None,
         rate_profile: c.RateProfile | int | None = None,
         aux_bank_mode: c.AuxBankMode | int | None = None,
+        gpio_width_bits: int | None = None,
         gpio_policy: c.GpioPolicy | int | None = None,
         adc_policy: c.AdcPolicy | int | None = None,
         adc_resolution_bits: int | None = None,
@@ -564,6 +612,7 @@ class V3Capabilities:
             "cpu_profile": cpu_profile,
             "rate_profile": rate_profile,
             "aux_bank_mode": aux_bank_mode,
+            "gpio_width_bits": gpio_width_bits,
             "gpio_policy": gpio_policy,
             "adc_policy": adc_policy,
             "adc_resolution_bits": adc_resolution_bits,
@@ -587,7 +636,7 @@ class V3Capabilities:
             if enabled is not None:
                 mask = mask | int(bit) if enabled else mask & ~int(bit)
         requested["stream_mask"] = mask
-        if aux_bank_mode is not None:
+        if aux_bank_mode is not None and gpio_width_bits is None:
             widths = {
                 record.gpio_width_bits
                 for record in self.configurations
@@ -792,6 +841,78 @@ class V3Status(V3Stop):
 
 
 @dataclass(frozen=True, slots=True)
+class V3GpioCapture:
+    """Independent packed input discovery and last hardware clock readback."""
+
+    gpio_capture_id: int
+    page_mask: int
+    active_page: int = 0
+    encoding: int = c.Encoding.GPIO4_PACKED
+    gpio_capture_root_hz: int = 0
+    gpio_capture_compare: int = 0
+    gpio_shifter_overflows: int = 0
+    gpio_descriptor_errors: int = 0
+
+    def supports(self, page: int) -> bool:
+        return 6 <= page <= 10 and bool(self.page_mask & (1 << (page - 6)))
+
+    def to_payload(self) -> bytes:
+        flex = self.gpio_capture_id == c.BACKEND_FLEXIO2
+        _require(
+            (flex or self.gpio_capture_id == c.BACKEND_GPIO2_TEST)
+            and 0 < self.page_mask <= (31 if flex else 3)
+            and self.encoding == c.Encoding.GPIO4_PACKED,
+            "invalid GPIO4 capability",
+        )
+        root, compare = self.gpio_capture_root_hz, self.gpio_capture_compare
+        if self.active_page:
+            _require(self.supports(self.active_page), "unadvertised capture page")
+            hz = V3Rate.for_profile(self.active_page).gpio_sample_rate_hz
+            if flex:
+                _require(
+                    compare >> 8 == 15
+                    and root == hz * 2 * ((compare & 255) + 1)
+                    and root <= 120000000
+                    and any(
+                        root * a * b == 480000000
+                        for a in range(1, 9)
+                        for b in range(1, 9)
+                    ),
+                    "invalid FlexIO2 clock",
+                )
+            else:
+                _require(
+                    root == 24000000 and compare == root // hz - 1, "invalid PIT clock"
+                )
+        else:
+            _require(
+                not any(
+                    (
+                        root,
+                        compare,
+                        self.gpio_shifter_overflows,
+                        self.gpio_descriptor_errors,
+                    )
+                ),
+                "unavailable capture must be zero",
+            )
+        return _pack(
+            c.GPIO_CAPTURE_RESPONSE_STRUCT_FORMAT,
+            0,
+            0,
+            0,
+            *(getattr(self, field.name) for field in fields(self)),
+        )
+
+    @classmethod
+    def from_payload(cls, payload: bytes) -> V3GpioCapture:
+        data = _success(payload, c.GPIO_CAPTURE_RESPONSE_PAYLOAD_SIZE)
+        result = cls(*struct.unpack(c.GPIO_CAPTURE_RESPONSE_STRUCT_FORMAT, data)[3:])
+        result.to_payload()
+        return result
+
+
+@dataclass(frozen=True, slots=True)
 class V3Carrier:
     """Firmware selection and first readback fault, without board identification."""
 
@@ -935,6 +1056,7 @@ V3ResponseValue = (
     | V3Status
     | V3Carrier
     | OutputStatus
+    | V3GpioCapture
 )
 
 
@@ -1136,6 +1258,9 @@ def decode_v3_response(frame: V3Frame) -> V3Response:
         c.FrameKind.GET_SETTINGS_RESPONSE,
     ):
         value = V3AppliedSettings.from_payload(data)
+    elif kind == c.FrameKind.GET_GPIO_CAPTURE_RESPONSE:
+        value = V3GpioCapture.from_payload(data)
+        _require(not value.active_page or frame.header.run_id, "missing packed run ID")
     elif kind == c.FrameKind.STATIC_BANK_RESPONSE:
         value = OutputStatus.from_payload(data)
     elif kind == c.FrameKind.GET_CARRIER_RESPONSE:

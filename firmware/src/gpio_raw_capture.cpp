@@ -131,6 +131,13 @@ PrimeResult RawCaptureRing::prime(std::uint16_t samples_per_block) {
   return result;
 }
 
+inline void RawCaptureRing::markReady(BufferRecord &record) {
+  record.state = BufferState::kReady;
+  saturatingIncrement(progress_.buffers_completed);
+  const auto ready = countState(BufferState::kReady);
+  if (ready > progress_.ready_high_water) progress_.ready_high_water = ready;
+}
+
 MajorLoopResult RawCaptureRing::onMajorLoopComplete() {
   MajorLoopResult result{};
   result.completed_destination = active_destination_;
@@ -147,12 +154,7 @@ MajorLoopResult RawCaptureRing::onMajorLoopComplete() {
       result.status = OperationStatus::kInvalidCompletion;
       return result;
     }
-    completed.state = BufferState::kReady;
-    saturatingIncrement(progress_.buffers_completed);
-    const std::size_t ready = countState(BufferState::kReady);
-    if (ready > progress_.ready_high_water) {
-      progress_.ready_high_water = ready;
-    }
+    markReady(completed);
   } else if (active_destination_ == kOverflowDestination) {
     saturatingIncrement(progress_.raw_ring_overruns);
     saturatingAdd(
@@ -221,14 +223,17 @@ AcquireResult RawCaptureRing::acquireReady() {
   record.lease = allocateLease();
   result.handle.words = storage_.buffers[selected].words.data();
   result.handle.first_sample = record.first_sample;
-  result.handle.sample_count = static_cast<std::uint32_t>(
-      samples_per_block_);
+#if THINGDAQ_FLEXIO4
+  result.handle.sample_count = record.valid_samples;
+#else
+  result.handle.sample_count = samples_per_block_;
+#endif
   result.handle.lease = record.lease;
   result.handle.buffer_index = selected;
   saturatingIncrement(progress_.buffers_acquired);
   saturatingAdd(
       progress_.samples_delivered,
-      static_cast<std::uint64_t>(samples_per_block_));
+      static_cast<std::uint64_t>(result.handle.sample_count));
   critical_.exit(token);
 
   cache_.invalidateBeforeCpuRead(storage_.buffers[selected].words.data(),
@@ -265,6 +270,31 @@ OperationStatus RawCaptureRing::release(const BufferHandle &handle) {
   critical_.exit(token);
   return OperationStatus::kOk;
 }
+
+#if THINGDAQ_FLEXIO4
+THINGDAQ_GPIO_RAW_COLD_CODE(".flashmem.gpio_raw.tail")
+StopReport RawCaptureRing::finishTail(std::uint32_t samples) {
+  if (!samples) return stop(0);
+  const auto token = critical_.enter();
+  if (!running_ || !isBufferDestination(active_destination_) ||
+      records_[active_destination_].state != BufferState::kDmaActive ||
+      samples > samples_per_block_) {
+    critical_.exit(token);
+    return {OperationStatus::kInvalidCompletion};
+  }
+  // Retain the final partial block under the same READY/PACKING lease as
+  // a normal completion. No more requests can arrive or need relinking.
+  auto &last = records_[active_destination_];
+  last.valid_samples = static_cast<std::uint16_t>(samples);
+  markReady(last);
+  active_destination_ = kInvalidDestination;
+  saturatingAdd(progress_.samples_captured, static_cast<std::uint64_t>(samples));
+  saturatingAdd(active_first_sample_, static_cast<std::uint64_t>(samples));
+  auto report = stop(0);
+  critical_.exit(token);
+  return report;
+}
+#endif
 
 THINGDAQ_GPIO_RAW_COLD_CODE(".flashmem.gpio_raw.stop")
 StopReport RawCaptureRing::stop(std::uint32_t active_samples) {
@@ -400,6 +430,9 @@ std::uint8_t RawCaptureRing::takeFreeBuffer(BufferState state,
     }
     record.state = state;
     record.first_sample = first_sample;
+#if THINGDAQ_FLEXIO4
+    record.valid_samples = samples_per_block_;
+#endif
     record.lease = 0U;
     next_free_search_ = (candidate + 1U) % records_.size();
     return static_cast<std::uint8_t>(candidate);
@@ -432,10 +465,13 @@ bool RawCaptureRing::allBuffersFree() const {
 
 bool RawCaptureRing::handleMatches(const BufferHandle &handle,
                                    BufferState state) const {
-  if (!handle.valid() || handle.sample_count != samples_per_block_) {
-    return false;
-  }
+  if (!handle.valid()) return false;
   const BufferRecord &record = records_[handle.buffer_index];
+#if THINGDAQ_FLEXIO4
+  if (handle.sample_count != record.valid_samples) return false;
+#else
+  if (handle.sample_count != samples_per_block_) return false;
+#endif
   return record.state == state && record.lease == handle.lease &&
          record.first_sample == handle.first_sample &&
          handle.words == storage_.buffers[handle.buffer_index].words.data();

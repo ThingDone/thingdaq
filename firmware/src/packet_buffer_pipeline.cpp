@@ -105,7 +105,7 @@ OperationStatus PacketBufferPipeline::reserveRun(
     saturatingIncrement(run_start_rejections_);
     return OperationStatus::kUnsupportedChecksum;
   }
-  if (!validStreamMask(enabled_stream_mask)) {
+  if (!validStreamMask(enabled_stream_mask) || (layout.gpio4() && enabled_stream_mask != 2U)) {
     saturatingIncrement(run_start_rejections_);
     return OperationStatus::kInvalidStreamMask;
   }
@@ -297,7 +297,7 @@ protocol::MutableByteView PacketBufferPipeline::writablePayload(
   return {storage_.frame(handle.buffer_index).data() +
               protocol_v1::kHeaderSize + layout_.prefixBytes(),
           THINGDAQ_GPIO8_TRIAL
-              ? records_[handle.buffer_index].item_count * streamLayout(handle.stream).item_bytes
+              ? layout_.wireBytes(static_cast<stream_layout::Stream>(handle.stream), records_[handle.buffer_index].item_count)
               : streamLayout(handle.stream).payload_bytes};
 }
 
@@ -320,7 +320,7 @@ FinishFillResult PacketBufferPipeline::finishFill(
     result.status = OperationStatus::kNotRunning;
     return result;
   }
-  const auto payload = record.item_count * layout.item_bytes;
+  const auto payload = layout_.wireBytes(static_cast<stream_layout::Stream>(record.stream), record.item_count);
   if (completion.payload_bytes_written != payload) {
     dropBuffer(handle.buffer_index, false);
     result.status = OperationStatus::kIncompletePayload;
@@ -356,7 +356,8 @@ FinishFillResult PacketBufferPipeline::finishFill(
       layout.item_bytes,
       layout.item_period_ticks,
       payload + layout_.prefixBytes(),
-      payload + layout_.prefixBytes() + protocol_v1::kHeaderSize + protocol_v1::kTrailerSize};
+      payload + layout_.prefixBytes() + protocol_v1::kHeaderSize + protocol_v1::kTrailerSize,
+      layout_.gpio4() && record.stream == Stream::kGpio};
   const protocol::MutableByteView frame{
       storage_.frame(handle.buffer_index).data(), shape.frame_bytes};
   result.encoding =
@@ -443,6 +444,7 @@ bool PacketBufferPipeline::validFrameSize(BufferIndex index) const {
     protocol::loadU32(bytes, protocol_v3::kHeaderItemCountOffset, items);
     if (items != record.item_count) return false;
     const auto encoding = static_cast<protocol_v3::Encoding>(frame[protocol_v3::kHeaderSize]);
+    if (layout_.gpio4()) return encoding == protocol_v3::Encoding::kGpio4Packed;
     return encoding == protocol_v3::Encoding::kRaw ||
         (encoding == protocol_v3::Encoding::kAdcPack12 && layout_.adc_policy == protocol_v3::AdcPolicy::kPack12) ||
         (encoding == protocol_v3::Encoding::kGpioRle && layout_.gpio_policy == protocol_v3::GpioPolicy::kRleAuto);

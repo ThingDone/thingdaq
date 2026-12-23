@@ -250,6 +250,23 @@ def inspect(root, kind):
         if limits.get("stream_mask", 3) & 1:
             demand += 4 * row["adc_pair_rate_hz"]
         peak = max(peak, demand)
+    if "flexio4_mask" in usb:
+        packed = base.flexio4_pages(usb["flexio4_mask"])
+        check(
+            kind == "composite"
+            and manifest["target"]["carrier"] == "bare"
+            and usb.get("flexio4_pages") == packed,
+            "packed profile mismatch",
+        )
+        for row in packed:
+            check(
+                row["dma_requests"] * 8 == payload
+                and row["frame_bytes"] == payload // 2 + 60,
+                "packed frame geometry",
+            )
+            raw_ring_us.append(depth * payload * 1_000_000 // row["hz"])
+            # A packed frame still leases one complete packet page.
+            peak = max(peak, row["hz"])
     metrics = dict(
         flash=flash,
         itcm=code,

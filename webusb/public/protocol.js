@@ -61,9 +61,11 @@ function ratePage(kind, length) {
 }
 
 export function command(kind, requestId, payload = new Uint8Array()) {
+  if (kind === v.CommandKind.CONFIGURE) requireWire(payload[v.layouts.settings.fields.gpio_width_bits[1]] !== 4,
+    'Packed GPIO4 is unsupported in WebUSB');
   const spec = v.frames[kind];
   requireWire(spec?.type === 'request' && (payload.length === v.layouts[spec.layout].size ||
-    (ratePage(kind, payload.length) && payload[0] !== v.RateProfile.GPIO8_INDEX_12MHZ && Object.values(v.RateProfile).includes(payload[0]))) &&
+    (ratePage(kind, payload.length) && payload[0] < v.RateProfile.GPIO8_INDEX_12MHZ && Object.values(v.RateProfile).includes(payload[0]))) &&
     Number.isInteger(requestId) && requestId > 0 && requestId <= 0xffffffff, 'Invalid v3 command');
   const bytes = new Uint8Array(v.limits.min_frame_bytes + payload.length);
   writeFields(bytes, 'header', 0, {

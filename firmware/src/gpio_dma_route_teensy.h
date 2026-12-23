@@ -236,8 +236,8 @@ inline std::uint8_t edmaPriority() {
   return static_cast<std::uint8_t>(DMA_DCHPRI2 & 0x0FU);
 }
 
-inline void enableEdmaRequest() {
-  *dmamuxChannelRegister() = kDmamuxConfiguration;
+inline void enableEdmaRequest(std::uint32_t configuration = kDmamuxConfiguration) {
+  *dmamuxChannelRegister() = configuration;
   DMA_SERQ = board::kGpioEdmaChannel;
 }
 

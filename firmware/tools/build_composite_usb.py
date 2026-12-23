@@ -273,6 +273,12 @@ def main() -> int:
         action="store_true",
         help="enable opt-in 600 MHz digital-rate capability pages",
     )
+    parser.add_argument(
+        "--flexio4-mask",
+        type=lambda s: int(s, 0),
+        default=0,
+        help="bare FlexIO2 input, bits 0..4 select pages 6..10",
+    )
     parser.add_argument("--gpio8-index", action="store_true", help="enable 12 MS/s RAW")
     parser.add_argument(
         "--gpio8-rle", action="store_true", help="enable 8 MS/s RLE_AUTO"
@@ -288,7 +294,11 @@ def main() -> int:
         help="bare vendor research image, 0 0 for no-drive",
     )
     args = parser.parse_args()
-    if any(getattr(args, flag) for flag in base.GPIO_FLAGS) and (
+    if args.flexio4_mask and (
+        args.carrier != "bare" or not 1 <= args.flexio4_mask <= 31
+    ):
+        parser.error("FlexIO4 requires --carrier bare and mask 1..31")
+    if (args.flexio4_mask or any(getattr(args, flag) for flag in base.GPIO_FLAGS)) and (
         not args.experimental_rates
         or args.buffer_profile != "frame-tail"
         or args.capacity
@@ -308,6 +318,7 @@ def main() -> int:
             profile,
             buffer_profile=args.buffer_profile,
             experimental_rates=args.experimental_rates,
+            flexio4_mask=args.flexio4_mask,
             gpio8_index=args.gpio8_index,
             gpio8_rle=args.gpio8_rle,
             gpio12_rle=args.gpio12_rle,

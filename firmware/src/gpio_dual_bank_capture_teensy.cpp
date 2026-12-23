@@ -125,7 +125,7 @@ std::uint32_t address32(const volatile void *address) {
       reinterpret_cast<std::uintptr_t>(address));
 }
 
-volatile std::uint32_t *muxRegister(std::size_t index) {
+decltype(&CORE_PIN6_CONFIG) muxRegister(std::size_t index) {
   switch (index) {
     case 0U: return &CORE_PIN6_CONFIG;
     case 1U: return &CORE_PIN7_CONFIG;
@@ -147,7 +147,7 @@ volatile std::uint32_t *muxRegister(std::size_t index) {
   }
 }
 
-volatile std::uint32_t *padRegister(std::size_t index) {
+decltype(&CORE_PIN6_PADCONFIG) padRegister(std::size_t index) {
   switch (index) {
     case 0U: return &CORE_PIN6_PADCONFIG;
     case 1U: return &CORE_PIN7_PADCONFIG;

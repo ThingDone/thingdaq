@@ -559,3 +559,23 @@ def test_indexed_gpio_preview(capsys, sessions, policy):
     preview = report["sample_preview"]
     assert preview and all("timestamp_ticks" not in sample for sample in preview)
     assert preview[0]["start_relative_index"] == 0
+
+
+def test_flexio_preview(capsys, sessions):
+    report = run_cli(
+        capsys,
+        "capture",
+        "--duration",
+        "0.08",
+        "--simulate-experimental-rates",
+        "--streams",
+        "gpio",
+        "--gpio-width-bits",
+        "4",
+        "--gpio-sample-rate-hz",
+        "24000000",
+    )
+    assert (
+        report["configuration"]["gpio4_profile"]["backend"] == "FLEXIO2_SHIFTBUF3_DMA"
+    )
+    assert report["sample_preview"][0]["start_relative_index"] == 0

@@ -256,7 +256,13 @@ Audit Controller::inspect(const protocol::Configuration &configuration,
         addConflict(audit, Conflict::kGpioPackerBusy);
       }
       audit.gpio_capture_status =
+#if THINGDAQ_FLEXIO4
+          runLayout(configuration).layout.gpio4()
+              ? gpio_capture_->inspectGpio4(configuration.rate_profile)
+              : gpio_capture_->inspectStart(configuration.rate_profile);
+#else
           gpio_capture_->inspectStart(configuration.rate_profile);
+#endif
       audit.gpio_inspected = true;
       if (audit.gpio_capture_status != gpio_capture::StartStatus::kOk) {
         addConflict(audit, Conflict::kGpioCaptureUnavailable);
@@ -359,7 +365,8 @@ bool Controller::start(const protocol::Configuration &configuration,
   physical_rate_profile_ = configuration.rate_profile;
   physical_start_pending_ = true;
 
-  if (rate_scheduler_ != nullptr) {
+  // The FlexIO2 owner alone programs its clock. Never apply a PIT schedule here.
+  if (rate_scheduler_ != nullptr && !(THINGDAQ_FLEXIO4 && packet_pipeline_.layout().gpio4())) {
     previous_rate_profile_ =
         rate_scheduler_->configured()
             ? rate_scheduler_->selected().profile
@@ -455,6 +462,10 @@ bool Controller::start(const protocol::Configuration &configuration,
       report.gpio_capture_start_status =
           profile == Profile::kCombined
               ? gpio_capture_->prepare(configuration.rate_profile)
+#if THINGDAQ_GPIO4_PACKED
+              : runLayout(configuration).layout.gpio4()
+                  ? gpio_capture_->startGpio4(configuration.rate_profile)
+#endif
               : gpio_capture_->start(configuration.rate_profile);
       report.gpio_capture_prepared =
           report.gpio_capture_start_status ==

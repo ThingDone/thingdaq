@@ -19,7 +19,23 @@
 #ifndef THINGDAQ_GPIO12_RLE
 #define THINGDAQ_GPIO12_RLE 0
 #endif
-#define THINGDAQ_INDEXED_PAGE (THINGDAQ_GPIO8_INDEX || THINGDAQ_GPIO12_RLE)
+#ifndef THINGDAQ_FLEXIO4
+#define THINGDAQ_FLEXIO4 0
+#endif
+#ifndef THINGDAQ_GPIO2_TEST
+#define THINGDAQ_GPIO2_TEST 0
+#endif
+#define THINGDAQ_GPIO4_PACKED (THINGDAQ_FLEXIO4 || THINGDAQ_GPIO2_TEST)
+#ifndef THINGDAQ_GPIO4_MASK
+#define THINGDAQ_GPIO4_MASK (THINGDAQ_FLEXIO4 ? 31 : 3)
+#endif
+#if THINGDAQ_GPIO4_PACKED && (!defined(THINGDAQ_CARRIER_REV_C) || THINGDAQ_CARRIER_REV_C || THINGDAQ_REQUIRE_REV_C || (THINGDAQ_FLEXIO4 && THINGDAQ_GPIO2_TEST))
+#error "Select one bare four-lane input backend"
+#endif
+#if THINGDAQ_GPIO4_PACKED && (THINGDAQ_GPIO4_MASK < 1 || THINGDAQ_GPIO4_MASK > (THINGDAQ_FLEXIO4 ? 31 : 3))
+#error "Invalid packed input rate mask"
+#endif
+#define THINGDAQ_INDEXED_PAGE (THINGDAQ_GPIO4_PACKED || THINGDAQ_GPIO8_INDEX || THINGDAQ_GPIO12_RLE)
 #define THINGDAQ_GPIO8_TRIAL (THINGDAQ_INDEXED_PAGE || THINGDAQ_GPIO8_RLE)
 #if THINGDAQ_GPIO8_TRIAL && !THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
 #error "GPIO8 qualification requires experimental Composite rates"
@@ -81,8 +97,14 @@ constexpr std::uint8_t cpuIdForHz(std::uint32_t hz) {
   return 0U;
 }
 
+constexpr bool packedPage(std::uint8_t id) {
+  return THINGDAQ_GPIO4_PACKED && id >= 6 && id <= (THINGDAQ_FLEXIO4 ? 10 : 7) &&
+      (THINGDAQ_GPIO4_MASK & (1U << (id - 6)));
+}
+
 constexpr bool indexed(std::uint8_t id) {
-  return THINGDAQ_INDEXED_PAGE && id == protocol_v3::kIndexedRateProfiles[0][0];
+  return (id > 6 && packedPage(id)) ||
+      ((THINGDAQ_GPIO8_INDEX || THINGDAQ_GPIO12_RLE) && id == 7);
 }
 
 constexpr bool gpio8Trial(std::uint8_t id) {
@@ -111,6 +133,9 @@ using RateRecord = std::uint8_t[protocol_v3::kRateProfileInfoPayloadSize];
 
 constexpr const RateRecord* rateRecordFor(std::uint8_t id) {
   using namespace protocol_v3;
+#if THINGDAQ_FLEXIO4
+  if (id >= 8 && packedPage(id)) return &kFlexio4RateProfiles[id - 8];
+#endif
   if (indexed(id)) return &kIndexedRateProfiles[0];
   if (kRateProfiles[0][kRateProfileInfoRateProfileOffset] == id)
     return &kRateProfiles[0];

@@ -392,6 +392,7 @@ constexpr bool v3Request(protocol_v1::FrameKind kind) {
     case protocol_v3::CommandKind::kGetStatus:
     case protocol_v3::CommandKind::kStop:
     case protocol_v3::CommandKind::kGetCapabilities:
+    case protocol_v3::CommandKind::kGetGpioCapture:
     case protocol_v3::CommandKind::kStaticBank:
     case protocol_v3::CommandKind::kGetCarrier:
     case protocol_v3::CommandKind::kGetSettings:
@@ -415,6 +416,7 @@ std::size_t v3PayloadSize(protocol_v1::FrameKind kind, bool error) {
                ? kConfigureRequestPayloadSize
                : 0U;
   switch (static_cast<FrameKind>(kind)) {
+    case FrameKind::kGetGpioCaptureResponse: return kGpioCaptureResponsePayloadSize;
     case FrameKind::kStaticBankResponse: return kStaticBankResponsePayloadSize;
     case FrameKind::kGetCarrierResponse:
       return kCarrierResponsePayloadSize;
@@ -555,6 +557,25 @@ Result validateV3Payload(const FrameHeader& h, ByteView p) {
                : badPayload();
   }
   switch (static_cast<FrameKind>(h.kind)) {
+    case FrameKind::kGetGpioCaptureResponse: {
+      const auto backend = p.data[4], mask = p.data[5], page = p.data[6];
+      if ((backend != 4 && backend != 5) || !mask || mask > (backend == 4 ? 3 : 31) ||
+          p.data[7] != kPackedEncoding) return badPayload();
+      if (!page) return zeroBytes(p, 8, 16) ? Result::success() : badPayload();
+      if (!h.run_id || page < 6 || page > 10 || !(mask & (1U << (page-6)))) return badPayload();
+      std::uint32_t root{}, compare{};
+      loadU32(p, 8, root);
+      loadU32(p, 12, compare);
+      const auto hz = (page - 4U) * 4000000U;
+      if (backend == 4)
+        return root == 24000000U && compare == root / hz - 1 ? Result::success() : badPayload();
+      if ((compare >> 8) != 15 || root > 120000000U ||
+          root != 2ULL * hz * ((compare & 255U) + 1U)) return badPayload();
+      for (unsigned a = 1; a <= 8; ++a)
+        for (unsigned b = 1; b <= 8; ++b)
+          if (root * 1ULL * a * b == 480000000U) return Result::success();
+      return badPayload();
+    }
     case FrameKind::kStaticBankResponse:
       return p.data[kStaticBankResponseOpOffset] <= static_cast<std::uint8_t>(BankOp::kRelease) &&
              p.data[kStaticBankResponseAdvertisedOffset] <= 1 &&
@@ -633,7 +654,7 @@ Result validateV3Payload(const FrameHeader& h, ByteView p) {
       const auto rates = p.data[kCapabilitiesResponseRateProfileCountOffset];
       const auto tuples = p.data[kCapabilitiesResponseConfigurationCountOffset];
       if (cpus == 0U || cpus > kMaxCpuProfiles || rates != 1U || tuples == 0U ||
-          tuples > kMaxConfigurationTuples || p.data[7] != 0U ||
+          tuples > kMaxConfigurationTuples ||
           !v3TupleValid(p, kCapabilitiesResponseDefaultsOffset))
         return badPayload();
       for (std::size_t i = 0U; i < kMaxCpuProfiles; ++i) {
@@ -700,7 +721,7 @@ Result validateV3Payload(const FrameHeader& h, ByteView p) {
           limits[4] * 4U > limits[2] || limits[5] > limits[2] ||
           limits[6] * 2U > limits[2])
         return badPayload();
-      return defaults_found ? Result::success() : badPayload();
+      return defaults_found && p.data[7] == 0U ? Result::success() : badPayload();
     }
     default:
       return badKind();
@@ -2622,7 +2643,11 @@ bool dataFrameShapeMatchesContract(protocol_v1::FrameKind kind,
       shape.frame_bytes > protocol_v2::kMaxDataFrameBytes) {
     return false;
   }
-  const std::uint64_t payload =
+  if (shape.packed_gpio4 && (!THINGDAQ_GPIO4_PACKED ||
+      shape.protocol_version != protocol_v3::kProtocolVersion ||
+      kind != protocol_v1::FrameKind::kGpioData || shape.item_bytes != 1U ||
+      shape.item_count > settings::kGpio4Samples || shape.item_period_ticks != 1U)) return false;
+  const std::uint64_t payload = shape.packed_gpio4 ? settings::gpio4Bytes(shape.item_count) :
       static_cast<std::uint64_t>(shape.item_count) * shape.item_bytes;
   const std::uint64_t total =
       payload + protocol_v1::kHeaderSize + protocol_v1::kTrailerSize;
@@ -3153,6 +3178,11 @@ Result encodeDataFrameInPlace(FrameFields fields, MutableByteView frame,
                      fields.first_sample_ticks, fields.item_count)) return badPayload();
     const auto offset = protocol_v3::kHeaderSize;
     for (std::size_t i = 0; i < protocol_v3::kDataPrefixBytes; ++i) frame.data[offset + i] = 0U;
+    if (shape.packed_gpio4) {
+      if ((shape.item_count & 1U) && (frame.data[offset + shape.payload_bytes - 1U] & 0xf0U))
+        return badPayload();
+      frame.data[offset] = static_cast<std::uint8_t>(protocol_v3::Encoding::kGpio4Packed);
+    }
     frame.data[offset + protocol_v3::kDataPrefixItemBytesOffset] = static_cast<std::uint8_t>(shape.item_bytes);
     storeU32(frame, offset + protocol_v3::kDataPrefixDecodedBytesOffset,
              shape.item_count * shape.item_bytes);
@@ -3223,6 +3253,12 @@ bool validV3DataView(ByteView b, std::uint32_t selected_period) {
       decoded > protocol_v1::kDataFrameBytes - kMinFrameBytes - kDataPrefixBytes)
     return false;
   const auto encoded = payload - kDataPrefixBytes;
+#if THINGDAQ_GPIO4_PACKED
+  if (encoding == Encoding::kGpio4Packed)
+    return gpio && width == 1U && records == 0U && items <= settings::kGpio4Samples &&
+           encoded == settings::gpio4Bytes(items) &&
+           (!(items & 1U) || !(b.data[b.size - kTrailerSize - 1U] & 0xf0U));
+#endif
   if (encoding == Encoding::kRaw) return records == 0U && encoded == decoded;
   if (encoding == Encoding::kAdcPack12) return adc && records == 0U && encoded == items * 3U;
   return encoding == Encoding::kGpioRle && gpio && records > 0U && records <= items &&
@@ -3237,6 +3273,8 @@ THINGDAQ_PROTOCOL_COLD_CODE(".flashmem.protocol.settings_validation")
 Result validateV3Settings(ByteView p) {
   using namespace protocol_v3;
   if (!p.valid() || p.size != kSettingsPayloadSize) return badLength();
+  if (p.data[kSettingsGpioWidthBitsOffset] == 4U)
+    return v3TupleValid(p, 0U) ? Result::success() : badPayload();
   if (p.data[kSettingsStreamMaskOffset] == 0U ||
       p.data[kSettingsStreamMaskOffset] > 3U ||
       p.data[kSettingsSourceOffset] > 1U ||
@@ -3264,6 +3302,15 @@ THINGDAQ_PROTOCOL_COLD_CODE(".flashmem.protocol.bank")
 Result encodeBank(const Request& request, std::uint32_t run_id, ByteView payload, ControlFrame& output) {
   return encodeFrame(responseFields(static_cast<protocol_v1::FrameKind>(
       protocol_v3::FrameKind::kStaticBankResponse), request, run_id), payload, output);
+}
+#endif
+
+#if THINGDAQ_GPIO4_PACKED
+THINGDAQ_PROTOCOL_COLD_CODE(".flashmem.protocol.capture")
+Result encodeCapture(const Request& request, std::uint32_t run_id,
+                     const CaptureReply& payload, ControlFrame& output) {
+  return encodeFrame(responseFields(static_cast<protocol_v1::FrameKind>(
+      protocol_v3::FrameKind::kGetGpioCaptureResponse), request, run_id), view(payload), output);
 }
 #endif
 

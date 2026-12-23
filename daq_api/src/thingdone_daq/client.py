@@ -67,6 +67,7 @@ from .models_v3 import (
     V3AppliedSettings,
     V3Capabilities,
     V3Carrier,
+    V3GpioCapture,
     V3Info,
     V3Settings,
     V3Status,
@@ -688,6 +689,8 @@ class ThingDAQ:
         gpio8_rle: bool = False,
         gpio12_rle: bool = False,
         static_bank: bool = False,
+        gpio4_packed: bool = False,
+        flexio4: bool = False,
         control_only: bool = False,
         read_chunk_size: int | None = None,
         write_chunk_size: int | None = None,
@@ -727,7 +730,9 @@ class ThingDAQ:
             raise ValueError(
                 "v3 simulator uses its advertised streams, identity and patterns"
             )
-        if (gpio8_index or gpio8_rle or gpio12_rle) and not experimental_rates:
+        if flexio4 and not gpio4_packed:
+            raise ValueError("FlexIO2 requires packed GPIO4")
+        if (gpio4_packed or gpio8_index or gpio8_rle or gpio12_rle) and not experimental_rates:
             raise ValueError("indexed GPIO8 requires experimental rates")
         if static_bank and protocol_version != 3:
             raise ValueError("static bank requires v3")
@@ -736,6 +741,8 @@ class ThingDAQ:
         transport = InMemoryTransport(
             device=SimulatedV3Device(
                 experimental_rates=experimental_rates,
+                gpio4_packed=gpio4_packed,
+                flexio4=flexio4,
                 static_bank=static_bank,
                 gpio8_index=gpio8_index,
                 gpio8_rle=gpio8_rle,
@@ -1061,6 +1068,14 @@ class ThingDAQ:
                 return self._v3.get_rate_page(rate_profile)
             return self._v3.get_capabilities()
 
+    def get_gpio_capture(self) -> V3GpioCapture:
+        """Read the packed backend and hardware diagnostics without touching ADC status."""
+        with self._lock:
+            self._ensure_open()
+            if self._v3 is None:
+                raise ThingDAQError("GET_GPIO_CAPTURE requires v3")
+            return self._v3.get_gpio_capture()
+
     def get_carrier(self) -> V3Carrier | None:
         """Read the boot path and latched fault, or None on unsupported firmware.
 
@@ -1101,6 +1116,7 @@ class ThingDAQ:
         aux_bank_mode: AuxBankMode | int | None = None,
         rate_profile: RateProfile | v3_constants.RateProfile | int | None = None,
         cpu_profile: v3_constants.CpuProfile | int | None = None,
+        gpio_width_bits: int | None = None,
         gpio_policy: v3_constants.GpioPolicy | int | None = None,
         adc_policy: v3_constants.AdcPolicy | int | None = None,
     ) -> DAQConfiguration | V3AppliedSettings:
@@ -1139,6 +1155,7 @@ class ThingDAQ:
                     aux_bank_mode,
                     rate_profile,
                     cpu_profile,
+                    gpio_width_bits,
                     gpio_policy,
                     adc_policy,
                 )
@@ -1165,6 +1182,7 @@ class ThingDAQ:
                             aux_bank_mode=aux_bank_mode,
                             rate_profile=rate_profile,
                             cpu_profile=cpu_profile,
+                            gpio_width_bits=gpio_width_bits,
                             gpio_policy=gpio_policy,
                             adc_policy=adc_policy,
                         )
@@ -1179,7 +1197,8 @@ class ThingDAQ:
             if isinstance(configuration, V3Settings):
                 raise TypeError("V3Settings requires a protocol v3 session")
             if any(
-                value is not None for value in (cpu_profile, gpio_policy, adc_policy)
+                value is not None
+                for value in (cpu_profile, gpio_policy, adc_policy, gpio_width_bits)
             ):
                 raise DeviceCapabilityError(
                     "cpu_profile, gpio_policy, and adc_policy selection requires "
@@ -1742,7 +1761,7 @@ class ThingDAQ:
         width = (
             self._configuration.gpio_layout.item_bytes
             if self._configuration is not None
-            else self._v3.applied.settings.gpio_width_bits // 8
+            else (self._v3.applied.settings.gpio_width_bits + 7) // 8
         )
         return FirmwareCounters(
             stats_generation=status.run_id or 1,

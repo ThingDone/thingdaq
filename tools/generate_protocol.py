@@ -1041,11 +1041,14 @@ def validate_v3_contract(
             "ADC_1MHZ_GPIO_2MHZ": 5,
             "ADC_1MHZ_GPIO_8MHZ": 6,
             "GPIO8_INDEX_12MHZ": 7,
+            "FLEXIO4_INDEX_16MHZ": 8,
+            "FLEXIO4_INDEX_20MHZ": 9,
+            "FLEXIO4_INDEX_24MHZ": 10,
             "ADC_1MHZ_GPIO_4MHZ": 0,
         },
         "gpio_policy": {"RAW": 0, "RLE_AUTO": 1},
         "adc_policy": {"RAW": 0, "PACK12": 1},
-        "encoding": {"RAW": 0, "GPIO_RLE": 1, "ADC_PACK12": 2},
+        "encoding": {"RAW": 0, "GPIO_RLE": 1, "ADC_PACK12": 2, "GPIO4_PACKED": 3},
         "device_state": {"STOPPED": 1, "RUNNING": 3, "DRAINING": 4},
         "board_id": {"TEENSY_40": 1},
         "mcu_id": {"IMXRT1062": 1},
@@ -1099,6 +1102,7 @@ def validate_v3_contract(
         "carrier_response": 8,
         "static_bank_request": 12,
         "static_bank_response": 16,
+        "gpio_capture_response": 24,
         "stop_response": 16,
         "error_response": 8,
         "data_prefix": 12,
@@ -1222,16 +1226,58 @@ def validate_v3_contract(
                 ("RESPONSE", "static_response"),
             )
         )
-        and not {row["value"] for row in contract["frame_kinds"]}.intersection(
+        and {row["value"] for row in contract["frame_kinds"]}.issuperset(
             plan[k]
             for k in (
                 "extension_query",
                 "extension_response",
             )
         ),
-        "invalid or active v3 extension reservation",
+        "invalid v3 extension allocation",
     )
     # Backend, page, width, policy, unit, period. No live capability uses these rows.
+    flex = contract["flexio4_research"]
+    require(
+        flex["capability_id"] == 5
+        and flex["backend"] == "FLEXIO2_SHIFTBUF3_DMA"
+        and flex["lane_pins"] == [10, 12, 11, 13]
+        and flex["dma_order"] == "SHIFTBUF_oldest_low"
+        and flex["snapshots_per_request"] == 8
+        and flex["pll_hz"] == 480_000_000
+        and flex["rates"]
+        == [
+            {
+                "page": i,
+                "hz": hz,
+                "root_hz": root,
+                "timcmp": 0xF00 + root // (2 * hz) - 1,
+            }
+            for i, (hz, root) in enumerate(
+                (
+                    (8_000_000, 96_000_000),
+                    (12_000_000, 120_000_000),
+                    (16_000_000, 96_000_000),
+                    (20_000_000, 120_000_000),
+                    (24_000_000, 96_000_000),
+                ),
+                6,
+            )
+        ],
+        "invalid FlexIO2 clock or DMA profile",
+    )
+    four = contract["gpio4_research"]
+    require(
+        four["capability_id"] == 4
+        and four["capability_offset"] == 4
+        and four["backend"] == "GPIO2_PSR_DMA"
+        and four["pages"] == [6, 7]
+        and four["max_samples"] == 4032
+        and four["max_encoded_sample_bytes"] == 2016
+        and four["encoding"] == "GPIO4_PACKED"
+        and four["pins_by_bit"] == [10, 11, 12, 13]
+        and four["gpio2_bits"] == [0, 2, 1, 3],
+        "invalid Teensy 4.0 GPIO4 mapping",
+    )
     modes = contract["reserved_gpio_modes"]
     require(
         modes
@@ -1391,6 +1437,7 @@ def validate_v3_contract(
             "GET_SETTINGS": 29,
             "GET_CARRIER": 30,
             "STATIC_BANK": 32,
+            "GET_GPIO_CAPTURE": 33,
         },
         "command IDs changed",
     )
@@ -1426,6 +1473,7 @@ def validate_v3_contract(
         "GET_SETTINGS": "settings_response",
         "GET_CARRIER": "carrier_response",
         "STATIC_BANK": "static_bank_response",
+        "GET_GPIO_CAPTURE": "gpio_capture_response",
     }
     for cmd in contract["command_kinds"]:
         name = cmd["name"]
@@ -1739,6 +1787,62 @@ def v3_record_tables(contract: Mapping[str, Any]) -> dict[str, list[bytes]]:
             for policy in (0, 1)
             for row in raw
         ]
+        # A contiguous slice selects RAW, packed and adaptive independently.
+        rows = tables[name + "_CONFIGURATIONS"]
+        packed = [
+            encode_schema_payload(contract, "settings", dict(row, gpio_width_bits=4))
+            for row in raw
+        ]
+        tables[name + "_WITH_PACKED"] = rows[: len(raw)] + packed + rows[len(raw) :]
+    indexed = raw
+    four = contract["gpio4_research"]
+    trial = [
+        row for row in experimental + indexed if row["rate_profile"] in four["pages"]
+    ]
+    packed = [dict(row, gpio_width_bits=4) for row in trial]
+    tables["GPIO4_CONFIGURATIONS"] = [
+        encode_schema_payload(contract, "settings", row) for row in packed
+    ]
+    tables["GPIO4_TRIAL"] = [
+        encode_schema_payload(contract, "settings", row) for row in trial
+    ] + tables["GPIO4_CONFIGURATIONS"]
+    tables["GPIO4_PROFILE"] = [
+        struct.pack(
+            "<BHH",
+            four["capability_id"],
+            four["max_samples"],
+            four["max_encoded_sample_bytes"],
+        )
+    ]
+    tables["GPIO4_MAP"] = [bytes(four["pins_by_bit"]), bytes(four["gpio2_bits"])]
+    flex = contract["flexio4_research"]
+    tables["FLEXIO4_PROFILE"] = [
+        bytes(
+            (
+                flex["capability_id"],
+                flex["snapshots_per_request"],
+                *flex["lane_pins"],
+            )
+        )
+    ]
+    tables["FLEXIO4_CLOCKS"] = [
+        struct.pack("<BIIH", r["page"], r["hz"], r["root_hz"], r["timcmp"])
+        for r in flex["rates"]
+    ]
+    tables["FLEXIO4_RATE_PROFILES"] = []
+    tables["FLEXIO4_CONFIGURATIONS"] = []
+    for r in flex["rates"][2:]:
+        override = {"rate_profile": r["page"], "gpio_sample_rate_hz": r["hz"]}
+        record = bytearray(
+            encode_schema_payload(contract, "rate_profile_info", dict(rate, **override))
+        )
+        tables["FLEXIO4_RATE_PROFILES"].append(bytes(record))
+        tables["FLEXIO4_CONFIGURATIONS"].extend(
+            encode_schema_payload(
+                contract, "settings", dict(row, gpio_width_bits=4, **override)
+            )
+            for row in indexed
+        )
     tables["GPIO_TIMINGS"] = [
         struct.pack(
             "<BBBI",

@@ -68,6 +68,25 @@ void FirmwareRuntime::populateQueryReadiness(const protocol::Request& request,
   }
   if (request.protocol_version == protocol_v3::kProtocolVersion)
     readiness.pending_frames = static_cast<std::uint32_t>(packet_pipeline_.snapshot().pending_frames);
+#if THINGDAQ_GPIO4_PACKED
+  if (request.protocol_version == protocol_v3::kProtocolVersion &&
+      static_cast<protocol_v3::CommandKind>(request.kind) == protocol_v3::CommandKind::kGetGpioCapture) {
+    readiness.rollback_pending = acquisition_controller_.rollbackPending();
+    if (readiness.rollback_pending || !packet_pipeline_.layout().gpio4()) return;
+    publishPacketStatistics();
+    const auto capture = control_.statistics().snapshot().gpio_raw_capture;
+    if (capture.capture_root_hz) {
+      auto &data = readiness.capture;
+      data[6] = static_cast<std::uint8_t>(packet_pipeline_.layout().rate_profile);
+      protocol::MutableByteView bytes{data.data(), data.size()};
+      protocol::storeU32(bytes, 8, capture.capture_root_hz);
+      protocol::storeU32(bytes, 12, capture.capture_compare);
+      protocol::storeU32(bytes, 16, capture.shifter_overflows);
+      protocol::storeU32(bytes, 20, capture.descriptor_errors);
+    }
+    return;
+  }
+#endif
   if (request.kind != protocol_v1::CommandKind::kGetStatus) return;
   readiness.rollback_pending = acquisition_controller_.rollbackPending();
   if (readiness.rollback_pending && request.protocol_version == protocol_v3::kProtocolVersion)
@@ -90,11 +109,14 @@ void FirmwareRuntime::populateQueryReadiness(const protocol::Request& request,
       const auto &layout = packet_pipeline_.layout().streams[i];
       readiness.v3_diagnostics[14U + i * 4U] = packet.source_bytes[i].framed_bytes_transmitted;
       readiness.v3_diagnostics[15U + i * 4U] = layout.item_count;
-      readiness.v3_diagnostics[16U + i * 4U] = layout.frame_bytes + packet_pipeline_.layout().prefixBytes();
+      readiness.v3_diagnostics[16U + i * 4U] = packet_pipeline_.layout().wireBytes(
+          static_cast<stream_layout::Stream>(i), layout.item_count) + protocol_v3::kMinFrameBytes +
+          packet_pipeline_.layout().prefixBytes();
       auto retention = static_cast<std::uint64_t>(board::kPacketBufferCount) * layout.coverage_ticks;
 #if THINGDAQ_INDEXED_PAGE
       if (i == 1U && board_profile::indexed(static_cast<std::uint8_t>(packet_pipeline_.layout().rate_profile)))
-        retention = retention / 3U * 2U;  // Diagnostics retain 8 MHz units.
+        retention = retention * 8000000U / board_profile::rateFor(
+            static_cast<protocol_v3::RateProfile>(packet_pipeline_.layout().rate_profile)).gpio_hz;
 #endif
       readiness.v3_diagnostics[17U + i * 4U] = retention;
     }
@@ -409,7 +431,8 @@ void FirmwareRuntime::answerSerialQuery(const protocol::ParsedCommand& command,
   }
   control::DispatchReadiness readiness{};
   if (protocol::isV3CarrierQuery(request) ||
-      (request.kind == protocol_v1::CommandKind::kGetStatus &&
+      ((request.kind == protocol_v1::CommandKind::kGetStatus ||
+        static_cast<protocol_v3::CommandKind>(request.kind) == protocol_v3::CommandKind::kGetGpioCapture) &&
        request.protocol_version == protocol_v3::kProtocolVersion))
     populateQueryReadiness(request, readiness);
   ErrorCode command_error;

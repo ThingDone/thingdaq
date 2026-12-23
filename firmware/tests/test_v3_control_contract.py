@@ -337,7 +337,7 @@ def test_carrier_malformed_requests_and_responses(executable: Path) -> None:
         )
 
 
-@pytest.mark.parametrize("kind", [0, 15, *range(21, 28), 31, c.EXTENSION_QUERY, 255])
+@pytest.mark.parametrize("kind", [0, 15, *range(21, 28), 31, 34, 255])
 def test_reserved_command_ids_have_generic_errors(executable: Path, kind: int) -> None:
     response = exchange(executable, command(kind))[0]
     assert response.kind == c.FrameKind.ERROR_RESPONSE
@@ -590,7 +590,9 @@ def test_extension_vectors_are_not_permissions(page, rate_device):
     for offset, value in ((7, 4), (8, 1), (11, 1), (7, 255)):
         bad = raw.copy()
         bad[offset] = value
-        if page in (6, 7) and offset == 8:
+        if offset == 7 and value == 4:
+            assert V3Settings.from_bytes(bytes(bad)).gpio_width_bits == 4
+        elif page in (6, 7) and offset == 8:
             assert (
                 V3Settings.from_bytes(bytes(bad)).gpio_policy == c.GpioPolicy.RLE_AUTO
             )

@@ -65,6 +65,27 @@ std::size_t packGpio2Batch(const std::uint32_t *source,
   return sample_count;
 }
 
+#if THINGDAQ_GPIO4_PACKED
+std::size_t packGpio4Batch(const std::uint32_t *source, std::size_t count,
+                           std::uint8_t *destination, std::size_t capacity,
+                           std::size_t offset) {
+  if (!source || !destination || offset > settings::kGpio4Samples ||
+      count > settings::kGpio4Samples - offset ||
+      settings::gpio4Bytes(static_cast<std::uint32_t>(offset + count)) > capacity) return 0U;
+  auto nibble = [](std::uint32_t word) { return static_cast<unsigned>(packGpio2Word(word)) >> 4U; };
+  auto *out = destination + offset / 2U;
+  std::size_t i = 0;
+  if ((offset & 1U) && count) {
+    *out = static_cast<std::uint8_t>((*out & 15U) | (nibble(source[i++]) << 4U));
+    ++out;
+  }
+  for (; i + 1U < count; i += 2U)
+    *out++ = static_cast<std::uint8_t>(nibble(source[i]) | (nibble(source[i + 1U]) << 4U));
+  if (i < count) *out = static_cast<std::uint8_t>(nibble(source[i]));
+  return count;
+}
+
+#endif
 THINGDAQ_GPIO_PACKER_COLD_CODE(".flashmem.gpio_packer.start")
 OperationStatus GpioBatchPacker::startRun(
     std::uint32_t run_id,
@@ -441,7 +462,13 @@ void GpioBatchPacker::consumeAvailable(const std::uint32_t *source,
                     static_cast<std::uint64_t>(chunk));
     } else {
       PackedBuffer &destination = storage_.buffers[filling_buffer_];
-      const std::size_t written = packGpio2Batch(
+      const std::size_t written =
+#if THINGDAQ_GPIO4_PACKED
+          layout_.gpio4() ? packGpio4Batch(
+          source + offset, chunk, destination.bytes.data(),
+          destination.bytes.size(), current_frame_samples_) :
+#endif
+          packGpio2Batch(
           source + offset, chunk,
           destination.bytes.data() + current_frame_samples_,
           destination.bytes.size() - current_frame_samples_);
@@ -485,6 +512,9 @@ bool GpioBatchPacker::ensureFillingBuffer() {
   return true;
 }
 
+#if THINGDAQ_GPIO4_PACKED
+THINGDAQ_GPIO_PACKER_COLD_CODE(".flashmem.gpio_packer.invalidate")
+#endif
 void GpioBatchPacker::invalidateCurrentFrame() {
   input_gap_pending_ = true;
   if (current_frame_invalid_) {
@@ -502,6 +532,9 @@ void GpioBatchPacker::invalidateCurrentFrame() {
   }
 }
 
+#if THINGDAQ_GPIO4_PACKED
+THINGDAQ_GPIO_PACKER_COLD_CODE(".flashmem.gpio_packer.invalid")
+#endif
 void GpioBatchPacker::finishInvalidFrame(ServiceReport &report) {
   saturatingIncrement(progress_.frames_produced);
   saturatingIncrement(prepacket_frames_dropped_);
@@ -566,6 +599,7 @@ void GpioBatchPacker::resetCurrentFrame() {
   filling_buffer_ = kInvalidBuffer;
 }
 
+THINGDAQ_GPIO_PACKER_COLD_CODE(".flashmem.gpio_packer.packetize")
 bool GpioBatchPacker::packetizeOne(
     packet::PacketBufferPipeline &pipeline, ServiceReport &report) {
   const std::uint8_t *front = ready_queue_.front();
@@ -605,7 +639,7 @@ bool GpioBatchPacker::packetizeOne(
         record.first_sample <=
         std::numeric_limits<std::uint64_t>::max() /
             gpio_layout.item_period_ticks;
-    framed = payload.valid() && payload.size == record.samples &&
+    framed = payload.valid() && payload.size == layout_.wireBytes(stream_layout::Stream::kGpio, record.samples) &&
              timestamp_valid;
     if (framed) {
       std::memcpy(payload.data, storage_.buffers[index].bytes.data(),
@@ -654,6 +688,9 @@ bool GpioBatchPacker::packetizeOne(
   return true;
 }
 
+#if THINGDAQ_GPIO4_PACKED
+THINGDAQ_GPIO_PACKER_COLD_CODE(".flashmem.gpio_packer.drops")
+#endif
 bool GpioBatchPacker::applyDroppedFrames(
     packet::PacketBufferPipeline &pipeline, std::uint64_t frames,
     std::uint64_t raw_samples, std::uint64_t packer_samples) {

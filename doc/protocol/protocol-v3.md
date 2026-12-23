@@ -56,6 +56,7 @@ Private versions `0x82/0x83` are not v3 encodings.
 | GET_SETTINGS | `0x1D / 0x9D` | 0 | 48 |
 | GET_CARRIER | `0x1E / 0x9E` | 0 | 8 |
 | STATIC_BANK | `0x20 / 0xA0` | 12 | 16 |
+| GET_GPIO_CAPTURE | `0x21 / 0xA1` | 0 | 24 |
 
 Lengths are bytes excluding header/trailer. Normal error responses have a
 four-byte prefix; generic ERROR_RESPONSE (`0x9F`) has eight bytes including
@@ -264,7 +265,7 @@ disabled. The normal Serial build rejects the one-byte extension with
 `INVALID_LENGTH`. A rate-enabled build rejects unknown IDs with
 `UNSUPPORTED_CONFIGURATION`. See [[composite-usb-native-guide]].
 
-### Page selection and reserved extensions
+### Page selection and packed input discovery
 
 Start with the empty request. On the Composite vendor interface, query the
 desired page explicitly. Check the returned rate ID, frequencies, periods,
@@ -274,26 +275,34 @@ support from a numeric rate or a generated timing vector. An unknown command
 or unsupported selector grants no capability. Composite CDC is query-only.
 The [[release-1.3.1]] fixtures retain their original bytes.
 
-The schema reserves the following **inactive** identifiers. Current builds
-reject these requests and send no extension records.
+Packed four-bit input is opt-in on bare Teensy 4.0 Composite at 600 MHz.
+The empty capability response and all reserved fields stay unchanged. On any
+page offering width 4, issue empty GET_GPIO_CAPTURE (0x21) after selecting
+the page and before CONFIGURE. Repeat both queries and GET_SETTINGS before
+each START. The 24-byte success payload (0xA1) has the standard four-byte
+prefix followed by four u8 fields and four little-endian u32 fields.
 
-- Reserve `0x21/0xA1` for separate discovery of supported modes and static
-  bank availability. The generated `RESERVED_GPIO_MODES` rows encode six
-  u8 values in order — backend, page, width in bits, GPIO policy, position
-  unit and tick period. These describe possible modes, never live offers.
-  A backend-specific offer must identify the backend separately from the
-  20-byte settings and bind it to the selected tuple. Reject ambiguous offers.
-- Backend 1 describes GPIO8 on pages 6–7. Use the original one-byte selector
-  for those GPIO8 pages. Backend 4 reserves
-  the GPIO2 test control on 6–7. Backend 5 reserves FlexIO2 on 6–10.
-  Both four-bit modes require RAW policy and packed encoding 3, oldest
-  sample in the low nibble, unused final high nibble zero. All modes require
-  600 MHz, GPIO alone, auxiliary disabled and ADC RAW. FlexIO requires a
-  bare board and no output owner.
-- Static bank discovery uses its own STATUS operation above.
-  Keep capability byte 7, rate bytes 1–3 and settings byte 11 zero.
-  No new header flags apply. Separate backend diagnostics must never set
-  ADC validity bits or populate unavailable ADC slots.
+| Offset | Meaning |
+|---|---|
+| 4 | Backend 5 FlexIO2 or 4 GPIO2 test control |
+| 5 | Packed mask, bit 0 selects page 6 through bit 4 for page 10. GPIO2 permits only bits 0 and 1 |
+| 6 | Last hardware capture page, zero when unavailable |
+| 7 | Encoding 3 GPIO4_PACKED |
+| 8, 12 | Verified START root Hz and TIMCMP0 (GPIO2 PIT Hz and LDVAL) |
+| 16, 20 | Shifter overflows and descriptor errors |
+
+Require a matching mask and exact tuple. Keep GPIO alone, both policies RAW,
+auxiliary disabled and the static bank unowned. No other transport offers
+this mode. Unavailable diagnostics are zero. Check the response run ID,
+page and exact divider through STOP. Standard STATUS retains ADC semantics.
+An error or missing reply grants no packed capability.
+
+D10/D11/D12/D13 map to bits 0/1/2/3. A decoded snapshot occupies one byte.
+Each wire byte holds the oldest nibble low and the next high. Odd tails
+require zero high padding. The prefix carries item_bytes 1, run_count 0
+and decoded_bytes equal to item_count. A full page contains 4,032 snapshots
+in 2,016 sample bytes plus 60 framing bytes. Physical STOP completes a
+hardware word of eight samples or reports a fault. See [[phase07-flexio4]].
 
 ### Position examples
 
@@ -435,7 +444,7 @@ Every data payload starts with this prefix, then sample bytes:
 
 | Offset | Type | Meaning |
 | --- | --- | --- |
-| 0 | u8 | Encoding: RAW=0, GPIO_RLE=1, ADC_PACK12=2 |
+| 0 | u8 | Encoding: RAW=0, GPIO_RLE=1, ADC_PACK12=2, GPIO4_PACKED=3 |
 | 1 | u8 | Decoded item width: ADC=4, GPIO=1 or 2 |
 | 2 | u16 | Reserved zero |
 | 4 | u32 | Decoded sample bytes = item_count × item width |

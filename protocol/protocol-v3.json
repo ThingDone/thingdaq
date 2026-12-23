@@ -348,7 +348,10 @@
       {
         "name": "GPIO8_INDEX_12MHZ",
         "value": 7
-      }
+      },
+      {"name": "FLEXIO4_INDEX_16MHZ", "value": 8},
+      {"name": "FLEXIO4_INDEX_20MHZ", "value": 9},
+      {"name": "FLEXIO4_INDEX_24MHZ", "value": 10}
     ],
     "gpio_policy": [
       {
@@ -382,6 +385,10 @@
       {
         "name": "ADC_PACK12",
         "value": 2
+      },
+      {
+        "name": "GPIO4_PACKED",
+        "value": 3
       }
     ],
     "carrier_mode": [
@@ -556,6 +563,7 @@
           "name": "gpio_width_bits",
           "type": "u8",
           "allowed": [
+            4,
             8,
             16
           ],
@@ -1490,6 +1498,69 @@
           "type": "u8",
           "enum": "carrier_fault",
           "offset": 7
+        }
+      ]
+    },
+    "gpio_capture_response": {
+      "size": 24,
+      "fields": [
+        {
+          "name": "response_status",
+          "type": "u8",
+          "enum": "response_status",
+          "offset": 0
+        },
+        {
+          "name": "reserved",
+          "type": "u8",
+          "required": 0,
+          "offset": 1
+        },
+        {
+          "name": "error_code",
+          "type": "u16",
+          "enum": "error_code",
+          "offset": 2
+        },
+        {
+          "name": "gpio_capture_id",
+          "type": "u8",
+          "offset": 4
+        },
+        {
+          "name": "page_mask",
+          "type": "u8",
+          "offset": 5
+        },
+        {
+          "name": "active_page",
+          "type": "u8",
+          "offset": 6
+        },
+        {
+          "name": "encoding",
+          "type": "u8",
+          "offset": 7
+        },
+        {
+          "name": "gpio_capture_root_hz",
+          "type": "u32",
+          "offset": 8
+        },
+        {
+          "name": "gpio_capture_compare",
+          "type": "u32",
+          "offset": 12
+        },
+        {
+          "name": "gpio_shifter_overflows",
+          "type": "u32",
+          "offset": 16
+        },
+        {
+          "name": "gpio_descriptor_errors",
+          "type": "u32",
+          "offset": 20
         }
       ]
     },
@@ -2748,6 +2819,24 @@
       "allowed_flags": [
         "RESPONSE_ERROR"
       ]
+    },
+    {
+      "name": "GET_GPIO_CAPTURE_REQUEST",
+      "value": 33,
+      "class": "request",
+      "payload_schema": "empty",
+      "response_kind": "GET_GPIO_CAPTURE_RESPONSE",
+      "allowed_flags": []
+    },
+    {
+      "name": "GET_GPIO_CAPTURE_RESPONSE",
+      "value": 161,
+      "class": "response",
+      "payload_schema": "gpio_capture_response",
+      "error_payload_schema": "response_prefix",
+      "allowed_flags": [
+        "RESPONSE_ERROR"
+      ]
     }
   ],
   "command_kinds": [
@@ -2806,6 +2895,13 @@
       "request_kind": "STATIC_BANK_REQUEST",
       "response_kind": "STATIC_BANK_RESPONSE",
       "optional": true
+    },
+    {
+      "name": "GET_GPIO_CAPTURE",
+      "value": 33,
+      "request_kind": "GET_GPIO_CAPTURE_REQUEST",
+      "response_kind": "GET_GPIO_CAPTURE_RESPONSE",
+      "optional": true
     }
   ],
   "framing_rules": {
@@ -2835,6 +2931,7 @@
     "reboot": "Reset to STOPPED, run_id=0, empty queues/counters/replay history and board defaults. Settings are session-only, never persisted. CDC reconnect preserves settings/state; a host must query and STOP/drain as necessary. Wire version changes require a separate stopped, drained session; CONFIGURE wire_version is always 3.",
     "unsupported_commands": "IDs reserved from v1/v2 are not implemented in v3; return generic ERROR_RESPONSE with UNKNOWN_FRAME_KIND. No auxiliary OUTPUT, 528 MHz profile, or additional boards are selectable. Higher digital rates require an experimental rate page.",
     "GET_CARRIER": "Optional read-only snapshot in every state. BARE skips probing and selects DIRECT. AUTO/STRICT select BUFFERED only on MATCH (48 reads of D4 high and D5 low, an electrical pattern external wiring can mimic, no board identity guarantee). First read mismatch is NO_MATCH, mismatch after any matches is UNSTABLE. Either selects DIRECT in AUTO or UNAVAILABLE in STRICT. CLOCK_UNAVAILABLE selects UNAVAILABLE in both. Only BUFFERED can have a non-NONE fault. First OE and/or DIR readback mismatch releases OE and blocks buffered GPIO until reset, retaining the boot path across STOP and START attempts. Older v3 peers return ERROR_RESPONSE with matching request_id, RESPONSE_ERROR, UNKNOWN_FRAME_KIND and rejected_kind 30.",
+    "GET_GPIO_CAPTURE": "Optional bare Composite discovery. Mask bits 0..4 select packed pages 6..10. Query after the page and before readback. Hardware diagnostics retain the most recent packed START through STOP.",
     "STATIC_BANK": "Optional Composite vendor research extension, disabled by default. STATUS with zero arguments discovers drive advertisement and a single-use ticket. All mutations require that ticket. ENABLE requires matching nonzero fixture, stopped idle GPIO8-compatible settings, free bank and mask 255. WRITE accepts masks 1..255 while owned, including during GPIO8 capture. RELEASE requires zero value and mask and returns to input even after STOP. WRITE and RELEASE require fixture field zero. STOP holds ownership. Session loss releases and invalidates tickets. ACK echoes op with next ticket, requested byte, GPIO1 latch, direction bits, pending fault and STOP policy. No electrical measurement. Invalid fields, stale ticket, incompatible carrier or conflicting owner return prefix-only errors."
   },
   "data_semantics": {
@@ -4598,6 +4695,36 @@
         }
       },
       "request_id": 42
+    },
+    {
+      "name": "get_gpio_capture-request",
+      "kind": "GET_GPIO_CAPTURE_REQUEST",
+      "payload": {
+        "schema": "empty",
+        "values": {}
+      },
+      "request_id": 43
+    },
+    {
+      "name": "get_gpio_capture-response",
+      "run_id": 1,
+      "kind": "GET_GPIO_CAPTURE_RESPONSE",
+      "payload": {
+        "schema": "gpio_capture_response",
+        "values": {
+          "response_status": 0,
+          "error_code": 0,
+          "gpio_capture_id": 5,
+          "page_mask": 31,
+          "active_page": 10,
+          "encoding": 3,
+          "gpio_capture_root_hz": 96000000,
+          "gpio_capture_compare": 3841,
+          "gpio_shifter_overflows": 0,
+          "gpio_descriptor_errors": 0
+        }
+      },
+      "request_id": 43
     }
   ],
   "data_layouts": {
@@ -4669,6 +4796,34 @@
     "BUSY": "CONFIGURE or START during DRAINING or incomplete transport drain.",
     "INTERNAL_ERROR": "Device cannot execute an otherwise valid command; any attempted CONFIGURE application is fully rolled back.",
     "CHECKSUM_MISMATCH": "Reserved legacy meaning; corrupt checksums are discarded without response."
+  },
+  "flexio4_research": {
+    "backend": "FLEXIO2_SHIFTBUF3_DMA",
+    "capability_id": 5,
+    "lane_pins": [10, 12, 11, 13],
+    "dma_order": "SHIFTBUF_oldest_low",
+    "snapshots_per_request": 8,
+    "pll_hz": 480000000,
+    "rates": [
+      {"page": 6, "hz": 8000000, "root_hz": 96000000, "timcmp": 3845},
+      {"page": 7, "hz": 12000000, "root_hz": 120000000, "timcmp": 3844},
+      {"page": 8, "hz": 16000000, "root_hz": 96000000, "timcmp": 3842},
+      {"page": 9, "hz": 20000000, "root_hz": 120000000, "timcmp": 3842},
+      {"page": 10, "hz": 24000000, "root_hz": 96000000, "timcmp": 3841}
+    ],
+    "status_rule": "GET_GPIO_CAPTURE returns independent hardware readback. Page zero means unavailable and requires zero counters and clocks."
+  },
+  "gpio4_research": {
+    "capability_id": 4,
+    "capability_offset": 4,
+    "backend": "GPIO2_PSR_DMA",
+    "pages": [6, 7],
+    "max_samples": 4032,
+    "max_encoded_sample_bytes": 2016,
+    "encoding": "GPIO4_PACKED",
+    "rule": "Logical item_count and decoded_bytes count snapshots, item_bytes=1, run_count=0. Encode (count+1)//2 bytes, earlier low nibble, later high nibble or zero padding. Clock and START position units follow the selected rate page. Adler-32 covers transmitted bytes.",
+    "pins_by_bit": [10, 11, 12, 13],
+    "gpio2_bits": [0, 2, 1, 3]
   },
   "reserved_gpio_modes": [
     [1, 6, 8, 0, 0, 1],

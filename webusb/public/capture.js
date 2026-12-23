@@ -32,6 +32,10 @@ export function advertised(c, expectedRate = v.RateProfile.ADC_1MHZ_GPIO_1MHZ) {
   requireWire(rates[0].rate_profile === expectedRate, 'Wrong capability rate page');
   gpioSpan(expectedRate, rates[0].gpio_sample_rate_hz, v.extensionPlan.unit_ticks,
     rates[0].gpio_sample_period_ticks, 0n, 1);
+  for (let i = 0; i < c.configuration_count; ++i) {
+    requireWire(c.configurations[i * v.layouts.settings.size + v.layouts.settings.fields.gpio_width_bits[1]] !== 4,
+      "Packed GPIO4 pages are unsupported in WebUSB");
+  }
   const settings = table(c.configurations, c.configuration_count, 'settings', [...v.SELECTABLE_CONFIGURATIONS, ...v.EXPERIMENTAL_CONFIGURATIONS, ...v.GPIO8_CONFIGURATIONS]);
   for (const s of settings) requireWire(cpus.some(p => p.cpu_profile === s.cpu_profile) &&
     rates.some(p => p.rate_profile === s.rate_profile), 'Missing advertised profile');

@@ -129,6 +129,7 @@ struct DataFrameShape {
   std::uint32_t item_period_ticks = 0U;
   std::size_t payload_bytes = 0U;
   std::size_t frame_bytes = 0U;
+  bool packed_gpio4 = false;
 };
 
 struct DecodedFrame {
@@ -299,6 +300,10 @@ constexpr bool isV3CarrierQuery(const Request& request) {
 }
 #if THINGDAQ_STATIC_BANK
 Result encodeBank(const Request&, std::uint32_t, ByteView, ControlFrame&);
+#endif
+#if THINGDAQ_GPIO4_PACKED
+using CaptureReply = std::array<std::uint8_t, protocol_v3::kGpioCaptureResponsePayloadSize>;
+Result encodeCapture(const Request&, std::uint32_t, const CaptureReply&, ControlFrame&);
 #endif
 Result encodeV3CarrierResponse(const Request& request, std::uint32_t run_id,
                                carrier::Snapshot snapshot, ControlFrame& output);

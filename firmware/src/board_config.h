@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -13,6 +14,7 @@
 #include <imxrt.h>
 #endif
 
+#include "generated/protocol_v3_constants.h"
 #include "generated/protocol_constants.h"
 #include "generated/protocol_v2_constants.h"
 #include "protocol.h"
@@ -249,6 +251,20 @@ inline constexpr GpioPinMapping kGpioMappingsByPackedBit[] = {
     {6U, 10U}, {7U, 17U}, {8U, 16U}, {9U, 11U},
     {10U, 0U}, {11U, 2U}, {12U, 1U}, {13U, 3U},
 };
+// GPIO4 is the upper four logical lanes of the existing primary bank.
+constexpr std::uint32_t gpio4Mask() {
+  std::uint32_t mask = 0U;
+  for (unsigned i = 0; i < 4U; ++i) {
+    const auto pin = kGpioMappingsByPackedBit[i + 4U];
+    if (pin.teensy_pin != protocol_v3::kGpio4Map[0][i] ||
+        pin.gpio2_bit != protocol_v3::kGpio4Map[1][i]) return 0U;
+    mask |= 1U << pin.gpio2_bit;
+  }
+  return mask;
+}
+inline constexpr auto kGpio4Mask = gpio4Mask();
+static_assert(kGpio4Mask == 0x0fU);
+
 inline constexpr std::uint8_t kAuxGpioPinsByBit[] = {
     16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U,
 };
@@ -431,6 +447,19 @@ inline constexpr EdmaAllocation kEdmaAllocations[] = {
     {kAuxGpioEdmaChannel, kAuxGpioDmamuxSource,
      ResourceOwner::kAuxGpioCapture},
 };
+
+// Alternative to the GPIO2 route, never a second DMA allocation. GPIO
+// capture already owns these four pads, channel, vector and raw storage.
+struct FlexioAllocation {
+  std::array<unsigned, 4> lane_pins;
+  unsigned module, shifter, timer, shared_clock_peer;
+  unsigned gate_shifter, disabled_timer;
+  EdmaAllocation dma;
+  unsigned shared_irq_channel;
+};
+inline constexpr FlexioAllocation kFlexio4{
+    {10, 12, 11, 13}, 2, 3, 0, 3, 0, 1,
+    {kGpioEdmaChannel, 65, ResourceOwner::kGpioCapture}, kGpioEdmaChannel + 16U};
 
 inline constexpr std::size_t kCommandParserCapacityBytes =
     (protocol::kCommandParserStorageBytes + 3U) & ~std::size_t{3U};
@@ -969,6 +998,27 @@ constexpr bool validEdmaAllocations(const EdmaAllocation (&allocations)[N]) {
   return true;
 }
 
+constexpr bool validFlexio4Allocation() {
+  const auto &route = kFlexio4;
+  if (route.module != 2 || route.shifter != 3 || route.timer != 0 ||
+      route.gate_shifter != 0 || route.disabled_timer != 1 ||
+      route.shared_clock_peer != 3 || route.dma.dmamux_source != 65 ||
+      route.shared_irq_channel != 18) return false;
+  for (unsigned bit = 0; bit < 4; ++bit) {
+    const auto lane = kGpioMappingsByPackedBit[4 + bit];
+    if (lane.gpio2_bit >= 4 || route.lane_pins[lane.gpio2_bit] != lane.teensy_pin)
+      return false;
+  }
+  bool reserved = false;
+  for (const auto &entry : kEdmaAllocations) {
+    if (entry.dmamux_source == route.dma.dmamux_source ||
+        entry.channel == route.shared_irq_channel) return false;
+    if (entry.channel == route.dma.channel)
+      reserved = entry.owner == route.dma.owner;
+  }
+  return reserved;
+}
+
 template <std::size_t N>
 constexpr bool validEdmaPriorities(
     const std::uint8_t (&adc_priorities)[N],
@@ -1290,6 +1340,7 @@ inline constexpr AcquisitionResourceContract kAcquisitionResourceContract{
     validXbarRoutes(kXbarRoutes),
     validAdcEtcAllocations(kAdcEtcAllocations),
     validEdmaAllocations(kEdmaAllocations) &&
+        validFlexio4Allocation() &&
         validEdmaPriorities(kAdcEdmaPriorities, kGpioEdmaPriority) &&
         strictlyDescendingEdmaPriorities(kInputModeEdmaPriorities),
     validInterruptAllocations(kInterruptAllocations),

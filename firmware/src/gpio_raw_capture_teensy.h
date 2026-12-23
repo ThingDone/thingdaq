@@ -22,6 +22,10 @@ struct HardwareSnapshot {
   std::uint32_t start_errors = 0U;
   std::uint32_t stop_errors = 0U;
   std::uint32_t stale_dma_completions = 0U;
+#if THINGDAQ_FLEXIO4
+  std::uint32_t shifter_overflows = 0;
+  std::uint32_t descriptor_errors = 0;
+#endif
   bool hardware_running = false;
   bool faulted = false;
 };
@@ -37,6 +41,12 @@ class TeensyRawCapture final : public HardwareCapture {
   StartStatus prepare(protocol_v2::RateProfile profile) override;
   StartStatus start() override;
   StartStatus start(protocol_v2::RateProfile profile) override;
+#if THINGDAQ_GPIO4_PACKED
+#if THINGDAQ_FLEXIO4
+  StartStatus inspectGpio4(protocol_v2::RateProfile profile) override;
+#endif
+  StartStatus startGpio4(protocol_v2::RateProfile profile) override;
+#endif
   void disableInputs() override;
   StopReport stopAfterTriggers() override;
   StopReport stop() override;

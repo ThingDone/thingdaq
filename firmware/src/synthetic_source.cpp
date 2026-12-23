@@ -81,6 +81,9 @@ void SyntheticSource::stop() {
   running_ = false;
 }
 
+#if defined(__IMXRT1062__) && THINGDAQ_GPIO4_PACKED
+__attribute__((section(".flashmem.synthetic.service"), noinline, noipa))
+#endif
 ServiceReport SyntheticSource::service(
     std::uint64_t now_ticks, packet::PacketBufferPipeline &pipeline) {
   ServiceReport report{};
@@ -151,6 +154,9 @@ bool SyntheticSource::streamEnabled(packet::Stream stream) const {
   return packet::streamEnabled(configuration_.stream_mask, stream);
 }
 
+#if defined(__IMXRT1062__) && THINGDAQ_GPIO4_PACKED
+__attribute__((section(".flashmem.synthetic.due"), noinline, noipa))
+#endif
 bool SyntheticSource::frameDue(packet::Stream stream,
                                std::uint64_t elapsed_ticks) const {
   if (!streamEnabled(stream)) {
@@ -165,8 +171,12 @@ bool SyntheticSource::frameDue(packet::Stream stream,
   auto duration = source.coverage_ticks;
 #if THINGDAQ_INDEXED_PAGE
   if (board_profile::indexed(static_cast<std::uint8_t>(configuration_.rate_profile))) {
-    static_assert(stream_layout::kV3Gpio8Samples % 3U == 0U);
-    duration = duration / 3U * 2U;
+    // Compare without truncating fractional batch duration (20 MS/s).
+    const auto hz = board_profile::rateFor(
+        static_cast<protocol_v3::RateProfile>(configuration_.rate_profile)).gpio_hz;
+    const auto batches = elapsed_ticks / 8000000U * hz +
+                         elapsed_ticks % 8000000U * hz / 8000000U;
+    return source.logical_frames < batches / duration;
   }
 #endif
   const std::uint64_t completed_frames = elapsed_ticks / duration;
@@ -187,6 +197,9 @@ packet::Stream SyntheticSource::selectDueStream(
   return packet::Stream::kAdc;
 }
 
+#if defined(__IMXRT1062__) && THINGDAQ_GPIO4_PACKED
+__attribute__((section(".flashmem.synthetic.generate"), noinline, noipa))
+#endif
 bool SyntheticSource::generateFrame(
     packet::Stream stream, packet::PacketBufferPipeline &pipeline,
     ServiceReport &report) {
@@ -212,7 +225,7 @@ bool SyntheticSource::generateFrame(
   }
 
   protocol::MutableByteView payload = pipeline.writablePayload(begun.handle);
-  if (!payload.valid() || payload.size != pipeline.streamLayout(stream).payload_bytes) {
+  if (!payload.valid() || payload.size != pipeline.layout().wireBytes(static_cast<stream_layout::Stream>(stream), source.item_count)) {
     (void)pipeline.cancelFill(begun.handle);
     source.gap_before_pending = true;
     saturatingIncrement(frames_dropped_);
@@ -223,7 +236,13 @@ bool SyntheticSource::generateFrame(
   if (stream == packet::Stream::kAdc) {
     fillAdc(payload, first_item_index);
   } else {
-    fillGpio(payload, first_item_index, pipeline.streamLayout(stream).item_bytes,
+    if (pipeline.layout().gpio4()) {
+      // Project the upper four lanes of the alternating v3 GPIO8 pattern.
+      for (std::size_t i = 0; i < payload.size; ++i)
+        payload.data[i] = (source.logical_frames & 1U) ? 0U :
+            ((first_item_index & 1U) ? 0xa5U : 0x5aU);
+      if (source.item_count & 1U) payload.data[payload.size - 1U] &= 0xfU;
+    } else fillGpio(payload, first_item_index, pipeline.streamLayout(stream).item_bytes,
              source.logical_frames - 1U);
   }
 

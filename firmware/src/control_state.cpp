@@ -32,7 +32,7 @@ constexpr bool isV3Query(protocol_v3::CommandKind kind) {
   using protocol_v3::CommandKind;
   return kind == CommandKind::kInfo || kind == CommandKind::kGetCapabilities ||
          kind == CommandKind::kGetSettings || kind == CommandKind::kGetStatus ||
-         kind == CommandKind::kGetCarrier;
+         kind == CommandKind::kGetCarrier || kind == CommandKind::kGetGpioCapture;
 }
 
 }  // namespace
@@ -80,6 +80,7 @@ bool ControlState::recoverToIdle() {
 THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.host_session")
 void ControlState::beginHostSession() {
 #if THINGDAQ_INDEXED_PAGE
+  backend_seen_ = false;
   index_page_seen_ = index_readback_ = false;
 #endif
 #if THINGDAQ_STATIC_BANK
@@ -453,9 +454,17 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
     // Only acquisition commands can authorize START, never CDC observer queries.
     if (encoding.ok() && command_error == ErrorCode::kOk &&
         state_ != protocol_v1::DeviceState::kRunning) {
-      if (kind == CommandKind::kGetCapabilities &&
-          board_profile::indexed(request.capability_rate)) index_page_seen_ = true;
-      if (kind == CommandKind::kGetSettings && index_page_seen_)
+      if (kind == CommandKind::kGetCapabilities) {
+        backend_seen_ = false;
+        index_page_seen_ = request.capability_rate;
+        index_readback_ = false;
+      }
+      if (kind == CommandKind::kGetGpioCapture)
+        backend_seen_ = board_profile::packedPage(index_page_seen_);
+      if (kind == CommandKind::kGetSettings &&
+          (backend_seen_ || active_settings_.settings[protocol_v3::kSettingsGpioWidthBitsOffset] != 4) &&
+          index_page_seen_ ==
+          active_settings_.settings[protocol_v3::kSettingsRateProfileOffset])
         index_readback_ = true;
     }
 #endif
@@ -469,8 +478,11 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
   switch (kind) {
     case CommandKind::kConfigure: {
 #if THINGDAQ_INDEXED_PAGE
-      if (board_profile::indexed(request.settings[protocol_v3::kSettingsRateProfileOffset]) &&
-          !index_page_seen_) return reject(request, ErrorCode::kUnsupportedConfiguration, response);
+      const auto page = request.settings[protocol_v3::kSettingsRateProfileOffset];
+      if (request.settings[protocol_v3::kSettingsGpioWidthBitsOffset] == 4 && !backend_seen_)
+        return reject(request, ErrorCode::kUnsupportedConfiguration, response);
+      if ((board_profile::indexed(page) || request.settings[protocol_v3::kSettingsGpioWidthBitsOffset] == 4) &&
+          index_page_seen_ != page) return reject(request, ErrorCode::kUnsupportedConfiguration, response);
       index_readback_ = false;
 #endif
       const auto valid = protocol::validateV3Settings(
@@ -507,8 +519,10 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
       if (!readiness.start_ready || readiness.pending_frames != 0U || pending_event_mask_ != 0U)
         return reject(request, ErrorCode::kBusy, response);
 #if THINGDAQ_INDEXED_PAGE
-      if (board_profile::indexed(active_settings_.settings[protocol_v3::kSettingsRateProfileOffset]) &&
+      if ((board_profile::indexed(active_settings_.settings[protocol_v3::kSettingsRateProfileOffset]) ||
+           active_settings_.settings[protocol_v3::kSettingsGpioWidthBitsOffset] == 4) &&
           !index_readback_) return reject(request, ErrorCode::kUnsupportedConfiguration, response);
+      backend_seen_ = false;
       index_page_seen_ = index_readback_ = false;
 #endif
       const auto candidate = protocol::publicConfiguration(active_settings_.settings);
@@ -572,6 +586,11 @@ protocol::Result ControlState::encodeQuery(const protocol::Request& request,
     case CommandKind::kInfo:
       return protocol::encodeV3InfoResponse(request, run_id_, hardware_serial_,
                                             active_settings_.clocks, response);
+#if THINGDAQ_GPIO4_PACKED
+    case CommandKind::kGetGpioCapture:
+      if (readiness.rollback_pending) return reject_query(ErrorCode::kInternalError);
+      return protocol::encodeCapture(request, run_id_, readiness.capture, response);
+#endif
     case CommandKind::kGetCapabilities:
       if (!settings::tuplesFor(request.capability_rate).count)
         return reject_query(ErrorCode::kUnsupportedConfiguration);
