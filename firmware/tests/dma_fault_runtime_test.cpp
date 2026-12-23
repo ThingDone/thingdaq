@@ -3,6 +3,9 @@
 #define __IMXRT1062__ 1
 #define THINGDAQ_HOST_REGISTER_TEST 1
 #define THINGDAQ_ADC_DMA_FAULT_DIAGNOSTIC 1
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+#define USB_THINGDAQ_COMPOSITE 1
+#endif
 #include "dma_capture.h"
 // Model eDMA dropping ERQ at standalone GPIO8's DREQ boundary, as for ADC below.
 static std::uint32_t gpioRequests() {
@@ -37,17 +40,20 @@ static std::uint32_t adcRequests() {
   }
   return DMA_ERQ;
 }
-// ACK the last ADC_ETC pulse as soon as the next ADC2 TCD is enabled.
+// ACK the last pulse when the selected ADC_ETC channel is enabled.
 struct AdcEnable {
   void operator=(std::uint8_t channel) {
     DMA_SERQ = channel;
-    if (channel != 1U || pending_transfers == 0U) return;
+    if (pending_transfers == 0U ||
+        (&DMAMUX_CHCFG0)[channel] != (DMAMUX_CHCFG_ENBL | DMAMUX_SOURCE_ADC_ETC)) return;
     auto &tcd = IMXRT_DMA_TCD[channel];
     while (pending_transfers) {
       --pending_transfers;
       ++stale_acks;
       --tcd.CITER_ELINKNO;
-      tcd.DADDR = static_cast<volatile std::uint8_t *>(tcd.DADDR) + tcd.DOFF;
+      const auto bytes = tcd.NBYTES_MLNO & 0x3FFU;
+      tcd.DADDR = static_cast<volatile std::uint8_t *>(tcd.DADDR) +
+                  static_cast<int>(bytes / sizeof(std::uint16_t)) * tcd.DOFF;
     }
   }
 } adc_enable;
@@ -286,9 +292,11 @@ struct DmaRuntime {
   }
 
   void completeAdc() {
-    for (unsigned i = 0; i < 2U; ++i)
+    for (unsigned i = 0; i < 2U; ++i) {
+      if (!(DMA_ERQ & (1U << i))) continue;
       adc_capture::hardwareTcd(i) = adc_capture::g_adc_dma_descriptors.descriptors[i][1];
-    DMA_INT |= 3U;
+      DMA_INT |= 1U << i;
+    }
     fake_imxrt::interrupt_vectors[IRQ_DMA_CH1]();
   }
 
@@ -313,6 +321,55 @@ struct DmaRuntime {
     });
     latch_boundary_pulse = false;
     assert(!DMA_ERQ && stale_acks > 0U && pending_transfers == 0U);
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+    // A single trigger-4 pulse reads a complete pair at 4 MS/s. Exercise
+    // pre-existing and temporary EMLM, then return to independent DMA.
+    wide = false;
+    for (const auto initial : {2U, 2U | DMA_CR_EMLM, 0U}) {
+      const bool fast = initial != 0U;
+      DMA_CR = initial;
+      auto settings = thingdaq::test::rawRunSettings(packet::kAllStreamMask);
+      if (fast) {
+        settings[v3::kSettingsRateProfileOffset] =
+            static_cast<std::uint8_t>(v3::RateProfile::kAdc1mhzGpio4mhz);
+        wire::storeU32({settings.data(), settings.size()},
+                       v3::kSettingsGpioSampleRateHzOffset, 4000000U);
+        adc_capture::g_boundary_request_possible = true;
+        pending_transfers = 1U;
+      }
+      send(Kind::kConfigure, {settings.data(), settings.size()});
+      if (fast && !(initial & DMA_CR_EMLM)) {
+        // An unrelated armed DMA channel forbids changing global mapping.
+        DMA_ERQ = 1U << 7;
+        const auto prior = firmware.runId();
+        stream.appendInput(v3Request(Kind::kStart, ++id));
+        assert(firmware.service().internal_error && firmware.runId() == prior);
+        assert(drain(firmware, stream).quiescent);
+        assert(!capture.rawSnapshot().hardware_prepared && DMA_CR == initial);
+        assert(DMA_ERQ == (1U << 7) && pending_transfers == 1U);
+        DMA_ERQ = 0U;
+      }
+      send(Kind::kStart);
+      assert(firmware.state() == constants::DeviceState::kRunning && !pending_transfers);
+      assert((ADC_ETC_DMA_CTRL & 0xFFU) == ADC_ETC_DMA_CTRL_TRIQ_ENABLE(4U));
+      assert(ADC_ETC_CTRL & ADC_ETC_CTRL_DMA_MODE_SEL);
+      assert(DMA_ERQ == (fast ? 6U : 7U));
+      assert(DMAMUX_CHCFG0 == (fast ? 0U : DMAMUX_CHCFG_ENBL | DMAMUX_SOURCE_ADC1));
+      assert((&DMAMUX_CHCFG0)[1] == (DMAMUX_CHCFG_ENBL | DMAMUX_SOURCE_ADC_ETC));
+      const auto &tcd = IMXRT_DMA_TCD[1];
+      assert(tcd.SADDR == (fast ? &ADC1_R0 : &ADC2_R0));
+      assert(tcd.SOFF == (fast ? 0x4000 : 0));
+      assert(tcd.NBYTES_MLNO == (fast ? 0xBE000004U : 2U));
+      assert(tcd.DOFF == (fast ? 2 : 4));
+      assert(tcd.CITER_ELINKNO == tcd.BITER_ELINKNO);
+      assert(tcd.DADDR == adc_capture::g_adc_dma_descriptors.descriptors[fast ? 0 : 1][0].DADDR);
+      assert(DMA_CR == (fast ? initial | DMA_CR_EMLM : initial));
+      completeAdc();
+      assert(capture.rawSnapshot().hardware_prepared && !capture.rawSnapshot().faulted);
+      send(Kind::kStop);
+      assert(!DMA_ERQ && !(ADC_ETC_DMA_CTRL & 0xFFU) && DMA_CR == initial);
+    }
+#endif
     // Two unsolicited samples are a fault, even after an ADC-only stop.
     configureCombined();
     adc_capture::g_boundary_request_possible = true;

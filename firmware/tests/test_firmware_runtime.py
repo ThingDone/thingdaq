@@ -81,6 +81,13 @@ class FirmwareRuntimeTests(unittest.TestCase):
             f"-I{CPP_TEST.parent / 'fakes/teensy40'}",
         )
 
+    def test_composite_adc_dma_request_routing(self) -> None:
+        self.check_runtime(
+            CPP_TEST.with_name("dma_fault_runtime_test.cpp"),
+            f"-I{CPP_TEST.parent / 'fakes/teensy40'}",
+            "-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1",
+        )
+
     def check_runtime(self, source: Path, *extra: str) -> None:
         compiler = shutil.which("g++")
         if compiler is None:

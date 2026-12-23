@@ -94,19 +94,36 @@ struct IMXRT_PIT_CHANNEL_t {
   fake_imxrt::Register32 TFLG{};
 };
 
+// Intern the small set of source registers to keep a 32-byte TCD on hosts
+// with 64-bit pointers. Destinations retain native pointer arithmetic.
+struct DmaSourceRegister {
+  inline static std::array<const volatile void *, 32> addresses{};
+  std::uint32_t index{};
+  void operator=(const volatile void *source) volatile {
+    index = 0U;
+    if (!source) return;
+    do {
+      ++index;
+    } while (addresses.at(index) && addresses[index] != source);
+    addresses[index] = source;
+  }
+  operator const volatile void *() const { return addresses.at(index); }
+  explicit operator const volatile std::uint32_t *() const {
+    return static_cast<const volatile std::uint32_t *>(addresses.at(index));
+  }
+};
+
 struct IMXRT_DMA_TCD_t {
-  // Keep the descriptor stride with native host pointers. Capture always
-  // uses a fixed source, so the two zero source offsets need no per-TCD space.
-  const volatile void *SADDR{};
   volatile void *DADDR{};
-  inline static std::int16_t SOFF{};
+  DmaSourceRegister SADDR{};
+  std::uint32_t NBYTES_MLNO{};
   inline static std::int32_t SLAST{};
   union {
     volatile std::uint32_t marker = 0U;
     std::int32_t DLASTSGA;
   };
-  std::uint16_t ATTR{}, NBYTES_MLNO{}, CITER_ELINKNO{}, BITER_ELINKNO{}, CSR{};
-  std::int16_t DOFF{};
+  std::uint16_t ATTR{}, CITER_ELINKNO{}, BITER_ELINKNO{}, CSR{};
+  std::int16_t SOFF{}, DOFF{};
 };
 
 struct IMXRT_ADCS_t {

@@ -21,6 +21,9 @@
 #include "gpio_dma_route_teensy.h"
 #include "interrupt_guard_teensy.h"
 #include "interrupt_vectors_teensy.h"
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+#include "variable_rate_scheduler_teensy.h"
+#endif
 
 #define THINGDAQ_ADC_DMA_TARGET_COLD_CODE(section_name) \
   __attribute__((section(section_name), noinline, noipa, used))
@@ -175,6 +178,55 @@ constexpr bool g_adc_etc_request = input_experiment::kAdcEtcRequest;
 bool adcEtcRequest() { return (g_public_v3 || g_adc_etc_request) && !g_legacy_v2; }
 bool g_boundary_request_possible = false;
 
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+// At 4 MS/s GPIO the first converter's short COCO request can be missed
+// during a scatter/gather reload. Trigger 4 completes half a period later.
+// Use its acknowledged request to read ADC1_R0 then ADC2_R0 in one minor
+// loop, rewinding the source after the two halfword reads.
+constexpr auto kResultStride = IMXRT_ADC2_ADDRESS - IMXRT_ADC1_ADDRESS;
+static_assert(kResultStride > 0 &&
+              kResultStride <= std::numeric_limits<std::int16_t>::max());
+constexpr std::uint32_t kPairTransfer =
+    DMA_TCD_NBYTES_SMLOE |
+    DMA_TCD_NBYTES_MLOFFYES_MLOFF(static_cast<std::uint32_t>(-2 * kResultStride)) |
+    DMA_TCD_NBYTES_MLOFFYES_NBYTES(sizeof(SamplePair));
+bool g_paired = false;
+bool g_restore_mapping = false;
+
+bool preparePairTransfer() {
+  g_paired = g_public_v3 && !g_legacy_v2 &&
+      variable_rate::teensySelectedSchedule().profile ==
+          protocol_v2::RateProfile::kAdc1mhzGpio4mhz;
+  if (!g_paired || (DMA_CR & DMA_CR_EMLM)) return true;
+  // EMLM affects the entire controller. Change it only while idle, before
+  // GPIO is armed. Ordinary short NBYTES fields have identical encodings.
+  if (DMA_ERQ || (DMA_CR & DMA_CR_ACTIVE)) return false;
+  DMA_CR |= DMA_CR_EMLM;
+  barrier();
+  g_restore_mapping = (DMA_CR & DMA_CR_EMLM) != 0U;
+  return g_restore_mapping;
+}
+
+void releasePairTransfer() {
+  if (g_restore_mapping && !DMA_ERQ && !(DMA_CR & DMA_CR_ACTIVE)) {
+    DMA_CR &= ~DMA_CR_EMLM;
+    barrier();
+    g_restore_mapping = false;
+  }
+  g_paired = false;
+}
+#else
+constexpr bool g_paired = false;
+constexpr std::int16_t kResultStride = 0;
+constexpr std::uint32_t kPairTransfer = 0U;
+constexpr bool preparePairTransfer() { return true; }
+void releasePairTransfer() {}
+#endif
+
+bool readsPair(std::size_t converter) {
+  return g_paired && converter == kPairDispatchConverter;
+}
+
 std::uint32_t address32(const volatile void *address) {
   return static_cast<std::uint32_t>(
       reinterpret_cast<std::uintptr_t>(address));
@@ -191,6 +243,7 @@ volatile std::uint32_t *dmamuxRegister(std::size_t converter) {
 }
 
 std::uint32_t dmamuxConfiguration(std::size_t converter) {
+  if (g_paired && converter == 0U) return 0U;
   if (converter == 1U && g_legacy_v2)
     return DMAMUX_CHCFG_ENBL | DMAMUX_SOURCE_ADC2;
   if (converter == 1U && adcEtcRequest())
@@ -291,17 +344,17 @@ void configureDescriptor(IMXRT_DMA_TCD_t &descriptor,
                          std::size_t converter,
                          std::uint8_t destination,
                          std::uint32_t next_generation) {
-  descriptor.SADDR = adcResultAddress(converter);
-  descriptor.SOFF = 0;
+  const bool paired = readsPair(converter);
+  const auto first = static_cast<std::uint8_t>(paired ? 0U : converter);
+  descriptor.SADDR = adcResultAddress(first);
+  descriptor.SOFF = paired ? kResultStride : 0;
   descriptor.ATTR = kTcdAttributes;
-  descriptor.NBYTES_MLNO = sizeof(std::uint16_t);
+  descriptor.NBYTES_MLNO = paired ? kPairTransfer : sizeof(std::uint16_t);
   descriptor.SLAST = 0;
-  descriptor.DADDR = g_ring.destinationHalfword(destination,
-                                                 static_cast<std::uint8_t>(
-                                                     converter));
+  descriptor.DADDR = g_ring.destinationHalfword(destination, first);
   descriptor.DOFF = destination == kOverflowDestination
                         ? 0
-                        : static_cast<std::int16_t>(sizeof(SamplePair));
+                        : paired ? sizeof(std::uint16_t) : sizeof(SamplePair);
   descriptor.CITER_ELINKNO = static_cast<std::uint16_t>(
       g_pairs_per_buffer);
   descriptor.DLASTSGA =
@@ -375,7 +428,7 @@ void configurePriorities() {
 bool hardwareDestinationMatches(std::size_t converter,
                                 std::uint8_t destination) {
   const std::uint16_t *const begin = g_ring.destinationHalfword(
-      destination, static_cast<std::uint8_t>(converter));
+      destination, static_cast<std::uint8_t>(readsPair(converter) ? 0U : converter));
   if (begin == nullptr) {
     return false;
   }
@@ -461,8 +514,8 @@ bool appendFutureGeneration() {
 
 // Standalone STOP uses DREQ before stopping PIT. A last trigger-4 pulse
 // can outlive its W1C flag until eDMA acknowledges it (RT1060 RM 67.6.1.2).
-// Before arming PIT, accept only a single minor transfer into the first
-// ADC2 slot. The first real conversion will overwrite that entire slot.
+// Before arming PIT, accept only one minor transfer into the first slot.
+// The first real conversion will overwrite that entire slot.
 THINGDAQ_ADC_DMA_TARGET_COLD_CODE(".flashmem.adc_dma.retire_request")
 void retireBoundaryRequest() {
   if (!g_boundary_request_possible || !adcEtcRequest()) return;
@@ -492,8 +545,13 @@ bool configuredHardwareValid() {
   if ((ADC_ETC_DMA_CTRL & 0xFFU) !=
       (adcEtcRequest() ? ADC_ETC_DMA_CTRL_TRIQ_ENABLE(4U) : 0U)) return false;
 
-  if ((DMA_ERQ & kAdcDmaChannelMask) != kAdcDmaChannelMask ||
-      (ADC1_GC & ADC_GC_DMAEN) == 0U ||
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  if (g_paired && !(DMA_CR & DMA_CR_EMLM)) return false;
+#endif
+  const auto requests = g_paired ? channelMask(kPairDispatchConverter)
+                                 : kAdcDmaChannelMask;
+  if ((DMA_ERQ & kAdcDmaChannelMask) != requests ||
+      (ADC1_GC & ADC_GC_DMAEN) != (g_paired ? 0U : ADC_GC_DMAEN) ||
       (ADC2_GC & ADC_GC_DMAEN) == 0U ||
       (DMA_ERR & kAdcDmaChannelMask) != 0U) {
     return false;
@@ -505,11 +563,14 @@ bool configuredHardwareValid() {
         auxiliaryPriorities()
             ? board::kInputModeEdmaPriorities[converter]
             : board::kAdcEdmaPriorities[converter];
+    const bool paired = readsPair(converter);
     if (*dmamuxRegister(converter) != dmamuxConfiguration(converter) ||
-        tcd.SADDR != adcResultAddress(converter) ||
+        tcd.SADDR != adcResultAddress(paired ? 0U : converter) ||
+        tcd.SOFF != (paired ? kResultStride : 0) ||
         tcd.ATTR != kTcdAttributes ||
-        tcd.NBYTES_MLNO != sizeof(std::uint16_t) ||
-        tcd.DOFF != static_cast<std::int16_t>(sizeof(SamplePair)) ||
+        tcd.NBYTES_MLNO != (paired ? kPairTransfer : sizeof(std::uint16_t)) ||
+        tcd.DOFF != static_cast<std::int16_t>(
+            paired ? sizeof(std::uint16_t) : sizeof(SamplePair)) ||
         tcd.CITER_ELINKNO != g_pairs_per_buffer ||
         tcd.BITER_ELINKNO != g_pairs_per_buffer ||
         tcd.CSR != kTcdControl ||
@@ -643,6 +704,14 @@ std::size_t waitForSafePipelineProgress() {
     ++polls;
 #if defined(THINGDAQ_EXPERIMENT_GPIO_RLE)
     const std::uint32_t observation_started = ARM_DWT_CYCCNT;
+#endif
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+    if (g_paired) {
+      const auto progress = hardwarePipelineIndex(kPairDispatchConverter);
+      if (progress < kDmaPipelineDepth - 1U) return progress;
+      adc0 = adc1 = progress;
+      continue;
+    }
 #endif
     adc0 = hardwarePipelineIndex(0U);
 #if defined(THINGDAQ_EXPERIMENT_GPIO_RLE)
@@ -786,6 +855,7 @@ void enableInterrupts() {
 }
 
 std::uint32_t activeMinorPairs(std::size_t converter) {
+  if (g_paired) converter = kPairDispatchConverter;
   const IMXRT_DMA_TCD_t &tcd = hardwareTcd(converter);
   const std::uint16_t biter = tcd.BITER_ELINKNO;
   const std::uint16_t citer = tcd.CITER_ELINKNO;
@@ -941,7 +1011,8 @@ StartStatus prepareHardware(std::uint32_t epoch,
     g_pipeline_generations[index] = reserved.generation;
     g_pipeline_destinations[index] = reserved.destination;
   }
-  if (!pipeline_reserved) {
+  if (!pipeline_reserved || !preparePairTransfer()) {
+    releasePairTransfer();
     g_pair_vector.release();
     g_error_vector.release();
     const std::array<ChannelStopState, kConverterCount> stopped{{
@@ -950,6 +1021,10 @@ StartStatus prepareHardware(std::uint32_t epoch,
     }};
     (void)g_ring.stop(stopped);
     (void)g_ring.serviceDiscarded();
+    if (pipeline_reserved) {
+      saturatingIncrement(g_resource_conflicts);
+      return StartStatus::kResourceBusy;
+    }
     saturatingIncrement(g_start_errors);
     return StartStatus::kNotQuiescent;
   }
@@ -980,7 +1055,7 @@ StartStatus prepareHardware(std::uint32_t epoch,
   ARM_DWT_CTRL |= ARM_DWT_CTRL_CYCCNTENA;
   enableInterrupts();
 
-  ADC1_GC |= ADC_GC_DMAEN;
+  if (!g_paired) ADC1_GC |= ADC_GC_DMAEN;
   ADC2_GC |= ADC_GC_DMAEN;
   // Clear stale trigger-4 requests before enabling its aggregate DMA source.
   // ADC2's result register and TCD remain identical in both probe conditions.
@@ -990,6 +1065,7 @@ StartStatus prepareHardware(std::uint32_t epoch,
   for (std::size_t converter = 0U; converter < kConverterCount;
        ++converter) {
     *dmamuxRegister(converter) = dmamuxConfiguration(converter);
+    if (g_paired && converter == 0U) continue;
     DMA_SERQ = board::kAdcConverterConfigurations[converter].edma_channel;
   }
   barrier();
@@ -997,6 +1073,7 @@ StartStatus prepareHardware(std::uint32_t epoch,
   retireBoundaryRequest();
   if (!configuredHardwareValid()) {
     disableRequests();
+    releasePairTransfer();
     disableInterrupts();
     clearInterruptState();
     g_pair_vector.release();
@@ -1075,6 +1152,7 @@ StopReport stopHardwareAfterTriggers() {
   clearInterruptState();
   g_pair_vector.release();
   g_error_vector.release();
+  releasePairTransfer();
   g_hardware_prepared = false;
   interrupt_guard.release();
 

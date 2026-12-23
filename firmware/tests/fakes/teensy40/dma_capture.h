@@ -45,6 +45,14 @@ inline ChannelCommand clear_error{dma_err, dma_cerr, false};
 #define DMA_ERR fake_imxrt::dma_err
 #define DMA_INT fake_imxrt::dma_int
 #define DMA_HRS fake_imxrt::dma_hrs
+inline std::uint32_t DMA_CR{};
+#define DMA_CR_ACTIVE (1U << 31U)
+#define DMA_CR_EMLM (1U << 7U)
+#define IMXRT_ADC1_ADDRESS 0x400C4000
+#define IMXRT_ADC2_ADDRESS 0x400C8000
+#define DMA_TCD_NBYTES_SMLOE (1U << 31U)
+#define DMA_TCD_NBYTES_MLOFFYES_MLOFF(n) (((n) & 0xFFFFFU) << 10U)
+#define DMA_TCD_NBYTES_MLOFFYES_NBYTES(n) ((n) & 0x3FFU)
 #define DMA_TCD_ATTR_SSIZE(n) ((n) << 8U)
 #define DMA_TCD_ATTR_DSIZE(n) (n)
 #define DMA_TCD_CSR_ESG 16U
