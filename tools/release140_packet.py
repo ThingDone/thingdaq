@@ -14,14 +14,20 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from thingdone_daq._generated import protocol_v3_constants as v3
+from thingdone_daq.models_v3 import decode_v3_response
+from thingdone_daq.protocol_v3 import decode_v3_frame
+
 from firmware.tools import experiment_evidence as evidence
 from firmware.tools import release140_admission as admission
 from firmware.tools import release140_budget as budget
 from firmware.tools import release140_freeze as freeze
 from firmware.tools import release140_report as report
 from firmware.tools.build_composite_usb import require_production
+from firmware.tools.native_transitions import transition_cell
 from firmware.tools.release140_bench import git, plan, read
-from firmware.tools.release140_cases import fingerprint, measured_paths
+from firmware.tools.release140_cases import fingerprint, measured_paths, settings_for
+from firmware.tools.release140_grade import grade_transition_leg, valid_run_id
 from firmware.tools.release140_series import best_repeatable_hz, series
 
 ROOT = freeze.base.REPOSITORY_ROOT
@@ -225,6 +231,128 @@ def schedule(root, f):
     return [j for j in rows if j["stage"] == "final" and enabled(j)]
 
 
+def check_control_refusals(spec, binding, data, grade):
+    """Retain v1.3.1 START refusals as negative controls, never as a passing job."""
+    require(
+        spec["stage"] == "control"
+        and spec["experiment"] == "transitions"
+        and binding["build"]["build_id"]
+        == (
+            "thingdaq-ccc054958b7f55a3"
+            if spec["transport"] == "serial"
+            else "thingdaq-786d3f00aba010c3"
+        )
+        and grade["verdict"] == "FAIL"
+        and grade["reasons"]
+        == [
+            "failed or incomplete job",
+            "failed or simulated worker",
+            "incomplete or failed transition",
+        ]
+        and data["outcome"] == "TEST_FAIL"
+        and data["exit_code"] == 1
+        and data["resources_match"] is True
+        and data["unthrottled"] is True
+        and [r["case"] for r in data["evidence"]] == spec["cells"],
+        "incomplete or wrong control matrix",
+    )
+    controls = {
+        "native": {"read_size": spec["read_size"]},
+        "vendor": {k: spec[k] for k in ("transfer_bytes", "in_transfers")},
+    }
+    refusals = 0
+    for row in data["evidence"]:
+        require(row["evidence_kind"] == "physical", "simulated control")
+        if row["result"] == "PASS":
+            require(
+                not report.check_transitions(spec, [row], binding),
+                "bad control transition",
+            )
+            continue
+        raw = row["raw"]
+        board = raw["board"]
+        legs = raw["legs"]
+        require(
+            row["result"] == "FAIL"
+            and len(legs) in (1, 2)
+            and raw["simulated"] is False
+            and board["simulated"] is False
+            and board["build_id"] == binding["build"]["build_id"]
+            and digest(board["hardware_serial"].encode()) == binding["board"]
+            and raw["usb"]["negotiated_mbps"] == 480,
+            "unverified control transition",
+        )
+        source, destination = map(transition_cell, row["case"]["transition"])
+        if len(legs) == 2:
+            first = dict(legs[0], errors=list(legs[0]["errors"]))
+            grade_transition_leg(source, first, False, controls)
+            require(
+                first["role"] == "source"
+                and first["cell"] == source
+                and not first["errors"],
+                "bad control source",
+            )
+        failed = legs[-1]
+        cell = source if len(legs) == 1 else destination
+        trace = failed["responses"]
+        ids = [r["request_id"] for r in trace]
+        require(
+            failed["role"] == ("source" if len(legs) == 1 else "destination")
+            and failed["cell"] == cell
+            and cell["streams"] in ("adc", "combined")
+            and failed["status"]["state"] == v3.DeviceState.STOPPED
+            and failed["start_counters"]
+            == {
+                "adc_resource_conflicts": 0,
+                "adc_start_errors": 1,
+                "gpio_resource_conflicts": 0,
+                "gpio_start_errors": 0,
+            }
+            and failed["settings_hex"]
+            == failed["applied_settings_hex"]
+            == settings_for(cell).to_bytes().hex()
+            and failed["start_attempts"] == 1
+            and not failed.get("trace_truncated")
+            and [r["command"] for r in trace]
+            == [
+                "CONFIGURE",
+                "GET_SETTINGS",
+                "INFO",
+                "GET_SETTINGS",
+                "INFO",
+                "START",
+                "GET_STATUS",
+                "GET_CARRIER",
+            ]
+            and len(set(ids)) == len(ids)
+            and all(map(valid_run_id, ids))
+            and all(
+                "error" not in r
+                and r["run_id"] == failed["status"]["run_id"]
+                and r["error_code"]
+                == (v3.ErrorCode.INTERNAL_ERROR if r["command"] == "START" else 0)
+                for r in trace
+            ),
+            "bad control refusal trace",
+        )
+        start = decode_v3_response(
+            decode_v3_frame(bytes.fromhex(trace[5]["response_hex"]))
+        )
+        message = f"DeviceCommandError: START_REQUEST request {start.request_id} failed with INTERNAL_ERROR"
+        require(
+            start.kind == v3.FrameKind.START_RESPONSE
+            and start.error_code == v3.ErrorCode.INTERNAL_ERROR
+            and start.request_id == ids[5]
+            and start.run_id == failed["status"]["run_id"]
+            and (len(legs) == 1 or start.run_id == legs[0]["run_id"])
+            and raw["errors"] == failed["errors"] == [message],
+            "unmatched control refusal",
+        )
+        refusals += 1
+    require(refusals, "failed control without a refusal")
+    return refusals
+
+
 @dataclass
 class Campaign:
     """Keep series local to a campaign and reject job reuse across all phases."""
@@ -235,8 +363,9 @@ class Campaign:
     seen: set
     rows: list = field(default_factory=list)
     summaries: dict = field(default_factory=dict)
+    refusals: dict = field(default_factory=dict)
 
-    def regrade(self, spec, identity):
+    def regrade(self, spec, identity, *, comparison=False):
         directory = Path(spec["evidence"])
         meta = read(directory / "attempt.json")
         b = meta["binding"]
@@ -264,7 +393,11 @@ class Campaign:
         require(job and job not in self.seen, "reused job")
         self.seen.add(job)
         require(grade["restoration"] == "PASS", "unverified restoration")
-        if spec["stage"] != "trial":
+        if comparison:
+            self.refusals[spec["transport"]] = check_control_refusals(
+                spec, b, data, grade
+            )
+        elif spec["stage"] != "trial":
             require(grade["verdict"] == "PASS", f"failed physical job {spec['name']}")
         return dict(
             grade,
@@ -354,12 +487,22 @@ def check_controls(w, f, q, seen):
     for row in result["jobs"]:
         spec = specs.pop(row["job"]["slot"], None)
         require(spec == row["job"], "missing, repeated or changed control slot")
-        grade = campaign.regrade(spec, builds[spec["stage"], spec["profile"]])
+        grade = campaign.regrade(
+            spec,
+            builds[spec["stage"], spec["profile"]],
+            comparison=row["physical"] == "FAIL",
+        )
         require(
-            row["physical"] == row["restoration"] == "PASS"
+            row["physical"] == grade["verdict"]
+            and row["restoration"] == "PASS"
             and fingerprint(grade) == fingerprint(row["grade"]),
             "changed control grade",
         )
+    require(
+        campaign.refusals == result.get("control_start_refusals", {}),
+        "unreported v1.3.1 refusals",
+    )
+    return campaign.refusals
 
 
 def check_trials(w, f, q, bundle, seen):
@@ -451,7 +594,7 @@ def check_endurance(campaign, expected):
     require(complete == expected, "missing mandatory endurance jobs")
 
 
-def qualify(w, cid, f, q, bundle, ids, errors):
+def qualify(w, cid, f, q, bundle, ids, errors, verdict):
     scope = f.get("qualification_scope", "full")
     require(
         scope == q.get("qualification_scope", "full"), "qualification scope mismatch"
@@ -460,7 +603,9 @@ def qualify(w, cid, f, q, bundle, ids, errors):
         errors["08"] = f["identity"].get("reason", "no production allocation")
     seen = set()
     try:
-        check_controls(w, f, q, seen)
+        refusals = check_controls(w, f, q, seen)
+        if refusals:
+            verdict["control_start_refusals"] = refusals
     except EVIDENCE_ERRORS as exc:
         errors.setdefault("10", str(exc))
     if scope == DELIVERY:
@@ -581,7 +726,9 @@ def evaluate(w, cid, revision, seal, qualification):
             physical_passes=q["physical_passes"],
             exclusions=q["exclusions"],
         )
-        verdict["jobs"] = qualify(w, cid, f, q, bundle, verdict["images"], errors)
+        verdict["jobs"] = qualify(
+            w, cid, f, q, bundle, verdict["images"], errors, verdict
+        )
     except EVIDENCE_ERRORS as exc:
         errors[phase] = str(exc)
     verdict.update(
@@ -637,6 +784,11 @@ def render(v, sources):
                     "physical_webusb": "UNVERIFIED",
                 }
                 if v.get("qualification_scope") == DELIVERY
+                else {}
+            ),
+            **(
+                {"control_start_refusals": v["control_start_refusals"]}
+                if v.get("control_start_refusals")
                 else {}
             ),
             "physical_jobs": len(v["jobs"]),

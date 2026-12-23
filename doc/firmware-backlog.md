@@ -22,6 +22,13 @@ requires the 34 control and candidate jobs and 33 final jobs, including
 both first-START matrices, fault recovery, an uninterrupted 600-second
 GPIO8 RAW run and verified Serial restoration after every job.
 
+The six acquisition controls must pass. Preserve a v1.3.1 transition START
+refusal as `FAIL` in the comparison record. Store verified refusal counts by
+transport in `controls/results.json` under `control_start_refusals`. Only
+matched ADC START errors with complete traces and verified restoration qualify
+as comparison findings. The candidate and final images must pass every START
+without a retry.
+
 External stimulus, independent sample timing, electrical checks and physical
 WebUSB are follow-ups. The validation asset labels them unverified. Delivery
 alone cannot establish a new sample rate. Omitting the scope keeps the full

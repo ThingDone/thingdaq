@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from thingdone_daq.models_v3 import V3Response
 
 from firmware.tools import release140_series as ranking
 from firmware.tools.release140_bench import windows
@@ -398,6 +399,152 @@ def test_delivery_excludes_research_profiles_and_unknown_scopes(tmp_path):
         packet.schedule(tmp_path, f)
     with pytest.raises(ValueError, match="unknown qualification"):
         packet.schedule(tmp_path, dict(f, qualification_scope="unknown"))
+
+
+@pytest.fixture
+def control_refusal():
+    v3 = packet.v3
+    cell = packet.transition_cell("adc")
+    settings = packet.settings_for(cell).to_bytes().hex()
+    case = {"transition": ["adc", "gpio8"], "pass": 1}
+    spec = {
+        "stage": "control",
+        "experiment": "transitions",
+        "transport": "usb",
+        "read_size": 65536,
+        "in_transfers": 8,
+        "transfer_bytes": 16384,
+        "cells": [case],
+    }
+    build = "thingdaq-786d3f00aba010c3"
+    binding = {"build": {"build_id": build}, "board": packet.digest(b"1")}
+    board = {"hardware_serial": "1", "build_id": build, "simulated": False}
+    responses = [
+        {"command": name, "request_id": i, "run_id": 2, "error_code": 0}
+        for i, name in enumerate(
+            (
+                "CONFIGURE",
+                "GET_SETTINGS",
+                "INFO",
+                "GET_SETTINGS",
+                "INFO",
+                "START",
+                "GET_STATUS",
+                "GET_CARRIER",
+            ),
+            start=1,
+        )
+    ]
+    response = V3Response(
+        v3.FrameKind.START_RESPONSE,
+        6,
+        2,
+        v3.ResponseStatus.ERROR,
+        v3.ErrorCode.INTERNAL_ERROR,
+    )
+    responses[5].update(
+        error_code=int(response.error_code), response_hex=response.to_bytes().hex()
+    )
+    errors = ["DeviceCommandError: START_REQUEST request 6 failed with INTERNAL_ERROR"]
+    leg = {
+        "role": "source",
+        "cell": cell,
+        "settings_hex": settings,
+        "applied_settings_hex": settings,
+        "responses": responses,
+        "start_attempts": 1,
+        "errors": list(errors),
+        "status": {"state": int(v3.DeviceState.STOPPED), "run_id": 2},
+        "start_counters": {
+            "adc_resource_conflicts": 0,
+            "adc_start_errors": 1,
+            "gpio_start_errors": 0,
+            "gpio_resource_conflicts": 0,
+        },
+    }
+    raw = {
+        "board": board,
+        "simulated": False,
+        "usb": {"negotiated_mbps": 480},
+        "errors": errors,
+        "legs": [leg],
+    }
+    data = {
+        "outcome": "TEST_FAIL",
+        "exit_code": 1,
+        "resources_match": True,
+        "unthrottled": True,
+        "evidence": [
+            {"case": case, "evidence_kind": "physical", "result": "FAIL", "raw": raw}
+        ],
+    }
+    grade = {
+        "verdict": "FAIL",
+        "reasons": [
+            "failed or incomplete job",
+            "failed or simulated worker",
+            "incomplete or failed transition",
+        ],
+    }
+    return spec, binding, data, grade
+
+
+def test_control_refusal_preserves_failure(control_refusal):
+    assert packet.check_control_refusals(*control_refusal) == 1
+    assert control_refusal[-1]["verdict"] == "FAIL"
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "candidate",
+        "final",
+        "baseline",
+        "image",
+        "retry",
+        "refusal",
+        "missing",
+        "throttled",
+        "resource",
+        "source",
+        "other error",
+        "epoch",
+        "simulation",
+        "crc",
+    ],
+)
+def test_control_refusal_never_excuses_other_failures(control_refusal, fault):
+    spec, binding, data, grade = control_refusal
+    raw = data["evidence"][0]["raw"]
+    leg = raw["legs"][0]
+    if fault in ("candidate", "final"):
+        spec["stage"] = fault
+    elif fault == "baseline":
+        spec["experiment"] = "baseline"
+    elif fault == "image":
+        binding["build"]["build_id"] = "unknown"
+    elif fault == "retry":
+        leg["start_attempts"] = 2
+    elif fault == "refusal":
+        leg["responses"][5]["error_code"] = 0
+    elif fault == "missing":
+        data["evidence"] = []
+    elif fault == "throttled":
+        data["unthrottled"] = False
+    elif fault == "resource":
+        leg["start_counters"]["adc_resource_conflicts"] = 1
+    elif fault == "source":
+        leg["role"] = "destination"
+    elif fault == "other error":
+        raw["errors"].append("unexpected STOP")
+    elif fault == "epoch":
+        leg["status"]["run_id"] += 1
+    elif fault == "simulation":
+        raw["simulated"] = True
+    elif fault == "crc":
+        leg["responses"][5]["response_hex"] = "0000"
+    with pytest.raises(ValueError):
+        packet.check_control_refusals(spec, binding, data, grade)
 
 
 def bind_summary(w, q, name, summary):
