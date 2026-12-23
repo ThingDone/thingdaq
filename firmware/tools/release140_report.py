@@ -106,6 +106,7 @@ def observations(raw):
     return {
         "host_load": raw.get("end", {}).get("load"),
         "health": raw.get("health_samples"),
+        "temperatures": raw.get("temperatures"),
         "queues": {
             k: v for k, v in raw.get("final_reader", {}).items() if "high_water" in k
         },

@@ -5,20 +5,28 @@ import json
 from copy import deepcopy
 
 import pytest
+from thingdone_daq._generated import protocol_v2_constants as v2
 from thingdone_daq._generated import protocol_v3_constants as v3
 
 from firmware.tests.rig_native_usb_benchmark import case_settings
 from firmware.tools import release140_cases as cases
 from firmware.tools import release140_series as ranking
+from firmware.tools.protocol_v3_qualification import THERMAL_LIMIT_C
 from firmware.tools.release140_cases import fingerprint
 from firmware.tools.release140_gpio8 import signals
 from firmware.tools.release140_grade import check_transmissions, fixture, grade
 from firmware.tools.release140_replay import FULL, PATTERNS
+from firmware.tools.release140_report import observations
 
 SERIAL = "123456"
 OVERHEAD = v3.MIN_FRAME_BYTES + v3.DATA_PREFIX_BYTES
 STATUS_BYTES = v3.MIN_FRAME_BYTES + v3.STATUS_RESPONSE_PAYLOAD_SIZE
 STOP_BYTES = v3.MIN_FRAME_BYTES + v3.STOP_RESPONSE_PAYLOAD_SIZE
+DIAGNOSTIC_BYTES = (
+    2 * v2.MIN_FRAME_BYTES
+    + v2.RUNTIME_HEALTH_RESPONSE_PAYLOAD_SIZE
+    + v2.TEMPERATURE_RESPONSE_PAYLOAD_SIZE
+)
 
 
 def reader_snapshots(case, raw):
@@ -37,12 +45,17 @@ def reader_snapshots(case, raw):
                 gpio_descriptor_errors=0,
             )
     poll = STATUS_BYTES + capture_bytes
-    for point, queued, controls in (
-        (raw["begin"], 0, poll),
-        (raw["end"], 1, 2 * poll),
-        (None, 0, 3 * poll + STOP_BYTES),
+    for point, queued, controls, polls in (
+        (raw["begin"], 0, poll, 1),
+        (raw["end"], 1, 2 * poll, 2),
+        (None, 0, 3 * poll + STOP_BYTES, 3),
     ):
         reader = dict(raw["final_reader"], bytes_read=controls, queued_blocks=queued)
+        if raw["request"].get("qualification_role") == "endurance":
+            pairs = 1 if point else 2
+            reader["bytes_read"] += pairs * DIAGNOSTIC_BYTES
+            replies = polls * (2 if capture_bytes else 1) + int(point is None)
+            reader["responses_matched"] = replies + 2 * pairs
         decoded = 0
         for stream, totals in raw["final_decoded"].items():
             gpio = stream == "gpio"
@@ -165,8 +178,8 @@ def complete_worker_totals(raw):
         point["transfers"].update(generation=1, in_bytes=reader["bytes_read"] + 32)
     readers = begin["reader"], end["reader"], raw["final_reader"]
     for reader, replies in zip(readers, (1, 2, 4)):
-        reader["responses_matched"] = replies
-        reader["frames_received"] = reader["gpio_frames_received"] + replies
+        matched = reader.setdefault("responses_matched", replies)
+        reader["frames_received"] = reader["gpio_frames_received"] + matched
 
 
 def gpio8_worker_totals(raw):
@@ -297,6 +310,15 @@ def campaign(seed, fault=None, *, experiment="control"):
             "request",
         ):
             raw[key] = fresh[key]
+        if seconds == 600:
+            raw["request"]["qualification_role"] = "endurance"
+            raw["health_samples"] = [{"reset_cause": 1} for _ in range(3)]
+            raw["temperatures"] = [
+                {"phase": phase, "status": "VALID", "celsius": value}
+                for phase, value in zip(
+                    ("before", "running", "after"), (-40, 79.999, 42)
+                )
+            ]
         reader_snapshots(case, raw)
         if fault:
             fault(case, summary, raw)
@@ -304,6 +326,125 @@ def campaign(seed, fault=None, *, experiment="control"):
         rows.append(row)
         summaries[case["case_id"], row["attempt"]] = summary
     return rows, summaries
+
+
+@pytest.mark.parametrize("field", ["health_samples", "temperatures"])
+@pytest.mark.parametrize("samples", [None, [None]])
+def test_soak_without_temperature_cannot_confirm(capture, field, samples):
+    rows, summaries = campaign(capture)
+    soak = rows[-1]
+    assert soak["rankable"]
+    summary = summaries[soak["case_id"], soak["attempt"]]
+    raw = summary["evidence"][0]["raw"]
+    del raw[field]
+    if samples is not None:
+        raw[field] = samples
+    result = grade(soak["case"], summary)
+    assert result["delivery"] == "UNVERIFIED" and not result["rankable"]
+    assert any("temperature" in reason for reason in result["missing"])
+    (group,), _ = ranking.series(rows, summaries)
+    assert group["bounds_hz"]["repeated"] == 8_000_000
+    assert group["bounds_hz"]["confirmed_600s"] is None
+
+
+@pytest.mark.parametrize("health", [None, [None]])
+def test_legacy_soak_without_diagnostic_traffic(capture, health):
+    case, _summary, raw = capture
+    case["duration"] = 600
+    if health is not None:
+        raw["health_samples"] = health
+    result = worker_case(capture, case["cell"], case["settings_hex"])
+    assert result["delivery"] == "UNVERIFIED" and not result["rankable"]
+    assert any("temperature" in reason for reason in result["missing"])
+
+
+@pytest.fixture
+def soak_capture(capture):
+    rows, summaries = campaign(capture, lambda c, s, r: complete_worker_totals(r))
+    soak = rows[-1]
+    summary = summaries[soak["case_id"], soak["attempt"]]
+    return soak["case"], summary, summary["evidence"][0]["raw"]
+
+
+def test_soak_temperature_and_diagnostic_accounting(soak_capture):
+    case, summary, raw = soak_capture
+    result = grade(case, summary)
+    assert result["rankable"] and result["delivery"] == "PASS"
+    assert observations(raw)["temperatures"] == raw["temperatures"]
+    for key, reason in (
+        ("responses_matched", "responses_matched"),
+        ("bytes_read", "control and data bytes"),
+    ):
+        raw["final_reader"][key] -= 1
+        assert reason in grade(case, summary)["failures"]
+        raw["final_reader"][key] += 1
+
+
+def test_soak_keeps_packed_readbacks_separate_from_health(capture):
+    cell = dict(cases.DEFAULT_CELL, width=4)
+    settings = cases.settings_for(cell).to_bytes().hex()
+    assert worker_case(capture, cell, settings, experiment="gpio4")["rankable"]
+    rows, _ = campaign(capture, experiment="gpio4")
+    assert all(row["rankable"] for row in rows)
+
+
+def test_soak_refused_while_bank_reserved(soak_capture):
+    case, summary, raw = soak_capture
+    # A reserved static bank refuses both v2 probes with a typed BUSY reply.
+    raw["health_samples"][1] = raw["temperatures"][1] = None
+    raw["diagnostics_unavailable"] = [
+        f"{kind.name}: {v2.ErrorCode.BUSY}"
+        for kind in (
+            v2.FrameKind.GET_RUNTIME_HEALTH_REQUEST,
+            v2.FrameKind.GET_TEMPERATURE_REQUEST,
+        )
+    ]
+    prefix = v2.MIN_FRAME_BYTES + v2.RESPONSE_PREFIX_PAYLOAD_SIZE
+    raw["final_reader"]["bytes_read"] += 2 * prefix - DIAGNOSTIC_BYTES
+    result = grade(case, summary)
+    assert result["delivery"] == "UNVERIFIED" and not result["rankable"]
+    assert "running temperature" in result["missing"]
+
+
+def test_soak_missing_role_does_not_turn_diagnostics_into_status_polls(soak_capture):
+    case, summary, raw = soak_capture
+    del raw["request"]["qualification_role"]
+    result = grade(case, summary)
+    assert result["delivery"] == "UNVERIFIED" and not result["rankable"]
+    assert "qualification_role" in result["missing"]
+
+
+@pytest.mark.parametrize("index", range(3))
+@pytest.mark.parametrize("field", ["health_samples", "temperatures"])
+def test_missing_soak_sample(soak_capture, field, index):
+    case, summary, raw = soak_capture
+    raw[field][index] = None
+    result = grade(case, summary)
+    assert result["delivery"] == "UNVERIFIED" and not result["rankable"]
+    assert any("temperature" in reason for reason in result["missing"])
+
+
+@pytest.mark.parametrize(
+    "change,verdict",
+    [
+        ({"celsius": THERMAL_LIMIT_C}, "FAIL"),
+        ({"celsius": THERMAL_LIMIT_C + 1}, "FAIL"),
+        ({"celsius": -40.001}, "FAIL"),
+        ({"celsius": True}, "FAIL"),
+        ({"celsius": float("nan")}, "FAIL"),
+        ({"status": "UNAVAILABLE", "celsius": None}, "FAIL"),
+        ({"status": "NOT_READY", "celsius": None}, "UNVERIFIED"),
+        ({"celsius": None}, "UNVERIFIED"),
+        ({"phase": "before"}, "UNVERIFIED"),
+    ],
+)
+def test_soak_temperature_policy(soak_capture, change, verdict):
+    case, summary, raw = soak_capture
+    raw["temperatures"][1].update(change)
+    result = grade(case, summary)
+    assert result["delivery"] == verdict and not result["rankable"]
+    reasons = result["failures" if verdict == "FAIL" else "missing"]
+    assert any("temperature" in reason for reason in reasons)
 
 
 def log(name, **details):

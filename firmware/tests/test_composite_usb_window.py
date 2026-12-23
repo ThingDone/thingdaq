@@ -1,14 +1,126 @@
 """Exercise window capture, evidence integrity, units and repetition boundaries."""
 
+import struct
+import time
 from copy import deepcopy
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
+from thingdone_daq._generated import protocol_v2_constants as v2
+from thingdone_daq.protocol_v2 import decode_v2_frame, encode_v2_frame
 
+from firmware.tests.rig_native_usb_benchmark import capture_request
 from firmware.tools import collect_composite_benchmark as collector
+from firmware.tools import composite_usb_native_window as window
 from firmware.tools import composite_usb_window_report as report
 from firmware.tools.composite_usb_benchmark import make_plan
 from firmware.tools.composite_usb_tuning import select_buffers
+from firmware.tools.native_transitions import transition_cell
+from firmware.tools.release140_grade import check_reader
+from firmware.tools.transition_peer import TransitionPeer
+
+
+@pytest.mark.parametrize(
+    "seconds,refuse",
+    [(10, None), (60, None), (600, None), (600, "temperature"), (600, "both")],
+)
+def test_campaign_diagnostics_outside_window(monkeypatch, seconds, refuse):
+    peer = TransitionPeer()
+    cell = transition_cell("gpio8")
+    case = {
+        "hardware_serial": peer.info().hardware_serial,
+        "build_id": "test",
+        "transport": "usb",
+        "in_transfers": 4,
+        "transfer_bytes": 16384,
+        "read_size": 65536,
+        "warmup": 5,
+        "duration": seconds,
+        "experiment": "rle",
+        "campaign": {"mode": "rle"},
+        "cell": cell,
+    }
+    req = capture_request(case, cell)
+    req["simulate"] = True
+    case["settings_hex"] = req["case"]["v3_settings_hex"]
+    raw = {"errors": [], "request": req}
+    # Advance the worker clock by one interval per real SDK block.
+    clock = Mock(wraps=time)
+    clock.monotonic.return_value = 0
+    clock.monotonic_ns.side_effect = lambda: clock.monotonic() * 10**9
+    grant = window.SimulatedBulkTransport.grant_burst
+
+    def advance(link, frames):
+        clock.monotonic.return_value += seconds if "begin" in raw else case["warmup"]
+        grant(link, frames)
+
+    calls = []
+    receive = peer.legacy.receive
+    health = v2.FrameKind.GET_RUNTIME_HEALTH_REQUEST
+    temperature = v2.FrameKind.GET_TEMPERATURE_REQUEST
+
+    def diagnostic(data):
+        frame = decode_v2_frame(data)
+        kind = frame.header.kind
+        calls.append((kind, peer.state.name, "end" in raw, "final_reader" in raw))
+        if (
+            refuse
+            and peer.state.name == "RUNNING"
+            and (kind == temperature or refuse == "both")
+        ):
+            return (peer.legacy._typed_error(frame, v2.ErrorCode.BUSY),)
+        if kind != temperature:
+            return receive(data)
+        return (
+            encode_v2_frame(
+                v2.FrameKind.GET_TEMPERATURE_RESPONSE,
+                struct.pack(
+                    "<BBHBBHi", 0, 0, 0, v2.TemperatureStatus.VALID, 0, 0, 42500
+                ),
+                request_id=frame.header.request_id,
+                run_id=peer.run_id,
+            ),
+        )
+
+    monkeypatch.setattr(window, "time", clock)
+    monkeypatch.setattr(window.SimulatedBulkTransport, "grant_burst", advance)
+    monkeypatch.setattr(peer.legacy, "receive", diagnostic)
+    window.capture_native(req, raw, peer=peer)
+    assert not raw["errors"] and raw["board"]["simulated"]
+    assert raw["end"]["time_ns"] - raw["begin"]["time_ns"] == seconds * 10**9
+    tail = (v2.FrameKind.GET_STATUS_REQUEST, "STOPPED", True, True)
+    if seconds == 600:
+        assert calls == [
+            (health, "STOPPED", False, False),
+            (temperature, "STOPPED", False, False),
+            (health, "RUNNING", True, False),
+            (temperature, "RUNNING", True, False),
+            tail,
+            (health, "STOPPED", True, True),
+            (temperature, "STOPPED", True, True),
+        ]
+        assert [bool(h) for h in raw["health_samples"]] == [
+            True,
+            refuse != "both",
+            True,
+        ]
+        assert raw["temperatures"] == [
+            None
+            if refuse and phase == "running"
+            else {"phase": phase, "status": "VALID", "celsius": 42.5}
+            for phase in ("before", "running", "after")
+        ]
+    else:
+        assert calls == [tail]
+        assert "health_samples" not in raw and "temperatures" not in raw
+
+    def expect(record, key, value):
+        assert record[key] == value
+
+    failures, missing = [], []
+    check_reader(case, raw, expect, failures, missing)
+    assert not failures and not missing
 
 
 @pytest.fixture

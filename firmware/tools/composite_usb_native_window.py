@@ -368,15 +368,6 @@ def capture_native(req, raw, *, transition=None, peer=None):
                 "host_queue_high_water_blocks": reader.block_queue_high_water,
             }
 
-        walk = None
-        if "bank" in req:
-            from firmware.tools.release140_static import Walk
-
-            if not owned or not usb or packed or settings.gpio_width_bits != 8:
-                raise ValueError("bank requires owned vendor GPIO8")
-            walk = Walk(daq, req["bank"]["mode"], raw.setdefault("bank", {}))
-            walk.prepare(daq, req["bank"])
-
         def timed_items(seconds):
             if transition and simulated:
                 # Two deterministic rounds per virtual second. No throughput claim.
@@ -522,16 +513,40 @@ def capture_native(req, raw, *, transition=None, peer=None):
 
         endurance = req.get("qualification_role") == "endurance"
 
-        def record_health():
+        def record_health(phase):
             health = legacy_observation(
                 daq, v2.FrameKind.GET_RUNTIME_HEALTH_REQUEST, raw
             )
             raw.setdefault("health_samples", []).append(
                 asdict(health) if health else None
             )
+            # RuntimeHealth carries stack and watchdog data only. Keep the
+            # calibrated die reading separate, as in public-v3 qualification.
+            if endurance:
+                reading = legacy_observation(
+                    daq, v2.FrameKind.GET_TEMPERATURE_REQUEST, raw
+                )
+                raw.setdefault("temperatures", []).append(
+                    {
+                        "phase": phase,
+                        "status": reading.status.name,
+                        "celsius": reading.celsius,
+                    }
+                    if reading is not None
+                    else None
+                )
 
         if endurance:
-            record_health()
+            # An enabled static bank refuses legacy probes until release.
+            record_health("before")
+        walk = None
+        if "bank" in req:
+            from firmware.tools.release140_static import Walk
+
+            if not owned or not usb or packed or settings.gpio_width_bits != 8:
+                raise ValueError("bank requires owned vendor GPIO8")
+            walk = Walk(daq, req["bank"]["mode"], raw.setdefault("bank", {}))
+            walk.prepare(daq, req["bank"])
         raw["run_id"] = daq.start()
         if (
             workload in RECOVERY[1:]
@@ -545,7 +560,7 @@ def capture_native(req, raw, *, transition=None, peer=None):
         consume(timed_items(req["duration"]))
         raw["end"] = snapshot()
         if endurance:
-            record_health()
+            record_health("running")
         raw["status_latency"] = latency.summary()
         # The final STATUS can fill most of the host queue. Check exactly
         # that backlog before blocking on STOP, without chasing new arrivals
@@ -587,12 +602,11 @@ def capture_native(req, raw, *, transition=None, peer=None):
             sequence_errors=sequence_errors,
             peak_process_rss_bytes=soak._peak_rss_bytes(),
         )
-        # The legacy v2 diagnostic reply is outside the v3 STOP/STATUS
-        # byte accounting. Keep its loss checks and the close-time checks.
+        # The tail and post-STOP health replies follow the final reader snapshot.
         if owned or req.get("qualification_role"):
             read_stop_tail(daq, raw)
         if endurance or (owned and not transition and not simulated):
-            record_health()
+            record_health("after")
         errors = []
         if owned:
             raw.update(final_checked=checked, final_mismatches=mismatches)

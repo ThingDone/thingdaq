@@ -1,6 +1,7 @@
 """Separate measured deltas from acquisition-wide conservation and recovery."""
 
 from thingdone_daq import _usb_contract as usb
+from thingdone_daq._generated import protocol_v2_constants as v2
 from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq._generated.protocol_v3_constants import DeviceState
 
@@ -11,7 +12,11 @@ from firmware.tools.experiment_evidence import (
     load_json_object,
     sha256_file,
 )
-from firmware.tools.protocol_v3_qualification import valid_counter
+from firmware.tools.protocol_v3_qualification import (
+    THERMAL_LIMIT_C,
+    finite,
+    valid_counter,
+)
 from firmware.tools.release140_cases import (
     compressed_policy,
     digest,
@@ -323,6 +328,56 @@ def valid_payload(case, stream, capacity, frames, items, encoded, fallbacks=None
     return False
 
 
+def check_temperatures(raw, failures, missing):
+    """Each endurance checkpoint needs both runtime health and a valid die reading."""
+    phases = ("before", "running", "after")
+    health = raw.get("health_samples")
+    if not (
+        isinstance(health, list)
+        and len(health) == len(phases)
+        and all(isinstance(sample, dict) and sample for sample in health)
+    ):
+        missing.append("incomplete temperature and runtime health evidence")
+    readings = raw.get("temperatures")
+    if not isinstance(readings, list):
+        missing.append("temperature samples")
+        return
+    if len(readings) > len(phases):
+        failures.append("unexpected temperature sample count")
+    for i, phase in enumerate(phases):
+        sample = readings[i] if i < len(readings) else None
+        if not isinstance(sample, dict):
+            missing.append(f"{phase} temperature")
+            continue
+        status = sample.get("status")
+        value = sample.get("celsius")
+        if sample.get("phase") != phase or status != "VALID" or value is None:
+            missing.append(f"{phase} temperature")
+        if status not in (None, "VALID", "NOT_READY") or (
+            value is not None and not (finite(value) and -40 <= value < THERMAL_LIMIT_C)
+        ):
+            failures.append(f"invalid or unsafe {phase} temperature")
+
+
+def diagnostic_bytes(raw, index):
+    """A refused v2 read returns just the response prefix, still one matched reply."""
+    total = 2 * v2.MIN_FRAME_BYTES
+    for key, size in (
+        ("health_samples", v2.RUNTIME_HEALTH_RESPONSE_PAYLOAD_SIZE),
+        ("temperatures", v2.TEMPERATURE_RESPONSE_PAYLOAD_SIZE),
+    ):
+        samples = raw.get(key)
+        if (
+            raw.get("diagnostics_unavailable")
+            and isinstance(samples, list)
+            and len(samples) > index
+            and samples[index] is None
+        ):
+            size = v2.RESPONSE_PREFIX_PAYLOAD_SIZE
+        total += size
+    return total
+
+
 def check_control_bytes(case, raw, readers, data, failures, missing):
     """Allow USB reads ahead of dispatch, but never count controls as data."""
     totals = [r.get("bytes_read") for r in readers]
@@ -339,8 +394,19 @@ def check_control_bytes(case, raw, readers, data, failures, missing):
         v3.MIN_FRAME_BYTES + v3.GPIO_CAPTURE_RESPONSE_PAYLOAD_SIZE if packed else 0
     )
     tail_bytes = STOP_BYTES + STATUS_BYTES + capture_bytes
+    # The first pair precedes START. The running pair follows the end
+    # snapshot, and the last pair is outside even the drained reader totals.
+    # Legacy 600 s workers had neither a role nor temperature probes.
+    # Lost role metadata still withholds the grade even if the probes remain.
+    endurance = case["duration"] == 600 and (
+        raw.get("request", {}).get("qualification_role") == "endurance"
+        or "temperatures" in raw
+    )
+    before_bytes = diagnostic_bytes(raw, 0) if endurance else 0
+    if endurance:
+        tail_bytes += diagnostic_bytes(raw, 1)
     writes = 0
-    if any("responses_matched" in r for r in readers):
+    if endurance or any("responses_matched" in r for r in readers):
         replies = [r.get("responses_matched") for r in readers]
         if None in replies:
             missing.append("responses_matched")
@@ -350,6 +416,10 @@ def check_control_bytes(case, raw, readers, data, failures, missing):
             return
         begin_count, end_count, final_count = replies
         extra = final_count - end_count - 2 - int(packed)
+        if endurance:
+            if begin_count < 3 + int(packed):
+                failures.append("responses_matched")
+            extra -= 2
         measured = end_count - begin_count - int(packed)
         if case["experiment"] == "static":
             # Walk.step writes nine times in the measured interval. After
@@ -376,8 +446,8 @@ def check_control_bytes(case, raw, readers, data, failures, missing):
     before_writes = controls - writes * BANK_BYTES - capture_bytes
     if not (
         totals[0] < totals[1] <= totals[2] - tail_bytes
-        and start >= STATUS_BYTES
-        and before_writes >= (1 + (polls or 1)) * STATUS_BYTES
+        and start >= before_bytes + STATUS_BYTES
+        and before_writes >= before_bytes + (1 + (polls or 1)) * STATUS_BYTES
         and 0 <= end - controls <= pending
         and before_writes - (polls or max_polls) * STATUS_BYTES
         <= start
@@ -813,7 +883,7 @@ def check_reader(case, raw, expect, failures, missing, *, zero_start=False):
                     if extra < min_other_frames:
                         failures.append("frames_received")
                     min_other_frames = max(min_other_frames, extra - 1)
-    # The worker snapshots the drained parser before the v2 diagnostic.
+    # The worker snapshots the drained parser before post-STOP diagnostics.
     parser = raw.get("final_parser") or {}
     if "frames_decoded" in parser or "bytes_received" in parser:
         for source, key in (
@@ -1340,6 +1410,9 @@ def grade(case, summary, reference=None):
         expect(request, "transport", case["transport"])
         expect(request, "warmup_seconds", case["warmup"])
         expect(request, "duration", case["duration"])
+        if case["duration"] == 600:
+            expect(request, "qualification_role", "endurance")
+            check_temperatures(raw, failures, missing)
         expect(
             request.get("controls", {}).get("native", {}),
             "read_size",

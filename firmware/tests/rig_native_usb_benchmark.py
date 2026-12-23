@@ -148,6 +148,8 @@ def capture_request(request, case):
         from firmware.tools.composite_usb_workloads import RECOVERY
 
         opts = request["campaign"]
+        if request["duration"] == 600:
+            req["qualification_role"] = "endurance"
         req["case"].update(required_mbps=480, rate_profile=int(settings.rate_profile))
         if opts["mode"] in RECOVERY:
             req["case"]["workload"] = opts["mode"]

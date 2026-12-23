@@ -60,6 +60,26 @@ def test_matrix_uses_real_device_for_both_firmware_sources(worker):
     assert len(settings) == 16
 
 
+@pytest.mark.parametrize("seconds", [10, 60, 600])
+def test_only_ten_minute_campaign_requests_endurance(worker, seconds):
+    from firmware.tools.native_transitions import transition_cell
+
+    request = {
+        "hardware_serial": "20428100",
+        "build_id": "test",
+        "transport": "usb",
+        "in_transfers": 4,
+        "transfer_bytes": 16384,
+        "warmup": 5,
+        "duration": seconds,
+    }
+    cell = transition_cell("gpio8")
+    assert "qualification_role" not in worker.capture_request(request, cell)
+    request["campaign"] = {"mode": "rle"}
+    req = worker.capture_request(request, cell)
+    assert req.get("qualification_role") == ("endurance" if seconds == 600 else None)
+
+
 @pytest.mark.parametrize("explicit_rate", [False, True])
 def test_metric_window_excludes_warmup(worker, monkeypatch, explicit_rate):
     def capture(req, raw):
