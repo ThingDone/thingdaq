@@ -30,14 +30,18 @@ DIAGNOSTIC_BYTES = (
 )
 
 
-def reader_snapshots(case, raw):
+def reader_snapshots(case, raw, *, combined_items=None):
     """Build worker-shaped observations independently of the legacy fixture."""
     cell = case["cell"]
     if cell["streams"] == "combined":
-        pairs = raw["final_decoded"]["adc"]["items"]
+        if combined_items is None:
+            pairs = raw["final_decoded"]["adc"]["items"]
+            combined_items = pairs, pairs * (cell["gpio_rate_hz"] // 1_000_000)
+        pairs, samples = combined_items
+        raw["final_decoded"]["adc"]["items"] = pairs
+        raw["final_decoded"]["gpio"]["items"] = samples
         raw["stop_counters"].update(
-            adc_pairs_captured=pairs,
-            gpio_samples_captured=pairs * (cell["gpio_rate_hz"] // 1_000_000),
+            adc_pairs_captured=pairs, gpio_samples_captured=samples
         )
     capture_bytes = 0
     if case["experiment"] == "gpio4":
@@ -102,6 +106,9 @@ def reader_snapshots(case, raw):
             reader[stream + "_wire_bytes_received"] = wire
             if point is None:
                 final = raw["final_status"]
+                totals["frames"] = frames
+                final[stream + "_frames_produced"] = frames
+                final[stream + "_items_produced"] = items
                 final[stream + "_items_per_frame"] = capacity
                 final[stream + "_max_frame_bytes"] = OVERHEAD + (
                     FULL // 2 if packed else FULL
@@ -1266,7 +1273,6 @@ def worker_case(capture, cell, settings_hex, *, experiment="control", tail=None)
     if tail is not None:
         gpio = raw["final_decoded"]["gpio"]
         gpio["items"] = (gpio["frames"] - 1) * FULL + tail
-        raw["final_status"]["gpio_items_produced"] = gpio["items"]
     reader_snapshots(case, raw)
     return grade(case, summary)
 
@@ -1387,14 +1393,107 @@ def combined_capture(capture, codecs, *, width=8, rate=4):
 )
 def test_shared_clock_stop_counts(capture, rate, codecs, pairs, samples, verdict):
     case, summary, raw = combined_capture(capture, codecs, rate=rate)
+    reader_snapshots(case, raw, combined_items=(pairs, samples))
     assert raw["stop_tail_items"] == {"adc": 0, "gpio": 0}
-    raw["stop_counters"].update(adc_pairs_captured=pairs, gpio_samples_captured=samples)
+    assert raw["final_status"]["adc_items_produced"] == pairs
+    assert raw["final_status"]["gpio_items_produced"] == samples
     result = grade(case, summary)
     assert result["delivery"] == verdict
     assert result["rankable"] == (verdict == "PASS")
     if verdict == "FAIL":
         (reason,) = result["failures"]
         assert "shared-clock" in reason and f"r={rate * pairs - samples}" in reason
+
+
+@pytest.mark.parametrize(
+    "rate,produced_gpio,pairs,samples,mismatch",
+    [
+        (4, 60_000_032, 15_000_032, 60_000_128, "gpio_samples_captured"),
+        (4, 60_000_032, 65_000_000, 260_000_000, "adc_pairs_captured"),
+        (1, 15_000_032, 15_000_033, 15_000_033, "adc_pairs_captured"),
+    ],
+)
+def test_shared_clock_zero_tail_production(
+    capture, rate, produced_gpio, pairs, samples, mismatch
+):
+    case, summary, raw = combined_capture(capture, "raw", rate=rate)
+    reader_snapshots(case, raw, combined_items=(15_000_032, produced_gpio))
+    raw["stop_counters"].update(adc_pairs_captured=pairs, gpio_samples_captured=samples)
+    assert 0 <= rate * pairs - samples < rate
+    result = grade(case, summary)
+    assert result["delivery"] == "FAIL" and not result["rankable"]
+    (reason,) = result["failures"]
+    assert mismatch in reason
+
+
+@pytest.mark.parametrize(
+    "adc_tail,gpio_tail,mismatch",
+    [
+        (847, 3387, None),
+        (0, 3387, "adc_pairs_captured"),
+        (847, 0, "gpio_samples_captured"),
+    ],
+)
+def test_shared_clock_partial_stop(capture, adc_tail, gpio_tail, mismatch):
+    case, summary, raw = combined_capture(capture, "compressed")
+    pairs, samples = 64_497 * 1008, 64_497 * 4032
+    reader_snapshots(case, raw, combined_items=(pairs, samples))
+    # Keep r=1 even when one stream no longer accounts for its tail.
+    raw["stop_tail_items"].update(adc=adc_tail, gpio=gpio_tail)
+    raw["stop_counters"].update(
+        adc_pairs_captured=65_013_823,
+        adc_items_generated=pairs,
+        adc_pairs_delivered=pairs,
+        adc_pairs_transmitted=pairs,
+        adc_raw_pairs_lost=adc_tail,
+        adc_items_dropped=adc_tail,
+        adc_incomplete_buffers=int(bool(adc_tail)),
+        adc_incomplete_conversions=0,
+        adc_completion_mismatches=0,
+        adc_overwritten_conversions=0,
+        adc_raw_drop_pairs_projected=0,
+        adc_stop_errors=0,
+        gpio_samples_captured=260_055_291,
+        gpio_items_generated=samples,
+        gpio_samples_delivered=samples,
+        gpio_samples_transmitted=samples,
+        gpio_raw_samples_lost=gpio_tail,
+        gpio_items_dropped=gpio_tail,
+        gpio_raw_drop_samples_projected=0,
+        gpio_packer_drop_samples_projected=0,
+        gpio_stop_errors=0,
+    )
+    result = grade(case, summary)
+    if mismatch is None:
+        assert result["delivery"] == "PASS" and result["rankable"]
+    else:
+        assert result["delivery"] == "FAIL" and not result["rankable"]
+        (reason,) = result["failures"]
+        assert mismatch in reason
+
+
+@pytest.mark.parametrize(
+    "record,key",
+    [
+        ("final_status", "adc_items_produced"),
+        ("final_status", "gpio_items_produced"),
+        ("stop_tail_items", "adc"),
+        ("stop_tail_items", "gpio"),
+        ("stop_counters", "gpio_packer_samples_dropped"),
+    ],
+)
+@pytest.mark.parametrize("bad", [None, False, -1, 0.0, "0", 1 << 64])
+def test_shared_clock_requires_production_terms(capture, record, key, bad):
+    case, summary, raw = combined_capture(capture, "raw", width=16)
+    if bad is None:
+        del raw[record][key]
+    else:
+        raw[record][key] = bad
+    result = grade(case, summary)
+    assert result["delivery"] == "FAIL" and not result["rankable"]
+    assert any(
+        "shared-clock" in reason and key in reason for reason in result["failures"]
+    )
 
 
 @pytest.mark.parametrize("key", ["adc_pairs_captured", "gpio_samples_captured"])
@@ -1430,14 +1529,13 @@ def test_nonfinal_production(capture, codecs, stream, omit_frames):
     case, summary, raw = capture
     if codecs == "compressed":
         combined_capture(capture, codecs)
-    # Insert a full frame between the end reader and the short drained tail.
+    # At 4 MS/s one GPIO8 frame spans the same time as one ADC frame.
+    # Insert a full frame per stream before the short drained tail.
     final = raw["final_status"]
     capacity = final[stream + "_items_per_frame"]
     totals = raw["final_decoded"][stream]
-    totals["frames"] += 1
-    totals["items"] += capacity
-    final[stream + "_frames_produced"] = totals["frames"]
-    final[stream + "_items_produced"] = totals["items"]
+    for name, data in raw["final_decoded"].items():
+        data["items"] += final[name + "_items_per_frame"]
     reader_snapshots(case, raw)
     if codecs == "raw":
         gpio8_worker_totals(raw)

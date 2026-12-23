@@ -113,6 +113,30 @@ def read_stop_tail(daq, raw):
             raw["errors"].append("post-STOP packet pool still owns frames")
 
 
+def _stop_counts(raw, stream):
+    produced = (raw.get("final_status") or {}).get(f"{stream}_items_produced")
+    tail = (raw.get("stop_tail_items") or {}).get(stream)
+    packed = 0
+    if stream == "gpio":
+        packed = (raw.get("stop_counters") or {}).get("gpio_packer_samples_dropped")
+    return produced, tail, packed
+
+
+def _capture_count_error(stop, stream, produced, tail, packed):
+    """A hardware STOP must account for every capture, even on a frame boundary."""
+    for key, value in (
+        (f"{stream}_items_produced", produced),
+        (f"stop_tail_items.{stream}", tail),
+        ("gpio_packer_samples_dropped", packed),
+    ):
+        if not valid_counter(value) or value >= 1 << 64:
+            return f"missing or invalid {key}"
+    key = "adc_pairs_captured" if stream == "adc" else "gpio_samples_captured"
+    if not valid_counter(stop.get(key)) or stop[key] != produced + packed + tail:
+        return key
+    return None
+
+
 def shared_clock_error(settings, raw):
     """Check physical ADC + GPIO counts on PIT0. FlexIO GPIO4 has its own clock.
 
@@ -145,6 +169,9 @@ def shared_clock_error(settings, raw):
     residual = k * counters["adc_pairs_captured"] - counters["gpio_samples_captured"]
     if not low <= residual <= high:
         return f"shared-clock STOP k={k} r={residual} outside [{low}, {high}]"
+    for stream in ("adc", "gpio"):
+        if error := _capture_count_error(counters, stream, *_stop_counts(raw, stream)):
+            return f"shared-clock STOP production mismatch: {error}"
     return None
 
 
@@ -157,10 +184,9 @@ def stop_tail_errors(settings, raw, stream):
     partial wire frame at 1 MHz. Neither tail has a v3 sequence slot.
     """
     stop = raw.get("stop_counters") or {}
-    tail = (raw.get("stop_tail_items") or {}).get(stream)
+    produced, tail, packed = _stop_counts(raw, stream)
     adc = stream == "adc"
     lost = stop.get("adc_raw_pairs_lost" if adc else "gpio_raw_samples_lost")
-    packed = 0 if adc else stop.get("gpio_packer_samples_dropped")
     if not all(valid_counter(n) for n in (tail, lost, packed)) or lost != tail:
         return [f"{stream} unexplained raw loss"]
     if not tail and not packed:
@@ -178,14 +204,12 @@ def stop_tail_errors(settings, raw, stream):
     ):
         return [f"{stream} unexpected STOP tail"]
 
-    produced = (raw.get("final_status") or {}).get(f"{stream}_items_produced")
     if not valid_counter(produced) or not produced:
         return [f"{stream} missing STOP production"]
     unit = "pairs" if adc else "samples"
     expected = {
         f"{stream}_items_generated": produced,
         f"{stream}_items_dropped": tail + packed,
-        f"{stream}_{unit}_captured": produced + packed + tail,
         f"{stream}_{unit}_delivered": produced + packed,
         f"{stream}_{unit}_transmitted": produced,
         f"{stream}_raw_drop_{unit}_projected": 0,
@@ -213,6 +237,8 @@ def stop_tail_errors(settings, raw, stream):
             or (produced + packed) % block
         ):
             errors.append("GPIO STOP block or partial frame mismatch")
+    if error := _capture_count_error(stop, stream, produced, tail, packed):
+        errors.append(error)
     return errors + [
         key
         for key, n in expected.items()

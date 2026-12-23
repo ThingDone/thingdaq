@@ -31,8 +31,16 @@ def test_shared_clock_unprimed_divider(monkeypatch):
     monkeypatch.setattr(v3, "SELECTABLE_CONFIGURATIONS", (settings.to_bytes(),))
     monkeypatch.setattr(v3, "EXPERIMENTAL_CONFIGURATIONS", ())
     for samples in (39, 40, 41, 42, 43, 44):
-        counters = {"adc_pairs_captured": 10, "gpio_samples_captured": samples}
-        error = window.shared_clock_error(settings, {"stop_counters": counters})
+        raw = {
+            "stop_counters": {
+                "adc_pairs_captured": 10,
+                "gpio_samples_captured": samples,
+                "gpio_packer_samples_dropped": 0,
+            },
+            "final_status": {"adc_items_produced": 10, "gpio_items_produced": samples},
+            "stop_tail_items": {"adc": 0, "gpio": 0},
+        }
+        error = window.shared_clock_error(settings, raw)
         assert (error is None) == (40 <= samples <= 43)
 
 
@@ -45,7 +53,10 @@ def test_shared_clock_only_checks_hardware_pairs():
     assert window.shared_clock_error(synthetic, {}) is None
 
 
-def test_live_shared_clock_rejects_skew_with_zero_tails(monkeypatch):
+@pytest.mark.parametrize(
+    "samples,expected", [(100, "r=1"), (101, "adc_pairs_captured")]
+)
+def test_live_shared_clock_rejects_skew_with_zero_tails(monkeypatch, samples, expected):
     # Exercise the physical STOP path using only the in-memory serial peer.
     peer = TransitionPeer()
     info = replace(peer.info(), simulated=False, hardware_serial="123456")
@@ -69,14 +80,18 @@ def test_live_shared_clock_rejects_skew_with_zero_tails(monkeypatch):
 
     def skew(daq, raw):
         read_stop(daq, raw)
-        raw["stop_counters"].update(adc_pairs_captured=101, gpio_samples_captured=100)
+        raw["stop_counters"].update(
+            adc_pairs_captured=101, gpio_samples_captured=samples
+        )
 
     monkeypatch.setattr(window, "read_stop_tail", skew)
     raw = {"errors": []}
     window.capture_native(capture_request(request, transition_cell("adc+gpio8")), raw)
     assert raw["stop_tail_items"] == {"adc": 0, "gpio": 0}
+    assert raw["final_status"]["adc_items_produced"] != 101
+    assert raw["final_status"]["gpio_items_produced"] != samples
     (reason,) = raw["errors"]
-    assert "shared-clock" in reason and "r=1" in reason
+    assert "shared-clock" in reason and expected in reason
 
 
 @pytest.mark.parametrize(
