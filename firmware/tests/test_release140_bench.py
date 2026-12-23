@@ -19,6 +19,7 @@ from firmware.tests.test_release140_grade import capture as worker_capture  # no
 from firmware.tests.test_rig_http_retry import reply
 from firmware.tools import release140_admission as admission
 from firmware.tools import release140_bench as bench
+from firmware.tools import release140_cases as cases
 from firmware.tools import run_input_isolation as rig
 from firmware.tools.release140_bench import git
 from firmware.tools.release140_plan import plan
@@ -149,6 +150,8 @@ def service(tmp_path, monkeypatch, request, checkout):
         calls.append(url)
         job = next((tmp_path / "jobs").glob("*/job"))
         if url.endswith("/start"):
+            meta = bench.read(job.parent / "attempt.json")
+            assert bench.read(job.parent / "seal.json") == admission.verify(meta)
             assert (job / "submission.json").exists()
             state["tag"] = kwargs["json"]["agent_name"]
             if state.get("late"):
@@ -291,6 +294,36 @@ def test_bind_wrong_checkout_or_image(tmp_path, checkout, service, fault):
     assert not service["calls"]
 
 
+def test_write_once_preserves_original(tmp_path):
+    path = tmp_path / "seal.json"
+    cases.write_once(path, {"original": True})
+    original = path.read_bytes()
+    with pytest.raises(FileExistsError):
+        cases.write_once(path, {"changed": True})
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("interrupted", ["usb-8m", "usb-8m-long"])
+def test_resume_interrupted_attempt(tmp_path, service, monkeypatch, interrupted):
+    def interrupt(path, meta):
+        assert path.name == "attempt.json" and path.parent.is_dir()
+        assert meta["spec"]["name"] == interrupted
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(bench, "write_once", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            bench.main(["run", "--root", str(tmp_path), *ARGS[:-1], interrupted])
+    assert "http://fake/start" not in service["calls"]
+
+    assert run(tmp_path) == 0
+    assert bench.main(["grade", "--root", str(tmp_path), *ARGS]) == 0
+    (directory,) = (tmp_path / "jobs").iterdir()
+    assert bench.read(directory / "attempt.json")["spec"]["name"] == "usb-8m"
+    assert service["calls"].count("http://fake/start") == 1
+
+
 @pytest.fixture
 def unsealed_job(tmp_path, service, monkeypatch):
     native_main = bench.native.main
@@ -308,6 +341,39 @@ def unsealed_job(tmp_path, service, monkeypatch):
     assert not (job.parent / "seal.json").exists()
     assert "http://fake/start" not in service["calls"]
     return job
+
+
+def test_resume_interrupted_seal(tmp_path, service, unsealed_job, monkeypatch):
+    directory = unsealed_job.parent
+    seal = admission.verify(bench.read(directory / "attempt.json"))
+    serialize = cases.canonical_json_text
+
+    def interrupt(obj):
+        if obj == seal:
+            raise KeyboardInterrupt
+        return serialize(obj)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cases, "canonical_json_text", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            run(tmp_path)
+    assert "http://fake/start" not in service["calls"]
+
+    assert run(tmp_path) == 0
+    assert bench.read(directory / "seal.json") == seal
+    assert service["calls"].count("http://fake/start") == 1
+
+
+@pytest.mark.parametrize("contents", ["", '{"metadata": "changed"}'])
+def test_damaged_seal_never_starts(tmp_path, service, unsealed_job, contents):
+    path = unsealed_job.parent / "seal.json"
+    path.write_text(contents)
+    with pytest.raises(
+        (ValueError, admission.EvidenceError), match="seal.json|job changed"
+    ):
+        run(tmp_path)
+    assert "http://fake/start" not in service["calls"]
+    assert path.read_text() == contents
 
 
 @pytest.mark.parametrize("truncated", [False, True], ids=["complete", "truncated"])

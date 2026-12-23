@@ -20,7 +20,7 @@ from pathlib import Path
 
 from firmware.tools import run_native_usb_benchmark as native
 from firmware.tools.experiment_evidence import load_json_object as read
-from firmware.tools.release140_cases import fingerprint, write_once
+from firmware.tools.release140_cases import fingerprint, fsync_directory, write_once
 from firmware.tools.release140_grade import fixture
 from firmware.tools.release140_plan import plan
 
@@ -115,8 +115,16 @@ def prepare_attempt(root, spec, revision, simulated):
         "simulated": simulated,
     }
     directory = Path(spec["evidence"])
-    directory.mkdir(parents=True, exist_ok=False)
-    write_once(directory / "attempt.json", meta)
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    # Under campaign.lock, keep incomplete attempts outside the jobs/ scan.
+    if directory.exists():
+        raise FileExistsError(directory)
+    staging = root / f".attempt-{meta['attempt']}"
+    staging.mkdir(mode=0o700)
+    write_once(staging / "attempt.json", meta)
+    staging.rename(directory)
+    fsync_directory(directory.parent)
+    fsync_directory(root)
     return meta
 
 

@@ -2,7 +2,9 @@
 
 import json
 import math
+import os
 import re
+import tempfile
 from itertools import accumulate, cycle, groupby, islice, pairwise
 
 from thingdone_daq.models_v3 import V3Rate
@@ -45,9 +47,24 @@ def fingerprint(obj):
     return digest(canonical_json_text(obj).encode())
 
 
+def fsync_directory(directory):
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def write_once(path, obj):
-    with path.open("x", encoding="utf-8") as handle:
+    """Publish complete JSON without replacing a previously sealed record."""
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}."
+    ) as handle:
         handle.write(canonical_json_text(obj))
+        handle.flush()
+        os.fsync(handle.fileno())
+        os.link(handle.name, path)
+    fsync_directory(path.parent)
 
 
 def restored(case, summary):
