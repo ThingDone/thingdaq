@@ -333,7 +333,7 @@ def test_invalid_page_does_not_reach_transport():
     device = RecordingDevice()
     with ThingDAQ.open(InMemoryTransport(device)) as daq:
         before = list(device.commands)
-        for page in (False, 6.0, -1, 7, 256):
+        for page in (False, 6.0, -1, 8, 256):
             with pytest.raises((TypeError, ValueError)):
                 daq.get_capabilities(page)
         assert device.commands == before

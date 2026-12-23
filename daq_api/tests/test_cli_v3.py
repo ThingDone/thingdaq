@@ -538,3 +538,24 @@ def test_probe_carrier_unsupported_and_latched(capsys, monkeypatch):
     text = run_cli(capsys, "probe", "--carrier", json_output=False)
     for word in ("STRICT", "BUFFERED", "OE_AND_DIR", "reset"):
         assert word in text
+
+
+@pytest.mark.parametrize("policy", ["raw", "rle_auto"])
+def test_indexed_gpio_preview(capsys, sessions, policy):
+    report = run_cli(
+        capsys,
+        "capture",
+        "--duration",
+        "0.06",
+        "--simulate-experimental-rates",
+        "--streams",
+        "gpio",
+        "--rate-profile",
+        "gpio8_index_12mhz",
+        "--gpio-policy",
+        policy,
+    )
+    assert report["configuration"]["applied_timing"]["gpio_sample_period_ticks"] == 0
+    preview = report["sample_preview"]
+    assert preview and all("timestamp_ticks" not in sample for sample in preview)
+    assert preview[0]["start_relative_index"] == 0

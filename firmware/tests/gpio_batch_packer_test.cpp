@@ -5,7 +5,7 @@
 #include <string>
 
 #include "gpio_batch_packer.h"
-#include "gpio_raw_capture.h"
+#include "gpio_replay_source.h"
 #include "packet_buffer_pipeline.h"
 #include "protocol.h"
 #include "statistics.h"
@@ -30,85 +30,8 @@ void expect(bool condition, const std::string &message) {
   }
 }
 
-constexpr std::uint32_t rawWord(std::uint8_t packed,
-                                std::uint32_t unrelated = 0U) {
-  std::uint32_t word = unrelated & ~thingdaq::board::kGpio2PsrCaptureMask;
-  for (std::size_t bit = 0U; bit < 8U; ++bit) {
-    if ((packed & (std::uint8_t{1U} << bit)) != 0U) {
-      word |= std::uint32_t{1U}
-              << thingdaq::board::kGpioMappingsByPackedBit[bit].gpio2_bit;
-    }
-  }
-  return word;
-}
-
-class FakeRawSource final : public capture::RawWordSource {
- public:
-  struct Batch {
-    std::array<std::uint32_t, constants::kGpioSamplesPerFrame> words{};
-    std::uint64_t first_sample = 0U;
-    std::uint32_t sample_count = 0U;
-  };
-
-  bool add(std::uint64_t first_sample, std::uint32_t sample_count) {
-    if (batch_count_ >= batches_.size() || sample_count == 0U ||
-        sample_count > constants::kGpioSamplesPerFrame) {
-      return false;
-    }
-    Batch &batch = batches_[batch_count_++];
-    batch.first_sample = first_sample;
-    batch.sample_count = sample_count;
-    for (std::size_t index = 0U; index < sample_count; ++index) {
-      const std::uint64_t sample = first_sample + index;
-      batch.words[index] = rawWord(
-          static_cast<std::uint8_t>(sample & 0xFFU),
-          static_cast<std::uint32_t>(0xA5A00000U ^ sample));
-    }
-    return true;
-  }
-
-  capture::AcquireResult acquireReady() override {
-    capture::AcquireResult result{};
-    if (outstanding_ || next_batch_ >= batch_count_) {
-      result.status = capture::OperationStatus::kNoReadyBuffer;
-      return result;
-    }
-    Batch &batch = batches_[next_batch_];
-    outstanding_ = true;
-    result.handle.words = batch.words.data();
-    result.handle.first_sample = batch.first_sample;
-    result.handle.sample_count = batch.sample_count;
-    result.handle.lease = static_cast<std::uint32_t>(next_batch_ + 1U);
-    result.handle.buffer_index =
-        static_cast<std::uint8_t>(next_batch_ %
-                                  thingdaq::board::kGpioRawDmaRingDepth);
-    result.status = capture::OperationStatus::kOk;
-    return result;
-  }
-
-  capture::OperationStatus release(
-      const capture::BufferHandle &handle) override {
-    if (!outstanding_ || next_batch_ >= batch_count_) {
-      return capture::OperationStatus::kInvalidHandle;
-    }
-    const Batch &batch = batches_[next_batch_];
-    if (handle.words != batch.words.data() ||
-        handle.lease != static_cast<std::uint32_t>(next_batch_ + 1U)) {
-      return capture::OperationStatus::kInvalidHandle;
-    }
-    outstanding_ = false;
-    ++next_batch_;
-    return capture::OperationStatus::kOk;
-  }
-
-  std::size_t remaining() const { return batch_count_ - next_batch_; }
-
- private:
-  std::array<Batch, 12U> batches_{};
-  std::size_t batch_count_ = 0U;
-  std::size_t next_batch_ = 0U;
-  bool outstanding_ = false;
-};
+using thingdaq::test::FakeRawSource;
+using thingdaq::test::rawWord;
 
 class FakeCycleCounter final : public packer::CycleCounter {
  public:
@@ -645,6 +568,21 @@ int main() {
   expect(frame.size == 97U && wire::validV3DataView(frame), "exact short RAW frame");
   fixture.pipeline.releaseFrontFrame();
   expect(gpio.snapshot(fixture.pipeline).progress.samples_transmitted == 37U, "conserve tail");
+
+  // A discontinuity invalidates this unfinished frame. Account the packed
+  // prefix and the missing samples once even when STOP is repeated.
+  expect(fixture.pipeline.startRun(78U, constants::ChecksumAlgorithm::kAdler32,
+      packet::kGpioStreamMask, trial.layout) == packet::OperationStatus::kOk, "restart trial");
+  expect(source.add(0U, 37U), "second short DMA input");
+  expect(gpio.startRun(78U, constants::ChecksumAlgorithm::kAdler32, fixture.pipeline)
+         == packer::OperationStatus::kOk, "restart trial packer");
+  gpio.service(fixture.pipeline, 1U, 1U);
+  expect(gpio.stopProduction(40U).partial_samples_discarded == 40U, "invalid tail");
+  expect(!gpio.stopProduction(40U).partial_samples_discarded, "idempotent STOP");
+  const auto loss = gpio.snapshot(fixture.pipeline).progress;
+  expect(loss.samples_dropped == 40U && loss.packer_drop_samples == 37U &&
+         loss.raw_gap_samples == 3U && !loss.samples_transmitted, "exact tail loss");
+  fixture.pipeline.stopProduction();
 #endif
   testExactMappingAndBatchPrimitive();
   testDisabledExperimentalProfileRetainsOneBankPacker();

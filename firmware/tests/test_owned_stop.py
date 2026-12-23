@@ -31,8 +31,8 @@ FRAME_ITEMS = {"gpio": v3.MAX_LOGICAL_PAYLOAD_BYTES, "adc": v3.MAX_ADC_PAIRS}
 class StopPeer(window.SeededDevice):
     """Order wire bytes by command, independent of reader thread scheduling."""
 
-    def __init__(self):
-        super().__init__(131, experimental_rates=True)
+    def __init__(self, **modes):
+        super().__init__(131, experimental_rates=True, **modes)
         self.legacy = SimulatedDevice(protocol_version=2)
         self.fault = None
         self.streams = 1
@@ -157,6 +157,7 @@ def capture(
     control=False,
     synthetic=False,
     peer=None,
+    qualification=None,
 ):
     if peer is None:
         peer = StopPeer()
@@ -168,6 +169,8 @@ def capture(
     peer.fault = fault
     peer.streams = 2 if combined else 1
     cell = DEFAULT_CELL.copy()
+    if qualification:
+        cell.update(qualification)
     if combined:
         cell.update(streams="combined", rate_profile=4, gpio_rate_hz=1_000_000)
     if synthetic:
@@ -242,7 +245,7 @@ def capture(
     assert raw["pre_stop_queued_blocks"] == peer.streams
     assert raw["end"]["time_ns"] - raw["begin"]["time_ns"] == 10**9
     assert raw["end"]["checked"]["gpio"] == (
-        0 if synthetic else 2 * FRAME_ITEMS["gpio"]
+        0 if synthetic else 2 * (4032 if qualification else FRAME_ITEMS["gpio"])
     )
     assert raw["end"]["mismatches"]["gpio"] == 0
     assert raw["final_status"]["state"] == v3.DeviceState.STOPPED
@@ -495,3 +498,26 @@ def test_lost_lease_during_drain_releases_usb(monkeypatch):
     with pytest.raises(ConnectionError, match="USB lease lost"):
         capture(monkeypatch, peer=peer)
     assert not peer.link.is_open
+
+
+@pytest.mark.parametrize(
+    "page,codecs,flag",
+    [
+        (6, "compressed", "gpio8_rle"),
+        (7, "raw", "gpio8_index"),
+        (7, "compressed", "gpio12_rle"),
+    ],
+)
+def test_gpio8_qualification_tail(monkeypatch, page, codecs, flag):
+    cell = {
+        "rate_profile": page,
+        "gpio_rate_hz": (page - 4) * 4000000,
+        "codecs": codecs,
+    }
+    raw = capture(
+        monkeypatch, "partial", peer=StopPeer(**{flag: True}), qualification=cell
+    )
+    assert not raw["errors"]
+    assert raw["final_decoded"]["gpio"] == {"frames": 5, "items": 4 * 4032 + 16}
+    cursor = raw["end"]["streams"]["gpio"]
+    assert cursor["tick"] == (cursor["index"] if page == 6 else None)

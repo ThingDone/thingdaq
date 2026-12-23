@@ -41,7 +41,12 @@ thingdone-daq capture --transport usb --hardware-serial 123456 --usb-in-transfer
   --streams both --adc-policy raw --gpio-policy raw --strict-loss --duration 10
 ```
 
-The 8 MS/s page requires RAW GPIO8, auxiliary DISABLED and ADC off. Firmware must advertise the requested page and exact configuration. The [1.3.0 development measurements](../results/raw-usb-20261212.md) cover both configurations above with 60-second windows. Earlier tests cover [native USB throughput](../results/native-usb-throughput-20261209.md) and [longer GPIO8 captures](../results/gpio8-8msps-20261209.md).
+The stock 8 MS/s page uses RAW GPIO8, auxiliary DISABLED and ADC off.
+Qualification images can also advertise RLE_AUTO and the indexed 12 MS/s
+page (see [[firmware-builds]]). For the latter select
+`--streams gpio --rate-profile gpio8_index_12mhz --gpio-policy rle_auto`
+or use `--gpio-policy raw` when advertised. Use `first_sample_index` and
+`sample_period_seconds` on indexed blocks. These rates await hardware qualification. Firmware must advertise the requested page and exact configuration. The [1.3.0 development measurements](../results/raw-usb-20261212.md) cover both configurations above with 60-second windows. Earlier tests cover [native USB throughput](../results/native-usb-throughput-20261209.md) and [longer GPIO8 captures](../results/gpio8-8msps-20261209.md).
 
 ## Offline
 

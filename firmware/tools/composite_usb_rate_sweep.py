@@ -16,7 +16,9 @@ def rate_sweeps(plan):
     """Each stratum has its own control, source, pin condition and encoding."""
     sweeps = {}
     rates = sorted(
-        map(V3Rate.for_profile, v3.RateProfile), key=lambda r: r.gpio_sample_rate_hz
+        # Stock sweeps must not opt into GPIO8 qualification by enum growth.
+        map(V3Rate.from_bytes, v3.RATE_PROFILES + v3.EXPERIMENTAL_RATE_PROFILES),
+        key=lambda r: r.gpio_sample_rate_hz,
     )
     for case in plan["workload_cells"].values():
         workload = case["workload"]
@@ -40,6 +42,11 @@ def rate_sweeps(plan):
             except V3FrameValidationError as error:
                 if error.error_code != v3.ErrorCode.UNSUPPORTED_CONFIGURATION:
                     raise
+                continue
+            if (
+                rate.rate_profile == v3.RateProfile.ADC_1MHZ_GPIO_8MHZ
+                and selected.to_bytes() not in v3.EXPERIMENTAL_CONFIGURATIONS
+            ):
                 continue
             ident = f"rate/{series}/{rate.gpio_sample_rate_hz}"
             cells[ident] = {

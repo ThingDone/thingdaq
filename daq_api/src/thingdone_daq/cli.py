@@ -295,7 +295,7 @@ def _add_acquisition_arguments(parser: argparse.ArgumentParser) -> None:
         help=(
             f"Standard v3 uses {standard.name.lower()}. "
             f"Optional v3 pages are {optional}. "
-            "Select an exact advertised tuple (8 MS/s requires RAW GPIO8 alone). "
+            "Select an exact advertised tuple (8 and 12 MS/s require GPIO8 alone). "
             f"Historical v2-only profiles are {v2_only}. "
             "The 1 and 4 MS/s GPIO profiles with 1 MHz ADC also exist on v2."
         ),
@@ -809,7 +809,11 @@ def _gpio_preview(
             "sequence": block.sequence,
             "encoding": block.encoding,
             "sample_index": index,
-            "timestamp_ticks": block.sample_ticks(index),
+            **(
+                {"start_relative_index": block.first_sample_index + index}
+                if block.indexed_start is not None
+                else {"timestamp_ticks": block.sample_ticks(index)}
+            ),
             "packed": block.sample(index),
             "packed_width_bits": block.packed_width_bits,
             "channels": {f"D{pin}": channel[index] for pin, channel in channels},
@@ -849,10 +853,15 @@ def _print_preview(rows: list[dict[str, object]], output: TextIO) -> None:
         selected_channels = " ".join(
             f"{pin}={int(bool(value))}" for pin, value in channels.items()
         )
+        position = (
+            f"index={row['start_relative_index']}"
+            if "start_relative_index" in row
+            else f"ticks={row['timestamp_ticks']}"
+        )
         print(
             f"gpio sequence={row['sequence']} sample={row['sample_index']} "
             f"encoding={_format_value(row['encoding'])} "
-            f"ticks={row['timestamp_ticks']} "
+            f"{position} "
             f"packed=0x{packed:0{packed_width_bits // 4}x}"
             + (f" {selected_channels}" if selected_channels else ""),
             file=output,
