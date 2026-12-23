@@ -4,7 +4,7 @@ from thingdone_daq import _usb_contract as usb
 from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq._generated.protocol_v3_constants import DeviceState
 
-from firmware.tools.composite_usb_rate_sweep import capture_checks, reference_patterns
+from firmware.tools.composite_usb_rate_sweep import capture_checks
 from firmware.tools.composite_usb_window_report import delta
 from firmware.tools.experiment_evidence import (
     SHA256_PATTERN,
@@ -17,6 +17,7 @@ from firmware.tools.release140_cases import (
     digest,
     restored,
     settings_for,
+    stimulus_patterns,
     write_once,
 )
 from firmware.tools.release140_replay import FULL
@@ -174,14 +175,10 @@ def fixture(case, reason):
     }
 
 
-def physical_checks(case, raw, reference, request_id):
+def physical_checks(case, raw, reference, request_id, missing=None):
     """A stale reference cannot verify cadence or sample-zero alignment."""
     cadence = pins = "UNVERIFIED"
-    if (
-        not reference
-        or not request_id
-        or case["stimulus"] in ("unstimulated", "synthetic")
-    ):
+    if not request_id or case["stimulus"] in ("unstimulated", "synthetic"):
         return cadence, pins
     cell = dict(
         case["cell"],
@@ -191,8 +188,10 @@ def physical_checks(case, raw, reference, request_id):
         workload=case["stimulus"],
     )
     try:
-        patterns = reference_patterns(reference, cell, request_id)
-    except (ValueError, TypeError):
+        patterns = stimulus_patterns(case["stimulus"], reference, cell, request_id)
+    except (ValueError, TypeError) as exc:
+        if missing is not None:
+            missing.append(str(exc))
         return cadence, pins
     metrics = {}
     for s in streams(case):
@@ -1361,7 +1360,7 @@ def grade(case, summary, reference=None):
             )
         if not simulated:
             cadence, pins = physical_checks(
-                case, raw, reference, row.get("request_sha256")
+                case, raw, reference, row.get("request_sha256"), missing
             )
     if case["experiment"] == "static":
         from firmware.tools.release140_static import CELL, check_bank, measurements
@@ -1393,6 +1392,7 @@ def grade(case, summary, reference=None):
         and summary.get("unthrottled") is True
         and (summary.get("resources") or {}).get("cpu_throttled_periods") == 0
         and case["stimulus"] != "synthetic"
+        and (case["stimulus"] == "unstimulated" or cadence == pins == "PASS")
         and case["cell"]["source"] == "hardware",
         "metrics": metrics,
         "totals": totals,

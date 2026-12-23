@@ -3,11 +3,15 @@
 import json
 import math
 import re
+from itertools import accumulate, cycle, groupby, islice, pairwise
 
 from thingdone_daq.models_v3 import V3Rate
 
 from firmware.tests.rig_native_usb_benchmark import case_settings
+from firmware.tools.composite_usb_rate_sweep import reference_patterns
 from firmware.tools.experiment_evidence import canonical_json_text
+from firmware.tools.release140_gpio8 import signals
+from firmware.tools.release140_replay import FULL, PATTERNS
 from firmware.tools.run_input_isolation import digest
 
 DEFAULT_CELL = {
@@ -102,6 +106,70 @@ def compressed_policy(case, stream):
     if stream == "adc" and "adc_policy" in cell:
         return bool(cell["adc_policy"])
     return cell["codecs"] == "compressed"
+
+
+def _run_lengths(words, limit=None):
+    return [sum(1 for _ in run) for _, run in islice(groupby(words), limit)]
+
+
+# Repeat complete runs from the sample-zero replay oracles. The sparse
+# generator ends in a partial run, so take only its first pulse and gap.
+STIMULUS_RUNS = {
+    "long": _run_lengths(PATTERNS["long"], 1),
+    "tie": _run_lengths(PATTERNS["triples"], 1),
+    "sparse": _run_lengths(
+        next(data for name, data in signals() if name == "sparse"), 2
+    ),
+}
+
+
+def _dense_gpio8(words):
+    """RLE_AUTO must select RAW at every reachable full-frame boundary."""
+    # Count changes once, including across the period wrap. Frame starts
+    # modulo the period visit exactly the multiples of gcd(period, FULL).
+    samples = islice(cycle(words), len(words) + FULL)
+    changes = list(accumulate((a != b for a, b in pairwise(samples)), initial=0))
+    # A frame starts a new run. RLE wins only on strict savings.
+    return all(
+        3 * (1 + changes[start + FULL - 1] - changes[start]) >= FULL
+        for start in range(0, len(words), math.gcd(len(words), FULL))
+    )
+
+
+def stimulus_patterns(stimulus, reference, cell, request_id):
+    """Bind the independent period to the release slot's physical workload."""
+    if stimulus.startswith("burst-"):
+        raise ValueError(f"{stimulus} missing streaming reference")
+    patterns = reference_patterns(reference, cell, request_id)
+    words = patterns.get("gpio")
+    if not words:
+        raise ValueError(f"missing {stimulus} stimulus words")
+    width = cell["gpio_width_bits"]
+    if stimulus == "constant":
+        valid = len(words) == 1
+    elif stimulus == "walking":
+        walk = words[:width]
+        valid = set(walk) == {1 << bit for bit in range(width)} and (
+            words == walk * (len(words) // width)
+        )
+    elif stimulus in STIMULUS_RUNS:
+        runs = _run_lengths(words)
+        shape = STIMULUS_RUNS[stimulus]
+        valid = words[0] != words[-1] and runs == shape * (len(runs) // len(shape))
+    elif stimulus in ("counter", "alternating", "dense"):
+        toggled = 0
+        for word in words:
+            toggled |= word ^ words[0]
+        valid = toggled == (1 << width) - 1
+        if stimulus == "alternating":
+            valid = valid and words == words[:2] * (len(words) // 2)
+        if stimulus == "dense":
+            valid = valid and width == 8 and _dense_gpio8(words)
+    else:
+        raise ValueError(f"unknown stimulus {stimulus}")
+    if not valid:
+        raise ValueError(f"invalid {stimulus} stimulus for GPIO{width}")
+    return patterns
 
 
 def check_request(case, row, summary):

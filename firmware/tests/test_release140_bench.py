@@ -11,6 +11,7 @@ import requests
 
 from firmware.tests.test_release140_grade import (
     SERIAL,
+    STIMULUS_WORDS,
     gpio8_worker_totals,
     status_change,
 )
@@ -462,6 +463,84 @@ def test_missing_stimulus(tmp_path, service):
         admission.permissions(service["owner"], spec, {})
 
 
+@pytest.fixture(scope="module")
+def stimulus_slots():
+    return {
+        (r["profile"], r["stimulus"]): r
+        for r in plan(Path("."), REV, False)["jobs"]
+        if r["stage"] == "trial" and r["duration"] == 10
+    }
+
+
+def admit_stimulus(spec, words):
+    ref = {
+        "authorized": True,
+        "instrument": "generator",
+        "fixture_id": "fixture",
+        "periodic_words_from_sample_zero": {"gpio": list(words)},
+    }
+    owner = {
+        "pins": "external",
+        "expires_at": time.time() + 3600,
+        "stimuli": {spec["stimulus"]: ref},
+    }
+    return admission.permissions(owner, spec, {})
+
+
+@pytest.mark.parametrize("stimulus", ["walking", "counter", "dense", "alternating"])
+def test_refuse_all_low_stimulus(stimulus_slots, stimulus):
+    with pytest.raises(ValueError, match=stimulus):
+        admit_stimulus(stimulus_slots["usb", stimulus], [0])
+
+
+@pytest.mark.parametrize("stimulus", ["burst-short", "burst-nominal", "burst-long"])
+def test_refuse_periodic_burst(stimulus_slots, stimulus):
+    with pytest.raises(ValueError, match="streaming reference"):
+        admit_stimulus(stimulus_slots["usb", stimulus], STIMULUS_WORDS["dense"])
+
+
+@pytest.mark.parametrize("stimulus", STIMULUS_WORDS)
+def test_admit_replay_stimulus(stimulus_slots, stimulus):
+    words = STIMULUS_WORDS[stimulus]
+    opts = admit_stimulus(stimulus_slots["usb", stimulus], words)
+    assert opts["reference"]["periodic_words_from_sample_zero"]["gpio"] == list(words)
+
+
+@pytest.mark.parametrize("profile", ["gpio4", "flexio4"])
+def test_counter_lane_coverage(stimulus_slots, profile):
+    spec = stimulus_slots[profile, "counter"]
+    assert admit_stimulus(spec, range(16))["stimulus"] == "counter"
+    with pytest.raises(ValueError, match="counter"):
+        admit_stimulus(spec, range(8))
+
+
+@pytest.mark.parametrize(
+    "stimulus,words",
+    [
+        ("constant", [0, 0]),
+        ("walking", [1, 2, 4, 8, 16, 32, 64]),
+        ("walking", [1, 2, 4, 8, 16, 32, 64, 129]),
+        ("walking", [0x55, 0xAA]),
+        ("counter", range(128, 256)),
+        ("alternating", [0, 127]),
+        ("alternating", [0, 255, 0]),
+        ("long", list(STIMULUS_WORDS["long"][:-1])),
+        ("sparse", list(STIMULUS_WORDS["sparse"][:-1])),
+        ("tie", [0, 0, 1, 1, 1, 1]),
+        ("tie", [0] * 3 + [1] * 3 + [0] * 3),
+        ("dense", [0, 1]),
+        ("dense", [0] * 4 + [255] * 4),
+        # The two outer runs join when the period repeats.
+        ("dense", [0, 0, 255, 255, 255, 0, 0]),
+        # Frame zero ties RAW. Frame one starts with 64 quiet samples.
+        ("dense", list(STIMULUS_WORDS["tie"]) + [0] * 64),
+    ],
+)
+def test_refuse_wrong_stimulus_shape(stimulus_slots, stimulus, words):
+    with pytest.raises(ValueError, match=stimulus):
+        admit_stimulus(stimulus_slots["usb", stimulus], words)
+
+
 def test_duplicate_job_rejected(tmp_path, service):
     assert run(tmp_path) == 0
     meta = bench.read(next((tmp_path / "jobs").glob("*/attempt.json")))
@@ -525,7 +604,7 @@ def test_indexed_reference_requires_independent_edges():
     )
     summary = fixture(case, "test")
     raw = summary["evidence"][0]["raw"]
-    add_reference(case, summary, raw)
+    add_reference(case, summary, raw, case["stimulus"])
     ref = summary["reference"]
     ref.update(gpio_measured_hz=12000000, instrument="counter")
     assert physical_checks(case, raw, ref, "f" * 64)[0] == "UNVERIFIED"

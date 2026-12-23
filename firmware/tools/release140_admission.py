@@ -17,7 +17,12 @@ from firmware.tools.experiment_evidence import (
     sha256_file,
 )
 from firmware.tools.release140_bench import git, record
-from firmware.tools.release140_cases import fingerprint, measured_paths, restored
+from firmware.tools.release140_cases import (
+    fingerprint,
+    measured_paths,
+    restored,
+    stimulus_patterns,
+)
 from firmware.tools.release140_static import authorization
 from firmware.tools.run_input_isolation import digest, verify_hex
 
@@ -87,24 +92,22 @@ def permissions(owner, spec, manifest):
     }
     if spec["stimulus"] not in ("unstimulated", "synthetic"):
         ref = owner.get("stimuli", {}).get(spec["stimulus"], {})
-        if (
-            owner.get("pins") != "external"
-            or ref.get("authorized") is not True
-            or not ref.get("instrument")
-            or not ref.get("fixture_id")
-            or not ref.get("periodic_words_from_sample_zero", {}).get("gpio")
-        ):
-            raise ValueError("missing authorized stimulus")
-        from firmware.tools.composite_usb_rate_sweep import reference_patterns
-
         cell = spec["cells"][0]
-        reference_patterns(
+        stimulus_patterns(
+            spec["stimulus"],
             dict(ref, request_id=spec["slot"], v3_settings_hex=spec["settings"][0]),
             dict(
                 cell, v3_settings_hex=spec["settings"][0], gpio_width_bits=cell["width"]
             ),
             spec["slot"],
         )
+        if (
+            owner.get("pins") != "external"
+            or ref.get("authorized") is not True
+            or not ref.get("instrument")
+            or not ref.get("fixture_id")
+        ):
+            raise ValueError("missing authorized stimulus")
         opts["reference"] = ref
     elif owner.get("pins") != "unstimulated":
         raise ValueError("unstimulated inputs required")

@@ -11,8 +11,9 @@ from firmware.tests.rig_native_usb_benchmark import case_settings
 from firmware.tools import release140_cases as cases
 from firmware.tools import release140_series as ranking
 from firmware.tools.release140_cases import fingerprint
+from firmware.tools.release140_gpio8 import signals
 from firmware.tools.release140_grade import check_transmissions, fixture, grade
-from firmware.tools.release140_replay import FULL
+from firmware.tools.release140_replay import FULL, PATTERNS
 
 SERIAL = "123456"
 OVERHEAD = v3.MIN_FRAME_BYTES + v3.DATA_PREFIX_BYTES
@@ -1456,11 +1457,25 @@ def test_missing_counters(capture, section, key):
     assert grade(case, summary)["delivery"] == "FAIL"
 
 
-def add_reference(case, summary, raw):
-    case["stimulus"] = "walking"
+STIMULUS_WORDS = {
+    "constant": PATTERNS["constant"][:1],
+    "walking": PATTERNS["walking"],
+    "counter": range(256),
+    "alternating": PATTERNS["alternating"],
+    "long": PATTERNS["long"],
+    "sparse": next(data[:1009] for name, data in signals() if name == "sparse"),
+    "tie": PATTERNS["triples"],
+    "dense": PATTERNS["noise"],
+}
+
+
+def add_reference(case, summary, raw, stimulus="walking", words=None):
+    if words is None:
+        words = STIMULUS_WORDS[stimulus]
+    case["stimulus"] = stimulus
     del case["case_id"]
     summary["case_id"] = case["case_id"] = cases.fingerprint(case)
-    raw["request"]["reference_patterns"] = {"gpio": [0x55, 0xAA]}
+    raw["request"]["reference_patterns"] = {"gpio": list(words)}
     raw["applied_timing"] = {"timestamp_hz": 8000000}
     for name in ("begin", "end"):
         raw[name]["checked"] = {"gpio": raw[name]["streams"]["gpio"]["index"]}
@@ -1471,8 +1486,36 @@ def add_reference(case, summary, raw):
         "request_id": "f" * 64,
         "v3_settings_hex": case["settings_hex"],
         "gpio_measured_hz": 8000000,
-        "periodic_words_from_sample_zero": {"gpio": [0x55, 0xAA]},
+        "periodic_words_from_sample_zero": {"gpio": list(words)},
     }
+
+
+@pytest.mark.parametrize("stimulus", ["walking", "counter", "dense", "alternating"])
+def test_all_low_cannot_verify_stimulus(capture, stimulus):
+    case, summary, raw = capture
+    add_reference(case, summary, raw, stimulus, [0])
+    result = grade(case, summary, summary["reference"])
+    assert result["pin_values"] != "PASS"
+    assert not result["rankable"]
+
+
+@pytest.mark.parametrize("stimulus", ["burst-short", "burst-nominal", "burst-long"])
+def test_periodic_burst_needs_streaming_reference(capture, stimulus):
+    case, summary, raw = capture
+    add_reference(case, summary, raw, stimulus, PATTERNS["noise"])
+    result = grade(case, summary, summary["reference"])
+    assert result["pin_values"] == "UNVERIFIED"
+    assert not result["rankable"]
+    assert any("streaming reference" in reason for reason in result["missing"])
+
+
+@pytest.mark.parametrize("stimulus", STIMULUS_WORDS)
+def test_replay_stimulus_verifies(capture, stimulus):
+    case, summary, raw = capture
+    add_reference(case, summary, raw, stimulus)
+    result = grade(case, summary, summary["reference"])
+    assert result["delivery"] == result["cadence"] == result["pin_values"] == "PASS"
+    assert result["rankable"]
 
 
 @pytest.fixture
@@ -1523,6 +1566,14 @@ def test_reversed_sample_zero_reference(referenced_capture):
     result = grade(case, summary, ref)
     assert result["delivery"] == result["cadence"] == "PASS"
     assert result["pin_values"] == "UNVERIFIED"
+
+
+def test_all_low_worker_cannot_rank_against_valid_walk(referenced_capture):
+    case, summary, raw, ref = referenced_capture
+    raw["request"]["reference_patterns"]["gpio"] = [0]
+    result = grade(case, summary, ref)
+    assert result["pin_values"] == "UNVERIFIED"
+    assert not result["rankable"]
 
 
 def test_recovery_is_mandatory(capture):

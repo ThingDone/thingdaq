@@ -65,6 +65,8 @@ def rate_sweeps(plan):
 def reference_patterns(reference, case, run_id):
     if not reference:
         return {}
+    if not isinstance(reference, dict):
+        raise TypeError("expected an independent reference object")
     if (
         reference.get("request_id") != run_id
         or reference.get("v3_settings_hex") != case["v3_settings_hex"]
