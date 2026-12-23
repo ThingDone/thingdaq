@@ -7,6 +7,8 @@
 - Keep 12 MS/s GPIO8, high-rate adaptive encoding, packed inputs, bare-only
   FlexIO and static drive out of the candidate. Research peers require
   explicit discovery. Physical qualification and USB allocation are pending.
+- Report indexed GPIO `StreamAnomaly` positions through `indexed_span` and
+  `expected_first_sample_index`, leaving both 8 MHz tick fields unset.
 
 ## 1.3.1 — corrective release
 

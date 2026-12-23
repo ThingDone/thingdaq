@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import time
 import unittest
+from dataclasses import replace
+from fractions import Fraction
 
 from thingdone_daq import (
     ADCBlock,
     FrameFlag,
     FrameKind,
+    GPIOBlock,
     HostQueueLoss,
     InMemoryTransport,
     SimulatedDevice,
@@ -19,12 +22,15 @@ from thingdone_daq import (
     ThingDAQ,
     UnexpectedStreamAnomalyError,
     UnexpectedStreamGapError,
+    V3GpioPolicy,
+    V3RateProfile,
     analyze_stream_continuity,
     decode_frame,
     encode_frame,
     synthetic_adc_payload,
 )
 from thingdone_daq._generated import protocol_constants as constants
+from thingdone_daq.cli import _json_value
 from thingdone_daq.protocol_v2 import IncrementalCompatibleFrameParser
 
 
@@ -44,6 +50,20 @@ def _adc(
         payload=synthetic_adc_payload(sequence * constants.ADC_PAIRS_PER_FRAME),
         flags=flags,
     )
+
+
+def _second_gpio_block(profile: V3RateProfile) -> GPIOBlock:
+    with ThingDAQ.simulated(
+        protocol_version=3, experimental_rates=True, gpio8_index=True
+    ) as daq:
+        page = daq.get_capabilities(profile)
+        daq.configure(
+            page.select_settings(adc=False, gpio=True, gpio_policy=V3GpioPolicy.RAW)
+        )
+        daq.start()
+        _, block = daq.blocks(2)
+        assert isinstance(block, GPIOBlock)
+        return block
 
 
 class _DuplicateDevice(SimulatedDevice):
@@ -160,6 +180,90 @@ class _StaleAfterStartTransport(InMemoryTransport):
 
 
 class ContinuityClassificationTests(unittest.TestCase):
+    def test_gpio_anomalies_keep_the_position_unit_of_the_rate_page(self) -> None:
+        for profile in (
+            V3RateProfile.ADC_1MHZ_GPIO_1MHZ,
+            V3RateProfile.ADC_1MHZ_GPIO_2MHZ,
+            V3RateProfile.ADC_1MHZ_GPIO_4MHZ,
+            V3RateProfile.ADC_1MHZ_GPIO_8MHZ,
+            V3RateProfile.GPIO8_INDEX_12MHZ,
+        ):
+            block = _second_gpio_block(profile)
+            start, end = block.first_position, block.end_position
+            marked = replace(block, flags=block.flags | FrameFlag.GAP_BEFORE)
+            stale = replace(block, run_id=block.run_id + 1)
+            for reason, current, sequence, position in (
+                (StreamAnomalyReason.DUPLICATE, block, 2, end),
+                (StreamAnomalyReason.REORDERED, block, 3, end + start),
+                (StreamAnomalyReason.STALE_RUN, stale, 1, start),
+                (StreamAnomalyReason.TIMESTAMP_INCONSISTENT, block, 1, end),
+                (StreamAnomalyReason.FIRMWARE_EVIDENCE_MISMATCH, marked, 1, start),
+            ):
+                with self.subTest(profile=profile, reason=reason):
+                    report = analyze_stream_continuity(
+                        current,
+                        expected_sequence=sequence,
+                        previous_sequence=sequence - 1,
+                        expected_first_sample_ticks=position,
+                        active_run_id=block.run_id,
+                    )
+                    assert isinstance(report, StreamAnomaly)
+                    self.assertEqual(reason, report.reason)
+                    expected = (
+                        None if reason is StreamAnomalyReason.STALE_RUN else position
+                    )
+                    if profile is not V3RateProfile.GPIO8_INDEX_12MHZ:
+                        self.assertEqual(start, report.observed_first_sample_ticks)
+                        self.assertEqual(expected, report.expected_first_sample_ticks)
+                        self.assertIsNone(report.indexed_span)
+                        self.assertIsNone(report.expected_first_sample_index)
+                        continue
+                    self.assertIsNone(report.observed_first_sample_ticks)
+                    self.assertIsNone(report.expected_first_sample_ticks)
+                    self.assertEqual(expected, report.expected_first_sample_index)
+                    span = report.indexed_span
+                    assert span is not None
+                    self.assertEqual(Fraction(336, 1_000_000), span.start * span.period)
+                    data = _json_value(report)
+                    assert isinstance(data, dict)
+                    self.assertEqual(
+                        {"start": 4032, "end": 8064, "rate_hz": 12_000_000},
+                        data["indexed_span"],
+                    )
+                    self.assertIsNone(data["observed_first_sample_ticks"])
+                    self.assertIsNone(data["expected_first_sample_ticks"])
+                    self.assertEqual(expected, data["expected_first_sample_index"])
+
+    def test_stale_anomaly_validates_and_merges_only_matching_time_domains(
+        self,
+    ) -> None:
+        block = _second_gpio_block(V3RateProfile.GPIO8_INDEX_12MHZ)
+        stale = StreamAnomaly.stale_run(block, active_run_id=block.run_id + 1)
+        newer = StreamAnomaly.stale_run(
+            replace(block, sequence=2, indexed_start=block.end_position),
+            active_run_id=stale.active_run_id,
+        )
+        self.assertEqual(replace(newer, occurrences=2), stale.merged_with(newer))
+        span = stale.indexed_span
+        assert span is not None
+        ticks = replace(stale, indexed_span=None, observed_first_sample_ticks=4032)
+        different_rate = replace(stale, indexed_span=replace(span, rate_hz=16_000_000))
+        for other in (ticks, different_rate):
+            with self.assertRaises(ValueError):
+                stale.merged_with(other)
+        with self.assertRaises(ValueError):
+            replace(stale, observed_first_sample_ticks=4032)
+        with self.assertRaises(ValueError):
+            replace(stale, expected_first_sample_ticks=0)
+        with self.assertRaises(ValueError):
+            replace(stale, expected_first_sample_index=-1)
+        with self.assertRaises(ValueError):
+            replace(stale, kind=FrameKind.ADC_DATA)
+        with self.assertRaises(ValueError):
+            replace(stale, indexed_span=None)
+        with self.assertRaises(ValueError):
+            replace(ticks, expected_first_sample_index=0)
+
     def test_missing_duplicate_reordered_timestamp_and_wrap_are_distinct(self) -> None:
         missing = analyze_stream_continuity(
             _adc(

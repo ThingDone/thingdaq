@@ -7111,7 +7111,7 @@ class FirmwareLossEvidence:
 
 @dataclass(frozen=True, slots=True)
 class IndexedSpan:
-    """Half-open GPIO positions for gaps and host queue evictions."""
+    """Half-open sample positions and exact GPIO rate for stream reports."""
 
     start: int
     end: int
@@ -7120,6 +7120,7 @@ class IndexedSpan:
     def __post_init__(self) -> None:
         _unsigned("start", self.start, 64)
         _unsigned("end", self.end, 64)
+        _unsigned("rate_hz", self.rate_hz, 32)
         if self.end < self.start or self.rate_hz <= 0:
             raise ValueError("invalid sample interval")
 
@@ -7474,7 +7475,12 @@ class StreamGap:
 
 @dataclass(frozen=True, slots=True)
 class StreamAnomaly:
-    """Typed duplicate, reorder, stale-run, or timestamp telemetry report."""
+    """Typed duplicate, reorder, stale-run, or timestamp telemetry report.
+
+    For indexed GPIO, ``indexed_span`` covers the observed block or queue
+    range and both tick fields are unset. The expected index is separate
+    because it can follow the observation or be unknown for a stale run.
+    """
 
     reason: StreamAnomalyReason
     kind: constants.FrameKind
@@ -7482,13 +7488,15 @@ class StreamAnomaly:
     active_run_id: int
     observed_run_id: int
     observed_sequence: int
-    observed_first_sample_ticks: int
+    observed_first_sample_ticks: int | None
     expected_sequence: int | None = None
     expected_first_sample_ticks: int | None = None
     sequence_inferred_items: int | None = None
     timestamp_inferred_items: int | None = None
     firmware_evidence: FirmwareLossEvidence | None = None
     occurrences: int = 1
+    indexed_span: IndexedSpan | None = None
+    expected_first_sample_index: int | None = None
 
     def __post_init__(self) -> None:
         if any(
@@ -7514,10 +7522,26 @@ class StreamAnomaly:
         if self.active_run_id == 0 or self.observed_run_id == 0:
             raise ValueError("stream anomalies require nonzero run identities")
         _unsigned("observed_sequence", self.observed_sequence, 32)
-        _unsigned("observed_first_sample_ticks", self.observed_first_sample_ticks, 64)
+        if self.indexed_span is None:
+            _unsigned(
+                "observed_first_sample_ticks", self.observed_first_sample_ticks, 64
+            )
+            if self.expected_first_sample_index is not None:
+                raise ValueError("expected sample index requires an indexed span")
+        else:
+            if not isinstance(self.indexed_span, IndexedSpan):
+                raise TypeError("indexed_span must be IndexedSpan or None")
+            if kind is not constants.FrameKind.GPIO_DATA:
+                raise ValueError("only GPIO anomalies can carry an indexed span")
+            if (
+                self.observed_first_sample_ticks is not None
+                or self.expected_first_sample_ticks is not None
+            ):
+                raise ValueError("indexed anomaly cannot include ticks")
         for name, bits in (
             ("expected_sequence", 32),
             ("expected_first_sample_ticks", 64),
+            ("expected_first_sample_index", 64),
         ):
             value = getattr(self, name)
             if value is not None:
@@ -7550,25 +7574,62 @@ class StreamAnomaly:
         )
 
     @classmethod
+    def from_observation(
+        cls,
+        observation: ADCBlock | GPIOBlock | HostQueueLoss,
+        *,
+        reason: StreamAnomalyReason,
+        active_run_id: int,
+        expected_sequence: int | None = None,
+        expected_position: int | None = None,
+        sequence_inferred_items: int | None = None,
+        timestamp_inferred_items: int | None = None,
+        firmware_evidence: FirmwareLossEvidence | None = None,
+    ) -> StreamAnomaly:
+        """Interpret the expectation in the observed stream's position units."""
+
+        if isinstance(observation, HostQueueLoss):
+            kind = observation.kind
+            sequence = observation.first_sequence
+            span = observation.indexed_span
+        else:
+            kind = (
+                constants.FrameKind.ADC_DATA
+                if isinstance(observation, ADCBlock)
+                else constants.FrameKind.GPIO_DATA
+            )
+            sequence = observation.sequence
+            span = _indexed_span(
+                observation, observation.first_position, observation.end_position
+            )
+        return cls(
+            reason=reason,
+            kind=kind,
+            source=observation.source,
+            active_run_id=active_run_id,
+            observed_run_id=observation.run_id,
+            observed_sequence=sequence,
+            observed_first_sample_ticks=observation.first_sample_ticks,
+            expected_sequence=expected_sequence,
+            expected_first_sample_ticks=None if span else expected_position,
+            indexed_span=span,
+            expected_first_sample_index=expected_position if span else None,
+            sequence_inferred_items=sequence_inferred_items,
+            timestamp_inferred_items=timestamp_inferred_items,
+            firmware_evidence=firmware_evidence,
+        )
+
+    @classmethod
     def stale_run(
         cls,
         block: ADCBlock | GPIOBlock,
         *,
         active_run_id: int,
     ) -> StreamAnomaly:
-        kind = (
-            constants.FrameKind.ADC_DATA
-            if isinstance(block, ADCBlock)
-            else constants.FrameKind.GPIO_DATA
-        )
-        return cls(
+        return cls.from_observation(
+            block,
             reason=StreamAnomalyReason.STALE_RUN,
-            kind=kind,
-            source=block.source,
             active_run_id=active_run_id,
-            observed_run_id=block.run_id,
-            observed_sequence=block.sequence,
-            observed_first_sample_ticks=block.first_position,
             firmware_evidence=FirmwareLossEvidence(
                 source=block.source,
                 gap_before=bool(block.flags & constants.FrameFlag.GAP_BEFORE),
@@ -7585,6 +7646,8 @@ class StreamAnomaly:
             or self.source is not other.source
             or self.active_run_id != other.active_run_id
             or self.observed_run_id != other.observed_run_id
+            or (self.indexed_span.rate_hz if self.indexed_span else None)
+            != (other.indexed_span.rate_hz if other.indexed_span else None)
         ):
             raise ValueError("cannot merge unrelated stream anomalies")
         return dataclass_replace(
@@ -7903,6 +7966,8 @@ def analyze_stream_continuity(
 ) -> StreamGap | StreamAnomaly | None:
     """Classify one frame without conflating forward loss with other failures.
 
+    The legacy argument ``expected_first_sample_ticks`` takes the previous
+    block's ``end_position``, a sample index on indexed GPIO pages.
     ``previous_sequence`` is explicit so sequence ``UINT32_MAX`` at a fresh
     epoch is reordered, while the same value after a delivered wrap is a true
     duplicate.
@@ -7915,18 +7980,14 @@ def analyze_stream_continuity(
         _unsigned("previous_sequence", previous_sequence, 32)
         if expected_sequence != ((previous_sequence + 1) & constants.UINT32_MAX):
             raise ValueError("previous and expected stream sequences disagree")
-    kind = (
-        constants.FrameKind.ADC_DATA
-        if isinstance(current, ADCBlock)
-        else constants.FrameKind.GPIO_DATA
-    )
+    if current.run_id != active_run_id:
+        return StreamAnomaly.stale_run(current, active_run_id=active_run_id)
+
     evidence = FirmwareLossEvidence(
         source=current.source,
         gap_before=bool(current.flags & constants.FrameFlag.GAP_BEFORE),
         overrun_before=bool(current.flags & constants.FrameFlag.OVERRUN_BEFORE),
     )
-    if current.run_id != active_run_id:
-        return StreamAnomaly.stale_run(current, active_run_id=active_run_id)
 
     sequence_delta = (current.sequence - expected_sequence) & constants.UINT32_MAX
     tick_delta = (
@@ -7949,16 +8010,12 @@ def analyze_stream_continuity(
                 flags_match=False,
                 errors=("firmware marked a gap on a duplicate or reordered frame",),
             )
-        return StreamAnomaly(
+        return StreamAnomaly.from_observation(
+            current,
             reason=reason,
-            kind=kind,
-            source=current.source,
             active_run_id=active_run_id,
-            observed_run_id=current.run_id,
             expected_sequence=expected_sequence,
-            observed_sequence=current.sequence,
-            expected_first_sample_ticks=expected_first_sample_ticks,
-            observed_first_sample_ticks=current.first_position,
+            expected_position=expected_first_sample_ticks,
             firmware_evidence=evidence,
         )
 
@@ -7990,16 +8047,12 @@ def analyze_stream_continuity(
                     "GAP_BEFORE does not match the sequence-inferred stream discontinuity",
                 ),
             )
-        return StreamAnomaly(
+        return StreamAnomaly.from_observation(
+            current,
             reason=StreamAnomalyReason.TIMESTAMP_INCONSISTENT,
-            kind=kind,
-            source=current.source,
             active_run_id=active_run_id,
-            observed_run_id=current.run_id,
             expected_sequence=expected_sequence,
-            observed_sequence=current.sequence,
-            expected_first_sample_ticks=expected_first_sample_ticks,
-            observed_first_sample_ticks=current.first_position,
+            expected_position=expected_first_sample_ticks,
             sequence_inferred_items=sequence_items,
             timestamp_inferred_items=timestamp_items,
             firmware_evidence=evidence,
@@ -8009,16 +8062,12 @@ def analyze_stream_continuity(
     if sequence_delta == 0:
         if not firmware_reported:
             return None
-        return StreamAnomaly(
+        return StreamAnomaly.from_observation(
+            current,
             reason=StreamAnomalyReason.FIRMWARE_EVIDENCE_MISMATCH,
-            kind=kind,
-            source=current.source,
             active_run_id=active_run_id,
-            observed_run_id=current.run_id,
             expected_sequence=expected_sequence,
-            observed_sequence=current.sequence,
-            expected_first_sample_ticks=expected_first_sample_ticks,
-            observed_first_sample_ticks=current.first_position,
+            expected_position=expected_first_sample_ticks,
             sequence_inferred_items=0,
             timestamp_inferred_items=0,
             firmware_evidence=dataclass_replace(

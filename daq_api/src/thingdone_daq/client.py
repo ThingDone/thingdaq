@@ -2718,16 +2718,12 @@ class ThingDAQ:
             and loss.first_position == self._expected_ticks[kind]
         )
         if not range_valid:
-            anomaly = StreamAnomaly(
+            anomaly = StreamAnomaly.from_observation(
+                loss,
                 reason=StreamAnomalyReason.HOST_QUEUE_RANGE_INCONSISTENT,
-                kind=kind,
-                source=loss.source,
                 active_run_id=self._run_id,
-                observed_run_id=loss.run_id,
                 expected_sequence=self._expected_sequence.get(kind),
-                observed_sequence=loss.first_sequence,
-                expected_first_sample_ticks=self._expected_ticks.get(kind),
-                observed_first_sample_ticks=loss.first_position,
+                expected_position=self._expected_ticks.get(kind),
             )
             self._observed_stream_anomalies += 1
             self._protocol_telemetry_errors += 1

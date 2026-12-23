@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import unittest
+from fractions import Fraction
 
 from thingdone_daq import (
     ADCBlock,
     DeviceState,
     FrameKind,
     GPIOBlock,
+    HostQueueLoss,
     InMemoryTransport,
     SimulatedDevice,
+    StreamAnomaly,
+    StreamAnomalyReason,
     SyntheticPatternError,
     ThingDAQ,
     UnexpectedStreamValidationError,
+    V3RateProfile,
     decode_frame,
     encode_frame,
     run_synthetic_soak,
@@ -112,6 +117,55 @@ class SyntheticPayloadValidationTests(unittest.TestCase):
         self.assertEqual((2, 3), next(pairs))
         self.assertEqual(0, gpio.payload_view[0])
         self.assertEqual(255, gpio.payload_view[255])
+
+
+class QueueAnomalyTests(unittest.TestCase):
+    def test_inconsistent_eviction_keeps_the_dropped_block_time_domain(self) -> None:
+        for profile in (
+            V3RateProfile.GPIO8_INDEX_12MHZ,
+            V3RateProfile.ADC_1MHZ_GPIO_8MHZ,
+        ):
+            with (
+                self.subTest(profile=profile),
+                ThingDAQ.simulated(
+                    protocol_version=3,
+                    experimental_rates=True,
+                    gpio8_index=True,
+                    max_buffered_blocks=1,
+                ) as daq,
+            ):
+                page = daq.get_capabilities(profile)
+                daq.configure(page.select_settings(adc=False, gpio=True))
+                daq.start()
+                _, block = daq.blocks(2)
+                assert isinstance(block, GPIOBlock)
+                # Evict an already consumed block behind the current expectation.
+                daq._reader._dispatch_block(block)
+                daq._reader._dispatch_block(block)
+                report = daq.read_block()
+                loss = daq.read_block()
+                assert isinstance(report, StreamAnomaly)
+                assert isinstance(loss, HostQueueLoss)
+                self.assertEqual(
+                    StreamAnomalyReason.HOST_QUEUE_RANGE_INCONSISTENT, report.reason
+                )
+                self.assertEqual(
+                    block.first_sample_ticks, report.observed_first_sample_ticks
+                )
+                if profile is V3RateProfile.GPIO8_INDEX_12MHZ:
+                    self.assertIsNone(report.expected_first_sample_ticks)
+                    self.assertEqual(8064, report.expected_first_sample_index)
+                    self.assertEqual(loss.indexed_span, report.indexed_span)
+                    span = report.indexed_span
+                    assert span is not None
+                    self.assertEqual((4032, 12_000_000), (span.start, span.rate_hz))
+                    self.assertEqual(Fraction(336, 1_000_000), span.start * span.period)
+                else:
+                    self.assertEqual(
+                        block.end_position, report.expected_first_sample_ticks
+                    )
+                    self.assertIsNone(report.indexed_span)
+                    self.assertIsNone(report.expected_first_sample_index)
 
 
 class StrictStreamingTests(unittest.TestCase):
