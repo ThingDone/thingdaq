@@ -1,0 +1,56 @@
+# Pipeline: teensy_daq (color: #06b6d4)
+
+# Fable and Astra review independently. Fable plans fixes for the originating agent.
+# Cue uses exact source matches. Refresh the roster on startup and worktree changes.
+subscriptions:
+  - name: teensy-review-loop
+    pipeline_name: teensy_daq
+    label: Review finished Auto Run, then fix (max 3 rounds)
+    event: autorun.completed
+    enabled: true
+    source_session: []
+    source_session_ids: []
+    agent_id: OWNER_ID
+    target_node_key: 153837bd-1a21-4dc1-a08b-f40c9b83f89c
+    action: command
+    command:
+      mode: shell
+      shell: >-
+        python3 .maestro/review-loop/review_loop.py finished
+        --agent {{CUE_SOURCE_AGENT_ID}}
+        --docs={{CUE_AUTORUN_DOCS}}
+        --status {{CUE_AUTORUN_STATUS}}
+        --ended {{CUE_EVENT_TIMESTAMP}}
+        --duration-ms {{CUE_SOURCE_DURATION}}
+        --done {{CUE_AUTORUN_COMPLETED_TASKS}}
+        --total {{CUE_AUTORUN_TOTAL_TASKS}}
+
+  - name: teensy-review-startup
+    pipeline_name: teensy_daq
+    label: Refresh review sources at startup
+    event: app.startup
+    enabled: true
+    agent_id: OWNER_ID
+    target_node_key: 29f681d5-c16b-47b0-9177-e4727fcb6dab
+    action: command
+    command:
+      mode: shell
+      shell: python3 .maestro/review-loop/review_loop.py sync
+
+  - name: teensy-review-worktrees
+    pipeline_name: teensy_daq
+    label: Refresh review sources when worktrees change
+    event: file.changed
+    watch: '.git/worktrees/*/gitdir'
+    enabled: true
+    agent_id: OWNER_ID
+    target_node_key: 71aa9cb3-6540-4e3e-82d7-ecf34cb12297
+    action: command
+    command:
+      mode: shell
+      shell: python3 .maestro/review-loop/review_loop.py sync
+
+settings:
+  owner_agent_id: OWNER_ID
+  max_concurrent: 2  # Allow roster refresh during a review. Cue serializes each subscription.
+  timeout_minutes: 780  # Parallel reviews plus planning, each up to six hours.
