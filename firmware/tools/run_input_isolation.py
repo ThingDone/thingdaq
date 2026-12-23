@@ -14,6 +14,7 @@ import base64
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import shlex
@@ -37,6 +38,17 @@ RETRY_SECONDS = 30
 SERVER_ERROR_SECONDS = 600
 
 
+class InvalidSubmission(ValueError):
+    """A damaged local receipt cannot be repaired by retrying the journal."""
+
+
+def valid_timestamp(value):
+    try:
+        return type(value) in (int, float) and value >= 0 and math.isfinite(value)
+    except OverflowError:  # An integer too large for wall-clock arithmetic.
+        return False
+
+
 def reconcile_start(recover, first_failure=None):
     """Wait for readable acceptance evidence; never treat a failed read as absent."""
     if first_failure is None:
@@ -44,6 +56,8 @@ def reconcile_start(recover, first_failure=None):
     while True:
         try:
             return recover()
+        except InvalidSubmission:
+            raise
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
             if time.monotonic() - first_failure >= SERVER_ERROR_SECONDS:
                 raise
@@ -52,11 +66,18 @@ def reconcile_start(recover, first_failure=None):
 
 
 def request_json(
-    service, endpoint, *, fields=None, recover_start=None, on_retry_recovered=None
+    service,
+    endpoint,
+    *,
+    fields=None,
+    recover_start=None,
+    authorize_start=None,
+    on_retry_recovered=None,
 ):
     """Retry every HTTP 5xx for this request, including non-JSON edge replies.
 
     A /start retry requires positive reconciliation with the rig journal.
+    If supplied, authorize_start must raise to veto a POST, including retries.
     Transport exceptions and 4xx keep their existing semantics.
     """
     import requests
@@ -69,6 +90,9 @@ def request_json(
         if fields is None:
             response = requests.get(f"{service}/{endpoint}", timeout=10)
         else:
+            # Preflight and journal retries can outlive a board assignment.
+            if endpoint == "start" and authorize_start is not None:
+                authorize_start()
             response = requests.post(f"{service}/{endpoint}", json=fields, timeout=30)
         if not 500 <= getattr(response, "status_code", 200) < 600:
             response.raise_for_status()
@@ -114,6 +138,23 @@ def save_record(path, value):
     staging.replace(path)
 
 
+def new_submission_identity():
+    return {"agent_name": f"teensy_daq-{uuid.uuid4().hex}", "created_at": time.time()}
+
+
+def submission_identity(record, *, allow_custom=False):
+    """Validate the two fields that determine a journal search."""
+    if not isinstance(record, dict) or not valid_timestamp(record.get("created_at")):
+        raise InvalidSubmission("invalid saved submission timestamp")
+    tag = record.get("agent_name")
+    pattern = r"teensy_daq-[0-9a-f]{32}"
+    if allow_custom and isinstance(tag, str) and not tag.startswith("teensy_daq-"):
+        pattern = r"[A-Za-z0-9_-]+"
+    if not isinstance(tag, str) or not re.fullmatch(pattern, tag):
+        raise InvalidSubmission("invalid saved submission tag")
+    return {"agent_name": tag, "created_at": record["created_at"]}
+
+
 def recover_submission(service, submission, evidence_dir):
     """Find this submission's unique agent tag in the rig's admission journal.
 
@@ -122,9 +163,12 @@ def recover_submission(service, submission, evidence_dir):
     FW_RIG_SSH may override the default bill@<service hostname> SSH destination.
     """
     host = os.environ.get("FW_RIG_SSH", f"bill@{urlsplit(service).hostname}")
+    # This lower-level helper also serves clients with custom agent names.
+    identity = submission_identity(submission, allow_custom=True)
+    tag = identity["agent_name"]
     # Bound the journal scan using elapsed age, interpreted against the rig's
     # clock. The margin covers SSH latency and modest local clock adjustment.
-    lookback_seconds = max(60, int(time.time() - submission["created_at"]) + 60)
+    lookback_seconds = max(60, int(time.time() - identity["created_at"]) + 60)
     journal = subprocess.run(
         [
             "ssh",
@@ -141,7 +185,7 @@ def recover_submission(service, submission, evidence_dir):
                     "-u",
                     "remote_firmware_service",
                     "--grep",
-                    submission["agent_name"],
+                    tag,
                     "--since",
                     f"{lookback_seconds} seconds ago",
                     "--no-pager",
@@ -171,7 +215,7 @@ def recover_submission(service, submission, evidence_dir):
         message = entry.get("MESSAGE") if isinstance(entry, dict) else None
         if not isinstance(message, str) or not message:
             raise RuntimeError("rig journal read was incomplete")
-        if f"(agent {submission['agent_name']})" in message:
+        if f"(agent {tag})" in message:
             match = re.search(r"Starting new test ([0-9a-f-]{36}) for board", message)
             if not match:
                 raise RuntimeError("unrecognized submission journal entry")
@@ -183,7 +227,10 @@ def recover_submission(service, submission, evidence_dir):
         # unrecognized records cannot authorize another potentially accepted POST.
         raise RuntimeError("rig journal read was incomplete")
     accepted = {"test_id": matches.pop(), "recovered_from": "journal"}
-    save_record(evidence_dir / "start.json", accepted)
+    # A torn receipt still records acceptance. Preserve it for inspection.
+    start_path = evidence_dir / "start.json"
+    if not start_path.exists():
+        save_record(start_path, accepted)
     return accepted
 
 
@@ -237,6 +284,13 @@ def wait_for_result(
         time.sleep(1)
 
 
+def load_submission(path: Path) -> dict:
+    submission = json.loads(path.read_text())
+    if not isinstance(submission, dict) or not submission:
+        raise ValueError("expected a saved submission object")
+    return submission
+
+
 def submit_program(
     service: str,
     auth: str,
@@ -246,11 +300,17 @@ def submit_program(
     timeout_seconds: float,
     *,
     on_active=None,
+    authorize_start=None,
+    sealed_request: dict | None = None,
     folder: bytes | None = None,
     cpus: float | None = None,
     usb: bool | None = None,
 ) -> dict:
-    """Submit or recover one job; persist its identity before network activity."""
+    """Submit or recover one job, persisting its identity before network activity.
+
+    With a sealed request, only an independently bound tag and creation time
+    can authorize a POST. Older requests can still track an acceptance.
+    """
 
     identity = {
         "service": service,
@@ -266,24 +326,43 @@ def submit_program(
         options["folder"] = base64.b64encode(folder).decode()
     submission_path = evidence_dir / "submission.json"
     start_path = evidence_dir / "start.json"
+    sealed = None
+    if sealed_request is not None and "submission" in sealed_request:
+        sealed = submission_identity(sealed_request["submission"])
     resumed = submission_path.exists()
+    if sealed_request is not None and start_path.exists():
+        # A readable ID takes priority even if the submission file was torn.
+        try:
+            accepted = load_submission(start_path).get("test_id")
+        except ValueError:
+            accepted = None
+        if isinstance(accepted, str) and accepted.strip():
+            return wait_for_result(
+                service,
+                auth,
+                accepted,
+                evidence_dir,
+                timeout_seconds,
+                on_active=on_active,
+            )
     if resumed:
-        submission = json.loads(submission_path.read_text())
+        submission = load_submission(submission_path)
         if any(submission.get(key) != value for key, value in identity.items()) or any(
             key in submission and key not in identity
             for key in ("folder_sha256", "cpus", "usb")
         ):
             raise ValueError("saved submission does not match this request")
-    elif not start_path.exists():
-        submission = {
-            **identity,
-            "agent_name": f"teensy_daq-{uuid.uuid4().hex}",
-            "created_at": time.time(),
-            "execution_timeout_seconds": timeout_seconds,
-        }
-        save_record(submission_path, submission)
 
     def recover():
+        # A saved job ID needs no journal lookup. A tag alone must agree
+        # with both search parameters frozen independently before /start.
+        if sealed_request is not None:
+            saved = submission_identity(submission)
+            if sealed is not None and (
+                saved != sealed
+                or type(saved["created_at"]) is not type(sealed["created_at"])
+            ):
+                raise InvalidSubmission("saved submission differs from sealed request")
         return recover_submission(service, submission, evidence_dir)
 
     if start_path.exists():
@@ -307,7 +386,25 @@ def submit_program(
     else:
         started = reconcile_start(recover) if resumed else None
         if started is None:
-            save_record(evidence_dir / "preflight.json", service_preflight(service))
+            preflight_path = evidence_dir / "preflight.json"
+            if sealed_request is not None:
+                if sealed is None:
+                    raise InvalidSubmission("unsealed legacy submission")
+                if not resumed and preflight_path.exists():
+                    raise InvalidSubmission(
+                        "missing submission receipt after preflight"
+                    )
+            # Tracking an accepted job never requires permission to start one.
+            if authorize_start is not None:
+                authorize_start()
+            if not resumed:
+                submission = {
+                    **identity,
+                    **(sealed or new_submission_identity()),
+                    "execution_timeout_seconds": timeout_seconds,
+                }
+                save_record(submission_path, submission)
+            save_record(preflight_path, service_preflight(service))
             archive_bytes = io.BytesIO()
             with zipfile.ZipFile(archive_bytes, "w", zipfile.ZIP_DEFLATED) as archive:
                 # Stable bytes when recovering a process interrupted during /start.
@@ -318,6 +415,7 @@ def submit_program(
                 service,
                 "start",
                 recover_start=recover,
+                authorize_start=authorize_start,
                 fields={
                     "auth": auth,
                     "python": program,
@@ -348,9 +446,7 @@ def resume_saved_program(service, auth, evidence_dir):
     if provenance["service"] != service:
         raise ValueError("saved service does not match resume request")
     submission_path = evidence_dir / "submission.json"
-    submission = (
-        json.loads(submission_path.read_text()) if submission_path.exists() else {}
-    )
+    submission = load_submission(submission_path) if submission_path.exists() else {}
     result = submit_program(
         service,
         auth,

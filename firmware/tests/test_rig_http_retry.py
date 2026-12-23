@@ -434,3 +434,25 @@ def test_torn_acceptance_receipt_only_follows_known_job(
         with pytest.raises(RuntimeError, match="missing from rig journal"):
             rig.submit_program("http://rig", "secret", b"hex", "pass", tmp_path, 5)
         assert clock.now == 600
+
+
+@pytest.mark.parametrize("field", ["created_at", "agent_name"])
+def test_bound_receipt_never_replays_damage(monkeypatch, tmp_path, field):
+    sealed = {"submission": rig.new_submission_identity()}
+    args = ("http://rig", "secret", b"hex", "pass", tmp_path, 5)
+    monkeypatch.setattr(rig, "service_preflight", lambda _: {})
+    monkeypatch.setattr(rig, "request_json", lambda *a, **k: {"test_id": "accepted"})
+    monkeypatch.setattr(rig, "wait_for_result", lambda service, auth, job, *a, **k: job)
+    rig.submit_program(*args, sealed_request=sealed)
+    path = tmp_path / "submission.json"
+    damaged = json.loads(path.read_text())
+    damaged[field] = (
+        rig.new_submission_identity()[field] if field == "agent_name" else 1
+    )
+    path.write_text(json.dumps(damaged))
+    monkeypatch.setattr(rig, "request_json", lambda *a, **k: pytest.fail("replayed"))
+    assert rig.submit_program(*args, sealed_request=sealed) == "accepted"
+    (tmp_path / "start.json").rename(tmp_path / "old.json")
+    with pytest.raises(rig.InvalidSubmission):
+        rig.submit_program(*args, sealed_request=sealed)
+    assert json.loads(path.read_text()) == damaged
