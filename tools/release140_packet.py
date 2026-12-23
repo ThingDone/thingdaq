@@ -21,7 +21,7 @@ from firmware.tools import release140_report as report
 from firmware.tools.build_composite_usb import require_production
 from firmware.tools.release140_bench import git, plan, read
 from firmware.tools.release140_cases import fingerprint, measured_paths
-from firmware.tools.release140_series import series
+from firmware.tools.release140_series import best_repeatable_hz, series
 
 ROOT = freeze.base.REPOSITORY_ROOT
 VERSION = "1.4.0"
@@ -367,22 +367,12 @@ def check_trials(w, f, bundle, seen):
         "incomplete trial history",
     )
     groups, _ = series(campaign.rows, campaign.summaries)
-    best = {}
-    for group in groups:
-        rate = group["bounds_hz"]["independent_repeated"]
-        if not rate:
-            continue
-        profile = group["profile"]
-        mode = profile["experiment"]
-        if mode == "rle":
-            mode = "gpio8_raw" if profile["policy"] == "raw" else "gpio8_rle_auto"
-        elif mode == "gpio4":
-            mode = "gpio2_packed"
-        best[mode] = max(best.get(mode, 0), rate)
+    best = best_repeatable_hz(groups)
     claimed = selection["best_repeatable_hz"]
     require(
         best.get("gpio8_raw", 0) >= 8000000,
-        "no independent GPIO8 RAW repeats at 8 MS/s or higher",
+        "no independent GPIO8 RAW repeats for walking and counter "
+        "at the same rate (8 MS/s minimum)",
     )
     require(
         best == {k: v for k, v in claimed.items() if v is not None},

@@ -392,6 +392,7 @@ def series(rows, summaries):
                 "page": d["page"],
                 "clock": d["capture"],
                 "windows": {},
+                "independent_repeated": False,
                 "history": history,
             },
         )
@@ -471,6 +472,7 @@ def series(rows, summaries):
                         and not profile["throttled"]
                         and sorted(history) == [(10, 1), (60, 1), (60, 2)]
                     ):
+                        rate["independent_repeated"] = True
                         bounds["independent_repeated"] = hz
                     if 600 in passed:
                         bounds["confirmed_600s"] = hz
@@ -497,3 +499,29 @@ def series(rows, summaries):
             }
         )
     return list(groups.values()), matches
+
+
+def best_repeatable_hz(groups):
+    """Select the highest trial rate shared by all required stimuli per mode."""
+    rates = defaultdict(set)
+    for group in groups:
+        profile = group["profile"]
+        if profile["stage"] != "trial":
+            continue
+        key = profile["experiment"], profile["policy"], profile["stimulus"]
+        # JSON reports store rate keys as strings.
+        rates[key].update(
+            int(hz)
+            for hz, rate in group["rates"].items()
+            if rate["independent_repeated"] is True
+        )
+
+    eligible = {
+        "gpio2_packed": rates["gpio4", "raw", "counter"],
+        "flexio4": rates["flexio4", "raw", "counter"],
+    }
+    for policy, mode in (("raw", "gpio8_raw"), ("compressed", "gpio8_rle_auto")):
+        eligible[mode] = (
+            rates["rle", policy, "walking"] & rates["rle", policy, "counter"]
+        )
+    return {mode: max(values) for mode, values in eligible.items() if values}

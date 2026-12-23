@@ -581,3 +581,41 @@ def test_independent_repeats(capture, fault):
     assert {g["bounds_hz"]["independent_repeated"] for g in groups} == (
         {8000000} if fault in (None, "fallback") else {None}
     )
+    for group in groups:
+        for hz, rate in group["rates"].items():
+            assert rate["independent_repeated"] is (
+                hz == 8000000 and fault in (None, "fallback")
+            )
+
+
+def test_best_repeatable_hz():
+    def group(experiment, policy, stimulus, *rates, stage="trial"):
+        return {
+            "profile": {
+                "stage": stage,
+                "experiment": experiment,
+                "policy": policy,
+                "stimulus": stimulus,
+            },
+            "rates": {hz: {"independent_repeated": True} for hz in rates},
+        }
+
+    groups = [
+        group("rle", "raw", "counter", 8000000, 12000000),
+        group("rle", "raw", "walking", 8000000, 12000000),
+        group("rle", "compressed", "counter", 8000000, 12000000),
+        group("rle", "compressed", "walking", 8000000),
+        group("rle", "compressed", "walking", 12000000, stage="final"),
+        group("rle", "compressed", "dense", 12000000),
+        group("gpio4", "raw", "counter", 8000000),
+        group("gpio4", "raw", "walking", 12000000),
+        group("flexio4", "raw", "counter", 8000000, 16000000),
+    ]
+    expected = {
+        "gpio8_raw": 12000000,
+        "gpio8_rle_auto": 8000000,
+        "gpio2_packed": 8000000,
+        "flexio4": 16000000,
+    }
+    assert ranking.best_repeatable_hz(groups) == expected
+    assert ranking.best_repeatable_hz(json.loads(json.dumps(groups))) == expected

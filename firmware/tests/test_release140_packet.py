@@ -12,6 +12,7 @@ from tools import release140_packet as packet
 
 REV = "a" * 40
 SECRET = "/home/private/serial=1234"
+RAW_8 = ("gpio8-8m-raw-walking", "gpio8-8m-raw-counter")
 
 
 def save(path, data):
@@ -83,7 +84,7 @@ def assessed(row, summary):
     }
 
 
-def job(spec, build, rollback, revision, *, split=False):
+def job(spec, build, rollback, revision, *, split=False, failed=False):
     directory = Path(spec["evidence"])
     fixture = "B" if split and spec["repetition"] == 2 else "A"
     binding = {
@@ -107,9 +108,9 @@ def job(spec, build, rollback, revision, *, split=False):
     save(directory / "attempt.json", meta)
     data = {
         "job_id": "job-" + spec["slot"],
-        "verdict": "PASS",
+        "verdict": "FAIL" if failed else "PASS",
         "restoration": "PASS",
-        "rankable": spec["stimulus"] != "unstimulated",
+        "rankable": not failed and spec["stimulus"] != "unstimulated",
         "evidence": [{"raw": {"final_status": {}}}],
     }
     save(directory / "job/summary.json", data)
@@ -121,7 +122,7 @@ def job(spec, build, rollback, revision, *, split=False):
     )
 
 
-def support(w, f, *, split_trial=False):
+def support(w, f, *, split_trial=False, trials=RAW_8, failed_repeat=None):
     rollback = f["assignment"]["original_serial"]
     revision = "b" * 40
     root = w / "controls" / revision[:7]
@@ -168,14 +169,20 @@ def support(w, f, *, split_trial=False):
     save(root / "bindings.json", {"trial": {"usb": str(save(root / "usb", build))}})
     records = []
     for spec in plan["jobs"]:
-        if spec["stage"] == "trial" and spec["name"].startswith(
-            "gpio8-8m-raw-counter-"
-        ):
-            grade = job(spec, build, rollback, revision, split=split_trial)
+        series_name = spec["name"].rsplit("-", 1)[0]
+        if spec["stage"] == "trial" and series_name in trials:
+            grade = job(
+                spec,
+                build,
+                rollback,
+                revision,
+                split=split_trial,
+                failed=series_name == failed_repeat and spec["repetition"] == 2,
+            )
             records.append(
                 {
                     "spec": spec,
-                    "physical": "PASS",
+                    "physical": grade["verdict"],
                     "planned_hex": build["hex_sha256"],
                     "attempt": grade["attempt"],
                     "metadata": grade["metadata"],
@@ -201,7 +208,9 @@ def support(w, f, *, split_trial=False):
     )
 
 
-def campaign(w, monkeypatch, bare=False, *, aggregates=False, split=None):
+def campaign(
+    w, monkeypatch, bare=False, *, aggregates=False, split=None, **trial_options
+):
     monkeypatch.setattr(packet, "ROOT", w)
     sources = {n: save(w / n, n) for n in packet.SDK}
     ids = {}
@@ -274,7 +283,7 @@ def campaign(w, monkeypatch, bare=False, *, aggregates=False, split=None):
             w / "trials/selection.json", {"best_repeatable_hz": {"gpio8_raw": 8000000}}
         )
     else:
-        support(w, f, split_trial=split == "trial")
+        support(w, f, split_trial=split == "trial", **trial_options)
     specs = packet.schedule(w / "freeze/id/campaign", f)
     f["case_plan"] = str(save(w / "selected", specs))
     cases = []
@@ -432,6 +441,36 @@ def test_trial_evidence(tmp_path, monkeypatch, fault):
     v, _ = run(tmp_path, q)
     assert v["verdict"] == "HOLD"
     assert set(v["reasons"]) == {"11"}
+
+
+@pytest.mark.parametrize(
+    "trials,failed_repeat",
+    [
+        (("gpio8-8m-raw-constant",), None),
+        ((*RAW_8, "gpio8-8m-raw-constant"), "gpio8-8m-raw-counter"),
+        (("gpio8-8m-raw-walking", "gpio8-12m-raw-counter"), None),
+        (("gpio8-8m-raw-counter", "gpio8-8m-compressed-walking"), None),
+    ],
+    ids=[
+        "constant-only",
+        "failed-counter-repeat",
+        "different-rates",
+        "different-policies",
+    ],
+)
+def test_trial_requires_both_stimuli(tmp_path, monkeypatch, trials, failed_repeat):
+    _, q = campaign(tmp_path, monkeypatch, trials=trials, failed_repeat=failed_repeat)
+    v, _ = run(tmp_path, q)
+    assert v["verdict"] == "HOLD"
+    assert set(v["reasons"]) == {"11"}
+    assert "no independent GPIO8 RAW repeats" in v["reasons"]["11"]
+
+
+def test_trial_keeps_highest_common_rate(tmp_path, monkeypatch):
+    trials = (*RAW_8, "gpio8-8m-raw-constant", "gpio8-12m-raw-walking")
+    _, q = campaign(tmp_path, monkeypatch, trials=trials)
+    v, _ = run(tmp_path, q)
+    assert v["verdict"] == "GO", v
 
 
 @pytest.mark.parametrize("bare", [False, True])
