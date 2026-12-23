@@ -117,8 +117,9 @@ def stop_tail_errors(settings, raw, stream):
     """Account only for unframed hardware samples at the STOP boundary.
 
     Combined STOP halts the common trigger before either DMA channel.
-    Standalone STOP waits for a complete DMA block, which can still leave
-    a partial GPIO8 wire frame at 1 MHz. Neither tail has a v3 sequence slot.
+    Standalone dual-bank GPIO stops PIT before snapshotting both channels.
+    Single-bank GPIO8 waits for DMA completion, which can still leave a
+    partial wire frame at 1 MHz. Neither tail has a v3 sequence slot.
     """
     stop = raw.get("stop_counters") or {}
     tail = (raw.get("stop_tail_items") or {}).get(stream)
@@ -130,10 +131,15 @@ def stop_tail_errors(settings, raw, stream):
     if not tail and not packed:
         return []
     combined = settings.stream_mask == (v3.StreamMask.ADC | v3.StreamMask.GPIO)
+    dual_bank = (
+        not adc
+        and settings.stream_mask == v3.StreamMask.GPIO
+        and settings.gpio_width_bits == 16
+    )
     if (
         settings.source != v3.Source.HARDWARE
         or settings.gpio_width_bits == 4
-        or (tail and not combined)
+        or (tail and not (combined or dual_bank))
     ):
         return [f"{stream} unexpected STOP tail"]
 

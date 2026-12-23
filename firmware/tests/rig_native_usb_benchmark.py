@@ -11,10 +11,14 @@ from contextlib import contextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
 
+from thingdone_daq._generated import protocol_v2_constants as v2
 from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq.models_v3 import V3Settings
 
-from firmware.tools.composite_usb_native_window import capture_native
+from firmware.tools.composite_usb_native_window import (
+    capture_native,
+    legacy_observation,
+)
 from firmware.tools.rig_board_adapter import discovery_scope, flash_serial
 
 
@@ -77,6 +81,20 @@ def trace_leg(daq, leg):
                 leg[name] = asdict(value) if value is not None else None
             except Exception as exc:  # noqa: BLE001 - preserve original failure
                 leg[name + "_error"] = str(exc)
+        try:
+            status = legacy_observation(daq, v2.FrameKind.GET_STATUS_REQUEST, leg)
+            if status is not None:
+                leg["start_counters"] = {
+                    name: getattr(status, name)
+                    for name in (
+                        "adc_start_errors",
+                        "adc_resource_conflicts",
+                        "gpio_start_errors",
+                        "gpio_resource_conflicts",
+                    )
+                }
+        except Exception as exc:  # noqa: BLE001 - preserve original failure
+            leg["start_counters_error"] = str(exc)
         raise
     finally:
         del reader.request

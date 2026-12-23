@@ -90,6 +90,29 @@ def test_combined_stop_requires_exact_conservation(combined_tail, stream):
     )
 
 
+@pytest.mark.parametrize("tail", [152, 2015, 2016])
+def test_dual_bank_stop_requires_bounded_matched_partial(combined_tail, tail):
+    settings = case_settings(transition_cell("gpio16"))
+    produced = 1108800
+    combined_tail["stop_tail_items"]["gpio"] = tail
+    combined_tail["final_status"]["gpio_items_produced"] = produced
+    counters = combined_tail["stop_counters"]
+    counters.update(
+        gpio_items_generated=produced,
+        gpio_items_dropped=tail,
+        gpio_samples_delivered=produced,
+        gpio_samples_transmitted=produced,
+        gpio_samples_captured=produced + tail,
+        gpio_raw_samples_lost=tail,
+        gpio_packer_samples_dropped=0,
+    )
+    assert bool(window.stop_tail_errors(settings, combined_tail, "gpio")) == (
+        tail >= 2016
+    )
+    counters["gpio_samples_captured"] += 1
+    assert window.stop_tail_errors(settings, combined_tail, "gpio")
+
+
 def test_standalone_packer_remainder_requires_whole_dma_blocks(combined_tail):
     settings = case_settings(transition_cell("gpio8"))
     combined_tail["stop_tail_items"]["gpio"] = 0

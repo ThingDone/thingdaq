@@ -61,6 +61,8 @@ def collector_fingerprint():
         [
             Path(__file__),
             Path(__file__).with_name("composite_usb_native_window.py"),
+            Path(__file__).with_name("protocol_v3_qualification.py"),
+            Path(__file__).with_name("release140_replay.py"),
             Path(__file__).with_name("composite_usb_workloads.py"),
             Path(__file__).with_name("composite_usb_recovery.py"),
             Path(__file__).with_name("composite_usb_rate_sweep.py"),

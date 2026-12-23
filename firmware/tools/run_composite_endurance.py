@@ -82,6 +82,8 @@ def frozen_files():
                 "webusb/benchmark-runner.js",
                 "webusb/lifecycle-runner.cjs",
                 "firmware/tools/collect_composite_benchmark.py",
+                "firmware/tools/protocol_v3_qualification.py",
+                "firmware/tools/release140_replay.py",
                 "firmware/tools/build_firmware.py",
                 "firmware/tools/build_composite_usb.py",
                 "firmware/tools/dump_usb_descriptors.py",
