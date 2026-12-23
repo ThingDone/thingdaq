@@ -222,6 +222,31 @@ def physical_checks(case, raw, reference, request_id):
         v["independent_hz"] and v["timestamp_derived_hz"] for v in result.values()
     ):
         cadence = "PASS"
+    elif streams(case) == ("gpio",) and rate(case, "gpio") > v3.TIMESTAMP_HZ:
+        # Indexed pages have no device tick. Require independent edge counts
+        # over exactly the same sample-zero to STOP interval.
+        count = reference.get("gpio_edges")
+        ns = reference.get("gpio_elapsed_ns")
+        hz = reference.get("gpio_measured_hz")
+        if (
+            reference.get("instrument")
+            and valid_counter(count)
+            and count
+            and valid_counter(ns)
+            and ns
+            and type(hz) in (float, int)
+            and hz > 0
+        ):
+            observed = count * 1e9 / ns
+            cadence = (
+                "PASS"
+                if (
+                    count == raw.get("final_decoded", {}).get("gpio", {}).get("items")
+                    and abs(observed / rate(case, "gpio") - 1) <= 0.01
+                    and abs(observed / hz - 1) <= 0.01
+                )
+                else "FAIL"
+            )
     # The sweep covers the measured interval. The owned worker also checks
     # warmup and every block drained after the last running snapshot.
     complete = raw.get("request", {}).get("reference_patterns") == patterns
@@ -663,6 +688,16 @@ def check_packed(case, raw, statuses, expect, failures):
         if raw.get("gpio_encoding") == v3.Encoding.GPIO4_PACKED:
             failures.append("unexpected packed encoding")
         return
+    if case.get("experiment") == "gpio4":
+        expect(raw, "gpio_capture_id", 4)
+        expect(raw, "gpio_encoding", int(v3.Encoding.GPIO4_PACKED))
+        for status in statuses:
+            expect(status, "gpio_capture_id", 4)
+            expect(status, "gpio_capture_root_hz", 24000000)
+            expect(status, "gpio_capture_compare", 8 - cell["rate_profile"])
+            expect(status, "active_page", cell["rate_profile"])
+            expect(status, "gpio_descriptor_errors", 0)
+        return
     expect(raw, "gpio_capture_id", 5)
     expect(raw, "gpio_encoding", int(v3.Encoding.GPIO4_PACKED))
     if cell["source"] != "hardware":
@@ -771,6 +806,27 @@ def check_reader(case, raw, expect, failures, missing, *, zero_start=False):
             if received is not None:
                 expect(parser, key, received)
     fields = ("items", "frames", "wire_bytes")
+    if "gpio" not in streams(case):
+        for record in [*readers, *statuses]:
+            for key in record:
+                if (
+                    record[key] is not None
+                    and key.startswith("gpio_")
+                    and key.endswith(
+                        (
+                            "_received",
+                            "_produced",
+                            "_transmitted",
+                            "_dropped",
+                            "_errors",
+                            "_overruns",
+                        )
+                    )
+                ):
+                    expect(record, key, 0)
+        for k in ("items", "frames"):
+            if k in raw.get("final_decoded", {}).get("gpio", {}):
+                expect(raw["final_decoded"]["gpio"], k, 0)
     if "adc" not in streams(case):
         # Older captures omit inactive counters. Any supplied activity or
         # loss still contradicts the GPIO-only tuple.
@@ -986,6 +1042,11 @@ def grade_transition_leg(cell, leg, simulated, controls):
     for status in (begin["status"], end["status"], final):
         errors.extend(k for k in STATUS_ZERO if status.get(k))
     for stream in streams(case):
+        if not simulated:
+            elapsed = (end["time_ns"] - begin["time_ns"]) / 1e9
+            count = end["streams"][stream]["items"] - begin["streams"][stream]["items"]
+            if elapsed <= 0 or abs(count / elapsed / rate(case, stream) - 1) > 0.01:
+                errors.append(stream + " rate")
         if end["streams"][stream]["items"] <= begin["streams"][stream]["items"]:
             errors.append(stream + " empty window")
         errors.extend(k for k in stream_faults(stream) if final.get(k))
@@ -1117,7 +1178,7 @@ def grade(case, summary, reference=None):
     controls = raw.get("request", {}).get("controls", {})
     if "vendor" in controls:
         geometry.append(controls["vendor"])
-    for transfers in geometry:
+    for transfers in geometry if case["transport"] != "serial" else []:
         if transfers is not None and not isinstance(transfers, dict):
             failures.append("transfers")
         else:

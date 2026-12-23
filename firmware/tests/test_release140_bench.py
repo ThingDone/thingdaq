@@ -1,0 +1,341 @@
+"""A private fake rig. Exercise the full prepared archive and retained CLI."""
+
+import json
+import os
+import pwd
+import time
+from pathlib import Path
+
+import pytest
+import requests
+
+from firmware.tests.test_release140_grade import (
+    SERIAL,
+    gpio8_worker_totals,
+    status_change,
+)
+from firmware.tests.test_release140_grade import capture as worker_capture  # noqa: F401
+from firmware.tests.test_rig_http_retry import reply
+from firmware.tools import release140_admission as admission
+from firmware.tools import release140_bench as bench
+from firmware.tools import run_input_isolation as rig
+from firmware.tools.release140_plan import plan
+from firmware.tools.release140_report import report
+
+ARGS = ["--stage", "candidate", "--case", "usb-8m"]
+REV = "1" * 40
+
+
+def image(root, profile):
+    folder = root / profile
+    folder.mkdir()
+    data = profile.encode()
+    (folder / "firmware.ino.hex").write_bytes(data)
+    path = folder / "build-manifest.json"
+    bench.native.save(
+        path,
+        {
+            "source": {
+                "git_commit": REV,
+                "source_id": rig.digest(data),
+                "build_id": "thingdaq-" + rig.digest(data)[:16],
+                "firmware_inputs_clean": True,
+            },
+            "usb_profile": {
+                "name": profile,
+                "experimental_rate_pages": {
+                    "rate_profiles": [
+                        {"gpio_sample_rate_hz": 8000000, "rate_profile": 6}
+                    ]
+                },
+            },
+            "artifacts": [
+                {
+                    "path": "firmware.ino.hex",
+                    "size_bytes": len(data),
+                    "sha256": rig.digest(data),
+                }
+            ],
+        },
+    )
+    return path
+
+
+@pytest.fixture
+def service(tmp_path, monkeypatch, request):
+    capture = request.getfixturevalue("worker_capture")
+    original = image(tmp_path, "serial")
+    candidate = image(tmp_path, "composite")
+    recovery = admission.image(original, "serial")[1]
+    owner = {
+        "original_serial": recovery,
+        "hardware_serial": SERIAL,
+        "board": rig.BOARD,
+        "owner": pwd.getpwuid(os.getuid()).pw_name,
+        "authorized": True,
+        "exclusive": True,
+        "pins": "unstimulated",
+        "flash": True,
+        "restore": True,
+        "expires_at": time.time() + 3600,
+        "service": "http://fake",
+        "serial_manifest": str(original),
+    }
+    bench.native.save(tmp_path / "assignment.json", owner)
+    bench.native.save(
+        tmp_path / "bindings.json", {"candidate": {"usb": str(candidate)}}
+    )
+    monkeypatch.setenv("FW_RIG_AUTH", "fake")
+    monkeypatch.delenv("FW_RIG_SERVICE", raising=False)
+    worker = "firmware/tests/rig_native_usb_benchmark.py"
+    monkeypatch.setattr(bench.native, "bundle_files", lambda root: {worker: b"fake"})
+    monkeypatch.setattr(bench, "git", lambda *a: REV)
+    monkeypatch.setattr(
+        admission,
+        "git",
+        lambda cmd, *a: {"ls-files": worker, "status": "", "rev-parse": REV}[cmd],
+    )
+    calls = []
+    state = {"calls": calls, "owner": owner}
+
+    def get(url, **kwargs):
+        calls.append(url)
+        if url.endswith("/version"):
+            return reply(body={"job_limits": {"cpus_max": 2}})
+        assert url.endswith("/health")
+        return reply(
+            body={
+                "status": "healthy",
+                "checks": {
+                    "coordinator_mode": "normal",
+                    "worker_thread_alive": True,
+                    "docker_reachable": True,
+                    "hub_reachable": True,
+                },
+            }
+        )
+
+    def post(url, **kwargs):
+        calls.append(url)
+        job = next((tmp_path / "jobs").glob("*/job"))
+        if url.endswith("/start"):
+            assert (job / "submission.json").exists()
+            state["tag"] = kwargs["json"]["agent_name"]
+            if state.get("late"):
+                return reply(500)
+            if state.get("expire"):
+                bench.native.save(
+                    tmp_path / "assignment.json", dict(owner, expires_at=1)
+                )
+                return reply(599)
+            return reply(body={"test_id": "owned"})
+        assert kwargs["json"]["test_id"] == "owned"
+        if url.endswith("/status"):
+            return reply(body={"status": "success"})
+        assert url.endswith("/results")
+        if state.pop("interrupt", False):
+            raise requests.ConnectionError("interrupted")
+        request = bench.read(job / "request.json")
+        _, summary, raw = capture
+        raw["board"]["build_id"] = request["build_id"]
+        row = summary["evidence"][0]
+        row.update(
+            case=request["cases"][0],
+            request_sha256=bench.read(job / "provenance.json")["request_sha256"],
+        )
+        if state.get("defect"):
+            gpio8_worker_totals(raw)
+            status_change(raw, state["defect"])
+        if state.get("simulated"):
+            raw["board"]["simulated"] = True
+        rollback = dict(summary["rollback"][0], **recovery, info_serial=SERIAL)
+        if state.get("failed"):
+            row["result"] = "FAIL"
+        stdout = "EVIDENCE " + json.dumps(row)
+        if not state.get("missing"):
+            stdout += "\nROLLBACK " + json.dumps(rollback)
+        return reply(
+            body={
+                "results": {
+                    "test_id": "owned",
+                    "exit_code": 0,
+                    "program_success": True,
+                    "completed": True,
+                    "resources": {
+                        "cpus": 2,
+                        "cpus_requested": 2,
+                        "cpu_throttled_periods": 0,
+                    },
+                    "usb": {"requested": True},
+                    "stdout": stdout,
+                }
+            }
+        )
+
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr(rig.time, "sleep", lambda _: None)
+    monkeypatch.setattr(rig, "recover_submission", lambda *a: None)
+    assert bench.main(["plan", "--root", str(tmp_path)]) == 0
+    return state
+
+
+def run(root):
+    return bench.main(["run", "--root", str(root), *ARGS])
+
+
+def test_resume_download_and_duplicate_invocation(tmp_path, service):
+    service["interrupt"] = True
+    with pytest.raises(requests.ConnectionError):
+        run(tmp_path)
+    bench.native.save(
+        tmp_path / "assignment.json", dict(service["owner"], expires_at=1)
+    )
+    assert run(tmp_path) == 0
+    calls = service["calls"].copy()
+    assert run(tmp_path) == 0
+    assert service["calls"] == calls and calls.count("http://fake/start") == 1
+    result = next(iter(bench.read(tmp_path / "index.json")["jobs"].values()))
+    assert result["verdict"] == result["restoration"] == "PASS"
+    assert not result["rankable"]
+
+
+def test_retry_rechecks_authorization(tmp_path, service):
+    service["expire"] = True
+    with pytest.raises(ValueError, match="assignment"):
+        run(tmp_path)
+    assert service["calls"].count("http://fake/start") == 1
+
+
+@pytest.mark.parametrize("failure", ["missing", "failed", "simulated"])
+def test_no_false_pass(tmp_path, service, failure):
+    service[failure] = True
+    status = run(tmp_path)
+    result = next(iter(bench.read(tmp_path / "index.json")["jobs"].values()))
+    assert result["verdict"] != "PASS" and not result["rankable"]
+    if failure == "missing":
+        with pytest.raises(ValueError, match="restoration"):
+            run(tmp_path)
+    if failure == "failed":
+        assert status == 1 and result["restoration"] == "PASS"
+
+
+@pytest.mark.parametrize("profile", ["composite", "serial"])
+def test_changed_image(tmp_path, service, profile):
+    (tmp_path / profile / "firmware.ino.hex").write_bytes(b"different")
+    with pytest.raises(ValueError, match="HEX"):
+        run(tmp_path)
+    assert not service["calls"]
+
+
+def test_plan_and_simulation(tmp_path, monkeypatch):
+    monkeypatch.setattr(rig, "request_json", lambda *a, **k: pytest.fail("network"))
+    args = ["--root", str(tmp_path), "--simulate"]
+    bench.main(["plan", *args])
+    rows = bench.read(tmp_path / "simulation/plan.json")["jobs"]
+    assert len(rows) == len({r["slot"] for r in rows})
+    assert any(
+        r["duration"] == 600
+        and r["rollback_seconds"] == 180
+        and r["planned_program_seconds"] == 838
+        for r in rows
+    )
+    assert len({(r["stage"], r["name"], r["repetition"]) for r in rows}) == len(rows)
+    for _ in range(2):
+        assert bench.main(["run", *args, *ARGS]) == 0
+    assert len(list((tmp_path / "simulation/jobs").iterdir())) == 1
+    assert not (tmp_path / "jobs").exists()
+
+
+def test_missing_stimulus(tmp_path, service):
+    spec = next(
+        r for r in plan(tmp_path, REV, False)["jobs"] if r["stimulus"] == "counter"
+    )
+    with pytest.raises(ValueError, match="stimulus"):
+        admission.permissions(service["owner"], spec, {})
+
+
+def test_duplicate_job_rejected(tmp_path, service):
+    assert run(tmp_path) == 0
+    meta = bench.read(next((tmp_path / "jobs").glob("*/attempt.json")))
+    with pytest.raises(ValueError, match="duplicate accepted job"):
+        report({"one": meta, "two": meta})
+
+
+@pytest.mark.parametrize("defect", ["prefix", "queued-over-sparse"])
+def test_campaign_regrades_phase02_defects(tmp_path, service, defect):
+    service["defect"] = defect
+    assert run(tmp_path) == 1
+    result = next(iter(bench.read(tmp_path / "index.json")["jobs"].values()))
+    assert result["windows"][0]["delivery"] == "FAIL"
+
+
+def test_late_admission_during_journal_outage(tmp_path, service, monkeypatch):
+    service["late"] = True
+    lookups = []
+
+    def journal(url, receipt, folder):
+        lookups.append(receipt["agent_name"])
+        if len(lookups) == 1:
+            raise RuntimeError("partial journal")
+        return {"test_id": "owned"}
+
+    monkeypatch.setattr(rig, "recover_submission", journal)
+    assert run(tmp_path) == 0
+    assert lookups == [service["tag"]] * 2
+    assert service["calls"].count("http://fake/start") == 1
+
+
+def test_worker_preserves_rollback_budget(monkeypatch):
+    from firmware.tests import rig_native_usb_benchmark as worker
+
+    alarms = []
+    monkeypatch.setattr(
+        worker.signal, "setitimer", lambda _, seconds: alarms.append(seconds)
+    )
+    with (
+        pytest.raises(worker.RestorationDeadline),
+        worker.measurement_budget({"campaign": {"budget": 838}}),
+    ):
+        worker.signal.getsignal(worker.signal.SIGALRM)()
+    assert alarms == [658, 0]
+
+
+def test_indexed_reference_requires_independent_edges():
+    from firmware.tests.test_release140_grade import add_reference
+    from firmware.tools.release140_bench import windows
+    from firmware.tools.release140_grade import fixture, physical_checks
+
+    spec = next(
+        r
+        for r in plan(Path("."), REV, True)["jobs"]
+        if r["name"] == "gpio8-12m-raw-counter-10s"
+    )
+    case = next(
+        windows({"spec": spec, "binding": {"build": {"build_id": "simulation"}}})
+    )
+    summary = fixture(case, "test")
+    raw = summary["evidence"][0]["raw"]
+    add_reference(case, summary, raw)
+    ref = summary["reference"]
+    ref.update(gpio_measured_hz=12000000, instrument="counter")
+    assert physical_checks(case, raw, ref, "f" * 64)[0] == "UNVERIFIED"
+    ref.update(
+        gpio_edges=raw["final_decoded"]["gpio"]["items"], gpio_elapsed_ns=15000000000
+    )
+    assert physical_checks(case, raw, ref, "f" * 64) == ("PASS", "PASS")
+    ref["gpio_edges"] -= 1
+    assert physical_checks(case, raw, ref, "f" * 64)[0] == "FAIL"
+
+
+def test_late_observation_preserves_original(tmp_path, service):
+    assert run(tmp_path) == 0
+    directory = next((tmp_path / "jobs").iterdir())
+    initial = (directory / "grade.json").read_bytes()
+    bench.native.save(directory / "job/reference.json", {"instrument": "scope"})
+    assert bench.main(["grade", "--root", str(tmp_path), *ARGS]) == 0
+    assert (directory / "grade.json").read_bytes() == initial
+    assert not bench.read(directory / "observed-grade.json")["rankable"]
+    bench.native.save(directory / "job/reference.json", {"instrument": "different"})
+    with pytest.raises(ValueError, match="changed sealed"):
+        bench.main(["grade", "--root", str(tmp_path), *ARGS])

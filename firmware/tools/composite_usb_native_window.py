@@ -1,5 +1,6 @@
 """Collect bounded v3 snapshots, with a separate owned-worker STOP handoff."""
 
+import hashlib
 import os
 import platform
 import struct
@@ -185,7 +186,8 @@ def capture_native(req, raw, *, transition=None, peer=None):
         modes = {
             "experimental_rates": high or "sweep" in req["case"],
             "gpio4_packed": packed,
-            "flexio4": packed,
+            "flexio4": packed
+            and req.get("capture", {}).get("clock", {}).get("gpio_capture_id", 5) == 5,
             "gpio8_index": high,
             "gpio8_rle": high,
             "gpio12_rle": high,
@@ -262,9 +264,15 @@ def capture_native(req, raw, *, transition=None, peer=None):
             page = daq.get_capabilities(settings.rate_profile)
             page.require_supported(settings)
             if packed:
-                if not page.flexio4:
-                    raise ValueError("expected FlexIO2 packed input")
+                if page.gpio_capability != req.get("capture", {}).get("clock", {}).get(
+                    "gpio_capture_id", 5
+                ):
+                    raise ValueError("unexpected packed backend")
+                raw["gpio4_profile"] = page.gpio4_profile
                 raw["gpio_capture_id"] = page.gpio_capability
+            raw["advertised_settings_hex"] = settings.to_bytes().hex()
+        elif owned:
+            daq.capabilities.require_supported(settings)
             raw["advertised_settings_hex"] = settings.to_bytes().hex()
         applied = daq.configure(settings)
         raw["applied_settings_hex"] = applied.settings.to_bytes().hex()
@@ -285,6 +293,7 @@ def capture_native(req, raw, *, transition=None, peer=None):
                 else "H"
             )
             patterns[stream] = struct.pack(f"<{len(words)}{fmt}", *words)
+        hashes = {}
         checked = {"gpio": 0, "adc": 0}
         mismatches = checked.copy()
         synthetic_errors = checked.copy()
@@ -333,7 +342,11 @@ def capture_native(req, raw, *, transition=None, peer=None):
                 "decoded_bytes": reader.gpio_decoded_bytes_received
                 + reader.adc_decoded_bytes_received,
                 "streams": {
-                    s: {**cursor, "items": getattr(reader, s + "_items_received")}
+                    s: {
+                        **cursor,
+                        "consumed": decoded[s]["items"],
+                        "items": getattr(reader, s + "_items_received"),
+                    }
                     for s, cursor in cursors.items()
                 },
                 "checksum_errors": daq.parser_counters.checksum_errors,
@@ -355,6 +368,15 @@ def capture_native(req, raw, *, transition=None, peer=None):
                 "host_queue_high_water_blocks": reader.block_queue_high_water,
             }
 
+        walk = None
+        if "bank" in req:
+            from firmware.tools.release140_static import Walk
+
+            if not owned or not usb or packed or settings.gpio_width_bits != 8:
+                raise ValueError("bank requires owned vendor GPIO8")
+            walk = Walk(daq, req["bank"]["mode"], raw.setdefault("bank", {}))
+            walk.prepare(daq, req["bank"])
+
         def timed_items(seconds):
             if transition and simulated:
                 # Two deterministic rounds per virtual second. No throughput claim.
@@ -369,6 +391,12 @@ def capture_native(req, raw, *, transition=None, peer=None):
                 + req["controls"]["common"]["status_interval_ms"] / 1000
             )
             while (remaining := deadline - time.monotonic()) > 0:
+                if (
+                    walk
+                    and "begin" in raw
+                    and remaining <= seconds * (1 - walk.index / 10)
+                ):
+                    walk.step()
                 if time.monotonic() >= next_poll:
                     status()
                     next_poll += req["controls"]["common"]["status_interval_ms"] / 1000
@@ -417,6 +445,10 @@ def capture_native(req, raw, *, transition=None, peer=None):
                             }
                         counts["frames"] += 1
                         counts["items"] += item.item_count
+                    if owned:
+                        if stream not in hashes:
+                            hashes[stream] = hashlib.sha256()
+                        hashes[stream].update(item.payload)
                     if stream in patterns:
                         pattern = patterns[stream]
                         width = len(item.payload) // item.item_count
@@ -427,10 +459,21 @@ def capture_native(req, raw, *, transition=None, peer=None):
                         )[start:end]
                         checked[stream] += item.item_count
                         if item.payload != expected:
-                            mismatches[stream] += sum(
-                                item.payload[i : i + width] != expected[i : i + width]
-                                for i in range(0, len(expected), width)
-                            )
+                            samples = raw.setdefault("mismatch_samples", [])
+                            for i in range(0, len(expected), width):
+                                actual = item.payload[i : i + width]
+                                wanted = expected[i : i + width]
+                                if actual != wanted:
+                                    mismatches[stream] += 1
+                                    if len(samples) < 16:
+                                        samples.append(
+                                            {
+                                                "stream": stream,
+                                                "index": index + i // width,
+                                                "actual": actual.hex(),
+                                                "expected": wanted.hex(),
+                                            }
+                                        )
                     if workload == "capacity":
                         source_cycles += check_capacity_block(item, simulated)
                         capacity_frames += 1
@@ -530,6 +573,10 @@ def capture_native(req, raw, *, transition=None, peer=None):
                 raise ValueError("incomplete STOP or mismatched run ID")
             if deferred:
                 consume(_stop_items(daq.reader, final, baseline))
+        if walk:
+            walk.finish()
+        if owned:
+            raw["payload_sha256"] = {k: h.hexdigest() for k, h in hashes.items()}
         raw.update(
             final_status=asdict(final)
             | (asdict(daq.get_gpio_capture()) if packed else {}),
@@ -544,7 +591,7 @@ def capture_native(req, raw, *, transition=None, peer=None):
         # byte accounting. Keep its loss checks and the close-time checks.
         if owned or req.get("qualification_role"):
             read_stop_tail(daq, raw)
-        if endurance:
+        if endurance or (owned and not transition and not simulated):
             record_health()
         errors = []
         if owned:
@@ -598,7 +645,11 @@ def capture_native(req, raw, *, transition=None, peer=None):
             )
             speed = {"full": 12, "high": 480}.get(device.speed)
             if speed is not None:
+                if raw["usb"].get("negotiated_mbps", speed) != speed:
+                    raise ValueError("conflicting USB speeds")
                 raw["usb"]["negotiated_mbps"] = speed
+        if not simulated and raw.get("usb", {}).get("negotiated_mbps") == 480:
+            raw["usb"]["negotiated_mbps"] = 480
         if workload in RECOVERY[1:]:
             before_restart = daq.status()
             raw["recovery"]["before_restart"] = asdict(before_restart)

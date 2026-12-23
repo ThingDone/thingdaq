@@ -58,6 +58,13 @@ def dimensions(case):
         "pins": cell["width"],
         "source": cell["source"],
         "stimulus": case["stimulus"],
+        "fixture": case.get("options", {}).get("reference", {}).get("fixture_id"),
+        "pattern": fingerprint(
+            case.get("options", {})
+            .get("reference", {})
+            .get("periodic_words_from_sample_zero")
+        ),
+        "service": case.get("service"),
         "adc_hz": settings[12] if settings[0] & 1 else 0,
         "streams": cell["streams"],
         "policy": cell["codecs"],

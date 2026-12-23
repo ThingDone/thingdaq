@@ -58,8 +58,12 @@ def bundle_files(source):
         "firmware/tests/rig_*.py",
         "firmware/soak/*.py",
         "webusb/*.py",
+        "webusb/benchmark-runner.js",
+        "webusb/package.json",
+        "experiments/composite-usb.json",
         "webusb/public/*",
         "protocol/fixtures-v3/*.bin",
+        "protocol/protocol-v3.json",
     ):
         for path in source.glob(pattern):
             if path.is_file():
@@ -123,7 +127,20 @@ def prepare(args, *, limits=None, bind_submission=False):
             raise ValueError("transitions require all hardware input sets at 1 MHz RAW")
         cases = transition_cases()
         args.duration, args.warmup = 1, 0
-    if args.gpio_rate_hz != 1_000_000:
+    campaign = getattr(args, "campaign", None)
+    if campaign:
+        spec, options = campaign
+        args.duration, args.warmup = spec["duration"], spec["warmup"]
+        cases = spec["cells"]
+        if not args.transitions:
+            args.gpio_rate_hz = cases[0]["gpio_rate_hz"]
+    if campaign and not args.transitions and cases[0]["width"] == 4:
+        if spec["experiment"] == "flexio4" and not any(
+            p["page"] == cases[0]["rate_profile"] and p["hz"] == args.gpio_rate_hz
+            for p in manifest["usb_profile"].get("flexio4_pages", [])
+        ):
+            raise ValueError("packed rate not advertised")
+    elif args.gpio_rate_hz != 1_000_000:
         if args.pressure or args.capacity:
             raise ValueError("experimental rates require a paced acquisition")
         pages = manifest["usb_profile"].get("experimental_rate_pages", {})
@@ -145,7 +162,9 @@ def prepare(args, *, limits=None, bind_submission=False):
                 "stream_mask": 3 if case["streams"] == "combined" else 2,
                 "gpio_width_bits": case["width"],
                 "gpio_policy": int(case["codecs"] == "compressed"),
-                "adc_policy": int(case["codecs"] == "compressed"),
+                "adc_policy": case.get(
+                    "adc_policy", int(case["codecs"] == "compressed")
+                ),
                 "source": int(case["source"] == "synthetic"),
             }
             if any(fields.get(key) != value for key, value in required.items()):
@@ -201,6 +220,9 @@ def prepare(args, *, limits=None, bind_submission=False):
         "cases": cases,
         "physical_input": "unstimulated rig inputs; no pin-value or independent cadence claim",
     }
+    if campaign:
+        request["campaign"] = options
+        request["physical_input"] = options["stimulus"]
     if bind_submission:
         # The request is hashed in provenance and retained inside folder.zip.
         request["submission"] = rig.new_submission_identity()
@@ -363,6 +385,11 @@ def follow(directory, service, *, authorize_start=None, bind_submission=False):
         )
         if bind_submission or "submission" in request or retained_attempt:
             options["sealed_request"] = request
+        if "campaign" in request and authorize_start is None:
+
+            def authorize_start():
+                raise ValueError("campaign admission requires release140_bench")
+
         auth = (
             os.environ.get("FW_RIG_AUTH")
             or (Path.home() / ".fw_api_key").read_text().strip()
@@ -374,52 +401,10 @@ def follow(directory, service, *, authorize_start=None, bind_submission=False):
             program.decode(),
             directory,
             saved["planned_program_seconds"] + 90,
+            authorize_start=authorize_start,
             **options,
         )
-        summary = rig.classify_result(result, expected_cells=len(request["cases"]))
-        for row in summary["evidence"]:
-            if row.get("request_sha256") != saved["request_sha256"]:
-                raise ValueError("worker evidence belongs to a different request")
-        if (
-            summary["evidence"]
-            and [r.get("case") for r in summary["evidence"]] != request["cases"]
-        ):
-            raise ValueError("worker returned missing, duplicate or reordered cells")
-        details = result.get("results", {})
-        summary["resources"] = details.get("resources", result.get("resources"))
-        summary["usb"] = details.get("usb", result.get("usb"))
-        summary["in_job_flashes"] = details.get(
-            "in_job_flashes", result.get("in_job_flashes")
-        )
-        if request.get("schema_version", 1) >= 2:
-            summary["rollback"] = [
-                json.loads(line[9:])
-                for line in details.get("stdout", "").splitlines()
-                if line.startswith("ROLLBACK ")
-            ]
-            resources = summary["resources"] or {}
-            summary["resources_match"] = (
-                resources.get("cpus") == request["cpus"]
-                and resources.get("cpus_requested") == request["cpus"]
-                and (summary["usb"] or {}).get("requested") is True
-            )
-            summary["unthrottled"] = resources.get("cpu_throttled_periods") == 0
-            rollback = summary["rollback"]
-            cleanup_ok = (
-                len(rollback) == 1
-                and rollback[0].get("result") == "PASS"
-                and rollback[0].get("hex_sha256") == request["serial_hex_sha256"]
-                and rollback[0].get("build_id") == request["serial_build_id"]
-            )
-            if summary["outcome"] == "PASS" and not (
-                summary["resources_match"] and cleanup_ok
-            ):
-                summary["outcome"] = "INFRASTRUCTURE_FAIL"
-            summary["performance_comparable"] = (
-                summary["outcome"] == "PASS"
-                and summary["resources_match"]
-                and summary["unthrottled"]
-            )
+        summary = summarize(request, saved, result)
         save(directory / "summary.json", summary)
         print(
             json.dumps({k: v for k, v in summary.items() if k != "evidence"}),
@@ -428,7 +413,55 @@ def follow(directory, service, *, authorize_start=None, bind_submission=False):
         return 0 if summary["outcome"] == "PASS" else 1
 
 
-def main(argv=None, *, authorize_start=None, bind_submission=False):
+def summarize(request, saved, result):
+    summary = rig.classify_result(result, expected_cells=len(request["cases"]))
+    for row in summary["evidence"]:
+        if row.get("request_sha256") != saved["request_sha256"]:
+            raise ValueError("worker evidence belongs to a different request")
+    if (
+        summary["evidence"]
+        and [r.get("case") for r in summary["evidence"]] != request["cases"]
+    ):
+        raise ValueError("worker returned missing, duplicate or reordered cells")
+    details = result.get("results", {})
+    summary["resources"] = details.get("resources", result.get("resources"))
+    summary["usb"] = details.get("usb", result.get("usb"))
+    summary["in_job_flashes"] = details.get(
+        "in_job_flashes", result.get("in_job_flashes")
+    )
+    if request.get("schema_version", 1) >= 2:
+        summary["rollback"] = [
+            json.loads(line[9:])
+            for line in details.get("stdout", "").splitlines()
+            if line.startswith("ROLLBACK ")
+        ]
+        resources = summary["resources"] or {}
+        summary["resources_match"] = (
+            resources.get("cpus") == request["cpus"]
+            and resources.get("cpus_requested") == request["cpus"]
+            and (summary["usb"] or {}).get("requested") is True
+        )
+        summary["unthrottled"] = resources.get("cpu_throttled_periods") == 0
+        rollback = summary["rollback"]
+        cleanup_ok = (
+            len(rollback) == 1
+            and rollback[0].get("result") == "PASS"
+            and rollback[0].get("hex_sha256") == request["serial_hex_sha256"]
+            and rollback[0].get("build_id") == request["serial_build_id"]
+        )
+        if summary["outcome"] == "PASS" and not (
+            summary["resources_match"] and cleanup_ok
+        ):
+            summary["outcome"] = "INFRASTRUCTURE_FAIL"
+        summary["performance_comparable"] = (
+            summary["outcome"] == "PASS"
+            and summary["resources_match"]
+            and summary["unthrottled"]
+        )
+    return summary
+
+
+def main(argv=None, *, authorize_start=None, bind_submission=False, campaign=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--experiment", type=Path)
     parser.add_argument("--build-manifest", type=Path)
@@ -521,6 +554,7 @@ def main(argv=None, *, authorize_start=None, bind_submission=False):
             parser.error(
                 "new jobs require --experiment, --build-manifest, --serial-manifest and --transport"
             )
+        args.campaign = campaign
         prepare(args, bind_submission=True)
         if args.prepare_only:
             return 0

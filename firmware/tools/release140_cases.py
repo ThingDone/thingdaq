@@ -124,13 +124,15 @@ def check_request(case, row, summary):
         )
     }
     expected.update(
-        cases=[case["cell"]],
+        cases=case.get("job_cells", [case["cell"]]),
         build_id=case["build"]["build_id"],
         firmware_sha256=case["build"]["hex_sha256"],
         manifest_sha256=case["build"]["manifest_sha256"],
         serial_build_id=case["recovery"]["build_id"],
         serial_hex_sha256=case["recovery"]["hex_sha256"],
     )
+    if "job_cells" in case and case["job_cells"][case["window"]] != case["cell"]:
+        raise ValueError("wrong window")
     actual = {k: request.get(k) for k in expected}
     if (
         canonical_json_text(actual) != canonical_json_text(expected)

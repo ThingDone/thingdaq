@@ -1,0 +1,421 @@
+"""Exclusive assignment, sealed native inputs and serialized tracking."""
+
+import json
+import os
+import pwd
+import re
+import time
+import zipfile
+from pathlib import Path
+
+from firmware.tools import run_native_usb_benchmark as native
+from firmware.tools.experiment_evidence import load_json_object, sha256_file
+from firmware.tools.release140_bench import git, record
+from firmware.tools.release140_cases import fingerprint, restored
+from firmware.tools.release140_static import authorization
+from firmware.tools.run_input_isolation import digest, verify_hex
+
+ROOT = native.ROOT
+
+
+def image(path, profile):
+    manifest = load_json_object(path)
+    source = manifest["source"]
+    data = path.with_name("firmware.ino.hex").read_bytes()
+    if (
+        sum(record["path"] == "firmware.ino.hex" for record in manifest["artifacts"])
+        != 1
+    ):
+        raise ValueError("missing or ambiguous HEX record")
+    verify_hex(data, manifest)
+    usb = manifest["usb_profile"]
+    if (
+        source["firmware_inputs_clean"] is not True
+        or source.get("firmware_input_changes")
+        or usb["name"] != profile
+        or usb.get("capacity_source")
+        or source["build_id"] != "thingdaq-" + source["source_id"][:16]
+    ):
+        raise ValueError("unexpected or diagnostic firmware identity")
+    return manifest, {
+        "git_commit": source["git_commit"],
+        "build_id": source["build_id"],
+        "manifest_sha256": sha256_file(path),
+        "hex_sha256": digest(data),
+    }
+
+
+def assignment(working, service):
+    """Read the operator's current exclusive assignment. Never mine old jobs."""
+    record = load_json_object(working / "assignment.json")
+    if (
+        record.get("authorized") is not True
+        or record.get("owner") != pwd.getpwuid(os.getuid()).pw_name
+        or record.get("exclusive") is not True
+        or record.get("board") != native.rig.BOARD
+        or record.get("service") != service
+        or not re.fullmatch(r"https?://[\w.-]+(:[0-9]+)?", service)
+        or not re.fullmatch("[0-9]+", record.get("hardware_serial", ""))
+        or record.get("flash") is not True
+        or record.get("restore") is not True
+        or not native.rig.valid_timestamp(record.get("expires_at"))
+        or record["expires_at"] <= time.time() + 900
+    ):
+        raise ValueError(
+            "no current exclusive assignment for this service, board and owner"
+        )
+    path = Path(record["serial_manifest"])
+    _, serial = image(path, "serial")
+    if serial != record["original_serial"]:
+        raise ValueError("Serial recovery differs from original assignment")
+    return record
+
+
+def permissions(owner, spec, manifest):
+    mode = spec["experiment"]
+    opts = {
+        "budget": spec["planned_program_seconds"],
+        "mode": mode,
+        "stimulus": spec["stimulus"],
+        "expires_at": owner["expires_at"],
+    }
+    if spec["stimulus"] not in ("unstimulated", "synthetic"):
+        ref = owner.get("stimuli", {}).get(spec["stimulus"], {})
+        if (
+            owner.get("pins") != "external"
+            or ref.get("authorized") is not True
+            or not ref.get("instrument")
+            or not ref.get("fixture_id")
+            or not ref.get("periodic_words_from_sample_zero", {}).get("gpio")
+        ):
+            raise ValueError("missing authorized stimulus")
+        from firmware.tools.composite_usb_rate_sweep import reference_patterns
+
+        cell = spec["cells"][0]
+        reference_patterns(
+            dict(ref, request_id=spec["slot"], v3_settings_hex=spec["settings"][0]),
+            dict(
+                cell, v3_settings_hex=spec["settings"][0], gpio_width_bits=cell["width"]
+            ),
+            spec["slot"],
+        )
+        opts["reference"] = ref
+    elif owner.get("pins") != "unstimulated":
+        raise ValueError("unstimulated inputs required")
+    if mode == "static":
+        bank = spec["cells"][0]["bank"]
+        opts["bank"] = {"mode": bank}
+        if bank == "walk":
+            opts["bank"].update(
+                declaration=authorization(owner, manifest),
+                binding=manifest["usb_profile"]["static_bank"],
+                recovery=owner["original_serial"]["hex_sha256"],
+            )
+    if mode == "webusb":
+        browser = owner.get("browser", {})
+        if browser.get("authorized") is not True or not browser.get("profile"):
+            raise ValueError("missing pre-authorized browser profile")
+        opts["browser"] = browser
+    return opts
+
+
+def bind(root, spec, revision):
+    if git("status", "--porcelain") or git("rev-parse", "HEAD") != revision:
+        raise ValueError("clean plan revision required")
+    owner = load_json_object(root / "assignment.json")
+    service = os.environ.get("FW_RIG_SERVICE") or owner["service"]
+    owner = assignment(root, service)
+    path = Path(
+        load_json_object(root / "bindings.json")[spec["stage"]][spec["profile"]]
+    ).resolve()
+    manifest, build = image(
+        path, "serial" if spec["transport"] == "serial" else "composite"
+    )
+    if build["hex_sha256"] == owner["original_serial"]["hex_sha256"]:
+        raise ValueError("recovery image cannot be the candidate")
+    if spec["stage"] == "control":
+        if not build["git_commit"].startswith("fddfd6a") or build["build_id"] != (
+            "thingdaq-ccc054958b7f55a3"
+            if spec["transport"] == "serial"
+            else "thingdaq-786d3f00aba010c3"
+        ):
+            raise ValueError("wrong control")
+    elif build["git_commit"] != revision:
+        raise ValueError("wrong candidate revision")
+    options = permissions(owner, spec, manifest)
+    capture = {}
+    flags = []
+    if spec["profile"] in ("gpio4", "flexio4"):
+        from thingdone_daq import ThingDAQ
+
+        flex = spec["profile"] == "flexio4"
+        cell = spec["cells"][0]
+        page = cell["rate_profile"]
+        if flex:
+            flags.append("--flexio4")
+            clock = next(
+                (
+                    c
+                    for c in manifest["usb_profile"].get("flexio4_pages", [])
+                    if c["page"] == page and c["hz"] == cell["gpio_rate_hz"]
+                ),
+                None,
+            )
+            if not clock:
+                raise ValueError("missing packed clock")
+        else:
+            clock = {"root_hz": 24000000, "timcmp": 8 - page}
+        with ThingDAQ.simulated(
+            protocol_version=3, experimental_rates=True, gpio4_packed=True, flexio4=flex
+        ) as daq:
+            profile = daq.get_capabilities(page).gpio4_profile
+        capture = {
+            "profile": json.loads(json.dumps(profile)),
+            "hz": cell["gpio_rate_hz"],
+            "samples_per_request": 8 if flex else 1,
+            "clock": {
+                "gpio_capture_id": 5 if flex else 4,
+                "gpio_capture_root_hz": clock["root_hz"],
+                "gpio_capture_compare": clock["timcmp"],
+            },
+        }
+        options["capture"] = capture
+    members = {k: digest(v) for k, v in native.bundle_files(ROOT).items()}
+    tracked = set(git("ls-files").splitlines())
+    if any(
+        k not in tracked
+        and k.startswith(
+            ("daq_api/", "firmware/", "webusb/", "protocol/", "experiments/")
+        )
+        for k in members
+    ):
+        raise ValueError("untracked bundle member")
+    cpus, _ = native.cpu_limit(service)
+    return {
+        "service": service,
+        "board": digest(owner["hardware_serial"].encode()),
+        "recovery": owner["original_serial"],
+        "manifest": str(path),
+        "build": build,
+        "build_flags": flags,
+        "capture": capture,
+        "options": options,
+        "cpus": cpus,
+        "sdk_tree": fingerprint(
+            {k: v for k, v in members.items() if k.startswith("daq_api/")}
+        ),
+        "worker_blob": members["firmware/tests/rig_native_usb_benchmark.py"],
+        "bundle": fingerprint(members),
+    }
+
+
+def verify(meta):
+    spec, b = meta["spec"], meta["binding"]
+    directory = Path(spec["evidence"])
+    job = directory / "job"
+    proof = load_json_object(job / "provenance.json")
+    req = load_json_object(job / "request.json")
+    wire = (json.dumps(req, sort_keys=True) + "\n").encode()
+    expected = {
+        k: spec[k]
+        for k in (
+            "duration",
+            "warmup",
+            "transport",
+            "repetition",
+            "in_transfers",
+            "transfer_bytes",
+        )
+    }
+    expected.update(
+        cases=spec["cells"],
+        cpus=b["cpus"],
+        usb=True,
+        schema_version=2,
+        build_id=b["build"]["build_id"],
+        firmware_sha256=b["build"]["hex_sha256"],
+        manifest_sha256=b["build"]["manifest_sha256"],
+        serial_build_id=b["recovery"]["build_id"],
+        serial_hex_sha256=b["recovery"]["hex_sha256"],
+        campaign=dict(b["options"], attempt_sha256=fingerprint(meta)),
+    )
+    if (
+        any(req.get(k) != v for k, v in expected.items())
+        or digest(req["hardware_serial"].encode()) != b["board"]
+        or proof["service"] != b["service"]
+        or proof["request_sha256"] != digest(wire)
+        or proof["version"]["job_limits"]["cpus_max"] != b["cpus"]
+        or proof["planned_program_seconds"] != spec["planned_program_seconds"]
+        or not spec["rollback_seconds"] >= 180
+        or proof["planned_program_seconds"] > 850
+        or sha256_file(job / "firmware.ino.hex") != expected["firmware_sha256"]
+        or sha256_file(job / "build-manifest.json") != expected["manifest_sha256"]
+        or sha256_file(job / "rig-program.py") != proof["program_sha256"]
+        or sha256_file(job / "folder.zip") != proof["folder_sha256"]
+    ):
+        raise ValueError("prepared bytes or resources differ from case")
+    members = dict(req["bundle_sha256"])
+    with zipfile.ZipFile(job / "folder.zip") as archive:
+        if (
+            sorted(archive.namelist()) != sorted([*members, "request.json"])
+            or archive.read("request.json") != wire
+            or any(digest(archive.read(k)) != v for k, v in members.items())
+        ):
+            raise ValueError("changed archive")
+    if (
+        members.pop("serial/firmware.ino.hex") != b["recovery"]["hex_sha256"]
+        or members.pop("serial/build-manifest.json") != b["recovery"]["manifest_sha256"]
+        or fingerprint(members) != b["bundle"]
+    ):
+        raise ValueError("changed worker or recovery")
+    return {
+        "metadata": fingerprint(meta),
+        "provenance": sha256_file(job / "provenance.json"),
+    }
+
+
+def validate_result(meta, summary):
+    b = meta["binding"]
+    directory = Path(meta["spec"]["evidence"])
+    job = directory / "job"
+    if verify(meta) != load_json_object(directory / "seal.json"):
+        raise ValueError("changed job seal")
+    req = load_json_object(job / "request.json")
+    if (
+        native.summarize(
+            req,
+            load_json_object(job / "provenance.json"),
+            load_json_object(job / "results.json"),
+        )
+        != summary
+    ):
+        raise ValueError("summary differs from downloaded results")
+    submission = load_json_object(job / "submission.json")
+    if (
+        not summary.get("test_id")
+        or summary["test_id"] != load_json_object(job / "start.json")["test_id"]
+        or native.rig.submission_identity(submission) != req["submission"]
+        or submission["service"] != b["service"]
+        or "fixture_reason" in summary
+    ):
+        raise ValueError("damaged receipt")
+    if (
+        not restored(b, summary)
+        or summary["rollback"][0].get("info_serial") != req["hardware_serial"]
+    ):
+        raise ValueError("Serial restoration uncertain")
+    if meta["spec"]["cells"][0].get("bank") == "walk":
+        from firmware.tools.release140_static import check_bank
+
+        failures, missing = [], []
+        if len(summary["evidence"]) != 1:
+            raise ValueError("uncertain drive cleanup")
+        check_bank("walk", summary["evidence"][0]["raw"], failures, missing)
+        if failures or missing:
+            raise ValueError("uncertain drive cleanup")
+    return req, submission
+
+
+def follow(root, meta, allow):
+    spec, b = meta["spec"], meta["binding"]
+    directory = Path(spec["evidence"])
+    job = directory / "job"
+    base = ["--service", b["service"], "--output", str(job)]
+
+    def authorize():
+        if not allow or bind(root, spec, meta["revision"]) != b:
+            raise ValueError("admission suspended or assignment changed")
+        if verify(meta) != load_json_object(directory / "seal.json"):
+            raise ValueError("job changed before admission")
+        assignment(root, b["service"])
+
+    if not job.exists():
+        if not allow or (directory / "seal.json").exists():
+            raise ValueError("missing job")
+        owner = assignment(root, b["service"])
+        native.main(
+            [
+                *base,
+                "--prepare-only",
+                "--experiment",
+                str(ROOT),
+                "--source",
+                "hardware",
+                "--hardware-serial",
+                owner["hardware_serial"],
+                "--build-manifest",
+                b["manifest"],
+                "--serial-manifest",
+                owner["serial_manifest"],
+                "--transport",
+                spec["transport"],
+                "--duration",
+                str(spec["duration"]),
+                "--warmup",
+                str(spec["warmup"]),
+                "--repetition",
+                str(spec["repetition"]),
+                "--in-transfers",
+                str(spec["in_transfers"]),
+                "--transfer-bytes",
+                str(spec["transfer_bytes"]),
+                *(["--transitions"] if spec["experiment"] == "transitions" else []),
+            ],
+            campaign=(spec, dict(b["options"], attempt_sha256=fingerprint(meta))),
+        )
+        record(directory / "seal.json", verify(meta))
+    retained = any((job / n).exists() for n in ("start.json", "submission.json"))
+    if not (job / "summary.json").exists():
+        if (directory / "grade.json").exists():
+            raise ValueError("graded evidence removed")
+        if not retained:
+            authorize()
+        native.main(
+            [*base, "--resume" if retained else "--submit-prepared"],
+            authorize_start=authorize,
+            bind_submission=True,
+        )
+    return load_json_object(job / "summary.json")
+
+
+def resume_all(root, attempts, selected):
+    """Follow all accepted jobs before allowing even a same-tag retry."""
+    pending = []
+    errors = []
+    seen = set()
+    for slot, meta in attempts.items():
+        directory = Path(meta["spec"]["evidence"])
+        job = directory / "job"
+        if not (job / "summary.json").exists():
+            pending.append(slot)
+            continue
+        try:
+            summary = load_json_object(job / "summary.json")
+            validate_result(meta, summary)
+            if summary["test_id"] in seen:
+                raise ValueError("duplicate accepted job")
+            seen.add(summary["test_id"])
+            if (directory / "grade.json").exists() and load_json_object(
+                directory / "grade.json"
+            )["evidence"] != fingerprint(summary):
+                raise ValueError("changed completed result")
+            if (
+                meta["spec"]["cells"][0].get("bank") == "walk"
+                and summary["outcome"] != "PASS"
+            ):
+                raise ValueError("uncertain drive cleanup")
+        except (OSError, RuntimeError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+            errors.append(exc)
+    for slot in pending:
+        try:
+            meta = attempts[slot]
+            allow = not errors and len(pending) == 1 and slot in selected
+            summary = follow(root, meta, allow)
+            validate_result(meta, summary)
+            if summary["test_id"] in seen:
+                raise ValueError("duplicate accepted job")
+            seen.add(summary["test_id"])
+        except (OSError, RuntimeError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+            errors.append(exc)
+    if errors:
+        raise errors[0]

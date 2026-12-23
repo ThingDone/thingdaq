@@ -3,6 +3,7 @@
 import hashlib
 import json
 import platform
+import signal
 import time
 import traceback
 from contextlib import contextmanager
@@ -143,6 +144,20 @@ def capture_request(request, case):
         req["case"]["sweep"] = (
             True  # Fetch and verify the exact rate page before CONFIGURE.
         )
+    if "campaign" in request:
+        from firmware.tools.composite_usb_workloads import RECOVERY
+
+        opts = request["campaign"]
+        req["case"].update(required_mbps=480, rate_profile=int(settings.rate_profile))
+        if opts["mode"] in RECOVERY:
+            req["case"]["workload"] = opts["mode"]
+        for key in ("bank", "capture"):
+            if key in opts:
+                req[key] = opts[key]
+        if "reference" in opts:
+            req["reference_patterns"] = opts["reference"][
+                "periodic_words_from_sample_zero"
+            ]
     if case.get("pressure"):
         req["case"].update(workload="read-pause", required_mbps=480)
     elif case.get("capacity"):
@@ -154,6 +169,36 @@ def measure(request, case):
     req = capture_request(request, case)
     raw = {"errors": [], "request": req, "container_before": container_limits()}
     try:
+        if request.get("campaign", {}).get("mode") == "webusb":
+            from types import SimpleNamespace
+
+            from thingdone_daq import usb_transport
+
+            from firmware.tools.collect_composite_benchmark import collect_browser
+            from webusb import serve
+
+            browser = request["campaign"]["browser"]
+            port = browser["port"]
+            req.update(
+                condition={"display": False},
+                page_sha256=serve.provenance()["source_sha256"],
+                diagnostic_request={
+                    "code": int(usb_transport._Request.DIAGNOSTICS),
+                    "bytes": usb_transport._DIAGNOSTICS.size,
+                },
+                browser_origin=f"http://localhost:{port}",
+                reference_patterns={},
+            )
+            req["controls"]["browser"] = {"display_poll_interval_ms_when_enabled": 1000}
+            raw.update(
+                collect_browser(
+                    req,
+                    SimpleNamespace(
+                        browser_profile=Path(browser["profile"]), browser_port=port
+                    ),
+                )
+            )
+            return raw
         capture_native(req, raw)
     except Exception as exc:  # noqa: BLE001 - retain each failed hardware cell
         raw["errors"].append(f"{type(exc).__name__}: {exc}")
@@ -184,7 +229,7 @@ def measure(request, case):
         }
         if raw["metrics"]["wire_MB_s"] <= 0 or raw["metrics"]["decoded_MB_s"] <= 0:
             raw["errors"].append("empty or regressing measurement counters")
-        if "rate_profile" in case:
+        if "rate_profile" in case and case["streams"] != "adc":
             samples = (
                 end["streams"]["gpio"]["items"] - begin["streams"]["gpio"]["items"]
             )
@@ -259,7 +304,17 @@ def measure_cases(request, wire):
             okay = len(raw["legs"]) == 2 and not raw["errors"]
         else:
             raw = measure(request, case)
-            okay = not raw["errors"] and "metrics" in raw and not raw.get("unavailable")
+            okay = (
+                not raw["errors"]
+                and (
+                    "metrics" in raw
+                    or (
+                        request.get("campaign", {}).get("mode") == "webusb"
+                        and "end" in raw
+                    )
+                )
+                and not raw.get("unavailable")
+            )
         failed |= not okay
         print(
             "EVIDENCE "
@@ -303,20 +358,53 @@ def restore_serial(request):
         "board": state,
         "cdc_port": found.port,
         "build_id": found.info.build_id,
+        "info_serial": str(found.hardware_serial),
         "hex_sha256": request["serial_hex_sha256"],
     }
+
+
+class RestorationDeadline(BaseException):
+    """Escape per-cell exception handlers in time to restore Serial."""
+
+
+@contextmanager
+def measurement_budget(request):
+    if "campaign" not in request:
+        yield
+        return
+
+    def expired(*_):
+        raise RestorationDeadline("measurement exhausted its allocation")
+
+    seconds = request["campaign"]["budget"] - 180
+    if not 0 < seconds <= 670:
+        raise ValueError("missing rollback reserve")
+    previous = signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 def main():
     wire = Path("request.json").read_bytes()
     request = json.loads(wire)
-    for name, expected in request["bundle_sha256"].items():
-        if hashlib.sha256(Path(name).read_bytes()).hexdigest() != expected:
-            raise ValueError(f"bundle hash mismatch: {name}")
     with discovery_scope(request["hardware_serial"]):
         failed = True
         try:
-            failed = bool(measure_cases(request, wire))
+            for name, expected in request["bundle_sha256"].items():
+                if hashlib.sha256(Path(name).read_bytes()).hexdigest() != expected:
+                    raise ValueError(f"bundle hash mismatch: {name}")
+            if (
+                "campaign" in request
+                and time.time() + request["campaign"]["budget"]
+                >= request["campaign"]["expires_at"]
+            ):
+                raise ValueError("authorization expired in queue")
+            with measurement_budget(request):
+                failed = bool(measure_cases(request, wire))
         finally:
             # capture_native's context managers have released CDC/libusb ownership.
             try:
