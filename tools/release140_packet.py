@@ -14,6 +14,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from firmware.tools import experiment_evidence as evidence
 from firmware.tools import release140_admission as admission
 from firmware.tools import release140_budget as budget
 from firmware.tools import release140_freeze as freeze
@@ -279,8 +280,31 @@ def bound_image(bindings, stage, profile, expected, revision):
     return identity
 
 
-def check_controls(w, f, seen):
-    result = read(w / "controls/results.json")
+def supporting_summary(w, q, name):
+    bindings = q.get("supporting_campaigns", {})
+    require(isinstance(bindings, dict), "invalid supporting_campaigns")
+    if name not in bindings:
+        return read(w / name)
+
+    ref = bindings[name]
+    require(isinstance(ref, dict) and ref.get("path"), f"invalid binding for {name}")
+    path = (w / ref["path"]).resolve()
+    require(path.is_relative_to(w.resolve()), f"{name} outside working root")
+    require(path.is_file(), f"missing campaign summary {path}")
+    # Apply the strict evidence parser to the exact bytes covered by the seal.
+    data = path.read_bytes()
+    require(digest(data) == ref.get("sha256"), f"{name} SHA-256 mismatch")
+    summary = json.loads(
+        data.decode("utf-8"),
+        object_pairs_hook=evidence._object_without_duplicates,
+        parse_constant=evidence._reject_constant,
+    )
+    require(isinstance(summary, dict), f"{name} must contain one JSON object")
+    return summary
+
+
+def check_controls(w, f, q, seen):
+    result = supporting_summary(w, q, "controls/results.json")
     require(result.get("jobs") and result.get("images"), "missing control campaign")
     require(f["assignment"], "missing control assignment and rollback")
     path = Path(result["images"])
@@ -323,8 +347,8 @@ def check_controls(w, f, seen):
         )
 
 
-def check_trials(w, f, bundle, seen):
-    selection = read(w / "trials/selection.json")
+def check_trials(w, f, q, bundle, seen):
+    selection = supporting_summary(w, q, "trials/selection.json")
     current = selection.get("current", {})
     require(current.get("jobs"), "missing trial campaign")
     require(f["assignment"], "missing trial assignment and rollback")
@@ -417,11 +441,11 @@ def qualify(w, cid, f, q, bundle, ids, errors):
         errors["08"] = f["identity"].get("reason", "no production allocation")
     seen = set()
     try:
-        check_controls(w, f, seen)
+        check_controls(w, f, q, seen)
     except EVIDENCE_ERRORS as exc:
         errors.setdefault("10", str(exc))
     try:
-        check_trials(w, f, bundle, seen)
+        check_trials(w, f, q, bundle, seen)
     except EVIDENCE_ERRORS as exc:
         errors.setdefault("11", str(exc))
     if not f["assignment"] or f["production"] != "GO" or f["internal"] or f["pending"]:

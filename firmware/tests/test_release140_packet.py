@@ -322,6 +322,73 @@ def run(w, q):
     return packet.evaluate(w, "id", REV, "seal", packet.sha(path))
 
 
+def bind_summary(w, q, name, summary):
+    path = save(w / "candidate" / name, summary)
+    q.setdefault("supporting_campaigns", {})[name] = {
+        "path": str(path),
+        "sha256": packet.sha(path),
+    }
+    return path
+
+
+@pytest.mark.parametrize("bound_passes", [True, False])
+def test_qualification_selects_supporting_campaigns(
+    tmp_path, monkeypatch, bound_passes
+):
+    _, q = campaign(tmp_path, monkeypatch)
+    for name in ("controls/results.json", "trials/selection.json"):
+        fixed = tmp_path / name
+        passing = packet.read(fixed)
+        failing = dict(passing, baseline="FAIL")
+        bind_summary(tmp_path, q, name, passing if bound_passes else failing)
+        if bound_passes:
+            save(fixed, failing)
+
+    v, _ = run(tmp_path, q)
+    assert v["verdict"] == ("GO" if bound_passes else "HOLD")
+    assert set(v["reasons"]) == (set() if bound_passes else {"10", "11"})
+
+
+def test_partial_campaign_binding_uses_fixed_path_only_for_unbound_phase(
+    tmp_path, monkeypatch
+):
+    _, q = campaign(tmp_path, monkeypatch)
+    name = "controls/results.json"
+    path = bind_summary(tmp_path, q, name, packet.read(tmp_path / name))
+    q["supporting_campaigns"][name]["path"] = str(path.relative_to(tmp_path))
+    save(tmp_path / name, {})
+    save(tmp_path / "trials/selection.json", {})
+    v, _ = run(tmp_path, q)
+    assert v["reasons"] == {"11": "missing trial campaign"}
+
+
+@pytest.mark.parametrize(
+    "name,phase", [("controls/results.json", "10"), ("trials/selection.json", "11")]
+)
+@pytest.mark.parametrize("fault", ["missing", "changed", "outside", "symlink", "empty"])
+def test_invalid_supporting_campaign(tmp_path, monkeypatch, name, phase, fault):
+    w = tmp_path / "Working"
+    _, q = campaign(w, monkeypatch)
+    path = bind_summary(w, q, name, packet.read(w / name))
+    binding = q["supporting_campaigns"][name]
+    if fault == "missing":
+        binding["path"] = str(path.with_name("missing.json"))
+    elif fault == "changed":
+        path.write_bytes(path.read_bytes()[:-1] + b" ")
+    elif fault == "empty":
+        binding.clear()
+    else:
+        outside = path.rename(tmp_path / path.name)
+        if fault == "symlink":
+            path.symlink_to(outside)
+        else:
+            binding["path"] = str(outside)
+
+    v, _ = run(w, q)
+    assert v["verdict"] == "HOLD"
+    assert set(v["reasons"]) == {phase}
+
+
 def test_aggregates_without_supporting_jobs(tmp_path, monkeypatch):
     _, q = campaign(tmp_path, monkeypatch, aggregates=True)
     v, _ = run(tmp_path, q)
