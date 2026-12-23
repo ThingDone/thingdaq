@@ -26,14 +26,14 @@ def container_limits():
     return result
 
 
-def measure(request, case):
+def case_settings(case):
     rate = {}
     if "rate_profile" in case:
         rate = {
             "rate_profile": v3.RateProfile(case["rate_profile"]),
             "gpio_sample_rate_hz": case["gpio_rate_hz"],
         }
-    settings = replace(
+    return replace(
         V3Settings.defaults(),
         **rate,
         stream_mask=(v3.StreamMask.ADC | v3.StreamMask.GPIO)
@@ -49,8 +49,15 @@ def measure(request, case):
         gpio_policy=v3.GpioPolicy.RAW
         if case["codecs"] == "raw"
         else v3.GpioPolicy.RLE_AUTO,
-        adc_policy=v3.AdcPolicy.RAW if case["codecs"] == "raw" else v3.AdcPolicy.PACK12,
+        adc_policy=case.get(
+            "adc_policy",
+            v3.AdcPolicy.RAW if case["codecs"] == "raw" else v3.AdcPolicy.PACK12,
+        ),
     )
+
+
+def measure(request, case):
+    settings = case_settings(case)
     req = {
         "simulate": False,
         "hardware_serial": request["hardware_serial"],
@@ -76,7 +83,7 @@ def measure(request, case):
         "duration": request["duration"],
         "owned_recovery": True,
     }
-    if rate:
+    if "rate_profile" in case:
         req["case"]["sweep"] = (
             True  # Fetch and verify the exact rate page before CONFIGURE.
         )
@@ -116,7 +123,7 @@ def measure(request, case):
         }
         if raw["metrics"]["wire_MB_s"] <= 0 or raw["metrics"]["decoded_MB_s"] <= 0:
             raw["errors"].append("empty or regressing measurement counters")
-        if rate:
+        if "rate_profile" in case:
             samples = (
                 end["streams"]["gpio"]["items"] - begin["streams"]["gpio"]["items"]
             )

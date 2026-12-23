@@ -1,0 +1,1517 @@
+"""Offline native worker records. No hardware or external campaign inputs."""
+
+import itertools
+import json
+from copy import deepcopy
+
+import pytest
+from thingdone_daq._generated import protocol_v3_constants as v3
+
+from firmware.tests.rig_native_usb_benchmark import case_settings
+from firmware.tools import release140_cases as cases
+from firmware.tools import release140_series as ranking
+from firmware.tools.release140_cases import fingerprint
+from firmware.tools.release140_grade import fixture, grade
+from firmware.tools.release140_replay import FULL
+
+SERIAL = "123456"
+OVERHEAD = v3.MIN_FRAME_BYTES + v3.DATA_PREFIX_BYTES
+STATUS_BYTES = v3.MIN_FRAME_BYTES + v3.STATUS_RESPONSE_PAYLOAD_SIZE
+STOP_BYTES = v3.MIN_FRAME_BYTES + v3.STOP_RESPONSE_PAYLOAD_SIZE
+
+
+def reader_snapshots(case, raw):
+    """Build worker-shaped observations independently of the legacy fixture."""
+    cell = case["cell"]
+    for point, queued, controls in (
+        (raw["begin"], 0, STATUS_BYTES),
+        (raw["end"], 1, 2 * STATUS_BYTES),
+        (None, 0, 3 * STATUS_BYTES + STOP_BYTES),
+    ):
+        reader = dict(raw["final_reader"], bytes_read=controls, queued_blocks=queued)
+        decoded = 0
+        for stream, totals in raw["final_decoded"].items():
+            gpio = stream == "gpio"
+            packed = gpio and cell["width"] == 4
+            compressed = cell["codecs"] == "compressed"
+            if not gpio and "adc_policy" in cell:
+                compressed = bool(cell["adc_policy"])
+            size = (2 if cell["width"] == 16 else 1) if gpio else 4
+            capacity = FULL // size
+            items = totals["items"]
+            if point:
+                data = point["streams"][stream]
+                items = data["items"] // capacity * capacity
+                index = items - (queued * capacity if gpio else 0)
+                hz = cell["gpio_rate_hz"] if gpio else 1_000_000
+                tick = None if hz > 8_000_000 else index * (8_000_000 // hz)
+                data.update(items=items, index=index, tick=tick)
+                if case["experiment"] in ("gpio8", "gpio4", "rle"):
+                    data["consumed"] = index
+            full, tail = divmod(items, capacity)
+            frames = full + bool(tail)
+            logical = items * size
+            decoded += logical
+            encoded = logical
+            if packed:
+                encoded = (items + 1) // 2
+            elif compressed and gpio:
+                # Alternate constant frames and RAW fallbacks. The tail is RAW.
+                encoded -= (full // 2) * (FULL - 2 - size)
+            elif compressed:
+                encoded = items * 3
+            wire = frames * OVERHEAD + encoded
+            reader["bytes_read"] += wire
+            reader[stream + "_items_received"] = items
+            reader[stream + "_frames_received"] = frames
+            reader[stream + "_decoded_bytes_received"] = logical
+            reader[stream + "_wire_bytes_received"] = wire
+            if point is None:
+                final = raw["final_status"]
+                final[stream + "_items_per_frame"] = capacity
+                final[stream + "_max_frame_bytes"] = OVERHEAD + (
+                    FULL // 2 if packed else FULL
+                )
+                final[stream + "_logical_bytes_transmitted"] = logical
+                final[stream + "_encoded_bytes_transmitted"] = encoded
+                final[stream + "_wire_bytes_transmitted"] = wire
+                if compressed:
+                    final[stream + "_codec_completed"] = frames
+                    final[stream + "_codec_raw"] = frames - full // 2 if gpio else 0
+        if point:
+            point.update(
+                reader=reader, wire_bytes=reader["bytes_read"], decoded_bytes=decoded
+            )
+        else:
+            raw["final_reader"] = reader
+
+
+@pytest.fixture
+def capture():
+    serial = {"build_id": "original", "hex_sha256": "a" * 64}
+    cell = cases.DEFAULT_CELL.copy()
+    case = {
+        "cell": cell,
+        "board": cases.digest(SERIAL.encode()),
+        "cpus": 2,
+        "recovery": serial,
+        "settings_hex": cases.settings_for(cell).to_bytes().hex(),
+        "experiment": "control",
+        "build": {
+            "build_id": "fixture",
+            "git_commit": "a" * 40,
+            "hex_sha256": "b" * 64,
+            "manifest_sha256": "c" * 64,
+        },
+        "build_flags": [],
+        "stimulus": "unstimulated",
+        "transport": "usb",
+        "in_transfers": 8,
+        "transfer_bytes": 16384,
+        "read_size": 65536,
+        "warmup": 5,
+        "duration": 10,
+        "repetition": 1,
+    }
+    case["case_id"] = fingerprint(case)
+    summary = fixture(case, "fake service")
+    del summary["fixture_reason"]
+    row = summary["evidence"][0]
+    row.update(evidence_kind="physical", result="PASS", request_sha256="f" * 64)
+    raw = row["raw"]
+    raw["board"].update(simulated=False, hardware_serial=SERIAL)
+    summary.update(
+        test_id="native",
+        outcome="PASS",
+        resources_match=True,
+        resources={"cpus": 2, "cpu_throttled_periods": 0},
+        unthrottled=True,
+        rollback=[
+            dict(
+                serial,
+                result="PASS",
+                board={"usb_serial": SERIAL, "present": True, "flashing": False},
+                cdc_port="cdc",
+            )
+        ],
+    )
+    reader_snapshots(case, raw)
+    return case, summary, raw
+
+
+def complete_worker_totals(raw):
+    begin, end = raw["begin"], raw["end"]
+    for point in (begin, end):
+        reader = point["reader"]
+        point["status"].update(
+            gpio_frames_produced=reader["gpio_frames_received"],
+            gpio_items_produced=reader["gpio_items_received"],
+        )
+        # Completions can include bytes the reader has yet to consume.
+        point["transfers"].update(generation=1, in_bytes=reader["bytes_read"] + 32)
+    readers = begin["reader"], end["reader"], raw["final_reader"]
+    for reader, replies in zip(readers, (1, 2, 4)):
+        reader["responses_matched"] = replies
+        reader["frames_received"] = reader["gpio_frames_received"] + replies
+
+
+def gpio8_worker_totals(raw):
+    """Add the native counters absent from the original GPIO-only fixture."""
+    complete_worker_totals(raw)
+    final = raw["final_reader"]
+    raw["final_parser"].update(
+        frames_decoded=final["frames_received"], bytes_received=final["bytes_read"]
+    )
+    final.update(adc_frames_received=0, adc_items_received=0)
+    raw["final_decoded"]["adc"] = {"frames": 0, "items": 0}
+    raw["final_status"].update(
+        adc_frames_produced=0,
+        adc_items_produced=0,
+        adc_frames_dropped=0,
+        adc_items_dropped=0,
+    )
+    for point in (raw["begin"], raw["end"]):
+        reader = point["reader"]
+        point["status"].update(
+            gpio_logical_bytes_transmitted=reader["gpio_items_received"],
+            gpio_encoded_bytes_transmitted=reader["gpio_items_received"],
+            gpio_wire_bytes_transmitted=reader["gpio_wire_bytes_received"],
+        )
+        point["diagnostics"] = {
+            "run_id": raw["run_id"],
+            "run_valid": 1,
+            "pressure_evictions": 0,
+            "pool_exhaustions": 0,
+            "short_writes": 0,
+        }
+        # Only full completions, with less than one transfer of read-ahead.
+        transfers = point["transfers"]
+        size = transfers["transfer_bytes"]
+        count = (reader["bytes_read"] + size - 1) // size
+        transfers.update(
+            in_bytes=count * size,
+            in_completions=count,
+            in_length_bins=[0] * size.bit_length() + [count],
+            in_short_completions=0,
+            in_timeouts=0,
+        )
+
+
+def record_short_completion(transfers, actual, *, replace_full=False):
+    size = transfers["transfer_bytes"]
+    assert 0 <= actual < size
+    bins = transfers["in_length_bins"]
+    if replace_full:
+        bins[size.bit_length()] -= 1
+        transfers["in_bytes"] -= size
+    else:
+        transfers["in_completions"] += 1
+    bins[actual.bit_length()] += 1
+    transfers["in_short_completions"] += 1
+    transfers["in_bytes"] += actual
+
+
+def set_release(status, stream, frames, logical, encoded):
+    status[stream + "_logical_bytes_transmitted"] = logical
+    status[stream + "_encoded_bytes_transmitted"] = encoded
+    status[stream + "_wire_bytes_transmitted"] = frames * OVERHEAD + encoded
+
+
+def bind_request(case, summary):
+    tag = "teensy_daq-" + case["case_id"][:32]
+    request = summary["native_request"] = {
+        k: case[k]
+        for k in (
+            "cpus",
+            "duration",
+            "warmup",
+            "transport",
+            "repetition",
+            "in_transfers",
+            "transfer_bytes",
+        )
+    }
+    request.update(
+        submission={"agent_name": tag, "created_at": 1234.5},
+        hardware_serial=SERIAL,
+        cases=[case["cell"]],
+        build_id="fixture",
+        firmware_sha256="b" * 64,
+        manifest_sha256="c" * 64,
+        serial_build_id="original",
+        serial_hex_sha256="a" * 64,
+    )
+    summary["submission"] = request["submission"].copy()
+    summary["evidence"][0]["request_sha256"] = cases.digest(
+        (json.dumps(request, sort_keys=True) + "\n").encode()
+    )
+
+
+def physical_row(case, summary):
+    return dict(
+        case=case,
+        case_id=case["case_id"],
+        kind="physical",
+        job_id=summary["test_id"],
+        submission_tag=summary["submission"]["agent_name"],
+        request_sha256=summary["evidence"][0]["request_sha256"],
+        attempt="attempt-" + summary["test_id"],
+        **grade(case, summary, summary.get("reference")),
+    )
+
+
+def campaign(seed, fault=None, *, experiment="control"):
+    base, template, _ = seed
+    rows = []
+    summaries = {}
+    for seconds, rep in ((10, 1), (60, 1), (60, 2), (600, 1)):
+        case = dict(base, duration=seconds, repetition=rep, experiment=experiment)
+        case.pop("case_id")
+        case["case_id"] = fingerprint(case)
+        summary = deepcopy(template)
+        summary.pop("case_id")  # Only offline fixtures carry this field.
+        summary["test_id"] = f"{experiment}-{seconds}-{rep}"
+        bind_request(case, summary)
+        raw = summary["evidence"][0]["raw"]
+        fresh = fixture(case, "test")["evidence"][0]["raw"]
+        for key in (
+            "begin",
+            "end",
+            "final_status",
+            "final_reader",
+            "final_decoded",
+            "request",
+        ):
+            raw[key] = fresh[key]
+        reader_snapshots(case, raw)
+        if fault:
+            fault(case, summary, raw)
+        row = physical_row(case, summary)
+        rows.append(row)
+        summaries[case["case_id"], row["attempt"]] = summary
+    return rows, summaries
+
+
+def log(name, **details):
+    print("OBS", json.dumps(dict(name=name, **details), sort_keys=True))
+
+
+def histogram(raw, claimed):
+    # One warmup short of 10 B. A zero and two nonempty reads during the
+    # window, with one timeout carrying data. Enumerate by actual.bit_length().
+    a, b = [raw[k]["transfers"] for k in ("begin", "end")]
+    for u in (a, b):
+        record_short_completion(u, 10)
+    for n in (0, 8, 16):
+        record_short_completion(b, n)
+    b["in_timeouts"] = 1
+    b["in_bytes"] += claimed - 24
+
+    def residual(u):
+        return (
+            u["in_bytes"]
+            - (u["in_completions"] - u["in_short_completions"]) * u["transfer_bytes"]
+        )
+
+    assert residual(a) == 10 and residual(b) == 10 + claimed
+    lengths = {i: [v for v in range(32) if v.bit_length() == i] for i in (0, 4, 5)}
+    possible = {sum(p) for p in itertools.product(*(lengths[i] for i in (0, 4, 5)))}
+    assert 10 in lengths[4] and any(10 + claimed - w in possible for w in lengths[4])
+    assert all(
+        u["in_bytes"] >= raw[k]["reader"]["bytes_read"]
+        for u, k in zip((a, b), ("begin", "end"))
+    )
+    return claimed in possible
+
+
+def outcome(name, capture, expected, **details):
+    case, summary, raw = capture
+    before = deepcopy(raw)
+    log(name + "-raw", raw=raw)
+    g = grade(case, summary)
+    assert raw == before
+    log(
+        name,
+        expected=expected,
+        actual=g["delivery"],
+        rankable=g["rankable"],
+        recovered=g["recovered"],
+        failures=g["failures"],
+        missing=g["missing"],
+        **details,
+    )
+    assert g["recovered"]
+    assert (g["delivery"], g["rankable"]) == (expected, expected == "PASS")
+    return g
+
+
+@pytest.mark.parametrize("claimed", range(22, 52))
+def test_interval(capture, claimed):
+    raw = capture[2]
+    gpio8_worker_totals(raw)
+    assert grade(*capture[:2])["rankable"]
+    possible = histogram(raw, claimed)
+    result = outcome(
+        f"mixed-{claimed}",
+        capture,
+        "PASS" if possible else "FAIL",
+        begin=raw["begin"]["transfers"],
+        end=raw["end"]["transfers"],
+    )
+    assert result["failures"] == ([] if possible else ["USB completion interval"])
+
+
+@pytest.mark.parametrize("claimed", [8191, 8192, 12287, 12288])
+def test_top_bin(capture, claimed):
+    case, summary, raw = capture
+    case["transfer_bytes"] = 12288
+    a, b = [raw[k]["transfers"] for k in ("begin", "end")]
+    a["transfer_bytes"] = b["transfer_bytes"] = case["transfer_bytes"]
+    gpio8_worker_totals(raw)
+    assert grade(case, summary)["rankable"]
+    for u in (a, b):
+        record_short_completion(u, 10)
+    record_short_completion(b, 8192)
+    b["in_bytes"] += claimed - 8192
+    # Changing the warmup by a byte always leaves a possible end snapshot.
+    allowed = range(8192, 12288)
+    assert any(10 + claimed - w in allowed for w in range(8, 16))
+    result = outcome(
+        f"top-{claimed}",
+        capture,
+        "PASS" if claimed in allowed else "FAIL",
+        begin=a,
+        end=b,
+    )
+    assert result["failures"] == (
+        [] if claimed in allowed else ["USB completion interval"]
+    )
+
+
+STATUS = {
+    "clean": "PASS",
+    "lag": "PASS",
+    "lead": "PASS",
+    "queued": "PASS",
+    "queued-sparse": "PASS",
+    "queued-over": "FAIL",
+    "queued-over-sparse": "FAIL",
+    "prefix": "FAIL",
+    "raw-framing": "FAIL",
+    "wire-only": "FAIL",
+    "adc-layout": "PASS",
+    "adc-begin": "FAIL",
+    "adc-end": "FAIL",
+    "adc-stop": "FAIL",
+    "missing-stop": "UNVERIFIED",
+}
+
+
+def status_change(raw, name):
+    end = raw["end"]
+    s = end["status"]
+    r = end["reader"]
+    n = s["gpio_frames_produced"]
+    assert n == r["gpio_frames_received"]
+    assert n * FULL == r["gpio_items_received"] == s["gpio_items_produced"]
+    assert (
+        n * (FULL + OVERHEAD)
+        == r["gpio_wire_bytes_received"]
+        == s["gpio_wire_bytes_transmitted"]
+    )
+    if name == "lead":
+        s.update(raw["final_status"])
+        s["state"] = v3.DeviceState.RUNNING
+    elif name == "lag":
+        s["gpio_frames_produced"] -= 1
+        s["gpio_items_produced"] -= FULL
+        set_release(s, "gpio", n - 1, (n - 1) * FULL, (n - 1) * FULL)
+    elif name.startswith("queued"):
+        # RAW8 gives one transmitted item per encoded byte, even when the
+        # optional running logical field is absent. One pending frame.
+        encoded = (n - 1) * FULL - int("over" in name)
+        set_release(s, "gpio", n - 1, encoded, encoded)
+        if name.endswith("sparse"):
+            del s["gpio_logical_bytes_transmitted"]
+        frames, rem = divmod(s["gpio_wire_bytes_transmitted"] - encoded, OVERHEAD)
+        assert not rem and n - frames == 1
+        assert (s["gpio_items_produced"] - encoded > FULL) == ("over" in name)
+    elif name == "prefix":
+        # Equal counts of released and dispatched frames identify the same
+        # lossless prefix, independent of the times of the two observations.
+        s["gpio_items_produced"] -= 1
+        set_release(s, "gpio", n, n * FULL - 1, n * FULL - 1)
+        assert s["gpio_wire_bytes_transmitted"] == r["gpio_wire_bytes_received"] - 1
+        assert s["gpio_items_produced"] == r["gpio_items_received"] - 1
+    elif name == "raw-framing":
+        s["gpio_encoded_bytes_transmitted"] -= 1
+        s["gpio_wire_bytes_transmitted"] -= 1
+    elif name == "wire-only":
+        s["gpio_wire_bytes_transmitted"] += 1
+    elif name.startswith("adc-"):
+        for status in (raw["begin"]["status"], s, raw["final_status"]):
+            status.update(
+                adc_items_per_frame=1008,
+                adc_max_frame_bytes=4092,
+                adc_retention_ticks=1008,
+            )
+        if name == "adc-begin":
+            raw["begin"]["status"]["adc_codec_completed"] = 1
+        elif name == "adc-end":
+            set_release(s, "adc", 1, 4, 4)
+        elif name == "adc-stop":
+            raw["final_status"]["adc_wire_bytes_transmitted"] = 60
+    elif name == "missing-stop":
+        del raw["final_status"]["gpio_encoded_bytes_transmitted"]
+    else:
+        assert name == "clean"
+
+
+@pytest.mark.parametrize("name", STATUS)
+def test_status(capture, name):
+    raw = capture[2]
+    gpio8_worker_totals(raw)
+    assert grade(*capture[:2])["rankable"]
+    r = raw["end"]["reader"]
+    assert (
+        r["gpio_frames_received"],
+        r["gpio_items_received"],
+        r["gpio_wire_bytes_received"],
+    ) == (29761, 119996352, 121782012)
+    status_change(raw, name)
+    outcome(
+        name,
+        capture,
+        STATUS[name],
+        begin=raw["begin"]["status"],
+        end=raw["end"]["status"],
+        reader=raw["end"]["reader"],
+        final=raw["final_status"],
+    )
+
+
+@pytest.mark.parametrize(
+    "name", [*STATUS, "usb-23", "usb-24", "usb-46", "usb-47", "repeat"]
+)
+def test_regrade(capture, name):
+    # Grade first. Only mutate the independent summaries, so the stored
+    # candidate rows presented to series() still claim PASS.
+    control, base = campaign(capture)
+    rows, summaries = campaign(
+        capture, lambda c, s, r: gpio8_worker_totals(r), experiment="gpio8"
+    )
+    before = deepcopy(rows)
+    assert all(r["delivery"] == "PASS" and r["rankable"] for r in rows)
+    expected = []
+    seen = []
+    for row in rows:
+        case = row["case"]
+        summary = summaries[row["case_id"], row["attempt"]]
+        raw = summary["evidence"][0]["raw"]
+        if name.startswith("usb-"):
+            ok = histogram(raw, int(name.split("-")[1]))
+            expected.append("PASS" if ok else "FAIL")
+        elif name == "repeat":
+            bad = (case["duration"], case["repetition"]) == (60, 2)
+            assert histogram(raw, 47 if bad else 46) is (not bad)
+            expected.append("FAIL" if bad else "PASS")
+        else:
+            status_change(raw, name)
+            expected.append(STATUS[name])
+        seen.append(ranking.assess(row, summary))
+        log(
+            name + "-input",
+            duration=case["duration"],
+            rep=case["repetition"],
+            end=raw["end"]["status"],
+            transfers=raw["end"]["transfers"],
+            reader=raw["end"]["reader"],
+            exclusions=seen[-1]["exclusions"],
+        )
+    groups, pairs = ranking.series(control + rows, base | summaries)
+    assert before == rows and len(pairs) == 4
+    arms = {g["profile"]["experiment"]: g for g in groups}
+    assert arms["control"]["bounds_hz"]["confirmed_600s"] == 8000000
+    group = arms["gpio8"]
+    bounds = [group["bounds_hz"][k] for k in ("screened", "repeated", "confirmed_600s")]
+    deltas = sum(p["last_minus_first"] is not None for p in pairs)
+    actual = [a["delivery"] for a in seen]
+    log(
+        "regrade-" + name,
+        stored=["PASS"] * 4,
+        expected=expected,
+        actual=actual,
+        bounds=bounds,
+        deltas=deltas,
+    )
+    assert actual == expected
+    assert all(bool(a["metrics"]) == (v == "PASS") for a, v in zip(seen, expected))
+    if name == "repeat":
+        assert bounds == [8000000, None, None] and deltas == 3
+        [bad_pair] = [p for p in pairs if p["last_minus_first"] is None]
+        assert {"arm": "gpio8", "attempt": rows[2]["attempt"]} in bad_pair["arms"]
+    elif expected[0] == "PASS":
+        assert bounds == [8000000] * 3 and deltas == 4
+    else:
+        assert bounds == [None] * 3 and deltas == 0
+        for window in group["rates"][8000000]["windows"].values():
+            assert window["excluded"] == len(window["attempts"])
+            assert not window["statistics"] and window["verdict"] == expected[0]
+
+
+@pytest.mark.parametrize(
+    "path,bad",
+    [
+        ("end.reader.gpio_frames_received", 1),
+        ("begin.reader.gpio_wire_bytes_received", -1),
+        ("end.reader.gpio_items_received", 1),
+        ("end.reader.gpio_decoded_bytes_received", 0),
+        ("end.reader.queued_blocks", 0),
+        ("end.streams.gpio.index", 200_000_000),
+        ("end.streams.gpio.tick", 1),
+        ("end.streams.gpio.consumed", 1),
+        ("begin.reader.adc_items_received", 1),
+        ("begin.status.gpio_frames_produced", 1_000_000),
+        ("begin.reader.boundary_blocks_discarded", 1),
+        ("end.cpu_ns", "7500000000"),
+        ("begin.throttled_periods", False),
+        ("end.throttled_periods", 0.5),
+        ("final_status.state", True),
+        ("final_status.gpio_max_frame_bytes", 1),
+        ("final_status.gpio_items_per_frame", 0),
+        ("final_status.gpio_logical_bytes_transmitted", 42),
+        ("final_status.gpio_encoded_bytes_transmitted", 42),
+        ("final_status.gpio_wire_bytes_transmitted", 42),
+        ("final_reader.gpio_wire_bytes_received", 1),
+        ("final_reader.stale_blocks_discarded", 1),
+    ],
+)
+def test_impossible_worker_counters(capture, path, bad):
+    case, summary, raw = capture
+    *parents, key = path.split(".")
+    for name in parents:
+        raw = raw[name]
+    raw[key] = bad
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+WORKER_FAULTS = (
+    "flat-reader",
+    "flat-production",
+    "over-completion",
+    "parser-frames",
+    "parser-bytes",
+    "wire-under-encoded",
+    "adc-loss",
+    "wrong-diagnostic",
+    "invalid-diagnostic",
+)
+READER_CONTRADICTIONS = (
+    "production",
+    "aggregate",
+    "discard",
+    "queue",
+    "frame-regression",
+    "status-capacity",
+    "usb-total",
+    *WORKER_FAULTS,
+)
+
+
+def test_consistent_worker_totals(capture):
+    case, summary, raw = capture
+    complete_worker_totals(raw)
+    raw["end"]["transfers"]["in_bytes"] -= 16  # Read-ahead need not stay constant.
+    assert grade(case, summary)["rankable"]
+
+
+@pytest.mark.parametrize("fault", ["begin-capacity", "generation", "usb-regression"])
+def test_running_worker_totals(capture, fault):
+    case, summary, raw = capture
+    complete_worker_totals(raw)
+    begin, end = raw["begin"], raw["end"]
+    if fault == "begin-capacity":
+        begin["status"]["gpio_items_produced"] += 1
+    elif fault == "generation":
+        end["transfers"]["generation"] += 1
+    else:
+        begin["transfers"]["in_bytes"] = end["transfers"]["in_bytes"] + 1
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_gpio8_worker_totals(capture):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    assert grade(case, summary)["rankable"]
+
+
+def test_single_dispatch_in_flight(capture):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    end = raw["end"]["reader"]
+    end["frames_received"] += 1
+    assert grade(case, summary)["rankable"]
+    end["frames_received"] += 1
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_partial_production_span(capture):
+    case, summary, raw = capture
+    complete_worker_totals(raw)
+    for reader in raw["begin"]["reader"], raw["end"]["reader"], raw["final_reader"]:
+        reader["frames_received"] += 2  # Unrelated events remain in the total.
+    # A short warmup frame cannot add room to the next interval.
+    raw["begin"]["status"]["gpio_items_produced"] -= 1
+    result = grade(case, summary)
+    assert result["delivery"] == "FAIL"
+    assert "gpio production capacity" in result["failures"]
+    # A one-item lag at both boundaries leaves a valid short STOP tail.
+    raw["end"]["status"]["gpio_items_produced"] -= 1
+    assert grade(case, summary)["rankable"]
+
+
+def test_usb_completion_span(capture):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    begin = raw["begin"]["transfers"]
+    # A short warmup transfer leaves the same cumulative capacity at end.
+    # The missing byte cannot arrive in an already full later transfer.
+    record_short_completion(begin, case["transfer_bytes"] - 1, replace_full=True)
+    assert begin["in_bytes"] >= raw["begin"]["wire_bytes"]
+    result = grade(case, summary)
+    assert result["delivery"] == "FAIL" and not result["rankable"]
+    end = raw["end"]["transfers"]
+    record_short_completion(end, case["transfer_bytes"] - 1, replace_full=True)
+    assert grade(case, summary)["rankable"]
+
+
+@pytest.mark.parametrize("actual,timeout", [(0, False), (1024, False), (37, True)])
+def test_usb_short_read(capture, actual, timeout):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    end = raw["end"]["transfers"]
+    record_short_completion(end, actual)
+    end["in_timeouts"] = int(timeout)
+    result = grade(case, summary)
+    assert result["delivery"] == "PASS" and result["rankable"]
+
+
+def test_usb_short_at_full_capacity(capture):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    assert grade(case, summary)["rankable"]
+    end = raw["end"]["transfers"]
+    size = end["transfer_bytes"]
+    record_short_completion(end, size - 1, replace_full=True)
+    end["in_bytes"] += 1
+    assert end["in_bytes"] == end["in_completions"] * size
+    result = grade(case, summary)
+    assert result["delivery"] == "FAIL" and not result["rankable"]
+
+
+@pytest.mark.parametrize("warmup,window,change", [(2, 7, 1), (3, 4, -1)])
+def test_usb_length_bin_interval(capture, warmup, window, change):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    begin, end = raw["begin"]["transfers"], raw["end"]["transfers"]
+    record_short_completion(begin, warmup)
+    record_short_completion(end, warmup)
+    record_short_completion(end, window)
+    assert grade(case, summary)["rankable"]
+    # The end total still fits bins 2 and 3 by changing the warmup length
+    # between 2 and 3. With warmup fixed, the new 4–7 byte read cannot fit.
+    end["in_bytes"] += change
+    result = grade(case, summary)
+    assert result["delivery"] == "FAIL" and not result["rankable"]
+
+
+@pytest.mark.parametrize("actual,change", [(8192, -1), (12287, 1)])
+def test_usb_short_in_full_length_bin(capture, actual, change):
+    case, summary, raw = capture
+    case["transfer_bytes"] = 12288
+    for point in raw["begin"], raw["end"]:
+        point["transfers"]["transfer_bytes"] = case["transfer_bytes"]
+    gpio8_worker_totals(raw)
+    end = raw["end"]["transfers"]
+    record_short_completion(end, actual)
+    end["in_length_bins"] = tuple(end["in_length_bins"])  # Before JSON serialization.
+    assert end["in_length_bins"][-1] == end["in_completions"]
+    assert grade(case, summary)["rankable"]
+    end["in_bytes"] += change
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+@pytest.mark.parametrize("fault", ["bin", "short", "timeout", "excess-timeouts"])
+def test_usb_completion_classes_by_interval(capture, fault):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    begin, end = raw["begin"]["transfers"], raw["end"]["transfers"]
+    begin["in_timeouts"] = end["in_timeouts"] = 1
+    if fault == "bin":
+        # One more short and one more byte are feasible, but bin 3 regresses.
+        record_short_completion(begin, 4)
+        record_short_completion(end, 2)
+        record_short_completion(end, 3)
+    elif fault == "short":
+        # Even older counters without a histogram constrain the byte range.
+        for t in (begin, end):
+            del t["in_length_bins"]
+        end["in_short_completions"] = 1
+        end["in_bytes"] -= 1
+        assert grade(case, summary)["rankable"]
+        end["in_bytes"] += 1
+    elif fault == "timeout":
+        end["in_timeouts"] = 0
+    else:
+        added = end["in_completions"] - begin["in_completions"]
+        end["in_timeouts"] += added + 1
+        assert end["in_timeouts"] <= end["in_completions"]
+    result = grade(case, summary)
+    assert result["delivery"] == "FAIL" and not result["rankable"]
+
+
+@pytest.mark.parametrize(
+    "key,bad",
+    [
+        ("in_length_bins", {}),
+        ("in_length_bins", []),
+        ("in_length_bins", "invalid"),
+        ("in_short_completions", True),
+        ("in_timeouts", -1),
+        ("in_completions", 1 << 64),
+        ("transfer_bytes", 16384.0),
+        ("generation", 0),
+        ("generation", 65536),
+    ],
+)
+def test_malformed_usb_counters(capture, key, bad):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    for point in raw["begin"], raw["end"]:
+        point["transfers"][key] = bad
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_usb_histogram_shape_and_counts(capture):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    end = raw["end"]["transfers"]
+    bins = end["in_length_bins"]
+    for bad in (bins + [0], [False, *bins[1:]], [1, *bins[1:]]):
+        end["in_length_bins"] = bad
+        assert grade(case, summary)["delivery"] == "FAIL"
+    raw["end"]["transfers"] = [end]
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+@pytest.mark.parametrize("key", ["generation", "previous_generation"])
+def test_usb_vendor_generation(capture, key):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    for point in raw["begin"], raw["end"]:
+        point["transfers"]["generation"] = 65535
+        point["diagnostics"].update(generation=65535, previous_generation=65534)
+    assert grade(case, summary)["rankable"]
+    raw["end"]["diagnostics"][key] -= 1
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_usb_requested_geometry(capture):
+    case, summary, raw = capture
+    vendor = raw["request"]["controls"]["vendor"] = raw["begin"]["transfers"].copy()
+    gpio8_worker_totals(raw)
+    assert grade(case, summary)["rankable"]
+    vendor["transfer_bytes"] //= 2
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_usb_out_request_lengths(capture):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    begin, end = raw["begin"]["transfers"], raw["end"]["transfers"]
+    begin.update(
+        out_completions=1, out_short_completions=0, out_timeouts=0, out_bytes=9
+    )
+    # A full nine-byte write, then a partial write with data on timeout.
+    end.update(out_completions=2, out_short_completions=1, out_timeouts=1, out_bytes=14)
+    assert grade(case, summary)["rankable"]
+    end["out_bytes"] = 9 + case["transfer_bytes"]
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "transfer_bytes",
+        "generation",
+        "in_bytes",
+        "in_completions",
+        "in_length_bins",
+        "in_short_completions",
+        "in_timeouts",
+    ],
+)
+def test_incomplete_usb_window(capture, key):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    del raw["begin"]["transfers"][key]
+    result = grade(case, summary)
+    assert result["delivery"] == "UNVERIFIED" and not result["rankable"]
+    assert key in result["missing"]
+    # Missing proof at begin cannot hide a known capacity violation at end.
+    raw["end"]["transfers"]["in_bytes"] += 1
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_usb_missing_timeout_cannot_hide_overflow(capture):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    end = raw["end"]["transfers"]
+    del end["in_timeouts"]
+    end["in_bytes"] += 1
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+@pytest.mark.parametrize("boundary", ["begin", "end", "final_status"])
+@pytest.mark.parametrize("fault", ["raw", "inactive"])
+def test_status_transmission_contradiction(capture, boundary, fault):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    assert grade(case, summary)["rankable"]
+    status = (
+        raw["final_status"] if boundary == "final_status" else raw[boundary]["status"]
+    )
+    if fault == "raw":
+        assert (
+            status["gpio_logical_bytes_transmitted"]
+            == status["gpio_encoded_bytes_transmitted"]
+        )
+        status["gpio_logical_bytes_transmitted"] -= 1
+    else:
+        assert (
+            raw["final_status"]["adc_items_produced"]
+            == raw["final_reader"]["adc_items_received"]
+            == 0
+        )
+        status.update(
+            adc_logical_bytes_transmitted=4,
+            adc_encoded_bytes_transmitted=4,
+            adc_wire_bytes_transmitted=4 + OVERHEAD,
+        )
+    result = grade(case, summary)
+    assert result["delivery"] == "FAIL" and not result["rankable"]
+
+
+@pytest.mark.parametrize("evidence", ["legacy", "consistent", "before-production"])
+def test_status_transmission_lag(capture, evidence):
+    case, summary, raw = capture
+    if evidence == "legacy":
+        # No completion histogram, running transmission counters or diagnostics.
+        complete_worker_totals(raw)
+    else:
+        gpio8_worker_totals(raw)
+        # Inactive layout metadata is not ADC activity.
+        raw["final_status"].update(
+            adc_items_per_frame=FULL // 4, adc_max_frame_bytes=FULL + OVERHEAD
+        )
+    # STATUS predates its reader snapshot by a full frame. STOP accounts
+    # for that frame and the partial tail.
+    status = raw["end"]["status"]
+    status["gpio_frames_produced"] -= 1
+    status["gpio_items_produced"] -= FULL
+    if evidence == "consistent":
+        status["gpio_logical_bytes_transmitted"] -= FULL
+        status["gpio_encoded_bytes_transmitted"] -= FULL
+        status["gpio_wire_bytes_transmitted"] -= FULL + OVERHEAD
+    result = grade(case, summary)
+    if evidence == "before-production":
+        # The RAW totals agree but include a frame not yet produced.
+        assert result["delivery"] == "FAIL" and not result["rankable"]
+    else:
+        assert result["delivery"] == "PASS" and result["rankable"]
+
+
+def contradict_worker(raw, fault):
+    gpio8_worker_totals(raw)
+    end = raw["end"]
+    status = end["status"]
+    if fault == "flat-reader":
+        # One data frame and two replies arrive through STOP.
+        end["reader"]["frames_received"] = raw["final_reader"]["frames_received"]
+    elif fault == "flat-production":
+        # A partial frame of new items, but no new frames.
+        status["gpio_frames_produced"] = raw["final_status"]["gpio_frames_produced"]
+    elif fault == "over-completion":
+        end["transfers"]["in_bytes"] += 1
+    elif fault == "parser-frames":
+        raw["final_parser"]["frames_decoded"] = 0
+    elif fault == "parser-bytes":
+        raw["final_parser"]["bytes_received"] = 1
+    elif fault == "wire-under-encoded":
+        status["gpio_wire_bytes_transmitted"] = (
+            status["gpio_encoded_bytes_transmitted"] - 1
+        )
+    elif fault == "adc-loss":
+        raw["final_status"].update(
+            adc_frames_produced=1,
+            adc_items_produced=FULL // 4,
+            adc_frames_dropped=1,
+            adc_items_dropped=FULL // 4,
+        )
+    elif fault == "wrong-diagnostic":
+        end["diagnostics"]["run_id"] += 1
+    else:
+        assert fault == "invalid-diagnostic"
+        end["diagnostics"]["run_valid"] = 0
+
+
+def contradict_reader(raw, fault):
+    if fault in WORKER_FAULTS:
+        return contradict_worker(raw, fault)
+    if fault == "production":
+        # STATUS can lag its own snapshot, but the end cannot predate
+        # frames already dispatched by the reader at the beginning.
+        for key in ("begin", "end"):
+            raw[key]["status"].update(gpio_frames_produced=1, gpio_items_produced=FULL)
+        assert raw["begin"]["reader"]["gpio_frames_received"] > 1
+    elif fault == "aggregate":
+        raw["final_reader"]["frames_received"] = 1
+    elif fault == "discard":
+        raw["final_reader"]["gpio_boundary_blocks_discarded"] = 1
+    elif fault == "queue":
+        raw["request"]["controls"]["native"]["max_buffered_blocks"] = 64
+        end = raw["end"]
+        end["reader"].update(queued_blocks=65, block_queue_high_water=64)
+        gpio = end["streams"]["gpio"]
+        index = gpio["items"] - 65 * FULL
+        gpio.update(index=index, tick=index, consumed=index)
+    else:
+        complete_worker_totals(raw)
+        begin, end = raw["begin"], raw["end"]
+        if fault == "frame-regression":
+            end["reader"]["frames_received"] = (
+                raw["final_reader"]["frames_received"] + 1
+            )
+        elif fault == "status-capacity":
+            end["status"]["gpio_frames_produced"] = begin["status"][
+                "gpio_frames_produced"
+            ]
+        else:
+            assert fault == "usb-total"
+            end["transfers"]["in_bytes"] = begin["transfers"]["in_bytes"] + 1
+
+
+@pytest.mark.parametrize("fault", READER_CONTRADICTIONS)
+def test_reader_contradictions(capture, fault):
+    case, summary, raw = capture
+    assert grade(case, summary)["rankable"]
+    contradict_reader(raw, fault)
+    result = grade(case, summary)
+    assert result["delivery"] == "FAIL" and not result["rankable"]
+
+
+def test_status_can_lag_current_reader_but_not_previous_reader(capture):
+    case, summary, raw = capture
+    before = raw["begin"]["reader"]
+    raw["begin"]["status"].update(gpio_frames_produced=1, gpio_items_produced=FULL)
+    end = raw["end"]["status"]
+    end.update(
+        gpio_frames_produced=before["gpio_frames_received"],
+        gpio_items_produced=before["gpio_items_received"],
+    )
+    assert grade(case, summary)["rankable"]
+    end["gpio_items_produced"] -= 1
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_queue_and_aggregate_bounds(capture):
+    case, summary, raw = capture
+    raw["request"]["controls"]["native"]["max_buffered_blocks"] = 1
+    end = raw["end"]["reader"]
+    end["block_queue_high_water"] = 1
+    final = raw["final_reader"]
+    final["frames_received"] = final["gpio_frames_received"] + 1
+    assert grade(case, summary)["rankable"]
+    for high in (0, 2):
+        end["block_queue_high_water"] = high
+        assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_usb_read_can_span_a_snapshot(capture):
+    case, summary, raw = capture
+    # A read can already include data that has not been dispatched. Its
+    # completion shrinks the difference between total and data-only bytes.
+    raw["status_latency"] = {"count": 1}
+    begin, end = raw["begin"], raw["end"]
+    begin["reader"]["bytes_read"] = begin["wire_bytes"] = begin["wire_bytes"] + 2000
+    end["reader"]["bytes_read"] = end["wire_bytes"] = end["wire_bytes"] + 123
+    assert grade(case, summary)["delivery"] == "PASS"
+    end["reader"]["bytes_read"] = end["wire_bytes"] = begin["wire_bytes"] + 1
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_stop_can_poll_until_drained(capture):
+    case, summary, raw = capture
+    raw["begin"]["reader"]["responses_matched"] = 7
+    raw["end"]["reader"]["responses_matched"] = 8
+    raw["final_reader"]["responses_matched"] = 12
+    raw["final_reader"]["bytes_read"] += 2 * STATUS_BYTES
+    assert grade(case, summary)["delivery"] == "PASS"
+    raw["final_reader"]["responses_matched"] = 9
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_read_count_cannot_regress_through_stop(capture):
+    case, summary, raw = capture
+    raw["end"]["wire_bytes"] = raw["final_reader"]["bytes_read"] + 1
+    raw["end"]["reader"]["bytes_read"] = raw["end"]["wire_bytes"]
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def worker_case(capture, cell, settings_hex, *, experiment="control", tail=None):
+    case, summary, raw = capture
+    case.update(cell=cell, settings_hex=settings_hex, experiment=experiment)
+    row = summary["evidence"][0]
+    row["case"] = cell
+    sample = fixture(case, "worker")["evidence"][0]["raw"]
+    sample["board"] = raw["board"]
+    raw.update(sample)
+    if tail is not None:
+        gpio = raw["final_decoded"]["gpio"]
+        gpio["items"] = (gpio["frames"] - 1) * FULL + tail
+        raw["final_status"]["gpio_items_produced"] = gpio["items"]
+    reader_snapshots(case, raw)
+    return grade(case, summary)
+
+
+def change_final_payload(raw, stream, adjustment):
+    # Keep both ends and the aggregate consistent, isolating the codec rule.
+    raw["final_reader"]["bytes_read"] += adjustment
+    raw["final_reader"][stream + "_wire_bytes_received"] += adjustment
+    raw["final_status"][stream + "_wire_bytes_transmitted"] += adjustment
+    raw["final_status"][stream + "_encoded_bytes_transmitted"] += adjustment
+
+
+@pytest.mark.parametrize("width", [8, 16])
+@pytest.mark.parametrize("codecs", ["raw", "compressed"])
+def test_combined_reader_and_adc_pairs(capture, width, codecs):
+    case, summary, raw = capture
+    cell = dict(
+        cases.DEFAULT_CELL,
+        streams="combined",
+        rate_profile=0,
+        gpio_rate_hz=4_000_000,
+        codecs=codecs,
+        width=width,
+    )
+    settings = case_settings(cell)
+    g = worker_case(capture, cell, settings.to_bytes().hex())
+    assert g["rankable"] and g["delivery"] == "PASS"
+    assert g["metrics"]["logical_MB_s"] == pytest.approx(
+        (g["metrics"]["gpio_items"] * (width // 8) + 4 * g["metrics"]["adc_items"])
+        / 1e7
+    )
+    a = raw["begin"]["streams"]["adc"]
+    assert a["tick"] == a["index"] * 8
+    a["index"] -= FULL // 4
+    a["tick"] -= 8 * (FULL // 4)
+    raw["begin"]["reader"]["queued_blocks"] += 1
+    assert grade(case, summary)["delivery"] == "PASS"
+    wire = raw["end"]["reader"].pop("adc_wire_bytes_received")
+    assert grade(case, summary)["delivery"] == "UNVERIFIED"
+    raw["end"]["reader"]["adc_wire_bytes_received"] = wire
+    change_final_payload(raw, "adc", -1)
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_status_queued_frame_capacity(capture):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    status = raw["end"]["status"]
+    frames = status["gpio_frames_produced"] - 1
+    # One queued frame and the newly produced short tail can leave in drain.
+    logical = frames * FULL
+    set_release(status, "gpio", frames, logical, logical)
+    assert grade(case, summary)["rankable"]
+    # Both release intervals still fit, but the queued frame would need
+    # FULL + 1 items at the end of the window.
+    set_release(status, "gpio", frames, logical - 1, logical - 1)
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_status_release_after_prior_reader(capture):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    before = raw["begin"]["status"]
+    end = raw["end"]["status"]
+    for status in (before, end):
+        frames = before["gpio_frames_produced"] - 1
+        set_release(status, "gpio", frames, frames * FULL, frames * FULL)
+    # Both releases agree. The end STATUS still predates a frame the
+    # reader had already dispatched at begin.
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+@pytest.mark.parametrize("bad", [False, -1, 1.0, "1", 1 << 64])
+def test_status_release_counter(capture, bad):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    raw["begin"]["status"]["gpio_logical_bytes_transmitted"] = bad
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+@pytest.mark.parametrize("omit", ["wire", "encoded", "logical"])
+def test_status_partial_release(capture, omit):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    status = raw["end"]["status"]
+    del status[f"gpio_{omit}_bytes_transmitted"]
+    before = status.copy()
+    assert grade(case, summary)["rankable"] and status == before
+    # Missing running diagnostics must not hide a provable contradiction.
+    if omit == "logical":
+        # Every produced frame has been released. RAW must carry every item.
+        status["gpio_encoded_bytes_transmitted"] -= 1
+        status["gpio_wire_bytes_transmitted"] -= 1
+    else:
+        status["gpio_logical_bytes_transmitted"] -= 1
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def combined_capture(capture, codecs):
+    cell = dict(
+        cases.DEFAULT_CELL,
+        streams="combined",
+        rate_profile=0,
+        gpio_rate_hz=4_000_000,
+        codecs=codecs,
+    )
+    assert worker_case(capture, cell, case_settings(cell).to_bytes().hex())["rankable"]
+    return capture
+
+
+@pytest.mark.parametrize("codecs", ["raw", "compressed"])
+@pytest.mark.parametrize("fault", ["half-pair", "length"])
+def test_status_adc_release(capture, codecs, fault):
+    case, summary, raw = combined_capture(capture, codecs)
+    status = raw["begin"]["status"]
+    pairs = FULL // 4
+    status.update(adc_frames_produced=1, adc_items_produced=pairs)
+    encoded = pairs * (3 if codecs == "compressed" else 4)
+    set_release(status, "adc", 1, FULL, encoded)
+    assert grade(case, summary)["rankable"]
+    if fault == "half-pair":
+        status["adc_logical_bytes_transmitted"] -= 2
+    else:
+        set_release(status, "adc", 1, FULL, encoded - 1)
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+@pytest.mark.parametrize("encoded", [3, FULL])
+def test_status_rle_release(capture, encoded):
+    case, summary, raw = combined_capture(capture, "compressed")
+    status = raw["begin"]["status"]
+    # One RLE frame and one RAW fallback are ready. Either can be first.
+    status.update(
+        gpio_frames_produced=2,
+        gpio_items_produced=2 * FULL,
+        gpio_codec_completed=2,
+        gpio_codec_raw=1,
+    )
+    set_release(status, "gpio", 1, FULL, encoded)
+    assert grade(case, summary)["rankable"]
+    # An all-RAW or all-RLE pair cannot hide a conflicting first frame.
+    status["gpio_codec_raw"] = 2 if encoded == 3 else 0
+    assert grade(case, summary)["delivery"] == "FAIL"
+    # With no completed frame waiting, the fallback must match this release.
+    status["gpio_codec_completed"] = 1
+    status["gpio_codec_raw"] = int(encoded != FULL)
+    assert grade(case, summary)["delivery"] == "FAIL"
+    status["gpio_codec_raw"] = int(encoded == FULL)
+    assert grade(case, summary)["rankable"]
+    set_release(status, "gpio", 1, FULL, encoded - 1)
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_status_rle_drain(capture):
+    case, summary, raw = combined_capture(capture, "compressed")
+    final = raw["final_status"]
+    end = raw["end"]["status"]
+    frames, tail = divmod(final["gpio_items_produced"], FULL)
+    encoded = final["gpio_encoded_bytes_transmitted"] - tail
+    end.update(gpio_frames_produced=frames, gpio_items_produced=frames * FULL)
+    set_release(end, "gpio", frames, frames * FULL, encoded)
+    assert grade(case, summary)["rankable"]
+    # Both cumulative payloads remain possible, but the drain would now
+    # spend one extra RLE record on a tail already at RAW size.
+    set_release(end, "gpio", frames, frames * FULL, encoded - 3)
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "adc_logical_bytes_transmitted",
+        "adc_encoded_bytes_transmitted",
+        "adc_wire_bytes_transmitted",
+        "adc_codec_completed",
+        "adc_codec_raw",
+        "adc_codec_work_ticks",
+        "adc_codec_deadline_drops",
+        "adc_codec_resource_drops",
+        "adc_dma_error_events",
+        "adc_etc_error_events",
+        "adc_raw_invariant_errors",
+    ],
+)
+def test_inactive_adc_status(capture, key):
+    case, summary, raw = capture
+    status = raw["final_status"]
+    status.update(
+        adc_items_per_frame=FULL // 4,
+        adc_max_frame_bytes=FULL + OVERHEAD,
+        adc_retention_ticks=80_640,
+    )
+    status[key] = None  # Unavailable optional v3 diagnostic.
+    assert grade(case, summary)["rankable"]
+    status[key] = 1
+    result = grade(case, summary)
+    assert key in result["failures"] and not result["rankable"]
+
+
+def test_inactive_adc_stream(capture):
+    case, summary, raw = capture
+    adc = raw["end"]["streams"]["adc"] = {"items": 0, "index": None, "tick": None}
+    assert grade(case, summary)["rankable"]
+    adc["items"] = 1
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_window_and_full_run_are_separate(capture):
+    case, summary, raw = capture
+    g = grade(case, summary)
+    assert g["delivery"] == "PASS" and g["rankable"] and g["recovered"]
+    assert g["metrics"]["gpio_items"] == 19_841 * FULL
+    assert g["metrics"]["cpu_percent"] == 50
+    assert g["metrics"]["logical_MB_s"] == pytest.approx(19_841 * FULL / 1e7)
+    assert g["metrics"]["wire_MB_s"] == pytest.approx(
+        (19_841 * (FULL + OVERHEAD) + STATUS_BYTES) / 1e7
+    )
+    assert g["totals"]["gpio"]["items"]["decoded"] == 120000032
+    assert g["pin_values"] == g["cadence"] == "UNVERIFIED"
+    raw["end"]["throttled_periods"] = 1
+    assert not grade(case, summary)["rankable"]
+    raw["board"]["simulated"] = True
+    assert grade(case, summary)["delivery"] == "UNVERIFIED"
+
+
+@pytest.mark.parametrize(
+    "section,key,bad",
+    [
+        ("begin", "sequence_errors", 1),
+        ("begin", "time_ns", 4999999999),
+        ("end", "time_ns", 14999999999),
+        ("end", "decoded_bytes", 120000001),
+        ("usb", "negotiated_mbps", 12),
+        ("stop_tail_items", "gpio", 1),
+        ("stop_counters", "gpio_raw_ring_overruns", 1),
+        ("final_status", "gpio_items_dropped", 1),
+        ("final_status", "gpio_hardware_errors", 1),
+        ("final_status", "gpio_frames_produced", 42),
+        ("final_status", "transport_errors", 1),
+        ("final_parser", "checksum_errors", 1),
+        ("final_reader", "queued_blocks", 1),
+        ("final_reader", "boundary_blocks_discarded", 1),
+        ("board", "build_id", "other"),
+    ],
+)
+def test_known_failures(capture, section, key, bad):
+    case, summary, raw = capture
+    raw[section][key] = bad
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+@pytest.mark.parametrize(
+    "section,key",
+    [
+        ("final_reader", "gpio_items_received"),
+        ("final_parser", "checksum_errors"),
+        ("final_status", "transport_errors"),
+        ("stop_counters", "gpio_raw_ring_overruns"),
+        ("end", "throttled_periods"),
+        ("end", "reader"),
+        ("end", "streams"),
+    ],
+)
+def test_missing_counters(capture, section, key):
+    case, summary, raw = capture
+    del raw[section][key]
+    assert grade(case, summary)["delivery"] == "UNVERIFIED"
+    raw["final_decoded"]["gpio"]["frames"] -= 1
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def add_reference(case, summary, raw):
+    case["stimulus"] = "walking"
+    del case["case_id"]
+    summary["case_id"] = case["case_id"] = cases.fingerprint(case)
+    raw["request"]["reference_patterns"] = {"gpio": [0x55, 0xAA]}
+    raw["applied_timing"] = {"timestamp_hz": 8000000}
+    for name in ("begin", "end"):
+        raw[name]["checked"] = {"gpio": raw[name]["streams"]["gpio"]["index"]}
+        raw[name]["mismatches"] = {"gpio": 0}
+    raw["final_checked"] = {"gpio": raw["final_decoded"]["gpio"]["items"]}
+    raw["final_mismatches"] = {"gpio": 0}
+    summary["reference"] = {
+        "request_id": "f" * 64,
+        "v3_settings_hex": case["settings_hex"],
+        "gpio_measured_hz": 8000000,
+        "periodic_words_from_sample_zero": {"gpio": [0x55, 0xAA]},
+    }
+
+
+@pytest.fixture
+def referenced_capture(capture):
+    case, summary, raw = capture
+    add_reference(case, summary, raw)
+    return case, summary, raw, summary["reference"]
+
+
+def test_independent_reference(referenced_capture):
+    case, summary, raw, ref = referenced_capture
+    ref["request_id"] = "stale"
+    assert grade(case, summary, ref)["cadence"] == "UNVERIFIED"
+    ref["request_id"] = "f" * 64
+    assert grade(case, summary, ref)["pin_values"] == "PASS"
+    raw["end"]["mismatches"]["gpio"] = raw["final_mismatches"]["gpio"] = 1
+    g = grade(case, summary, ref)
+    assert g["pin_values"] == "FAIL" and g["cadence"] == g["delivery"] == "PASS"
+
+
+@pytest.mark.parametrize("fault", ["warmup", "tail", "worker-rejected-tail"])
+def test_reference_mismatch_through_stop(referenced_capture, fault):
+    case, summary, raw, ref = referenced_capture
+    if fault == "warmup":
+        raw["begin"]["mismatches"]["gpio"] = 1
+    else:
+        raw["final_mismatches"]["gpio"] = 1
+    if fault == "worker-rejected-tail":
+        raw["errors"].append("samples disagree with the reference through STOP")
+    result = grade(case, summary, ref)
+    assert result["cadence"] == "PASS"
+    assert result["delivery"] == ("FAIL" if fault == "worker-rejected-tail" else "PASS")
+    assert result["pin_values"] == "FAIL"
+
+
+@pytest.mark.parametrize("key", ["final_mismatches", "final_checked"])
+def test_incomplete_stop_reference(referenced_capture, key):
+    case, summary, raw, ref = referenced_capture
+    del raw[key]["gpio"]
+    result = grade(case, summary, ref)
+    assert result["cadence"] == result["delivery"] == "PASS"
+    assert result["pin_values"] == "UNVERIFIED"
+
+
+def test_reversed_sample_zero_reference(referenced_capture):
+    case, summary, _, ref = referenced_capture
+    ref["periodic_words_from_sample_zero"]["gpio"].reverse()
+    result = grade(case, summary, ref)
+    assert result["delivery"] == result["cadence"] == "PASS"
+    assert result["pin_values"] == "UNVERIFIED"
+
+
+def test_recovery_is_mandatory(capture):
+    case, summary, _ = capture
+    summary["rollback"][0]["hex_sha256"] = "wrong"
+    result = grade(case, summary)
+    assert result["delivery"] == "FAIL" and not result["recovered"]
+
+
+@pytest.mark.parametrize("gpio,adc", [("raw", 1), ("compressed", 0), ("compressed", 1)])
+@pytest.mark.parametrize("stream", ["adc", "gpio"])
+def test_sparse_policy_and_reset(capture, gpio, adc, stream):
+    case, summary, raw = capture
+    cell = dict(
+        case["cell"],
+        streams="combined",
+        rate_profile=0,
+        gpio_rate_hz=4000000,
+        width=16,
+        codecs=gpio,
+        adc_policy=adc,
+    )
+    assert worker_case(capture, cell, cases.settings_for(cell).to_bytes().hex())[
+        "rankable"
+    ]
+    for point in raw["begin"], raw["end"]:
+        reader = point["reader"]
+        frames = reader[stream + "_frames_received"]
+        wire = reader[stream + "_wire_bytes_received"]
+        status = point["status"]
+        status[stream + "_frames_produced"] = frames
+        status[stream + "_items_produced"] = reader[stream + "_items_received"]
+        status[stream + "_wire_bytes_transmitted"] = wire
+        status[stream + "_encoded_bytes_transmitted"] = wire - frames * OVERHEAD
+    assert grade(case, summary)["rankable"]
+    end = raw["end"]["status"]
+    for key in ("_wire_bytes_transmitted", "_encoded_bytes_transmitted"):
+        end[stream + key] -= 1
+    assert grade(case, summary)["delivery"] == "FAIL"
+    end.update(
+        dict.fromkeys(
+            end.keys()
+            & {
+                stream + "_wire_bytes_transmitted",
+                stream + "_encoded_bytes_transmitted",
+            },
+            0,
+        )
+    )
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+@pytest.mark.parametrize("keep", ["wire", "encoded", "logical"])
+def test_one_sparse_field(capture, keep):
+    case, summary, raw = capture
+    gpio8_worker_totals(raw)
+    status = raw["end"]["status"]
+    for field in ("wire", "logical", "encoded"):
+        if field != keep:
+            del status[f"gpio_{field}_bytes_transmitted"]
+    assert grade(case, summary)["rankable"]
+    status[f"gpio_{keep}_bytes_transmitted"] -= 1
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_gpio_policy_with_inactive_adc(capture):
+    case, summary, _ = capture
+    cell = dict(
+        case["cell"],
+        rate_profile=0,
+        gpio_rate_hz=4000000,
+        codecs="compressed",
+        adc_policy=0,
+    )
+    assert worker_case(capture, cell, cases.settings_for(cell).to_bytes().hex())[
+        "rankable"
+    ]
+    with pytest.raises(ValueError):
+        cases.settings_for(dict(cell, adc_policy=1))
+    with pytest.raises(ValueError):
+        cases.settings_for(dict(cell, gpio_rate_hz=8000000))
+    case["settings_hex"] = cases.settings_for(cases.DEFAULT_CELL).to_bytes().hex()
+    assert grade(case, summary)["delivery"] == "FAIL"
+
+
+def test_retained_grade(tmp_path, capture):
+    from firmware.tools.release140_grade import save_grade
+
+    case, summary, raw = capture
+    (tmp_path / "job").mkdir()
+    cases.write_once(tmp_path / "job/summary.json", summary)
+    assert save_grade(tmp_path, case, summary)["rankable"]
+    before = (tmp_path / "grade.json").read_bytes()
+    raw["errors"].append("changed")
+    with pytest.raises(ValueError, match="retained evidence"):
+        save_grade(tmp_path, case, summary)
+    assert (tmp_path / "grade.json").read_bytes() == before
