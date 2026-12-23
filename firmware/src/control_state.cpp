@@ -113,6 +113,18 @@ DispatchResult ControlState::dispatch(const protocol::Request &request,
   if (request.protocol_version == protocol_v3::kProtocolVersion)
     return dispatchV3(request, response, readiness);
 
+  // These v2 snapshots need no bank access, even during a static walk.
+  if (request.kind == protocol::kGetRuntimeHealth) {
+    return encoded(request, protocol_v1::ErrorCode::kOk,
+                   protocol::encodeRuntimeHealthResponse(request, run_id_, readiness.runtime_health, response),
+                   response);
+  }
+  if (request.kind == protocol::kGetTemperature) {
+    return encoded(request, protocol_v1::ErrorCode::kOk,
+                   protocol::encodeTemperatureResponse(request, run_id_, readiness.temperature, response),
+                   response);
+  }
+
 #if THINGDAQ_STATIC_BANK
   if (bankReserved()) return reject(request, protocol_v1::ErrorCode::kBusy, response);
 #endif
@@ -124,16 +136,6 @@ DispatchResult ControlState::dispatch(const protocol::Request &request,
        request.kind == protocol_v1::CommandKind::kGetStatus))
     return reject(request, protocol_v1::ErrorCode::kUnsupportedConfiguration, response);
 
-  if (request.kind == protocol::kGetRuntimeHealth) {
-    return encoded(request, protocol_v1::ErrorCode::kOk,
-                   protocol::encodeRuntimeHealthResponse(request, run_id_, readiness.runtime_health, response),
-                   response);
-  }
-  if (request.kind == protocol::kGetTemperature) {
-    return encoded(request, protocol_v1::ErrorCode::kOk,
-                   protocol::encodeTemperatureResponse(request, run_id_, readiness.temperature, response),
-                   response);
-  }
   if (!settings_known_ &&
       (request.kind == protocol_v1::CommandKind::kInfo ||
        request.kind == protocol_v1::CommandKind::kGetStatus))

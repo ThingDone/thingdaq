@@ -537,7 +537,7 @@ def capture_native(req, raw, *, transition=None, peer=None):
                 )
 
         if endurance:
-            # An enabled static bank refuses legacy probes until release.
+            # Take the baseline before enabling outputs or starting acquisition.
             record_health("before")
         walk = None
         if "bank" in req:

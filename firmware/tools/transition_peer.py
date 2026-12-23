@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from thingdone_daq._generated import protocol_v2_constants as v2
 from thingdone_daq._generated import protocol_v3_constants as v3
+from thingdone_daq.protocol_v2 import decode_v2_frame
 from thingdone_daq.protocol_v3 import decode_v3_frame, encode_v3_frame
 from thingdone_daq.simulator import SimulatedDevice
 
@@ -14,8 +15,8 @@ from firmware.tools.release140_replay import FULL
 
 
 class TransitionPeer(SeededDevice):
-    def __init__(self):
-        super().__init__(140)
+    def __init__(self, *, static_bank=False):
+        super().__init__(140, static_bank=static_bank, experimental_rates=static_bank)
         self.legacy = SimulatedDevice(protocol_version=2)
 
     def next_data_frame(self):
@@ -56,5 +57,13 @@ class TransitionPeer(SeededDevice):
 
     def receive(self, data):
         if data[v2.HEADER_VERSION_OFFSET] == 2:
+            self.legacy._last_run_id = self.run_id
+            if self._direction:
+                frame = decode_v2_frame(data)
+                if frame.header.kind not in (
+                    v2.FrameKind.GET_RUNTIME_HEALTH_REQUEST,
+                    v2.FrameKind.GET_TEMPERATURE_REQUEST,
+                ):
+                    return (self.legacy._typed_error(frame, v2.ErrorCode.BUSY),)
             return self.legacy.receive(data)
         return super().receive(data)

@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 from thingdone_daq._generated import protocol_v2_constants as v2
+from thingdone_daq.outputs import Outputs
 from thingdone_daq.protocol_v2 import decode_v2_frame, encode_v2_frame
 
 from firmware.tests.rig_native_usb_benchmark import capture_request
@@ -18,6 +19,7 @@ from firmware.tools.composite_usb_benchmark import make_plan
 from firmware.tools.composite_usb_tuning import select_buffers
 from firmware.tools.native_transitions import transition_cell
 from firmware.tools.release140_grade import check_reader
+from firmware.tools.release140_static import CELL, check_bank
 from firmware.tools.transition_peer import TransitionPeer
 
 
@@ -26,8 +28,28 @@ from firmware.tools.transition_peer import TransitionPeer
     [(10, None), (60, None), (600, None), (600, "temperature"), (600, "both")],
 )
 def test_campaign_diagnostics_outside_window(monkeypatch, seconds, refuse):
-    peer = TransitionPeer()
-    cell = transition_cell("gpio8")
+    campaign_window(monkeypatch, seconds, refuse)
+
+
+@pytest.mark.parametrize("seconds", [10, 60, 600])
+def test_walk_diagnostics_outside_window(monkeypatch, seconds):
+    campaign_window(monkeypatch, seconds, walk=True)
+
+
+def campaign_window(monkeypatch, seconds, refuse=None, *, walk=False):
+    peer = TransitionPeer(static_bank=walk)
+    cell = dict(CELL, bank="walk") if walk else transition_cell("gpio8")
+    campaign = {"mode": "static" if walk else "rle"}
+    if walk:
+        # A SIM- serial cannot have a physical assignment. Bind only the
+        # in-memory peer's fixture ID, keeping SDK ticket checks and USB I/O.
+        def bind_simulated(outputs, serial, request):
+            assert outputs._device.device_info.simulated and serial.startswith("SIM-")
+            outputs._fixture = 1
+            outputs._expires = time.time() + 3600
+
+        monkeypatch.setattr(Outputs, "_bind_fixture", bind_simulated)
+        campaign["bank"] = {"mode": "walk"}
     case = {
         "hardware_serial": peer.info().hardware_serial,
         "build_id": "test",
@@ -37,8 +59,8 @@ def test_campaign_diagnostics_outside_window(monkeypatch, seconds, refuse):
         "read_size": 65536,
         "warmup": 5,
         "duration": seconds,
-        "experiment": "rle",
-        "campaign": {"mode": "rle"},
+        "experiment": campaign["mode"],
+        "campaign": campaign,
         "cell": cell,
     }
     req = capture_request(case, cell)
@@ -52,7 +74,13 @@ def test_campaign_diagnostics_outside_window(monkeypatch, seconds, refuse):
     grant = window.SimulatedBulkTransport.grant_burst
 
     def advance(link, frames):
-        clock.monotonic.return_value += seconds if "begin" in raw else case["warmup"]
+        # Warm up both streams and allow all nine measured writes.
+        if walk:
+            clock.monotonic.return_value += seconds // 10 if "begin" in raw else 1
+        else:
+            clock.monotonic.return_value += (
+                seconds if "begin" in raw else case["warmup"]
+            )
         grant(link, frames)
 
     calls = []
@@ -64,6 +92,8 @@ def test_campaign_diagnostics_outside_window(monkeypatch, seconds, refuse):
         frame = decode_v2_frame(data)
         kind = frame.header.kind
         calls.append((kind, peer.state.name, "end" in raw, "final_reader" in raw))
+        if walk and peer.state.name == "RUNNING":
+            assert peer.latch_trace[-1][1:] == (133, 255)
         if (
             refuse
             and peer.state.name == "RUNNING"
@@ -119,8 +149,12 @@ def test_campaign_diagnostics_outside_window(monkeypatch, seconds, refuse):
         assert record[key] == value
 
     failures, missing = [], []
+    if walk:
+        assert "diagnostics_unavailable" not in raw
+        check_bank("walk", raw, failures, missing)
     check_reader(case, raw, expect, failures, missing)
-    assert not failures and not missing
+    assert not failures and not missing, (failures, missing)
+    return raw
 
 
 @pytest.fixture

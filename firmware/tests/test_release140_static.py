@@ -5,12 +5,15 @@ import subprocess
 from dataclasses import replace
 
 import pytest
+from thingdone_daq._generated import protocol_v2_constants as v2
 from thingdone_daq._generated import protocol_v3_constants as c
 from thingdone_daq.models_v3 import V3Settings
+from thingdone_daq.protocol_v2 import RuntimeHealth, TemperatureReading
 
 from firmware.tests.test_v3_control_contract import ROOT, SOURCE, command, exchange
 from firmware.tools import release140_static as bank
 from firmware.tools.release140_grade import BANK_BYTES
+from firmware.tools.transition_peer import TransitionPeer
 
 
 @pytest.fixture(scope="module")
@@ -18,7 +21,7 @@ def peer(tmp_path_factory):
     return compile_peer(tmp_path_factory)
 
 
-def compile_peer(tmp_path_factory, *flags):
+def compile_peer(tmp_path_factory, *flags, static_bank=True):
     path = tmp_path_factory.mktemp("static") / "peer"
     subprocess.run(
         [
@@ -28,7 +31,7 @@ def compile_peer(tmp_path_factory, *flags):
             "-Wall",
             "-Wextra",
             "-Werror",
-            "-DTHINGDAQ_STATIC_BANK=1",
+            f"-DTHINGDAQ_STATIC_BANK={int(static_bank)}",
             "-DTHINGDAQ_RELEASE_FIXED_1MHZ=1",
             f"-I{SOURCE}",
             f"-I{ROOT}/firmware/tests/fakes/teensy40",
@@ -50,6 +53,78 @@ def request(i, op=0, value=0, mask=0, ticket=0, fixture=0, reserved=0):
 
 def test_registers(peer):
     exchange(peer, b"", mode="registers")
+
+
+def legacy_requests():
+    fixtures = ROOT / "protocol/fixtures-v2"
+    wire = b""
+    for kind in v2.CommandKind:
+        if kind == v2.CommandKind.GPIO_CAPTURE_DIAGNOSTIC:
+            continue  # Rejected by the fixed-rate parser, dispatched directly in C++.
+        name = kind.name.lower().replace("_", "-")
+        if kind == v2.CommandKind.CONFIGURE:
+            name = "configure-disabled-adc-1mhz-gpio-1mhz"
+        wire += (fixtures / f"{name}-request.bin").read_bytes()
+    return wire
+
+
+def test_free_bank_matches_build_without_static_bank(peer, tmp_path_factory):
+    from firmware.tests.test_v3_cross_language import parse_output
+
+    ordinary = compile_peer(tmp_path_factory, static_bank=False)
+    wire = legacy_requests()
+    expected = subprocess.check_output([ordinary], input=wire)
+    assert len(parse_output(expected)) == len(v2.CommandKind) - 1
+    assert subprocess.check_output([peer], input=wire) == expected
+
+
+@pytest.mark.parametrize("running", [False, True])
+@pytest.mark.parametrize("simulated", [False, True], ids=["firmware", "simulator"])
+def test_reserved_bank_only_allows_health_reads(peer, running, simulated):
+    from firmware.tests.test_v3_cross_language import parse_output, replies
+
+    legacy = legacy_requests()
+    wire = request(40, 1, 0x5A, 255, 1, 1 if simulated else 7)
+    if running:
+        wire += command(c.CommandKind.START, request_id=41)
+    wire += legacy + request(42) + command(c.CommandKind.GET_STATUS, request_id=43)
+    if simulated:
+        device = TransitionPeer(static_bank=True)
+        output = b"".join(
+            reply
+            for frame in parse_output(wire)
+            for reply in device.receive(frame.to_bytes())
+        )
+    else:
+        output = subprocess.check_output([peer, "reserved"], input=wire)
+    result = replies(parse_output(output))
+    assert result[40].ok and result[40].value.direction == 255
+    if running:
+        assert result[41].ok
+    assert result[42].value.ticket == 2
+    assert result[42].value.direction == 255 and result[42].value.latch == 0x5A
+    assert result[43].value.state == (
+        c.DeviceState.RUNNING if running else c.DeviceState.STOPPED
+    )
+    readings = {
+        v2.FrameKind.GET_RUNTIME_HEALTH_REQUEST: RuntimeHealth(
+            True, True, 34000, 28000, 6000, 16, 4000
+        ),
+        v2.FrameKind.GET_TEMPERATURE_REQUEST: TemperatureReading(
+            v2.TemperatureStatus.VALID, 42500
+        ),
+    }
+    for frame in parse_output(legacy):
+        kind = frame.header.kind
+        reply = result[frame.header.request_id]
+        assert reply.kind == v2.REQUEST_RESPONSE_KIND[kind]
+        assert reply.run_id == int(running)
+        if kind in readings:
+            assert reply.error_code == v2.ErrorCode.OK
+            if not simulated:
+                assert reply.value == readings[kind]
+        else:
+            assert reply.error_code == v2.ErrorCode.BUSY
 
 
 def test_enable_with_pads_high(peer):
@@ -282,11 +357,12 @@ def test_duplicate_id(peer):
     assert replies[-1].value.latch == 1
 
 
-def add_bank_evidence(cell, raw):
+def add_bank_evidence(cell, raw, record=None):
     """Use SDK command replies and account for the extra reader traffic."""
     mode = cell["bank"]
     raw["request"]["bank"] = {"mode": mode}
-    record = bank.simulate(cell)
+    if record is None:
+        record = bank.simulate(cell)
     raw["bank"] = {k: record[k] for k in ("commands", "drive_requests")}
     writes = 9 if mode == "walk" else 0
     finish = 3 if mode == "walk" else 2
@@ -295,9 +371,9 @@ def add_bank_evidence(cell, raw):
         raw["end"]["reader"],
         raw["final_reader"],
     )
-    begin["responses_matched"] = 1
-    end["responses_matched"] = 2 + writes
-    final["responses_matched"] = 4 + writes + finish
+    begin.setdefault("responses_matched", 1)
+    end["responses_matched"] = end.get("responses_matched", 2) + writes
+    final["responses_matched"] = final.get("responses_matched", 4) + writes + finish
     end["bytes_read"] += writes * BANK_BYTES
     raw["end"]["wire_bytes"] = end["bytes_read"]
     final["bytes_read"] += (writes + finish) * BANK_BYTES

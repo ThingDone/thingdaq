@@ -1890,13 +1890,10 @@ def browser_capture(request):
     return spec, raw
 
 
-@pytest.fixture
-def browser_job(browser_capture, capture, tmp_path, monkeypatch):
+def physical_job(spec, raw, capture, tmp_path, monkeypatch):
     from firmware.tools import release140_admission as admission
     from firmware.tools import release140_bench as bench
-    from firmware.tools.release140_report import physical
 
-    spec, raw = deepcopy(browser_capture)
     seed, data, _ = capture
     spec["evidence"] = str(tmp_path)
     binding = {k: seed[k] for k in ("board", "build", "cpus", "recovery")}
@@ -1915,6 +1912,56 @@ def browser_job(browser_capture, capture, tmp_path, monkeypatch):
         "validate_result",
         lambda m, d: (d["native_request"], d["submission"]),
     )
+    return meta, case, data
+
+
+def test_static_walk_endurance_report(capture, tmp_path, monkeypatch):
+    from firmware.tests.test_composite_usb_window import campaign_window
+    from firmware.tests.test_release140_static import (
+        add_bank_evidence,
+        scope_observation,
+    )
+    from firmware.tools import release140_bench as bench
+    from firmware.tools.release140_report import physical
+
+    spec = next(
+        s
+        for s in bench.plan(tmp_path, "a" * 40, False)["jobs"]
+        if s["name"] == "static-walk-600s"
+    )
+    window = campaign_window(monkeypatch, spec["duration"], walk=True)
+    # Use synthetic rate counters for the accelerated clock, retaining the
+    # worker's actual diagnostic samples and bank replies on this test copy.
+    raw = capture[2]
+    meta, case, data = physical_job(spec, raw, capture, tmp_path, monkeypatch)
+    sample = fixture(case, "accelerated walk")["evidence"][0]["raw"]
+    raw.update(sample, board=raw["board"])
+    raw["request"]["qualification_role"] = window["request"]["qualification_role"]
+    raw.update(
+        health_samples=window["health_samples"], temperatures=window["temperatures"]
+    )
+    reader_snapshots(case, raw)
+    add_bank_evidence(case["cell"], raw, window["bank"])
+    digest = data["evidence"][0]["request_sha256"]
+    bench.record(
+        tmp_path / "job/reference.json",
+        {"outputs": scope_observation(digest, raw["run_id"])},
+    )
+    rows = []
+    result = physical(meta, data, rows, {})
+    assert result["verdict"] == "PASS", result["reasons"]
+    assert rows[0]["static_comparable"] and not rows[0]["rankable"]
+    assert (
+        result["windows"][0]["observations"]["temperatures"] == window["temperatures"]
+    )
+
+
+@pytest.fixture
+def browser_job(browser_capture, capture, tmp_path, monkeypatch):
+    from firmware.tools.release140_report import physical
+
+    spec, raw = deepcopy(browser_capture)
+    meta, case, data = physical_job(spec, raw, capture, tmp_path, monkeypatch)
 
     def report():
         rows, summaries = [], {}

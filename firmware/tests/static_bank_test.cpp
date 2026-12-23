@@ -69,6 +69,7 @@ struct LatchWrite {
 #define GPIO1_DR_SET fake_imxrt::set
 #define GPIO1_DR_CLEAR fake_imxrt::clear
 #include "control_state.cpp"
+#include "static_bank_teensy.h"
 #include "static_bank_teensy.cpp"
 
 namespace thingdaq::usb::vendor {
@@ -208,6 +209,9 @@ int main(int argc, char** argv) {
   if (mode == "pulled-high") fake_imxrt::psr1 = mask;
   control::ControlState state;
   assert(state.completeBoot(123));
+  control::DispatchReadiness readiness{};
+  readiness.runtime_health = {3, 34000, 28000, 6000, 16, 4000};
+  readiness.temperature = {temperature::Status::kValid, 42500};
   protocol::IncrementalCommandParser parser;
   char byte;
   while (std::cin.get(byte)) {
@@ -223,7 +227,7 @@ int main(int argc, char** argv) {
     }
     protocol::ControlFrame frame;
     const auto before = fake_imxrt::enables;
-    assert(state.dispatch(cmd.request,frame).responseReady());
+    assert(state.dispatch(cmd.request,frame,readiness).responseReady());
     if (fake_imxrt::enables != before) {
       const auto initial = cmd.request.settings[protocol_v3::kStaticBankRequestValueOffset];
       assert(fake_imxrt::enables == before + 1);
@@ -238,4 +242,17 @@ int main(int argc, char** argv) {
     assert(fake_imxrt::interrupts_enabled);
     std::cout.write(reinterpret_cast<const char*>(frame.data()),frame.size());
   }
+#if THINGDAQ_STATIC_BANK
+  if (mode == "reserved") {
+    // The fixed-rate parser rejects GPIO capture before dispatch. Exercise
+    // the reservation guard directly for that diagnostic too.
+    assert(state.bankReserved());
+    protocol::Request capture{};
+    capture.protocol_version = protocol_v2::kProtocolVersion;
+    capture.kind = protocol_v1::CommandKind::kGpioCaptureDiagnostic;
+    capture.request_id = 44;
+    protocol::ControlFrame frame;
+    assert(state.dispatch(capture, frame).command_error == Error::kBusy);
+  }
+#endif
 }

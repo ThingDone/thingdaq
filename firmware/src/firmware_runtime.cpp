@@ -194,17 +194,24 @@ LoopReport FirmwareRuntime::service() {
       }
     } else {
       control::DispatchReadiness readiness{};
-      populateQueryReadiness(command.request, readiness);
+#if THINGDAQ_STATIC_BANK
+      const bool reserved_legacy =
+          command.request.protocol_version != protocol_v3::kProtocolVersion &&
+          control_.bankReserved();
+      if (!reserved_legacy)
+#endif
+      {
+        populateQueryReadiness(command.request, readiness);
+        if (command.request.kind == protocol_v1::CommandKind::kResetStats) {
+          readiness.statistics_reset_ready =
+              dataPathQuiescent() && transport_.responseQueueDepth() == 0U;
+        }
+      }
       if (command.request.kind == protocol::kGetRuntimeHealth && health_reader_ != nullptr) {
         readiness.runtime_health = health_reader_();
       }
       if (command.request.kind == protocol::kGetTemperature && temperature_reader_ != nullptr) {
         readiness.temperature = temperature_reader_();
-      }
-      if (command.request.kind ==
-          protocol_v1::CommandKind::kResetStats) {
-        readiness.statistics_reset_ready =
-            dataPathQuiescent() && transport_.responseQueueDepth() == 0U;
       }
       benchmark::RunResult benchmark_result{};
       gpio_clock::RunResult gpio_clock_result{};
@@ -214,7 +221,7 @@ LoopReport FirmwareRuntime::service() {
       if (command.request.protocol_version == protocol_v3::kProtocolVersion &&
           static_cast<protocol_v3::CommandKind>(command.request.kind) == protocol_v3::CommandKind::kStaticBank) {
         readiness.configuration_ready = dataPathQuiescent();
-      } else if (control_.bankReserved() && command.request.protocol_version != protocol_v3::kProtocolVersion) {
+      } else if (reserved_legacy) {
         // Legacy diagnostics can claim both banks before dispatch. Skip all their preparation.
       } else
 #endif
