@@ -264,6 +264,7 @@ def capture(
     combined=False,
     control=False,
     synthetic=False,
+    workload=None,
     peer=None,
     qualification=None,
 ):
@@ -311,6 +312,8 @@ def capture(
         "warmup_seconds": 1,
         "duration": 1,
     }
+    if workload:
+        req["case"]["workload"] = workload
     # Advance only the worker clock, one simulated second per set of credits.
     # Reader deadlines, transport, parser, SDK commands and queues stay real.
     clock = Mock(wraps=time)
@@ -528,6 +531,16 @@ def test_owned_synthetic_tail(monkeypatch, fault):
     assert bool(raw["errors"]) == (fault == "content")
     if fault:
         assert raw["synthetic_bad_frames"] == {"gpio": 1, "adc": 0}
+
+
+def test_recovered_acquisition_drains_in_flight_frames(monkeypatch):
+    pressure = Mock()
+    monkeypatch.setattr(window, "pressure", pressure)
+    raw = capture(monkeypatch, "host-tail", synthetic=True, workload="read-pause")
+    pressure.assert_called_once()
+    assert not raw["errors"]
+    assert raw["final_decoded"]["gpio"]["frames"] == 5
+    assert not raw["final_reader"]["gpio_boundary_blocks_discarded"]
 
 
 @pytest.mark.parametrize("fault", ["timeout", "interrupted"])

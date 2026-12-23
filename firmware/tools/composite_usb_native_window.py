@@ -257,9 +257,8 @@ def capture_native(req, raw, *, transition=None, peer=None):
     simulated = req["simulate"]
     owned = req.get("owned_recovery", False)
     workload = req["case"].get("workload")
-    deferred = owned and workload not in RECOVERY
     if owned:
-        raw["stop_delivery"] = "owned-deferred-stop-v1" if deferred else "sdk-stop"
+        raw["stop_delivery"] = "owned-deferred-stop-v1"
     serial = req["hardware_serial"]
     usb = req["transport"] == "usb"
     kwargs = req["controls"]["native"].copy()
@@ -667,7 +666,9 @@ def capture_native(req, raw, *, transition=None, peer=None):
             consume(_queued_items(daq.reader, backlog))
         else:
             consume(daq.blocks(backlog.queued_blocks))
-        with _defer_stop_boundary(daq.reader) if deferred else nullcontext():
+        # Fault injection uses a separate session. This fresh acquisition
+        # must deliver every published frame, including those in flight at STOP.
+        with _defer_stop_boundary(daq.reader) if owned else nullcontext():
             start = time.perf_counter()
             state = daq.stop()
             raw["stop_latency_seconds"] = time.perf_counter() - start
@@ -679,7 +680,7 @@ def capture_native(req, raw, *, transition=None, peer=None):
                 or final.pending_frames
             ):
                 raise ValueError("incomplete STOP or mismatched run ID")
-            if deferred:
+            if owned:
                 consume(_stop_items(daq.reader, final, baseline))
         if walk:
             walk.finish()
