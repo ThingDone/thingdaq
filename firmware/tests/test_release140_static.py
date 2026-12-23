@@ -10,6 +10,7 @@ from thingdone_daq.models_v3 import V3Settings
 
 from firmware.tests.test_v3_control_contract import ROOT, SOURCE, command, exchange
 from firmware.tools import release140_static as bank
+from firmware.tools.release140_grade import BANK_BYTES
 
 
 @pytest.fixture(scope="module")
@@ -281,16 +282,43 @@ def test_duplicate_id(peer):
     assert replies[-1].value.latch == 1
 
 
-def test_observation_identity():
-    m = bank.measurements
-    obs = {
-        "run_id": 4,
-        "request_sha256": "a" * 64,
+def add_bank_evidence(cell, raw):
+    """Use SDK command replies and account for the extra reader traffic."""
+    mode = cell["bank"]
+    raw["request"]["bank"] = {"mode": mode}
+    record = bank.simulate(cell)
+    raw["bank"] = {k: record[k] for k in ("commands", "drive_requests")}
+    writes = 9 if mode == "walk" else 0
+    finish = 3 if mode == "walk" else 2
+    begin, end, final = (
+        raw["begin"]["reader"],
+        raw["end"]["reader"],
+        raw["final_reader"],
+    )
+    begin["responses_matched"] = 1
+    end["responses_matched"] = 2 + writes
+    final["responses_matched"] = 4 + writes + finish
+    end["bytes_read"] += writes * BANK_BYTES
+    raw["end"]["wire_bytes"] = end["bytes_read"]
+    final["bytes_read"] += (writes + finish) * BANK_BYTES
+    if mode == "walk":
+        raw["end"]["cpu_ns"] += raw["request"]["duration"] * 100_000_000
+
+
+def scope_observation(request_sha256, run_id):
+    return {
+        "run_id": run_id,
+        "request_sha256": request_sha256,
         "observer": "scope",
         "pins": list(range(16, 24)),
         "levels": [0, *bank.EXPECTED, 133],
         "released_high_z": [True] * 8,
     }
+
+
+def test_observation_identity():
+    m = bank.measurements
+    obs = scope_observation("a" * 64, 4)
     ref = {"outputs": obs}
     assert m("walk", ref, "a" * 64, 4) == {"levels": "PASS", "high_impedance": "PASS"}
     assert set(m("walk", ref, "a" * 64, 5).values()) == {"UNVERIFIED"}

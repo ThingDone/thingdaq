@@ -3,16 +3,184 @@
 import json
 import math
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
+from thingdone_daq import ThingDAQ
 
 from firmware.tests import test_release140_grade as worker
+from firmware.tests.test_release140_static import add_bank_evidence, scope_observation
+from firmware.tools import release140_admission as admission
+from firmware.tools import release140_bench as bench
 from firmware.tools import release140_series as ranking
-from firmware.tools.release140_grade import fixture, grade
+from firmware.tools.release140_grade import BANK_BYTES, fixture, grade
 from firmware.tools.release140_replay import FULL
+from firmware.tools.release140_report import physical
 
 capture = worker.capture
 campaign = worker.campaign
+
+
+def packed_observations(cell, flex, binding, raw):
+    with ThingDAQ.simulated(
+        protocol_version=3, experimental_rates=True, gpio4_packed=True, flexio4=flex
+    ) as daq:
+        profile = daq.get_capabilities(cell["rate_profile"]).gpio4_profile
+    raw["gpio4_profile"] = json.loads(json.dumps(profile))
+    if not flex:
+        return
+    clock = {
+        "gpio_capture_id": 5,
+        "gpio_capture_root_hz": 96000000,
+        "gpio_capture_compare": 0xF05,
+    }
+    binding["build_flags"] = ["--flexio4"]
+    binding["capture"] = {
+        "profile": raw["gpio4_profile"],
+        "hz": cell["gpio_rate_hz"],
+        "samples_per_request": 8,
+        "clock": clock,
+    }
+    raw["gpio_capture_id"] = 5
+    for status in raw["begin"]["status"], raw["end"]["status"], raw["final_status"]:
+        status.update(clock, encoding=3, page_mask=31, gpio_shifter_overflows=0)
+
+
+@pytest.fixture
+def physical_jobs(tmp_path, capture, monkeypatch):
+    """Exercise the report and reducer together using offline job records."""
+    slots = bench.plan(tmp_path, "a" * 40, False)["jobs"]
+    rows, summaries = [], {}
+    monkeypatch.setattr(
+        admission,
+        "validate_result",
+        lambda meta, data: (data["native_request"], data["submission"]),
+    )
+
+    def run(name, rep=1, fault=None):
+        spec = next(
+            s
+            for s in slots
+            if s["stage"] == "trial" and s["name"] == name and s["repetition"] == rep
+        )
+        seed, data, raw = deepcopy(capture)
+        data.pop("case_id")
+        data["test_id"] = f"{name}-{rep}"
+        binding = {
+            k: seed[k] for k in ("build", "board", "cpus", "recovery", "build_flags")
+        }
+        binding["options"] = {}
+        meta = {"spec": spec, "binding": binding, "attempt": data["test_id"]}
+        cell = spec["cells"][0]
+        experiment = spec["experiment"]
+        seed["duration"] = spec["duration"]
+        # Both four-lane backends use the packed reader snapshots.
+        worker.worker_case(
+            (seed, data, raw),
+            cell,
+            spec["settings"][0],
+            experiment="gpio4" if cell["width"] == 4 else experiment,
+        )
+        if cell["width"] == 4:
+            packed_observations(cell, experiment == "flexio4", binding, raw)
+        case = next(bench.windows(meta))
+        worker.bind_request(case, data)
+        digest = data["evidence"][0]["request_sha256"]
+        job = Path(spec["evidence"]) / "job"
+        job.mkdir(parents=True)
+        bench.record(job / "provenance.json", {"request_sha256": digest})
+        if experiment == "static":
+            add_bank_evidence(cell, raw)
+            if cell["bank"] == "walk" and fault != "missing":
+                obs = scope_observation(digest, raw["run_id"])
+                if fault == "unlinked":
+                    obs["run_id"] += 1
+                elif fault == "levels":
+                    obs["levels"][-1] = 0
+                elif fault == "release":
+                    obs["released_high_z"][0] = False
+                elif fault == "partial":
+                    del obs["released_high_z"]
+                bench.record(job / "reference.json", {"outputs": obs})
+        return physical(meta, data, rows, summaries)
+
+    return run, rows, summaries
+
+
+def test_verified_static_delivery_delta(physical_jobs):
+    run, rows, summaries = physical_jobs
+    for seconds, rep in ((10, 1), (60, 1), (60, 2)):
+        for mode in ("control", "walk"):
+            result = run(f"static-{mode}-{seconds}s", rep)
+            assert result["verdict"] == "PASS", result["reasons"]
+            assert not result["rankable"]
+    groups, matches = ranking.series(rows, summaries)
+    assert len(matches) == 3
+    for match in matches:
+        assert match["contrast"] == "static"
+        first, last = match["arms"]
+        assert first["arm"] == "control" and last["arm"] == "walk"
+        assert last["attempt"] == first["attempt"].replace("control", "walk")
+        seconds = 10 if "10s" in first["attempt"] else 60
+        assert match["last_minus_first"] == {
+            "cpu_percent": 10,
+            "gpio_items_s": 0,
+            "wire_MB_s": pytest.approx(9 * BANK_BYTES / (seconds * 1e6)),
+        }
+    for group in groups:
+        assert all(v is None for v in group["bounds_hz"].values())
+        for window in group["rates"][4000000]["windows"].values():
+            for attempt in window["attempts"]:
+                assert attempt["cadence"] == attempt["pin_values"] == "UNVERIFIED"
+                if group["profile"]["bank"] == "walk":
+                    assert attempt["output"] == "PASS"
+
+
+@pytest.mark.parametrize(
+    "fault", ["missing", "unlinked", "partial", "levels", "release"]
+)
+def test_static_requires_linked_levels_and_release(physical_jobs, fault):
+    run, rows, summaries = physical_jobs
+    run("static-control-10s")
+    walk = run("static-walk-10s", fault=fault)
+    expected = "FAIL" if fault in ("levels", "release") else "UNVERIFIED"
+    assert walk["verdict"] == expected
+    groups, (match,) = ranking.series(rows, summaries)
+    assert match["last_minus_first"] is None
+    assert all(v is None for g in groups for v in g["bounds_hz"].values())
+    group = next(g for g in groups if g["profile"]["bank"] == "walk")
+    [attempt] = group["rates"][4000000]["windows"][10]["attempts"]
+    assert attempt["output"] == expected
+
+
+@pytest.mark.parametrize("fault", ["throttled", "incomplete", "simulated", "stale"])
+def test_static_regrade_vetoes_delta(physical_jobs, fault):
+    run, rows, summaries = physical_jobs
+    run("static-control-10s")
+    run("static-walk-10s")
+    control, walk = summaries.values()
+    if fault == "throttled":
+        control["unthrottled"] = False
+    elif fault == "incomplete":
+        del control["evidence"][0]["raw"]["stop_counters"]
+    elif fault == "simulated":
+        walk["evidence"][0]["raw"]["board"]["simulated"] = True
+    elif fault == "stale":
+        walk["reference"]["outputs"]["request_sha256"] = "f" * 64
+    _, (match,) = ranking.series(rows, summaries)
+    assert match["last_minus_first"] is None
+
+
+@pytest.mark.parametrize("name", ["gpio8-8m-raw", "gpio4-8m", "flexio4-8m"])
+def test_unstimulated_inputs_stay_unranked(physical_jobs, name):
+    run, rows, summaries = physical_jobs
+    result = run(name + "-unstimulated-10s")
+    assert result["verdict"] == "PASS", result["reasons"]
+    assert not result["rankable"]
+    (group,), _ = ranking.series(rows, summaries)
+    assert group["bounds_hz"]["screened"] is None
+    assert group["bounds_hz"]["independent_repeated"] is None
+    assert not group["rates"][8000000]["windows"][10]["statistics"]
 
 
 def compare_gpio8(capture, fault, control_setup=None):

@@ -9,11 +9,7 @@ from thingdone_daq._generated.protocol_v3_constants import (
 )
 from thingdone_daq.models_v3 import V3Clocks
 
-from firmware.tools.experiment_evidence import (
-    ReportValidationError,
-    canonical_json_text,
-    validate_content_policy,
-)
+from firmware.tools.experiment_evidence import canonical_json_text
 from firmware.tools.protocol_v3_qualification import valid_counter
 from firmware.tools.release140_cases import check_request, fingerprint
 from firmware.tools.release140_grade import grade
@@ -171,7 +167,19 @@ def check_observations(case, raw, result):
     """Tighten the fresh grade before comparing it with the sealed verdict."""
     failures, missing = result["failures"], result["missing"]
     experiment = case["experiment"]
-    if experiment == "flexio4":
+    output = "UNVERIFIED"
+    if experiment == "static":
+        # grade() has already checked the scope record against this request and run.
+        outputs = result["metrics"]["outputs"]
+        if "FAIL" in outputs.values():
+            output = "FAIL"
+            failures.append("output observation failed")
+        elif case["cell"]["bank"] == "walk":
+            if outputs["levels"] == outputs["high_impedance"] == "PASS":
+                output = "PASS"
+            else:
+                missing.append("output observation")
+    elif experiment == "flexio4":
         check_capture(case, raw, failures, missing)
     elif experiment == "gpio4" and case["cell"]["width"] == 4:
         check_profile(
@@ -191,48 +199,7 @@ def check_observations(case, raw, result):
         result["rankable"] = False
         result["failures"] = sorted(set(failures))
         result["missing"] = sorted(set(missing))
-
-
-def output_observation(row, summary, raw, reasons):
-    """Require a linked independent observation for physical D16–D23 claims."""
-    observation = summary.get("output_observations")
-    if not isinstance(observation, dict) or not observation:
-        reasons.append("missing independent output observations")
-    elif (
-        any(
-            observation.get(k) != row[k]
-            for k in ("case_id", "job_id", "request_sha256")
-        )
-        or not valid_counter(observation.get("run_id"))
-        or observation["run_id"] != raw.get("run_id")
-    ):
-        reasons.append("unlinked output observation")
-    elif observation.get("observer") not in (
-        "logic-analyzer",
-        "scope",
-        "protected-loopback",
-    ):
-        reasons.append("missing independent output observer")
-    elif "expires_at" in observation:
-        # Only monotonic worker times are sealed. A wall-clock expiry cannot
-        # be established at capture by consulting the comparison host's clock.
-        reasons.append("unverified output observation freshness")
-    elif observation.get("verdict") == "FAIL":
-        reasons.append("independent output observation failed")
-        reason = observation.get("reason")
-        if isinstance(reason, str) and reason:
-            try:
-                validate_content_policy(reason)
-            except ReportValidationError:
-                pass  # Keep private details in the sealed record.
-            else:
-                reasons.append(reason)
-        return "FAIL"
-    else:
-        # A verdict string, the latch and fake-register replays cannot verify
-        # electrical levels, release or playback timing.
-        reasons.append("no independent physical output verifier")
-    return "UNVERIFIED"
+    return output
 
 
 def driven_output(case, kind):
@@ -273,9 +240,7 @@ def assess(row, summary=None):
                 raise ValueError("unrelated job")
             check_request(case, row, summary)
             raw = evidence[0].get("raw", {}) if evidence else {}
-            check_observations(case, raw, result)
-            if driven:
-                output = output_observation(row, summary, raw, reasons)
+            output = check_observations(case, raw, result)
         # A fresh check can veto a sealed PASS, never upgrade a failure
         # or turn an incomplete attempt into a measurement.
         if kind == "physical":
@@ -288,9 +253,12 @@ def assess(row, summary=None):
             cadence, pins = result["cadence"], result["pin_values"]
             reasons.extend(result["failures"] + result["missing"])
             failed = "FAIL" in (delivery, output)
+            comparable = row.get("rankable") is True or (
+                case["experiment"] == "static" and row.get("static_comparable") is True
+            )
             if (
                 delivery == "PASS"
-                and row.get("rankable") is True
+                and comparable
                 and result["rankable"]
                 and result["recovered"]
                 and (not driven or output == "PASS")
@@ -472,8 +440,6 @@ def series(rows, summaries):
                     excluded=sum(not a["metrics"] for a in attempts),
                     statistics=stats(attempts),
                 )
-                if failures >= 2 and bounds["first_reproducible_failure"] is None:
-                    bounds["first_reproducible_failure"] = hz
                 required = {1, 2} if duration == 60 else {1}
                 if all(a["metrics"] for a in attempts) and required <= {
                     a["repetition"] for a in attempts
@@ -486,6 +452,14 @@ def series(rows, summaries):
                     if failures
                     else "UNVERIFIED"
                 )
+            # Static windows measure delivery under output load at a fixed rate.
+            # Neither success nor failure establishes an input-rate bound.
+            if group["profile"]["experiment"] == "static":
+                continue
+            if bounds["first_reproducible_failure"] is None and any(
+                w["failures"] >= 2 for w in rate["windows"].values()
+            ):
+                bounds["first_reproducible_failure"] = hz
             if 10 in passed:
                 bounds["screened"] = hz
                 if 60 in passed:

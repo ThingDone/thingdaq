@@ -177,24 +177,22 @@ def physical(meta, data, rows, summaries):
             result["failures"].append("window throttled")
         if "FAIL" in (result["cadence"], result["pin_values"]):
             result["failures"].append("independent reference mismatch")
-        if spec["experiment"] == "static":
-            outputs = result["metrics"]["outputs"]
-            if "FAIL" in outputs.values():
-                result["failures"].append("output observation failed")
-            if case["cell"]["bank"] == "walk" and set(outputs.values()) != {"PASS"}:
-                result["missing"].append("output observation")
         if result["failures"]:
             result["delivery"] = "FAIL"
         elif result["missing"]:
             result["delivery"] = "UNVERIFIED"
         failures.extend(result["failures"])
         missing.extend(result["missing"])
-        result["rankable"] = bool(
+        eligible = bool(
             result["rankable"]
             and result["delivery"] == "PASS"
             and result["recovered"]
             and not failures
             and not missing
+        )
+        result["rankable"] = (
+            eligible
+            and spec["experiment"] != "static"
             and result["cadence"] == result["pin_values"] == "PASS"
         )
         row = dict(
@@ -207,6 +205,10 @@ def physical(meta, data, rows, summaries):
             submission_tag=receipt["agent_name"],
             request_sha256=proof["request_sha256"],
         )
+        if spec["experiment"] == "static":
+            # Keep the job-level gates for the control/walk comparison, even
+            # though unstimulated inputs cannot qualify an independent rate.
+            row["static_comparable"] = eligible
         check_request(case, row, summary)
         if spec["experiment"] in ("rle", "gpio4", "flexio4", "static"):
             rows.append(row)
