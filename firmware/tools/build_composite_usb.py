@@ -280,6 +280,13 @@ def main() -> int:
     parser.add_argument(
         "--gpio12-rle", action="store_true", help="enable 12 MS/s RLE_AUTO"
     )
+    parser.add_argument(
+        "--static-bank",
+        nargs=2,
+        type=int,
+        metavar=("SERIAL", "FIXTURE"),
+        help="bare vendor research image, 0 0 for no-drive",
+    )
     args = parser.parse_args()
     if any(getattr(args, flag) for flag in base.GPIO_FLAGS) and (
         not args.experimental_rates
@@ -304,6 +311,7 @@ def main() -> int:
             gpio8_index=args.gpio8_index,
             gpio8_rle=args.gpio8_rle,
             gpio12_rle=args.gpio12_rle,
+            static_bank=tuple(args.static_bank) if args.static_bank else None,
             capacity=args.capacity,
         )
         base.build(

@@ -297,6 +297,9 @@ constexpr bool isV3CarrierQuery(const Request& request) {
          static_cast<protocol_v3::CommandKind>(request.kind) ==
              protocol_v3::CommandKind::kGetCarrier;
 }
+#if THINGDAQ_STATIC_BANK
+Result encodeBank(const Request&, std::uint32_t, ByteView, ControlFrame&);
+#endif
 Result encodeV3CarrierResponse(const Request& request, std::uint32_t run_id,
                                carrier::Snapshot snapshot, ControlFrame& output);
 Result encodeV3SettingsResponse(const Request& request, std::uint32_t run_id,

@@ -55,12 +55,52 @@ Private versions `0x82/0x83` are not v3 encodings.
 | GET_CAPABILITIES with optional rate selector | `0x1C / 0x9C` | 1 | 1404 |
 | GET_SETTINGS | `0x1D / 0x9D` | 0 | 48 |
 | GET_CARRIER | `0x1E / 0x9E` | 0 | 8 |
+| STATIC_BANK | `0x20 / 0xA0` | 12 | 16 |
 
 Lengths are bytes excluding header/trailer. Normal error responses have a
 four-byte prefix; generic ERROR_RESPONSE (`0x9F`) has eight bytes including
 the rejected kind. IDs `0x15..0x1B` remain reserved for legacy commands and
 are not reallocated. The maximum command/control frame sizes are 68/2048.
 JSON defines every offset, enum, reserved byte, validation order and error.
+
+### Static bank research extension
+
+Only the opt-in Composite vendor image implements this command. A zeroed
+STATUS discovers support before any mutation. The bare Composite
+`--static-bank 0 0` build rejects all mutations and advertises no drive.
+The request contains four bytes (operation, value, mask, reserved zero)
+and two little-endian u32 fields (ticket and fixture ID). Operations are STATUS 0, ENABLE 1, WRITE 2
+and RELEASE 3. Use the last ACK ticket once per mutation. Session loss
+invalidates it. A timeout closes the lease without replay.
+
+ENABLE requires IDLE, GPIO8-compatible settings, a free bank, mask 255
+and the declared fixture ID on the assigned bare board. WRITE takes a
+nonzero mask. RELEASE returns both aliases to inputs. Unused arguments
+must be zero. GPIO16 and static ownership exclude each other. STOP holds
+the latch until release or session loss. Bits 0–7 map to D16–D23.
+
+Success appends eight bytes (operation, drive advertised, last requested
+state, GPIO1 latch, direction, fault, hold on STOP, reserved zero) and the
+next u32 ticket to the normal prefix. Fault 1 latches register failure
+until reset. Latch and direction do not establish electrical levels.
+Malformed fields, stale tickets, conflicts and register faults use the
+standard error prefix. See [[hardware-safety]] for the input-only release
+and carrier restrictions.
+
+The offline example in [[quickstart]] walks D16–D23 while collecting
+GPIO8 and both ADCs. The final masked write replaces the low nibble of
+`0x80` with `0x05`. STOP preserves `0x85` and RELEASE clears direction.
+The worker records host issue and ACK times in monotonic nanoseconds.
+Their difference measures command latency, including transport overhead.
+
+For independent evidence, the Phase 02 grader reads `reference.outputs`
+only for physical runs. Match `request_sha256` and `run_id`, list `pins`
+in D16–D23 order and identify the `observer` as `scope`, `logic-analyzer`
+or `protected-loopback`. Supply measured `levels` as bytes for initial
+enable, each of nine writes and post-STOP. Supply `released_high_z` as
+eight independently established booleans in pin order. A static voltage
+alone cannot establish high impedance. Missing or unmatched observations
+remain UNVERIFIED, independently of register readback and delivery.
 
 ### Optional carrier observation
 
@@ -250,7 +290,7 @@ reject these requests and send no extension records.
   sample in the low nibble, unused final high nibble zero. All modes require
   600 MHz, GPIO alone, auxiliary disabled and ADC RAW. FlexIO requires a
   bare board and no output owner.
-- Reserve `0x20/0xA0` for static bank operations after explicit discovery.
+- Static bank discovery uses its own STATUS operation above.
   Keep capability byte 7, rate bytes 1–3 and settings byte 11 zero.
   No new header flags apply. Separate backend diagnostics must never set
   ADC validity bits or populate unavailable ADC slots.

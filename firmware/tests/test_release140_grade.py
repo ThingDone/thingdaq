@@ -1515,3 +1515,24 @@ def test_retained_grade(tmp_path, capture):
     with pytest.raises(ValueError, match="retained evidence"):
         save_grade(tmp_path, case, summary)
     assert (tmp_path / "grade.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("mode", ["control", "walk"])
+def test_static_worker_grade(capture, mode):
+    from firmware.tools.release140_static import CELL, simulate_case
+
+    case, _, _ = capture
+    case.update(cell=dict(CELL, bank=mode), experiment="static", duration=1, warmup=0)
+    case["settings_hex"] = cases.settings_for(case["cell"]).to_bytes().hex()
+    del case["case_id"]
+    case["case_id"] = fingerprint(case)
+    summary = simulate_case(case)
+    result = grade(case, summary)
+    assert result["fixture_check"] == "PASS", result
+    assert result["delivery"] == "UNVERIFIED" and not result["rankable"]
+    assert set(result["metrics"]["outputs"].values()) == {"UNVERIFIED"}
+    assert result["metrics"]["bank"]["write_latency"]["count"] == (
+        9 if mode == "walk" else 0
+    )
+    summary["evidence"][0]["raw"]["bank"]["streams"]["gpio"]["decoded"] -= 1
+    assert grade(case, summary)["fixture_check"] == "FAIL"

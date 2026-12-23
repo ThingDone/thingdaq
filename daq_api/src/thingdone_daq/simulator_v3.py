@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import struct
+import time
 from collections import deque
 from dataclasses import dataclass, replace
 
 from ._generated import protocol_v3_constants as c
 from ._incremental import BoundedIncrementalParser, BytesLike
 from .models_v3 import (
+    OutputStatus,
     V3AppliedSettings,
     V3Capabilities,
     V3Carrier,
@@ -97,6 +99,7 @@ class SimulatedV3Device:
         gpio8_index: bool = False,
         gpio8_rle: bool = False,
         gpio12_rle: bool = False,
+        static_bank: bool = False,
         carrier: V3Carrier | None = _DIRECT,
         max_receive_bytes: int = c.MAX_CONTROL_FRAME_BYTES,
         max_requests_per_receive: int = 8,
@@ -109,6 +112,18 @@ class SimulatedV3Device:
         self._request_kinds = _REQUEST_KINDS
         if carrier is None:  # v1.3.0 has no GET_CARRIER.
             self._request_kinds = _REQUEST_KINDS.difference([c.CommandKind.GET_CARRIER])
+        if not static_bank:
+            self._request_kinds = self._request_kinds.difference(
+                [c.CommandKind.STATIC_BANK]
+            )
+        elif carrier is _DIRECT:
+            carrier = V3Carrier(
+                c.CarrierMode.BARE,
+                c.CarrierPath.DIRECT,
+                c.CarrierProbe.SKIPPED,
+                c.CarrierFault.NONE,
+            )
+        self.latch_trace: deque[tuple[int, int, int]] = deque(maxlen=4096)
         self._max_receive_bytes = max_receive_bytes
         self._max_requests_per_receive = max_requests_per_receive
         canonical = V3Capabilities.canonical()
@@ -213,6 +228,9 @@ class SimulatedV3Device:
         """Reset board settings, counters and replay state (use while detached)."""
         if self._carrier is not None:
             self._carrier = replace(self._carrier, fault=c.CarrierFault.NONE)
+        self._ticket = 1
+        self._direction = self._latch = 0
+        self.latch_trace.clear()
         self._settings = self._capabilities.defaults
         self._state = c.DeviceState.STOPPED
         self._run_id = 0
@@ -227,8 +245,79 @@ class SimulatedV3Device:
     def begin_host_session(self) -> None:
         """Reconnect clears parser/replay state, preserving settings and run."""
         self._index_page_seen = self._index_readback = False
+        self.end_host_session()
         self._request_parser.reset_session()
         self._recent_request_ids.clear()
+
+    def end_host_session(self) -> None:
+        if self._direction:
+            self._direction = 0
+            self.latch_trace.append((time.monotonic_ns(), self._latch, 0))
+        self._ticket = min(self._ticket + 1, 0xFFFFFFFF)
+
+    def _bank(self, request_id: int, payload: bytes) -> bytes:
+        op, value, mask, reserved, ticket, fixture = struct.unpack(
+            c.STATIC_BANK_REQUEST_STRUCT_FORMAT, payload
+        )
+        kind = c.CommandKind.STATIC_BANK
+
+        def reject(code: c.ErrorCode) -> bytes:
+            return self._reply(kind, request_id, error=code)
+
+        bare = self._carrier == V3Carrier(
+            c.CarrierMode.BARE,
+            c.CarrierPath.DIRECT,
+            c.CarrierProbe.SKIPPED,
+            c.CarrierFault.NONE,
+        )
+        if reserved or op not in tuple(c.BankOp):
+            return reject(c.ErrorCode.INVALID_PAYLOAD)
+        if op == c.BankOp.STATUS:
+            if any(payload[1:]):
+                return reject(c.ErrorCode.INVALID_PAYLOAD)
+        elif ticket != self._ticket or ticket == 0xFFFFFFFF:
+            return reject(c.ErrorCode.INVALID_REQUEST_ID)
+        elif op == c.BankOp.RELEASE:
+            if value or mask or fixture:
+                return reject(c.ErrorCode.INVALID_PAYLOAD)
+            self.end_host_session()
+        else:
+            if not bare or ticket >= 0xFFFFFFFE:
+                return reject(c.ErrorCode.UNSUPPORTED_CONFIGURATION)
+            if self._settings.gpio_width_bits != 8:
+                return reject(c.ErrorCode.INVALID_STATE)
+            if op == c.BankOp.ENABLE:
+                if (
+                    self._direction
+                    or self._state != c.DeviceState.STOPPED
+                    or self._pending_data
+                    or self._rollback_pending
+                ):
+                    return reject(c.ErrorCode.INVALID_STATE)
+                if mask != 255 or fixture != 1:
+                    return reject(c.ErrorCode.INVALID_PAYLOAD)
+            elif not mask or fixture:
+                return reject(c.ErrorCode.INVALID_PAYLOAD)
+            elif not self._direction:
+                return reject(c.ErrorCode.INVALID_STATE)
+            self._latch = (self._latch & ~mask) | (value & mask)
+            self._direction = 255
+            self._ticket += 1
+            self.latch_trace.append((time.monotonic_ns(), self._latch, self._direction))
+        return self._reply(
+            kind,
+            request_id,
+            OutputStatus(
+                c.BankOp(op),
+                bare and self._ticket < 0xFFFFFFFE,
+                self._latch,
+                self._latch,
+                self._direction,
+                0,
+                True,
+                self._ticket,
+            ),
+        )
 
     def record_transport_error(self) -> None:
         self._transport_errors = min(self._transport_errors + 1, _U64_MAX)
@@ -352,6 +441,8 @@ class SimulatedV3Device:
         if flags:
             return self._reply(kind, request_id, error=c.ErrorCode.INVALID_FLAGS)
         expected = c.SETTINGS_PAYLOAD_SIZE if kind == c.CommandKind.CONFIGURE else 0
+        if kind == c.CommandKind.STATIC_BANK:
+            expected = c.STATIC_BANK_REQUEST_PAYLOAD_SIZE
         if kind == c.CommandKind.GET_CAPABILITIES and payload_size == 1:
             expected = 1
         if payload_size != expected:
@@ -376,6 +467,14 @@ class SimulatedV3Device:
                     return self._reply(kind, request_id, error=exc.error_code)
                 unsupported = True
         if busy:
+            return self._reply(kind, request_id, error=c.ErrorCode.BUSY)
+        if kind == c.CommandKind.STATIC_BANK:
+            return self._bank(request_id, wire[c.HEADER_SIZE : -4])
+        if (
+            self._direction
+            and kind in (c.CommandKind.CONFIGURE, c.CommandKind.START)
+            and (candidate or self._settings).gpio_width_bits != 8
+        ):
             return self._reply(kind, request_id, error=c.ErrorCode.BUSY)
         if self._rollback_pending and kind in (
             c.CommandKind.GET_STATUS,

@@ -49,7 +49,7 @@ class SimulatorExampleTests(unittest.TestCase):
         self.assertFalse(sessions[0].reader.is_running)
 
     def test_every_public_example_runs_offline_and_identifies_itself(self) -> None:
-        self.assertEqual(11, len(EXAMPLE_SCRIPTS))
+        self.assertEqual(12, len(EXAMPLE_SCRIPTS))
         environment = os.environ.copy()
         source_path = str(PACKAGE_ROOT / "src")
         environment["PYTHONPATH"] = os.pathsep.join(

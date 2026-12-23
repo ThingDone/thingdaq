@@ -49,7 +49,11 @@ bool ControlState::completeBoot(
   return transitionTo(protocol_v1::DeviceState::kIdle);
 }
 
+THINGDAQ_CONTROL_COLD_CODE(".flashmem.control.recover")
 bool ControlState::recoverToIdle() {
+#if THINGDAQ_STATIC_BANK
+  releaseBank();
+#endif
   if (state_ == protocol_v1::DeviceState::kBoot) {
     return false;
   }
@@ -78,6 +82,9 @@ void ControlState::beginHostSession() {
 #if THINGDAQ_INDEXED_PAGE
   index_page_seen_ = index_readback_ = false;
 #endif
+#if THINGDAQ_STATIC_BANK
+  releaseBank();
+#endif
   request_history_.clear();
 }
 
@@ -105,6 +112,9 @@ DispatchResult ControlState::dispatch(const protocol::Request &request,
   if (request.protocol_version == protocol_v3::kProtocolVersion)
     return dispatchV3(request, response, readiness);
 
+#if THINGDAQ_STATIC_BANK
+  if (bankReserved()) return reject(request, protocol_v1::ErrorCode::kBusy, response);
+#endif
   // Legacy telemetry cannot describe public encoding/layouts. A probe must
   // not produce an invalid legacy reply or trigger response-path recovery.
   if (state_ == protocol_v1::DeviceState::kRunning &&
@@ -425,6 +435,17 @@ DispatchResult ControlState::dispatchV3(const protocol::Request& request,
   if (!protocol::isV3Command(static_cast<std::uint8_t>(request.kind)))
     return reject(request, ErrorCode::kUnknownFrameKind, response);
   const auto kind = static_cast<CommandKind>(request.kind);
+#if THINGDAQ_STATIC_BANK
+  if (kind == CommandKind::kStaticBank)
+    return dispatchBank(request, response, readiness.configuration_ready);
+  if (bankReserved() && (kind == CommandKind::kConfigure || kind == CommandKind::kStart) &&
+      (kind == CommandKind::kConfigure ? request.settings : active_settings_.settings)
+          [protocol_v3::kSettingsGpioWidthBitsOffset] != 8)
+    return reject(request, ErrorCode::kBusy, response);
+#else
+  if (kind == CommandKind::kStaticBank)
+    return reject(request, ErrorCode::kUnsupportedConfiguration, response);
+#endif
   if (isV3Query(kind)) {
     ErrorCode command_error;
     const auto encoding = encodeQuery(request, readiness, response, command_error);

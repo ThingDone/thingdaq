@@ -8,6 +8,9 @@
 #include "firmware_identity.h"
 #include "protocol.h"
 #include "statistics.h"
+#if THINGDAQ_STATIC_BANK
+#include "static_bank.h"
+#endif
 
 namespace thingdaq::runtime {
 class FirmwareRuntime;
@@ -166,6 +169,10 @@ class ControlState {
   // Request identifiers are unique only within one CDC host session. DTR
   // reopen clears this bounded replay window without changing acquisition
   // state, run identity, configuration, or counters.
+#if THINGDAQ_STATIC_BANK
+  bool bankReserved() const { return bank_.blocksInput(); }
+  void releaseBank();
+#endif
   void beginHostSession();
   void endHostSession() {
     beginHostSession();
@@ -261,6 +268,10 @@ class ControlState {
   protocol::Configuration configuration_ = kIdleConfiguration;
   bool has_configuration_ = false;
   std::uint32_t run_id_ = 0U;
+#if THINGDAQ_STATIC_BANK
+  outputs::Bank bank_;
+  DispatchResult dispatchBank(const protocol::Request&, protocol::ControlFrame&, bool);
+#endif
   std::uint32_t hardware_serial_ = 0U;
   protocol::AdcInitializationMetadata adc_metadata_{};
   std::uint8_t pending_event_mask_ = 0U;

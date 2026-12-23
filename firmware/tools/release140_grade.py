@@ -24,9 +24,7 @@ from firmware.tools.release140_replay import FULL
 FRAME_OVERHEAD = v3.MIN_FRAME_BYTES + v3.DATA_PREFIX_BYTES
 STATUS_BYTES = v3.MIN_FRAME_BYTES + v3.STATUS_RESPONSE_PAYLOAD_SIZE
 STOP_BYTES = v3.MIN_FRAME_BYTES + v3.STOP_RESPONSE_PAYLOAD_SIZE
-# STATIC_BANK replies have a 16-byte payload. The stock SDK
-# intentionally has no command or generated constant for this extension.
-BANK_BYTES = v3.MIN_FRAME_BYTES + 16
+BANK_BYTES = v3.MIN_FRAME_BYTES + v3.STATIC_BANK_RESPONSE_PAYLOAD_SIZE
 STATUS_ZERO = (
     "transport_errors",
     "parser_errors",
@@ -1233,6 +1231,23 @@ def grade(case, summary, reference=None):
             cadence, pins = physical_checks(
                 case, raw, reference, row.get("request_sha256")
             )
+    if case["experiment"] == "static":
+        from firmware.tools.release140_static import CELL, check_bank, measurements
+
+        mode = case["cell"].get("bank")
+        if case["cell"] != dict(CELL, bank=mode):
+            failures.append("unmatched static cell")
+        check_bank(mode, raw, failures, missing)
+        if simulated and not failures and not missing:
+            from firmware.tools.release140_static import check
+
+            try:
+                metrics["bank"] = check(mode, raw["bank"], True, case["duration"])
+            except (KeyError, TypeError, ValueError, IndexError):
+                failures.append("static simulation evidence")
+        metrics["outputs"] = measurements(
+            mode, None if simulated else reference, row.get("request_sha256"), run_id
+        )
     verdict = "FAIL" if failures else "UNVERIFIED" if missing else "PASS"
     delivery = "UNVERIFIED" if fixture_run or (simulated and not failures) else verdict
     return {

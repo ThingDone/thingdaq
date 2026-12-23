@@ -337,9 +337,7 @@ def test_carrier_malformed_requests_and_responses(executable: Path) -> None:
         )
 
 
-@pytest.mark.parametrize(
-    "kind", [0, 15, *range(21, 28), 31, c.STATIC_QUERY, c.EXTENSION_QUERY, 255]
-)
+@pytest.mark.parametrize("kind", [0, 15, *range(21, 28), 31, c.EXTENSION_QUERY, 255])
 def test_reserved_command_ids_have_generic_errors(executable: Path, kind: int) -> None:
     response = exchange(executable, command(kind))[0]
     assert response.kind == c.FrameKind.ERROR_RESPONSE
@@ -609,3 +607,14 @@ def test_extension_vectors_are_not_permissions(page, rate_device):
             V3Settings.from_bytes(bytes(raw))
         assert not exchange(rate_device, command(17, bytes(raw)))[0].ok
     assert not exchange(rate_device, command(28, bytes([page, unit])))[0].ok
+
+
+@pytest.mark.parametrize("op", list(c.BankOp))
+def test_general_profile_never_grants_static(executable: Path, op) -> None:
+    payload = struct.pack("<BBBBII", op, 0, 0, 0, 0, 0)
+    reply = exchange(executable, command(c.STATIC_QUERY, payload))[0]
+    assert reply.error_code == c.ErrorCode.UNSUPPORTED_CONFIGURATION
+    assert (
+        exchange(executable, command(c.STATIC_QUERY))[0].error_code
+        == c.ErrorCode.INVALID_LENGTH
+    )

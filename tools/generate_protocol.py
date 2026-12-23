@@ -1049,6 +1049,7 @@ def validate_v3_contract(
         "device_state": {"STOPPED": 1, "RUNNING": 3, "DRAINING": 4},
         "board_id": {"TEENSY_40": 1},
         "mcu_id": {"IMXRT1062": 1},
+        "bank_op": {"STATUS": 0, "ENABLE": 1, "WRITE": 2, "RELEASE": 3},
         "carrier_mode": {"AUTO": 0, "STRICT": 1, "BARE": 2},
         "carrier_path": {"UNAVAILABLE": 0, "DIRECT": 1, "BUFFERED": 2},
         "carrier_probe": {
@@ -1096,6 +1097,8 @@ def validate_v3_contract(
         "capabilities_response": 1404,
         "status_response": 384,
         "carrier_response": 8,
+        "static_bank_request": 12,
+        "static_bank_response": 16,
         "stop_response": 16,
         "error_response": 8,
         "data_prefix": 12,
@@ -1209,13 +1212,21 @@ def validate_v3_contract(
             **{f"page_{i}_hz": (i - 4) * 4_000_000 for i in range(6, 11)},
         )
         and all(type(n) is int for n in plan.values())
+        and all(
+            any(
+                row["name"] == f"STATIC_BANK_{kind}" and row["value"] == plan[key]
+                for row in contract["frame_kinds"]
+            )
+            for kind, key in (
+                ("REQUEST", "static_query"),
+                ("RESPONSE", "static_response"),
+            )
+        )
         and not {row["value"] for row in contract["frame_kinds"]}.intersection(
             plan[k]
             for k in (
                 "extension_query",
                 "extension_response",
-                "static_query",
-                "static_response",
             )
         ),
         "invalid or active v3 extension reservation",
@@ -1379,6 +1390,7 @@ def validate_v3_contract(
             "GET_CAPABILITIES": 28,
             "GET_SETTINGS": 29,
             "GET_CARRIER": 30,
+            "STATIC_BANK": 32,
         },
         "command IDs changed",
     )
@@ -1388,7 +1400,7 @@ def validate_v3_contract(
         for entry in old["frame_kinds"]
     }
     require(
-        not (old_ids & {28, 29, 30, 156, 157, 158}),
+        not (old_ids & {28, 29, 30, 32, 156, 157, 158, 160}),
         "new command IDs collide with legacy definitions",
     )
     kinds = enum_map(contract["frame_kinds"])
@@ -1413,6 +1425,7 @@ def validate_v3_contract(
         "GET_CAPABILITIES": "capabilities_response",
         "GET_SETTINGS": "settings_response",
         "GET_CARRIER": "carrier_response",
+        "STATIC_BANK": "static_bank_response",
     }
     for cmd in contract["command_kinds"]:
         name = cmd["name"]
@@ -1438,7 +1451,10 @@ def validate_v3_contract(
         )
         require(
             request["payload_schema"]
-            == ("configure_request" if name == "CONFIGURE" else "empty"),
+            == {
+                "CONFIGURE": "configure_request",
+                "STATIC_BANK": "static_bank_request",
+            }.get(name, "empty"),
             "request payload changed",
         )
         require(

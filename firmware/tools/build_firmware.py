@@ -230,6 +230,7 @@ class StagedUsbProfile:
     gpio8_index: bool = False
     gpio8_rle: bool = False
     gpio12_rle: bool = False
+    static_bank: tuple[int, int] | None = None
 
 
 def run_command(
@@ -1856,6 +1857,10 @@ def profile_fingerprint(profile: StagedUsbProfile) -> str:
             fingerprint = hashlib.sha256(
                 bytes.fromhex(fingerprint) + flag.encode()
             ).hexdigest()
+    if profile.static_bank is not None:
+        fingerprint = hashlib.sha256(
+            bytes.fromhex(fingerprint) + f"static-v1:{profile.static_bank}".encode()
+        ).hexdigest()
     if profile.buffer_profile:
         buffer_settings = BUFFER_PROFILES[profile.buffer_profile]
         fingerprint = hashlib.sha256(
@@ -2049,6 +2054,20 @@ def build(
         compiler_flags += " -DTHINGDAQ_CARRIER_REV_C=0"
     elif carrier == "rev-c":
         compiler_flags += " -DTHINGDAQ_REQUIRE_REV_C=1"
+    if profile and profile.static_bank is not None:
+        serial, fixture = profile.static_bank
+        if (
+            profile.name != "composite"
+            or carrier != "bare"
+            or bool(serial) != bool(fixture)
+            or not all(
+                type(v) is int and 0 <= v <= 0xFFFFFFFF for v in (serial, fixture)
+            )
+        ):
+            raise BuildError(
+                "static bank requires bare Composite and paired u32 serial/fixture IDs"
+            )
+        compiler_flags += f" -DTHINGDAQ_STATIC_BANK=1 -DTHINGDAQ_STATIC_SERIAL={serial}U -DTHINGDAQ_STATIC_FIXTURE={fixture}U"
     if profile and profile.experimental_rates:
         compiler_flags += " -DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1"
     gpio_flags = [flag for flag in GPIO_FLAGS if profile and getattr(profile, flag)]
@@ -2250,6 +2269,8 @@ def build(
             "ep0_dma_buffer": {"address": address, "bytes": size},
             "hardware_enumeration": "unverified",
         }
+        if profile.static_bank is not None:
+            manifest["usb_profile"]["static_bank"] = list(profile.static_bank)
         if profile.capacity:
             manifest["usb_profile"]["capacity_source"] = "unpaced-xorshift32-v1"
         if profile.experimental_rates:

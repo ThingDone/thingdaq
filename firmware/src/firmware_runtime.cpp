@@ -188,6 +188,14 @@ LoopReport FirmwareRuntime::service() {
       gpio_clock::RunResult gpio_clock_result{};
       gpio_diagnostic::RunResult gpio_capture_result{};
       protocol::GpioCaptureDiagnosticResponse gpio_capture_response{};
+#if THINGDAQ_STATIC_BANK
+      if (command.request.protocol_version == protocol_v3::kProtocolVersion &&
+          static_cast<protocol_v3::CommandKind>(command.request.kind) == protocol_v3::CommandKind::kStaticBank) {
+        readiness.configuration_ready = dataPathQuiescent();
+      } else if (control_.bankReserved() && command.request.protocol_version != protocol_v3::kProtocolVersion) {
+        // Legacy diagnostics can claim both banks before dispatch. Skip all their preparation.
+      } else
+#endif
       if (command.request.kind == protocol_v1::CommandKind::kConfigure) {
         readiness.configuration_ready = dataPathQuiescent();
         if (readiness.configuration_ready &&

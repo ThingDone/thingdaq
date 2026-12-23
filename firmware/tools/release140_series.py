@@ -158,89 +158,6 @@ def check_capture(case, raw, failures, missing):
         failures.append("GPIO4 clock readback")
 
 
-def check_bank(mode, raw, failures, missing):
-    """Check command replies separately from electrical observations."""
-    request = (raw.get("request") or {}).get("bank")
-    bank = raw.get("bank")
-    if not isinstance(request, dict) or request.get("mode") is None:
-        missing.append("bank request")
-    elif request["mode"] != mode or mode not in ("control", "walk"):
-        failures.append("bank mode")
-    if (
-        mode == "control"
-        and isinstance(request, dict)
-        and (
-            request.get("binding") is not None or request.get("declaration") is not None
-        )
-    ):
-        failures.append("unexpected output authorization")
-    if not isinstance(bank, dict):
-        missing.append("bank evidence")
-        return
-    drive = mode == "walk"
-    count = bank.get("drive_requests")
-    if count is None:
-        missing.append("drive_requests")
-    elif not valid_counter(count) or count != (10 if drive else 0):
-        failures.append("drive_requests")
-    commands = bank.get("commands")
-    if not isinstance(commands, list):
-        missing.append("bank commands")
-        return
-    names = (
-        ["status", "enable", *(["write"] * 9), "status", "release", "status"]
-        if drive
-        else ["status"] * 3
-    )
-    if len(commands) < len(names):
-        missing.append("bank commands")
-    elif len(commands) > len(names):
-        failures.append("bank sequence or release")
-    # BankOp values. Only mutations advance the lease ticket.
-    opcodes = {"status": 0, "enable": 1, "write": 2, "release": 3}
-    ticket = None
-    for i, (cmd, name) in enumerate(zip(commands, names)):
-        if not isinstance(cmd, dict):
-            missing.append("bank readback")
-            continue
-        current = cmd.get("ticket")
-        if current is None:
-            missing.append("bank ticket")
-        elif (
-            not valid_counter(current)
-            or not 0 < current <= 0xFFFFFFFF
-            or ticket is not None
-            and current != ticket + (name != "status")
-        ):
-            failures.append("bank ticket")
-        else:
-            ticket = current
-        expected = {
-            "name": name,
-            "op": opcodes[name],
-            "direction": 255 if drive and 1 <= i <= 11 else 0,
-            "fault": 0,
-            "hold_on_stop": True,
-        }
-        if drive:
-            expected["advertised"] = True
-            if i:
-                value = (0, 1, 2, 4, 8, 16, 32, 64, 128, 133)[min(i - 1, 9)]
-                expected.update(requested=value, latch=value)
-        if any(cmd.get(k) is None for k in (*expected, "ns", "requested", "latch")):
-            missing.append("bank readback")
-        elif (
-            not valid_counter(cmd["ns"])
-            or not cmd["ns"]
-            or not valid_counter(cmd["requested"])
-            or not valid_counter(cmd["latch"])
-            or any(
-                type(cmd[k]) is not type(v) or cmd[k] != v for k, v in expected.items()
-            )
-        ):
-            failures.append("bank sequence or release")
-
-
 def check_observations(case, raw, result):
     """Tighten the fresh grade before comparing it with the sealed verdict."""
     failures, missing = result["failures"], result["missing"]
@@ -260,8 +177,6 @@ def check_observations(case, raw, result):
             failures,
             missing,
         )
-    elif experiment == "static":
-        check_bank(case["cell"].get("bank"), raw, failures, missing)
     if failures or missing:
         result["delivery"] = "FAIL" if failures else "UNVERIFIED"
         result["rankable"] = False
