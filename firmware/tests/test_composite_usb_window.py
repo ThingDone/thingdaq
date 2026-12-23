@@ -3,15 +3,17 @@
 import struct
 import time
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 from thingdone_daq._generated import protocol_v2_constants as v2
+from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq.outputs import Outputs
 from thingdone_daq.protocol_v2 import decode_v2_frame, encode_v2_frame
 
-from firmware.tests.rig_native_usb_benchmark import capture_request
+from firmware.tests.rig_native_usb_benchmark import capture_request, case_settings
 from firmware.tools import collect_composite_benchmark as collector
 from firmware.tools import composite_usb_native_window as window
 from firmware.tools import composite_usb_window_report as report
@@ -21,6 +23,60 @@ from firmware.tools.native_transitions import transition_cell
 from firmware.tools.release140_grade import check_reader
 from firmware.tools.release140_static import CELL, check_bank
 from firmware.tools.transition_peer import TransitionPeer
+
+
+def test_shared_clock_unprimed_divider(monkeypatch):
+    # Model a stock page with a divider. Current stock v3 only offers k=1.
+    settings = case_settings(CELL)
+    monkeypatch.setattr(v3, "SELECTABLE_CONFIGURATIONS", (settings.to_bytes(),))
+    monkeypatch.setattr(v3, "EXPERIMENTAL_CONFIGURATIONS", ())
+    for samples in (39, 40, 41, 42, 43, 44):
+        counters = {"adc_pairs_captured": 10, "gpio_samples_captured": samples}
+        error = window.shared_clock_error(settings, {"stop_counters": counters})
+        assert (error is None) == (40 <= samples <= 43)
+
+
+def test_shared_clock_only_checks_hardware_pairs():
+    for name in ("adc", "gpio8", "gpio16"):
+        assert (
+            window.shared_clock_error(case_settings(transition_cell(name)), {}) is None
+        )
+    synthetic = case_settings(dict(CELL, source="synthetic"))
+    assert window.shared_clock_error(synthetic, {}) is None
+
+
+def test_live_shared_clock_rejects_skew_with_zero_tails(monkeypatch):
+    # Exercise the physical STOP path using only the in-memory serial peer.
+    peer = TransitionPeer()
+    info = replace(peer.info(), simulated=False, hardware_serial="123456")
+    monkeypatch.setattr(peer, "info", lambda: info)
+    link = window.SimulatedBulkTransport(
+        peer, policy=window.BATCHED, queue_capacity=65536
+    )
+    open_device = window.ThingDAQ.open
+    monkeypatch.setattr(window.discovery, "enumerate_candidates", lambda **kw: [])
+    monkeypatch.setattr(window.ThingDAQ, "open", lambda **kw: open_device(device=link))
+    request = {
+        "hardware_serial": info.hardware_serial,
+        "build_id": info.build_id,
+        "transport": "serial",
+        "in_transfers": 4,
+        "transfer_bytes": 16384,
+        "warmup": 0,
+        "duration": 0,
+    }
+    read_stop = window.read_stop_tail
+
+    def skew(daq, raw):
+        read_stop(daq, raw)
+        raw["stop_counters"].update(adc_pairs_captured=101, gpio_samples_captured=100)
+
+    monkeypatch.setattr(window, "read_stop_tail", skew)
+    raw = {"errors": []}
+    window.capture_native(capture_request(request, transition_cell("adc+gpio8")), raw)
+    assert raw["stop_tail_items"] == {"adc": 0, "gpio": 0}
+    (reason,) = raw["errors"]
+    assert "shared-clock" in reason and "r=1" in reason
 
 
 @pytest.mark.parametrize(

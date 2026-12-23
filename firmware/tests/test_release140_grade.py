@@ -15,6 +15,7 @@ from firmware.tools.protocol_v3_qualification import THERMAL_LIMIT_C
 from firmware.tools.release140_cases import fingerprint
 from firmware.tools.release140_gpio8 import signals
 from firmware.tools.release140_grade import check_transmissions, fixture, grade
+from firmware.tools.release140_plan import cell as plan_cell
 from firmware.tools.release140_replay import FULL, PATTERNS
 from firmware.tools.release140_report import observations
 
@@ -32,6 +33,12 @@ DIAGNOSTIC_BYTES = (
 def reader_snapshots(case, raw):
     """Build worker-shaped observations independently of the legacy fixture."""
     cell = case["cell"]
+    if cell["streams"] == "combined":
+        pairs = raw["final_decoded"]["adc"]["items"]
+        raw["stop_counters"].update(
+            adc_pairs_captured=pairs,
+            gpio_samples_captured=pairs * (cell["gpio_rate_hz"] // 1_000_000),
+        )
     capture_bytes = 0
     if case["experiment"] == "gpio4":
         raw.update(gpio_capture_id=4, gpio_encoding=int(v3.Encoding.GPIO4_PACKED))
@@ -1358,17 +1365,61 @@ def test_status_partial_release(capture, omit):
     assert grade(case, summary)["delivery"] == "FAIL"
 
 
-def combined_capture(capture, codecs, *, width=8):
-    cell = dict(
-        cases.DEFAULT_CELL,
-        streams="combined",
-        rate_profile=0,
-        gpio_rate_hz=4_000_000,
-        codecs=codecs,
-        width=width,
-    )
+def combined_capture(capture, codecs, *, width=8, rate=4):
+    cell = plan_cell(rate, width, "combined", codecs, int(codecs == "compressed"))
     assert worker_case(capture, cell, case_settings(cell).to_bytes().hex())["rankable"]
     return capture
+
+
+@pytest.mark.parametrize(
+    "rate,codecs,pairs,samples,verdict",
+    [
+        (4, "raw", 65_013_823, 260_048_031, "FAIL"),
+        (4, "compressed", 65_010_781, 260_042_459, "FAIL"),
+        (2, "raw", 65_011_766, 130_023_531, "PASS"),
+        (2, "raw", 65_013_058, 130_026_116, "PASS"),
+        (1, "raw", 65_016_551, 65_016_551, "PASS"),
+        (4, "raw", 65_000_000, 260_000_001, "FAIL"),
+        (4, "raw", 65_000_000, 260_000_000, "PASS"),
+        (4, "raw", 65_000_000, 259_999_997, "PASS"),
+        (4, "raw", 65_000_000, 259_999_996, "FAIL"),
+    ],
+)
+def test_shared_clock_stop_counts(capture, rate, codecs, pairs, samples, verdict):
+    case, summary, raw = combined_capture(capture, codecs, rate=rate)
+    assert raw["stop_tail_items"] == {"adc": 0, "gpio": 0}
+    raw["stop_counters"].update(adc_pairs_captured=pairs, gpio_samples_captured=samples)
+    result = grade(case, summary)
+    assert result["delivery"] == verdict
+    assert result["rankable"] == (verdict == "PASS")
+    if verdict == "FAIL":
+        (reason,) = result["failures"]
+        assert "shared-clock" in reason and f"r={rate * pairs - samples}" in reason
+
+
+@pytest.mark.parametrize("key", ["adc_pairs_captured", "gpio_samples_captured"])
+@pytest.mark.parametrize("bad", [None, False, -1, 0, 1.0, "1", 1 << 64])
+def test_shared_clock_requires_hardware_counters(capture, key, bad):
+    case, summary, raw = combined_capture(capture, "raw", width=16)
+    counters = raw["stop_counters"]
+    if bad is None:
+        del counters[key]
+    else:
+        counters[key] = bad
+    result = grade(case, summary)
+    assert result["delivery"] == "FAIL" and not result["rankable"]
+    assert key in result["failures"][0]
+
+
+def test_shared_clock_zero_counters_only_in_simulation(capture):
+    case, summary, raw = combined_capture(capture, "raw")
+    zeros = {"adc_pairs_captured": 0, "gpio_samples_captured": 0}
+    raw["stop_counters"].update(zeros)
+    assert grade(case, summary)["delivery"] == "FAIL"
+    simulated = fixture(case, "no hardware counts")
+    simulated["evidence"][0]["raw"]["stop_counters"].update(zeros)
+    result = grade(case, simulated)
+    assert result["fixture_check"] == "PASS" and result["delivery"] == "UNVERIFIED"
 
 
 @pytest.mark.parametrize(

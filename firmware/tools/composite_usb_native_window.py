@@ -113,6 +113,41 @@ def read_stop_tail(daq, raw):
             raw["errors"].append("post-STOP packet pool still owns frames")
 
 
+def shared_clock_error(settings, raw):
+    """Check physical ADC + GPIO counts on PIT0. FlexIO GPIO4 has its own clock.
+
+    Only experimental Composite pages admit combined v3 captures with k > 1.
+    armTimersAndObserve primes PIT1 on edge zero there, giving ceil(GPIO/k)
+    pairs. Unprimed PIT1 first fires on edge k-1, giving floor(GPIO/k).
+    At k=1 these coincide. stopCombinedPaths calls trigger stop() to halt
+    PIT0 and drain conversions before either DMA path is stopped.
+    """
+    if (
+        settings.source != v3.Source.HARDWARE
+        or settings.stream_mask != (v3.StreamMask.ADC | v3.StreamMask.GPIO)
+        or (
+            settings.gpio_width_bits == 4
+            and raw.get("gpio_capture_id") == v3.BACKEND_FLEXIO2
+        )
+    ):
+        return None
+    counters = raw.get("stop_counters") or {}
+    for key in ("adc_pairs_captured", "gpio_samples_captured"):
+        value = counters.get(key)
+        if not valid_counter(value) or not 0 < value < 1 << 64:
+            return f"shared-clock STOP missing or invalid {key}"
+
+    k, remainder = divmod(settings.gpio_sample_rate_hz, settings.adc_pair_rate_hz)
+    if not k or remainder:
+        return "shared-clock STOP invalid GPIO/ADC rate ratio"
+    primed = settings.to_bytes() in v3.EXPERIMENTAL_CONFIGURATIONS
+    low, high = (0, k - 1) if primed else (1 - k, 0)
+    residual = k * counters["adc_pairs_captured"] - counters["gpio_samples_captured"]
+    if not low <= residual <= high:
+        return f"shared-clock STOP k={k} r={residual} outside [{low}, {high}]"
+    return None
+
+
 def stop_tail_errors(settings, raw, stream):
     """Account only for unframed hardware samples at the STOP boundary.
 
@@ -699,11 +734,21 @@ def capture_native(req, raw, *, transition=None, peer=None):
             peak_process_rss_bytes=soak._peak_rss_bytes(),
         )
         # The tail and post-STOP health replies follow the final reader snapshot.
-        if owned or req.get("qualification_role"):
+        if (
+            owned
+            or req.get("qualification_role")
+            or (
+                not simulated
+                and settings.source == v3.Source.HARDWARE
+                and settings.stream_mask == (v3.StreamMask.ADC | v3.StreamMask.GPIO)
+            )
+        ):
             read_stop_tail(daq, raw)
         if endurance or (owned and not transition and not simulated):
             record_health("after")
         errors = []
+        if not simulated and (error := shared_clock_error(settings, raw)):
+            errors.append(error)
         if owned:
             raw.update(final_checked=checked, final_mismatches=mismatches)
             if any(mismatches.values()):

@@ -5,7 +5,10 @@ from thingdone_daq._generated import protocol_v2_constants as v2
 from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq._generated.protocol_v3_constants import DeviceState
 
-from firmware.tools.composite_usb_native_window import stop_tail_errors
+from firmware.tools.composite_usb_native_window import (
+    shared_clock_error,
+    stop_tail_errors,
+)
 from firmware.tools.composite_usb_rate_sweep import capture_checks
 from firmware.tools.composite_usb_window_report import delta
 from firmware.tools.experiment_evidence import (
@@ -102,18 +105,22 @@ def stream_faults(s):
     )
 
 
-def check_stop_counts(cell, raw, stream, expect, failures):
+def check_stop_counts(case, raw, expect, failures, *, simulated):
+    settings = settings_for(case["cell"])
+    if not simulated and (error := shared_clock_error(settings, raw)):
+        failures.append(error)
     counters = raw.get("stop_counters") or {}
     tails = raw.get("stop_tail_items") or {}
-    expect(counters, stream + "_raw_ring_overruns", 0)
-    if tails.get(stream) or (
-        stream == "gpio" and counters.get("gpio_packer_samples_dropped")
-    ):
-        failures.extend(stop_tail_errors(settings_for(cell), raw, stream))
-    else:
-        expect(tails, stream, 0)
-        for key in STOP[stream]:
-            expect(counters, key, 0)
+    for stream in streams(case):
+        expect(counters, stream + "_raw_ring_overruns", 0)
+        if tails.get(stream) or (
+            stream == "gpio" and counters.get("gpio_packer_samples_dropped")
+        ):
+            failures.extend(stop_tail_errors(settings, raw, stream))
+        else:
+            expect(tails, stream, 0)
+            for key in STOP[stream]:
+                expect(counters, key, 0)
 
 
 def fixture(case, reason):
@@ -1393,6 +1400,7 @@ def grade_transition_leg(cell, leg, simulated, controls):
     final = leg["final_status"]
     for status in (begin["status"], end["status"], final):
         errors.extend(k for k in STATUS_ZERO if status.get(k))
+    check_stop_counts(case, leg, expect, errors, simulated=simulated)
     for stream in streams(case):
         if not simulated:
             elapsed = (end["time_ns"] - begin["time_ns"]) / 1e9
@@ -1402,7 +1410,6 @@ def grade_transition_leg(cell, leg, simulated, controls):
         if end["streams"][stream]["items"] <= begin["streams"][stream]["items"]:
             errors.append(stream + " empty window")
         errors.extend(k for k in stream_faults(stream) if final.get(k))
-        check_stop_counts(cell, leg, stream, expect, errors)
         for unit in ("frames", "items"):
             totals = delivery_totals(
                 final, reader, leg["final_decoded"][stream], stream, unit
@@ -1572,6 +1579,7 @@ def grade(case, summary, reference=None):
                     expect(snapshot, key, 0)
         zero(raw.get("final_parser") or {}, PARSER_ZERO)
         expect(stop, "packet_owned_depth", 0)
+        check_stop_counts(case, raw, expect, failures, simulated=simulated)
     if raw.get("started_ns") is None or a.get("time_ns") is None:
         missing.append("warmup")
     elif not valid_counter(raw["started_ns"]) or not valid_counter(a["time_ns"]):
@@ -1601,7 +1609,6 @@ def grade(case, summary, reference=None):
     for s in streams(case):
         zero(final, stream_faults(s))
         if not browser:
-            check_stop_counts(case["cell"], raw, s, expect, failures)
             zero(reader, (s + "_block_queue_drops", s + "_item_queue_drops"))
         start, end = (stream_snapshot(point, s) for point in (a, b))
         count = change(start, end, "items")
