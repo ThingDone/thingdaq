@@ -19,6 +19,10 @@ related:
 
 ## Release images and standard build
 
+Local builds target the 1.4.0 candidate. Production USB allocation, first START
+on hardware and rollback verification remain open. Use the published pair
+for recovery and match the expected build ID to the image you selected.
+
 Download the [v1.3.1 firmware and SDK](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.1)
 and verify the files against `SHA256SUMS`. Choose `firmware.ino.hex` for
 Serial or `firmware-composite.ino.hex` for native USB, WebUSB and high-rate
@@ -131,7 +135,7 @@ headroom and allocation ownership checks remain required.
 `binary_inspection.legacy_v2_packet_retention` describes only legacy layouts.
 It is not a public-v3 retention estimate: public frames include a prefix and
 use different logical item counts. V3 STATUS exposes the selected layout's
-retention. Firmware **1.3.1**, wire protocol **3**, and SDK **1.3.1** are
+retention. Published firmware **1.3.1**, wire protocol **3**, and SDK **1.3.1** are
 independently versioned. The 62-cell [[protocol-v3-hardware]] results and
 `firmware/soak/protocol-v3-release.json` apply to [[release-1.2.0]].
 

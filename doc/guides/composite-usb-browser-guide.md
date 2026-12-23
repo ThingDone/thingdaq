@@ -13,7 +13,8 @@ related:
 
 # Browser composite USB acquisition
 
-For internal bench work, use the Composite image from [[firmware-builds]].
+The 1.4.0 Composite candidate in [[firmware-builds]] is for internal bench work.
+Mock browser tests leave physical ownership and rediscovery unverified.
 Revision 2 of [[composite-usb-descriptors]] retains the v1.3.1 pair
 `16c0:04f2`. Verify the decimal hardware serial and expected INFO build ID
 when migrating or restoring a board. CDC supports identification and read-only

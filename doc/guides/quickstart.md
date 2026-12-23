@@ -23,7 +23,8 @@ related:
 # ThingDAQ quickstart
 
 > [!IMPORTANT]
-> [ThingDAQ 1.3.0](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.0)
+> The checkout builds the 1.4.0 candidate. For hardware use the published release.
+> [ThingDAQ 1.3.1](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.1)
 > defaults to [[protocol-v3]] with a fixed 600 MHz CPU,
 > 1 MHz ADC pairs and GPIO, 12-bit ADC PACK12, GPIO RLE_AUTO, and auxiliary
 > DISABLED (8 inputs). Select INPUT for 16 GPIO inputs. Query metadata before

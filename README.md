@@ -1,5 +1,8 @@
 # ThingDAQ
 
+The 1.4.0 source candidate is on **HOLD** pending production USB allocation
+and physical qualification. See the [firmware backlog](doc/firmware-backlog.md).
+
 **[Download ThingDAQ v1.3.1](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.1)**
 for Teensy 4.0. Choose `firmware.ino.hex` for USB Serial (default) or
 `firmware-composite.ino.hex` for native bulk USB and WebUSB acquisition.
