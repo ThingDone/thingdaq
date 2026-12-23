@@ -21,11 +21,91 @@ from thingdone_daq.simulator_v3 import SimulatedV3Device
 
 from firmware.tests.rig_native_usb_benchmark import case_settings
 from firmware.tools import composite_usb_native_window as window
+from firmware.tools.native_transitions import transition_cell
 from firmware.tools.release140_cases import DEFAULT_CELL
 from firmware.tools.release140_grade import check_control_bytes
 
 # SimulatedV3Device emits protocol maxima, larger than firmware packet pages.
 FRAME_ITEMS = {"gpio": v3.MAX_LOGICAL_PAYLOAD_BYTES, "adc": v3.MAX_ADC_PAIRS}
+
+
+@pytest.fixture
+def combined_tail():
+    # One completed GPIO DMA block holds 16 more samples than a v3 packet.
+    return {
+        "stop_tail_items": {"adc": 193, "gpio": 3457},
+        "final_status": {
+            "adc_items_produced": 18049248,
+            "gpio_items_produced": 18043200,
+        },
+        "stop_counters": {
+            "adc_items_generated": 18049248,
+            "adc_pairs_delivered": 18049248,
+            "adc_pairs_transmitted": 18049248,
+            "adc_pairs_captured": 18049441,
+            "adc_raw_pairs_lost": 193,
+            "adc_items_dropped": 193,
+            "adc_incomplete_buffers": 1,
+            "adc_incomplete_conversions": 0,
+            "adc_completion_mismatches": 0,
+            "adc_overwritten_conversions": 0,
+            "adc_raw_drop_pairs_projected": 0,
+            "adc_raw_ring_overruns": 0,
+            "adc_stop_errors": 0,
+            "gpio_items_generated": 18043200,
+            "gpio_samples_delivered": 18045984,
+            "gpio_samples_transmitted": 18043200,
+            "gpio_samples_captured": 18049441,
+            "gpio_raw_samples_lost": 3457,
+            "gpio_packer_samples_dropped": 2784,
+            "gpio_items_dropped": 6241,
+            "gpio_raw_drop_samples_projected": 0,
+            "gpio_packer_drop_samples_projected": 0,
+            "gpio_raw_ring_overruns": 0,
+            "gpio_stop_errors": 0,
+        },
+    }
+
+
+@pytest.mark.parametrize("stream", ["adc", "gpio"])
+def test_combined_stop_requires_exact_conservation(combined_tail, stream):
+    settings = case_settings(transition_cell("adc+gpio8"))
+    check = window.stop_tail_errors
+    assert check(settings, combined_tail, stream) == []
+    counters = combined_tail["stop_counters"]
+    for key, value in list(counters.items()):
+        if key.startswith(stream) and key not in (
+            "adc_completion_mismatches",
+            "adc_incomplete_conversions",
+            "adc_incomplete_buffers",
+        ):
+            counters[key] += 1
+            assert check(settings, combined_tail, stream), key
+            counters[key] = value
+    assert check(replace(settings, source=v3.Source.SYNTHETIC), combined_tail, stream)
+    assert check(
+        case_settings(transition_cell("gpio8" if stream == "gpio" else "adc")),
+        combined_tail,
+        stream,
+    )
+
+
+def test_standalone_packer_remainder_requires_whole_dma_blocks(combined_tail):
+    settings = case_settings(transition_cell("gpio8"))
+    combined_tail["stop_tail_items"]["gpio"] = 0
+    counters = combined_tail["stop_counters"]
+    counters.update(
+        gpio_raw_samples_lost=0, gpio_samples_captured=18045984, gpio_items_dropped=2784
+    )
+    assert not window.stop_tail_errors(settings, combined_tail, "gpio")
+    for key in (
+        "gpio_samples_delivered",
+        "gpio_samples_captured",
+        "gpio_packer_samples_dropped",
+        "gpio_items_dropped",
+    ):
+        counters[key] += 1
+    assert window.stop_tail_errors(settings, combined_tail, "gpio")
 
 
 class StopPeer(window.SeededDevice):

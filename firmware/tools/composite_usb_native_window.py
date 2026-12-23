@@ -41,6 +41,8 @@ from firmware.tools.composite_usb_workloads import (
     check_capacity_block,
     vendor_speed,
 )
+from firmware.tools.protocol_v3_qualification import legacy_stop_tail, valid_counter
+from firmware.tools.release140_replay import FULL
 
 
 def throttled_periods():
@@ -84,12 +86,97 @@ def read_stop_tail(daq, raw):
                 "gpio_raw_ring_overruns",
                 "gpio_raw_samples_lost",
                 "gpio_packer_samples_dropped",
+                "gpio_stop_errors",
+                "gpio_samples_captured",
+                "gpio_samples_delivered",
+                "gpio_samples_transmitted",
+                "gpio_items_generated",
+                "gpio_items_dropped",
+                "gpio_raw_drop_samples_projected",
+                "gpio_packer_drop_samples_projected",
                 "adc_raw_ring_overruns",
                 "adc_raw_pairs_lost",
+                "adc_stop_errors",
+                "adc_pairs_captured",
+                "adc_pairs_delivered",
+                "adc_pairs_transmitted",
+                "adc_items_generated",
+                "adc_items_dropped",
+                "adc_raw_drop_pairs_projected",
+                "adc_incomplete_buffers",
+                "adc_incomplete_conversions",
+                "adc_completion_mismatches",
+                "adc_overwritten_conversions",
             )
         }
         if status.packet_owned_depth:
             raw["errors"].append("post-STOP packet pool still owns frames")
+
+
+def stop_tail_errors(settings, raw, stream):
+    """Account only for unframed hardware samples at the STOP boundary.
+
+    Combined STOP halts the common trigger before either DMA channel.
+    Standalone STOP waits for a complete DMA block, which can still leave
+    a partial GPIO8 wire frame at 1 MHz. Neither tail has a v3 sequence slot.
+    """
+    stop = raw.get("stop_counters") or {}
+    tail = (raw.get("stop_tail_items") or {}).get(stream)
+    adc = stream == "adc"
+    lost = stop.get("adc_raw_pairs_lost" if adc else "gpio_raw_samples_lost")
+    packed = 0 if adc else stop.get("gpio_packer_samples_dropped")
+    if not all(valid_counter(n) for n in (tail, lost, packed)) or lost != tail:
+        return [f"{stream} unexplained raw loss"]
+    if not tail and not packed:
+        return []
+    combined = settings.stream_mask == (v3.StreamMask.ADC | v3.StreamMask.GPIO)
+    if (
+        settings.source != v3.Source.HARDWARE
+        or settings.gpio_width_bits == 4
+        or (tail and not combined)
+    ):
+        return [f"{stream} unexpected STOP tail"]
+
+    produced = (raw.get("final_status") or {}).get(f"{stream}_items_produced")
+    if not valid_counter(produced) or not produced:
+        return [f"{stream} missing STOP production"]
+    unit = "pairs" if adc else "samples"
+    expected = {
+        f"{stream}_items_generated": produced,
+        f"{stream}_items_dropped": tail + packed,
+        f"{stream}_{unit}_captured": produced + packed + tail,
+        f"{stream}_{unit}_delivered": produced + packed,
+        f"{stream}_{unit}_transmitted": produced,
+        f"{stream}_raw_drop_{unit}_projected": 0,
+        f"{stream}_raw_ring_overruns": 0,
+        f"{stream}_stop_errors": 0,
+    }
+    if adc:
+        expected["adc_overwritten_conversions"] = 0
+        _, errors = legacy_stop_tail(
+            dict(stop, adc_stop_pairs_discarded=tail), "adc", FULL // 4
+        )
+    else:
+        expected["gpio_packer_drop_samples_projected"] = 0
+        capacity = FULL if settings.gpio_width_bits == 8 else FULL // 2
+        block = (
+            v2.GPIO_SAMPLES_PER_FRAME
+            if settings.gpio_width_bits == 8 and settings.gpio_sample_rate_hz == 1000000
+            else capacity
+        )
+        errors = []
+        if (
+            tail >= block
+            or packed >= capacity
+            or produced % capacity
+            or (produced + packed) % block
+        ):
+            errors.append("GPIO STOP block or partial frame mismatch")
+    return errors + [
+        key
+        for key, n in expected.items()
+        if not valid_counter(stop.get(key)) or stop[key] != n
+    ]
 
 
 @contextmanager
@@ -625,8 +712,12 @@ def capture_native(req, raw, *, transition=None, peer=None):
             ):
                 if raw["final_reader"][key]:
                     errors.append(f"{key} after STOP")
-            if any(raw.get("stop_tail_items", {}).values()):
-                errors.append("device discarded items at STOP")
+            for stream in ("adc", "gpio"):
+                if raw.get("stop_tail_items", {}).get(stream) or (
+                    stream == "gpio"
+                    and raw.get("stop_counters", {}).get("gpio_packer_samples_dropped")
+                ):
+                    errors.extend(stop_tail_errors(settings, raw, stream))
         for s in ("adc", "gpio"):
             for unit in ("items", "frames"):
                 produced = getattr(final, f"{s}_{unit}_produced")
