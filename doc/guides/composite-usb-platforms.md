@@ -22,6 +22,16 @@ python -m pip install "./daq_api[usb]"
 
 ## Shared rig recovery on port 15
 
+The service queues jobs and grants exclusive board access during execution.
+No separate idle reservation is needed. For 1.4.0, use
+`python -m firmware.tools.release140_bench plan --root "$campaign"` with a
+private campaign directory. Bind the current service, authorized board serial,
+expiry, pin state and verified Serial rollback in `assignment.json` and the
+stage/profile manifests in `bindings.json`. The runner reads the service
+from the assignment when `FW_RIG_SERVICE` is unset. Use the generated
+single-case commands in order. Resume an interrupted case from its original
+directory so the runner can reconcile the submission and verify restoration.
+
 The updated rig provides owned USB access and in-job Serial rollback. Use
 `firmware/tools/run_native_usb_benchmark.py` with a frozen Serial manifest for
 these checks. The [rig migration](../results/native-usb-rig-interface-20261205.md)

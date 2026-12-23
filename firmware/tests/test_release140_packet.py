@@ -209,7 +209,14 @@ def support(w, f, *, split_trial=False, trials=RAW_8, failed_repeat=None):
 
 
 def campaign(
-    w, monkeypatch, bare=False, *, aggregates=False, split=None, **trial_options
+    w,
+    monkeypatch,
+    bare=False,
+    *,
+    aggregates=False,
+    split=None,
+    scope=None,
+    **trial_options,
 ):
     monkeypatch.setattr(packet, "ROOT", w)
     sources = {n: save(w / n, n) for n in packet.SDK}
@@ -284,6 +291,8 @@ def campaign(
         )
     else:
         support(w, f, split_trial=split == "trial", **trial_options)
+    if scope is not None:
+        f["qualification_scope"] = scope
     specs = packet.schedule(w / "freeze/id/campaign", f)
     f["case_plan"] = str(save(w / "selected", specs))
     cases = []
@@ -310,6 +319,8 @@ def campaign(
         "cases": cases,
         "verdict": "GO",
     }
+    if scope is not None:
+        q["qualification_scope"] = scope
     monkeypatch.setattr(packet, "inputs", lambda *a: (f, "worker", sources))
     monkeypatch.setattr(packet, "images", lambda *a: ids)
     monkeypatch.setattr(packet.report, "physical", physical)
@@ -320,6 +331,73 @@ def campaign(
 def run(w, q):
     path = save(w / "final/id/qualification.json", q)
     return packet.evaluate(w, "id", REV, "seal", packet.sha(path))
+
+
+def test_host_delivery_keeps_physical_jobs_and_reports_limits(tmp_path, monkeypatch):
+    f, q = campaign(tmp_path, monkeypatch, scope=packet.DELIVERY, trials=())
+    specs = packet.schedule(tmp_path, f)
+    assert len(specs) == 33
+    assert {j["stimulus"] for j in specs} == {"unstimulated", "synthetic"}
+    assert {j["name"] for j in specs} >= {
+        "serial-transitions",
+        "usb-transitions",
+        "read-pause",
+        "lease-expiry",
+        "reset-reconnect",
+        "gpio8-8m-raw-unstimulated-600s",
+    }
+    verdict, sources = run(tmp_path, q)
+    assert verdict["verdict"] == "GO", verdict
+    validation = json.loads(packet.render(verdict, sources)["release-validation.json"])
+    assert validation["physical_jobs"] == validation["restorations"] == 33
+    assert validation["qualification_scope"] == packet.DELIVERY
+    assert all(
+        validation[k] == "UNVERIFIED"
+        for k in (
+            "external_stimulus",
+            "independent_cadence",
+            "physical_webusb",
+            "electrical",
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "fault", ["allocation", "scope", "rate", "restoration", "endurance", "transitions"]
+)
+def test_host_delivery_rejects_incomplete_evidence(tmp_path, monkeypatch, fault):
+    f, q = campaign(tmp_path, monkeypatch, scope=packet.DELIVERY, trials=())
+    if fault == "allocation":
+        f["identity"]["production"] = False
+    elif fault == "scope":
+        del q["qualification_scope"]
+    elif fault == "rate":
+        q["best_repeatable_hz"] = {"gpio8_raw": 8000000}
+    elif fault == "restoration":
+        q["cases"][0]["restoration"] = "UNVERIFIED"
+    else:
+        name = (
+            "serial-transitions"
+            if fault == "transitions"
+            else "gpio8-8m-raw-unstimulated-600s"
+        )
+        i = next(
+            i for i, s in enumerate(packet.schedule(tmp_path, f)) if s["name"] == name
+        )
+        q["cases"][i]["verdict"] = "FAIL"
+    assert run(tmp_path, q)[0]["verdict"] == "HOLD"
+
+
+def test_delivery_excludes_research_profiles_and_unknown_scopes(tmp_path):
+    f = {
+        "revision": REV,
+        "qualification_scope": packet.DELIVERY,
+        "images": dict.fromkeys(packet.SUFFIX),
+    }
+    with pytest.raises(ValueError, match="research image"):
+        packet.schedule(tmp_path, f)
+    with pytest.raises(ValueError, match="unknown qualification"):
+        packet.schedule(tmp_path, dict(f, qualification_scope="unknown"))
 
 
 def bind_summary(w, q, name, summary):

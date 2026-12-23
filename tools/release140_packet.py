@@ -28,6 +28,7 @@ ROOT = freeze.base.REPOSITORY_ROOT
 VERSION = "1.4.0"
 SDK = ("thingdone_daq-1.4.0-py3-none-any.whl", "thingdone_daq-1.4.0.tar.gz", "sdk.zip")
 SUFFIX = {"serial": "", "composite": "-composite", "bare": "-composite-bare"}
+DELIVERY = "host-delivery"
 sha = freeze.base.sha256
 EVIDENCE_ERRORS = (
     OSError,
@@ -195,8 +196,22 @@ def images(f, sources):
 
 def schedule(root, f):
     rows = plan(root, f["revision"], False)["jobs"]
+    scope = f.get("qualification_scope", "full")
+    require(scope in ("full", DELIVERY), "unknown qualification scope")
+    if scope == DELIVERY:
+        # The stock pair offers exactly the previously released configurations.
+        # Keep physical regression, recovery and 8 MS/s endurance on those bytes.
+        require(
+            set(f["images"]) == {"serial", "composite"},
+            "research image in host delivery",
+        )
 
     def enabled(j):
+        if scope == DELIVERY and (
+            j["stimulus"] not in ("unstimulated", "synthetic")
+            or j["experiment"] == "webusb"
+        ):
+            return False
         if j["profile"] == "flexio4" and "bare" in f["images"]:
             m = read(ROOT / f["manifests"]["bare"])
             return bool(
@@ -437,6 +452,10 @@ def check_endurance(campaign, expected):
 
 
 def qualify(w, cid, f, q, bundle, ids, errors):
+    scope = f.get("qualification_scope", "full")
+    require(
+        scope == q.get("qualification_scope", "full"), "qualification scope mismatch"
+    )
     if not (f["identity"]["production"] is True and q["production"] is True):
         errors["08"] = f["identity"].get("reason", "no production allocation")
     seen = set()
@@ -444,10 +463,13 @@ def qualify(w, cid, f, q, bundle, ids, errors):
         check_controls(w, f, q, seen)
     except EVIDENCE_ERRORS as exc:
         errors.setdefault("10", str(exc))
-    try:
-        check_trials(w, f, q, bundle, seen)
-    except EVIDENCE_ERRORS as exc:
-        errors.setdefault("11", str(exc))
+    if scope == DELIVERY:
+        require(not q.get("best_repeatable_hz"), "unverified rate claim")
+    else:
+        try:
+            check_trials(w, f, q, bundle, seen)
+        except EVIDENCE_ERRORS as exc:
+            errors.setdefault("11", str(exc))
     if not f["assignment"] or f["production"] != "GO" or f["internal"] or f["pending"]:
         errors["12"] = "internal freeze or missing assignment and rollback binding"
     if f["assignment"]:
@@ -550,6 +572,8 @@ def evaluate(w, cid, revision, seal, qualification):
                         "changed offline evidence",
                     )
         errors.update(q.get("corrective_phases", {}))
+        if f.get("qualification_scope") == DELIVERY:
+            verdict["qualification_scope"] = DELIVERY
         verdict.update(
             worker_sha256=q["worker_sha256"],
             slots=[r["slot"] for r in q["cases"]],
@@ -604,6 +628,17 @@ def render(v, sources):
     assets["release-validation.json"] = encode(
         {
             "verdict": "GO",
+            **(
+                {
+                    "qualification_scope": DELIVERY,
+                    "external_stimulus": "UNVERIFIED",
+                    "independent_cadence": "UNVERIFIED",
+                    "electrical": "UNVERIFIED",
+                    "physical_webusb": "UNVERIFIED",
+                }
+                if v.get("qualification_scope") == DELIVERY
+                else {}
+            ),
             "physical_jobs": len(v["jobs"]),
             "restorations": len(v["jobs"]),
             "images": public,

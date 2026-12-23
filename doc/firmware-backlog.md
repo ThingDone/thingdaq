@@ -10,11 +10,22 @@ related: ['[[release-1.3.1]]', '[[firmware-builds]]', '[[composite-usb-browser]]
 
 ## 1.4.0 candidate on HOLD
 
-Keep [[release-1.3.1]] available for recovery. After USB allocation, bind an
-exclusive board and a separately verified Serial rollback image. Repeat the
-controls and independent GPIO8 RAW rate trials, freeze the resulting inputs
-and qualify every enabled mode on its exact image. Include both START
-matrices, sustained acquisition, error accounting and restoration after each job.
+Keep [[release-1.3.1]] available for recovery. Use the
+[shared rig](guides/composite-usb-platforms.md#shared-rig-recovery-on-port-15)
+for delivery checks while the [Composite allocation](architecture/composite-usb-descriptors.md#device-identity-and-allocation)
+is pending. After allocation, rebuild and qualify the exact production images.
+
+For the stock Serial and Composite pair, set `qualification_scope` to
+`host-delivery` in both `freeze.json` and `qualification.json` before sealing.
+Generate the case plan with `tools.release140_packet.schedule`. This scope
+requires the 34 control and candidate jobs and 33 final jobs, including
+both first-START matrices, fault recovery, an uninterrupted 600-second
+GPIO8 RAW run and verified Serial restoration after every job.
+
+External stimulus, independent sample timing, electrical checks and physical
+WebUSB are follow-ups. The validation asset labels them unverified. Delivery
+alone cannot establish a new sample rate. Omitting the scope keeps the full
+campaign, including independent trials.
 
 GPIO8 at 12 MS/s, adaptive RLE endurance, bare FlexIO4 and static drive
 remain deferred. Run `python daq_api/examples/static_bank.py` with the
