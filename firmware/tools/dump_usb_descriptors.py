@@ -29,6 +29,10 @@ def linked_arrays(elf: Path, objdump: Path) -> dict[str, bytes]:
         )
     }
     names = {
+        "usb_string_product_name",
+        "usb_string_manufacturer_name",
+        "usb_string_serial_number",
+        "usb_string_serial_number_default",
         "device_descriptor",
         "qualifier_descriptor",
         "usb_config_descriptor_12",
@@ -38,9 +42,13 @@ def linked_arrays(elf: Path, objdump: Path) -> dict[str, bytes]:
         "thingdaq_url",
     }
     arrays = {}
+    symbols = {}
+
     with elf.open("rb") as stream:
         for line in listing.splitlines():
             fields = line.split()
+            if len(fields) == 6 and fields[5] in (*names, "usb_init_serialnumber"):
+                symbols[fields[5]] = fields[0]
             if len(fields) != 6 or fields[2] != "O" or fields[5] not in names:
                 continue
             address, _, _, section, length, name = fields
@@ -52,6 +60,13 @@ def linked_arrays(elf: Path, objdump: Path) -> dict[str, bytes]:
             arrays[name] = stream.read(size)
             if len(arrays[name]) != size:
                 raise ValueError(f"truncated ELF symbol {name}")
+    if (
+        "usb_init_serialnumber" not in symbols
+        or "usb_string_serial_number" not in symbols
+        or symbols["usb_string_serial_number"]
+        != symbols.get("usb_string_serial_number_default")
+    ):
+        raise ValueError("unexpected USB serial source")
     return arrays
 
 
@@ -202,9 +217,22 @@ def os_subset(data: bytes) -> dict:
 
 def inspect(elf: Path, objdump: Path) -> dict:
     arrays = linked_arrays(elf, objdump)
-    length, kind, usb, cls, sub, proto, packet, vid, pid, rev, _, _, serial, count = (
-        struct.unpack("<BBH4B3H4B", arrays["device_descriptor"])
-    )
+    (
+        length,
+        kind,
+        usb,
+        cls,
+        sub,
+        proto,
+        packet,
+        vid,
+        pid,
+        rev,
+        manufacturer,
+        product,
+        serial,
+        count,
+    ) = struct.unpack("<BBH4B3H4B", arrays["device_descriptor"])
     if (length, kind) != (18, 1):
         raise ValueError("invalid USB device header")
     qlen, qtype, qusb, qc, qs, qp, qm, qn, reserved = struct.unpack(
@@ -212,7 +240,16 @@ def inspect(elf: Path, objdump: Path) -> dict:
     )
     if (qlen, qtype, reserved) != (10, 6, 0):
         raise ValueError("invalid USB device qualifier")
+    if (manufacturer, product, serial) != (1, 2, 3):
+        raise ValueError("unexpected USB string indexes")
+    strings = {"serial_source": "usb_init_serialnumber"}
+    for key in ("manufacturer", "product"):
+        data = arrays[f"usb_string_{key}_name"]
+        if len(data) < 2 or not 2 < data[0] <= len(data) or data[1] != 3:
+            raise ValueError("invalid USB string descriptor")
+        strings[key] = data[2 : data[0]].decode("utf-16-le")
     result = {
+        "strings": strings,
         "device": {
             "vid": vid,
             "pid": pid,
@@ -251,6 +288,11 @@ def main() -> int:
     parser.add_argument(
         "manifest", type=Path, help="build-manifest.json from either profile"
     )
+    parser.add_argument(
+        "--production",
+        action="store_true",
+        help="require production Composite identity before packaging",
+    )
     args = parser.parse_args()
     try:
         manifest = json.loads(args.manifest.read_text())
@@ -259,7 +301,19 @@ def main() -> int:
         if base.sha256(elf) != artifact["sha256"]:
             raise ValueError("ELF SHA-256 differs from build manifest")
         objdump = Path(manifest["compiler"]["path"]).with_name("arm-none-eabi-objdump")
-        print(json.dumps(inspect(elf, objdump), indent=2, sort_keys=True))
+        linked = inspect(elf, objdump)
+        if args.production:
+            if __package__:
+                from . import build_composite_usb as builder
+            else:
+                import build_composite_usb as builder
+            builder.require_production(manifest, linked)
+            if (
+                manifest["source"]["build_id"].encode("ascii") + b"\0"
+                not in elf.read_bytes()
+            ):
+                raise ValueError("HOLD: Composite build ID missing from ELF")
+        print(json.dumps(linked, indent=2, sort_keys=True))
     except (OSError, KeyError, ValueError, struct.error, base.BuildError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

@@ -516,3 +516,28 @@ def test_experimental_raw_budgets_and_capacity_gates():
     bank["RING"]["bytes"] = 4 * 2016 * 4 - 1
     with pytest.raises(base.BuildError, match="linked raw ring"):
         base.experimental_capture_budgets(packet, raw, resources)
+
+
+def test_production_assignment(tmp_path, monkeypatch):
+    contract = builder.pinned_profile("composite").descriptor_contract.copy()
+    with pytest.raises(builder.base.BuildError, match="HOLD: no production"):
+        builder.eligibility(contract, production=True)
+    path = tmp_path / "fixture.json"
+    monkeypatch.setattr(builder, "ALLOCATION", path)
+    contract["identity_scope"] = "production"
+    with pytest.raises(builder.base.BuildError, match="HOLD"):
+        builder.eligibility(contract, production=True)
+    record = {
+        "product": "ThingDAQ",
+        "scope": "production",
+        "issuer": "fixture",
+        "reference": "test-only",
+        "vid": contract["vid"],
+        "pid": contract["pid"],
+    }
+    path.write_text(json.dumps(record))
+    contract["allocation"] = {"path": path.name, "sha256": builder.base.sha256(path)}
+    assert builder.eligibility(contract, production=True)["production"]
+    contract["pid"] += 1
+    with pytest.raises(builder.base.BuildError, match="mismatched"):
+        builder.eligibility(contract)

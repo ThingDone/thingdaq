@@ -31,6 +31,9 @@ def test_packaged_contract_matches_experiment():
         usb["pid"],
         usb["configuration_value"],
     )
+    assert contract.V131_COMPOSITE == (contract.VID, contract.PID) == (0x16C0, 0x04F2)
+    assert contract.REVISION == usb["revision"]
+    assert contract.LANDING_URL == usb["webusb"]["landing_url"]
     vendor = usb["interfaces"]["vendor_bulk"]
     assert (contract.INTERFACE, contract.ALTERNATE) == (
         vendor["number"],

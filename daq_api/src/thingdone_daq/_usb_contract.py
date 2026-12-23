@@ -1,5 +1,9 @@
 """Installed host projection of experiments/composite-usb.json (verified by tests)."""
 
+REVISION = 2
+LANDING_URL = "https://daq.thingdone.com/app/"
+# v1.3.1 shares the pair. Recovery also checks the assigned serial and INFO build.
+V131_COMPOSITE = (0x16C0, 0x04F2)
 VID = 0x16C0
 PID = 0x04F2
 CONFIGURATION = 1

@@ -27,10 +27,12 @@ def state(monkeypatch):
     return state
 
 
-def test_serial_paths_follow_state_not_cached_environment_or_pid(state):
-    assert adapter.candidates()[0].port == "/dev/ttyACM0"
+def test_serial_paths_follow_personality_and_state(state):
+    assert not adapter.candidates()
+    assert adapter.candidates(composite_cdc=True)[0].port == "/dev/ttyACM0"
     state.update(seq=2, usb_id="16c0:0483", serial_port="/dev/board/ttyACM3")
-    assert adapter.candidates(composite_cdc=True)[0].port == "/dev/board/ttyACM3"
+    assert not adapter.candidates(composite_cdc=True)
+    assert adapter.candidates()[0].port == "/dev/board/ttyACM3"
     state.update(seq=3, serial_port=None)
     assert adapter.candidates() == ()
     state.update(seq=4, flashing=True, usb_id="16c0:0478")
@@ -42,7 +44,7 @@ def transport(monkeypatch):
     import thingdone_daq
 
     transport = SimpleNamespace(
-        usb=SimpleNamespace(CONFIGURATION=1),
+        usb=SimpleNamespace(CONFIGURATION=1, VID=0x16C0, PID=0x04F2),
         UsbDescriptorError=ValueError,
         _packet_size=lambda d: ("high", 512),
         VendorDevice=lambda *a: a,
@@ -65,13 +67,18 @@ def test_usb_selection_rejects_unowned_nodes_and_changed_serial(state, transport
             calls.append(address)
             return handle
 
-        # Deliberately no getProductID: selection is by owned node and serial.
         return SimpleNamespace(
-            getBusNumber=lambda: 1, getDeviceAddress=lambda: address, open=open_device
+            getVendorID=lambda: 0x16C0,
+            getProductID=lambda: 0x04F2,
+            getBusNumber=lambda: 1,
+            getDeviceAddress=lambda: address,
+            open=open_device,
         )
 
+    wrong = device(56)
+    wrong.getProductID = lambda: 0x0483
     context = SimpleNamespace(
-        getDeviceIterator=lambda: iter([device(55, "other"), device(56)])
+        getDeviceIterator=lambda: iter([device(55, "other"), wrong, device(56)])
     )
     found = list(adapter.matches(context, None, "20428100", None, None))
     assert len(found) == 1 and calls == [56, "close"]
@@ -127,6 +134,11 @@ def test_flash_validates_ownership_path_and_returns_new_board(state, monkeypatch
         adapter.flash_serial("other", "serial.hex")
     assert len(calls) == 1
 
+    new.update(usb_id="16c0:04f2")
+    with pytest.raises(ValueError, match="returned board"):
+        adapter.flash_serial("20428100", "serial.hex")
+    new.update(usb_id="16c0:0483")
+
     def timeout(*a, **k):
         calls.append("timeout")
         raise TimeoutError("unknown outcome")
@@ -152,7 +164,11 @@ def test_seq_change_during_descriptor_read_discards_stale_device(state, transpor
         close=lambda: None,
     )
     device = SimpleNamespace(
-        getBusNumber=lambda: 1, getDeviceAddress=lambda: 56, open=lambda: handle
+        getVendorID=lambda: 0x16C0,
+        getProductID=lambda: 0x04F2,
+        getBusNumber=lambda: 1,
+        getDeviceAddress=lambda: 56,
+        open=lambda: handle,
     )
     context = SimpleNamespace(getDeviceIterator=lambda: iter([device]))
 

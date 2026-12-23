@@ -216,8 +216,8 @@ def test_bos_and_landing_page(descriptors):
         0,
     )
     url = descriptors("thingdaq_url")
-    assert url[:3] == bytes((len(url), 3, 0))
-    assert "http://" + url[3:].decode("utf-8") == web["landing_url"]
+    assert url[:3] == bytes((25, 3, 1))
+    assert "https://" + url[3:].decode("utf-8") == web["landing_url"]
 
 
 def test_winusb_function_subset(descriptors):
@@ -375,3 +375,121 @@ def test_ep0_dispatch_and_dma(core_build, tmp_path, personality):
         check=True,
     )
     subprocess.run([binary], check=True, timeout=5)
+
+
+@pytest.fixture
+def linked_core(core_build, descriptor_objects, monkeypatch):
+    from firmware.tools import dump_usb_descriptors as dump
+
+    elf = descriptor_objects["composite"]
+    objdump = core_build[-1].with_name("arm-none-eabi-objdump")
+    arrays = dump.linked_arrays(elf, objdump)
+    monkeypatch.setattr(dump, "linked_arrays", lambda *args: arrays)
+    # The standalone core lacks the firmware's strong product symbol.
+    arrays["usb_string_product_name"] = bytes((18, 3)) + "ThingDAQ".encode("utf-16-le")
+    return arrays, lambda: dump.inspect(elf, objdump)
+
+
+def test_linked_identity_and_drift(linked_core):
+    from copy import deepcopy
+
+    arrays, inspect = linked_core
+    linked = inspect()
+    assert not builder.verify_identity(USB, linked)["production"]
+    for path in (
+        ("device", "pid"),
+        ("strings", "serial_source"),
+        ("strings", "product"),
+        ("full_speed", "interfaces", 2, "number"),
+        ("high_speed", "interfaces", 2, "endpoints", 0, "max_packet_bytes"),
+        ("landing_url",),
+        ("ms_os_20", "configuration", "function", "compatible_id"),
+        ("bos", "capabilities", 0, "landing_page_index"),
+    ):
+        changed = deepcopy(linked)
+        item = changed
+        for k in path[:-1]:
+            item = item[k]
+        item[path[-1]] = None
+        with pytest.raises(builder.base.BuildError):
+            builder.verify_identity(USB, changed)
+    url = arrays["thingdaq_url"]
+    for broken in (url[:-1], url[:2] + b"\x02" + url[3:], b"\x00"):
+        arrays["thingdaq_url"] = broken
+        with pytest.raises(ValueError, match="URL"):
+            inspect()
+
+
+def test_host_filters_follow_contract():
+    root = builder.base.SKETCH_DIRECTORY / "tools"
+    rules = (root / "udev/70-thingdaq-composite.rules").read_text()
+    for suffix in ("", "S"):
+        assert (
+            f'ATTR{suffix}{{idVendor}}=="{USB["vid"]:04x}", ATTR{suffix}{{idProduct}}=="{USB["pid"]:04x}"'
+            in rules
+        )
+    pnp = (root / "composite_usb_pnp.ps1").read_text()
+    assert f"USB\\VID_{USB['vid']:04X}&PID_{USB['pid']:04X}'" in pnp
+
+
+def test_production_manifest_requires_current_source(
+    linked_core, tmp_path, monkeypatch
+):
+    from dataclasses import replace
+
+    _, inspect = linked_core
+    linked = inspect()
+    base = builder.base
+    assignment = tmp_path / "assignment.json"
+    assignment.write_text(
+        json.dumps(
+            {
+                "product": "ThingDAQ",
+                "scope": "production",
+                "issuer": "fixture",
+                "reference": "test-only",
+                "vid": USB["vid"],
+                "pid": USB["pid"],
+            }
+        )
+    )
+    contract = {
+        **USB,
+        "identity_scope": "production",
+        "allocation": {"path": assignment.name, "sha256": base.sha256(assignment)},
+    }
+    config = tmp_path / "contract.json"
+    config.write_text(json.dumps(contract))
+    profile = replace(
+        builder.pinned_profile("composite"),
+        descriptor_contract=contract,
+        extra_inputs=(config, assignment),
+    )
+    monkeypatch.setattr(builder, "ALLOCATION", assignment)
+    monkeypatch.setattr(builder, "pinned_profile", lambda name: profile)
+    monkeypatch.setattr(base, "SOURCE_INPUTS", ())
+    monkeypatch.setattr(base, "REPOSITORY_ROOT", tmp_path)
+    source = base._source_id(
+        profile.extra_inputs,
+        base.profile_fingerprint(profile),
+        base.DEFAULT_CARRIER,
+        root=tmp_path,
+    )
+    manifest = {
+        "target": {"carrier": base.DEFAULT_CARRIER},
+        "source": {"build_id": f"thingdaq-{source[:16]}", "source_id": source},
+        "usb_profile": {
+            "name": "composite",
+            "descriptor_contract": contract,
+            "platform": profile.platform,
+            "linked_descriptors": linked,
+            "eligibility": {"production": True, "reference": "test-only"},
+        },
+    }
+    assert builder.require_production(manifest, linked)["production"]
+    config.write_text(config.read_text() + "\n")
+    with pytest.raises(base.BuildError, match="build ID"):
+        builder.require_production(manifest, linked)
+    assignment.write_text("{}")
+    with pytest.raises(base.BuildError, match="allocation"):
+        builder.require_production(manifest, linked)

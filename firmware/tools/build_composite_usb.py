@@ -24,7 +24,7 @@ PATCHES = (
 # build_firmware.source_fingerprint over boards.txt, platform.txt and cores/teensy4.
 UPSTREAM_SHA256 = "36a34f2bc489ed39eafee2e760191ada53fc69e522b28dff8a6eb1aa2008d29e"
 SERIAL_SHA256 = "6319a53f6918bc71d55f5fcc44509748e682b9b6c7cf46762d64ba330cf4fd1c"
-PATCHED_SHA256 = "30c0f6571fc8460a895ec5b8159cf5c3093742d483622f310725109e7f2bd474"
+PATCHED_SHA256 = "aa494ff1b17e12468225436ccf4cba11cf20d1e0237488e9dc6e0b5de2a4be09"
 COMMON_PATCHES = PATCHES.parent / "common"
 COMMON_HASHES = {
     "0001-ep0-completion.patch": "b3f0eb51e0331b9baf1e46aa1fc1922f199b5c4f31f7a1a9c9e314656b80dfef",
@@ -35,7 +35,7 @@ PATCH_HASHES = {
     "0005-thingdaq-cdc-queries.patch": "a8ffbfc1fc444f3be0f499dff3f6cbcee6e04097d077adb4669e1b3eb6bb74ea",
     "0004-thingdaq-session.patch": "b9ba2e0d0fba3e6c57016c96b8fb8c48e8dc149fd1ff0d842f6b42d1b500a61a",
     "0003-thingdaq-bulk.patch": "4db03f6e24eaca72b6cd25b86d1c570360a983e2d440138391591defd8dba0d0",
-    "0001-thingdaq-descriptors.patch": "16b98895783f43ece1bf716ab2979dbfa3f6ead07a8f0dec62383a0678f0fe1b",
+    "0001-thingdaq-descriptors.patch": "ae6cddd79daa8464f6c945f74e7e6ca8f464b66a790c8f9d468418b80d8ebdc0",
     "0002-thingdaq-ep0.patch": "59bf2544e38a0a0e209995c7eb36545a5b75c02fb78724b7a11aa459cecaa495",
 }
 DESCRIPTOR_CONFIG = base.REPOSITORY_ROOT / "experiments/composite-usb.json"
@@ -53,6 +53,179 @@ TEENSY_TOOLS = {
     "teensy-discovery": base.CORE_VERSION,
     "teensy-monitor": base.CORE_VERSION,
 }
+
+
+ALLOCATION = DESCRIPTOR_CONFIG.with_name("thingdaq-usb-allocation.json")
+
+
+def eligibility(contract, *, production=False):
+    """Only a reviewed, digest-pinned project assignment can enable release."""
+    scope = contract["identity_scope"]
+    evidence = contract["allocation"]
+    if (
+        scope == "internal-experiment"
+        and evidence is None
+        and (contract["vid"], contract["pid"]) == (0x16C0, 0x04F2)
+    ):
+        reason = "HOLD: no production VID/PID allocation for ThingDAQ 16c0:04f2"
+        if production:
+            raise base.BuildError(reason)
+        return {"production": False, "reason": reason}
+    if (
+        scope == "production"
+        and ALLOCATION.is_file()
+        and evidence == {"path": ALLOCATION.name, "sha256": base.sha256(ALLOCATION)}
+    ):
+        record = json.loads(ALLOCATION.read_bytes())
+        if (
+            isinstance(record, dict)
+            and all(
+                record.get(key) == value
+                for key, value in {
+                    "product": "ThingDAQ",
+                    "scope": "production",
+                    "vid": contract["vid"],
+                    "pid": contract["pid"],
+                }.items()
+            )
+            and all(
+                isinstance(record.get(k), str) and record[k].strip()
+                for k in ("issuer", "reference")
+            )
+        ):
+            return {"production": True, "reference": record["reference"]}
+    raise base.BuildError(
+        "HOLD: missing or mismatched ThingDAQ USB allocation or identity scope"
+    )
+
+
+def verify_identity(c, linked, *, production=False):
+    verdict = eligibility(c, production=production)
+    if (
+        c["revision"] != 2
+        or c["webusb"]["landing_url"] != "https://daq.thingdone.com/app/"
+    ):
+        raise base.BuildError("unexpected Composite descriptor revision or landing URL")
+    device = linked["device"]
+    common = {key: c["device_" + key] for key in ("class", "subclass", "protocol")}
+    common.update(
+        bcd_usb=c["bcd_usb"],
+        ep0_max_packet_bytes=c["ep0_max_packet_bytes"],
+        configuration_count=1,
+    )
+    expected = {
+        **common,
+        **{k: c[k] for k in ("vid", "pid", "bcd_device", "serial_string_index")},
+    }
+    if (
+        device != expected
+        or linked["qualifier"] != common
+        or linked["strings"]
+        != {k: c[k] for k in ("manufacturer", "product", "serial_source")}
+        or c["serial_string_index"] != 3
+    ):
+        raise base.BuildError("linked device or string identity mismatch")
+    for speed in ("full_speed", "high_speed"):
+        config = linked[speed]
+        if (
+            config["value"] != c["configuration_value"]
+            or config["associations"] != [c["cdc_iad"]]
+            or len(config["interfaces"]) != 3
+        ):
+            raise base.BuildError("linked configuration mismatch")
+        for name, actual in zip(
+            ("cdc_control", "cdc_data", "vendor_bulk"),
+            config["interfaces"],
+            strict=True,
+        ):
+            interface = c["interfaces"][name]
+            endpoints = [
+                {**ep, "max_packet_bytes": c["max_packet_bytes"][ep["transfer"]][speed]}
+                for ep in interface["endpoints"]
+            ]
+            if {**actual, "endpoints": interface["endpoints"]} != {
+                **interface,
+                "endpoint_count": len(endpoints),
+            }:
+                raise base.BuildError("linked interface mismatch")
+            if [
+                {k: v for k, v in ep.items() if k != "interval"}
+                for ep in actual["endpoints"]
+            ] != endpoints:
+                raise base.BuildError("linked endpoints mismatch")
+    web, ms = c["webusb"], c["ms_os_20"]
+    caps = linked["bos"]["capabilities"]
+    os_set = linked["ms_os_20"]
+    config = os_set["configuration"]
+    fn = config["function"]
+    if (
+        len(caps) != 2
+        or caps[0].get("version") != 256
+        or caps[0]["vendor_code"] != web["vendor_code"]
+        or caps[0]["landing_page_index"] != web["landing_page_index"]
+        or web["get_url_index"] != 2
+        or linked["landing_url"] != web["landing_url"]
+        or caps[1].get("windows_version") != 0x06030000
+        or os_set["windows_version"] != 0x06030000
+        or caps[1]["descriptor_set_bytes"] != os_set["total_bytes"]
+        or caps[1]["alternate_enumeration"] != 0
+        or caps[1]["vendor_code"] != ms["vendor_code"]
+        or ms["descriptor_index"] != 7
+        or config["value"] != ms["configuration_subset_value"]
+        or fn["first_interface"] != ms["first_interface"]
+        or fn["compatible_id"] != ms["compatible_id"]
+        or fn["sub_compatible_id"]
+        or fn["registry_property"]
+        != {
+            "name": "DeviceInterfaceGUIDs",
+            "type": 7,
+            "values": [ms["device_interface_guid"]],
+        }
+    ):
+        raise base.BuildError("linked WebUSB or WinUSB identity mismatch")
+    return verdict
+
+
+def require_production(manifest, linked):
+    """Recompute the source identity before release tooling accepts an image."""
+    profile = pinned_profile("composite")
+    contract = profile.descriptor_contract
+    verdict = verify_identity(contract, linked, production=True)
+    usb = manifest["usb_profile"]
+    if (
+        usb["name"] != "composite"
+        or usb["descriptor_contract"] != contract
+        or usb["linked_descriptors"] != linked
+        or usb["eligibility"] != verdict
+        or any(usb["platform"][k] != v for k, v in profile.platform.items())
+        or "capacity_source" in usb
+        or "static_bank" in usb
+    ):
+        raise base.BuildError("HOLD: stale or ineligible Composite identity manifest")
+    profile = replace(
+        profile,
+        experimental_rates="experimental_rate_pages" in usb,
+        flexio4_mask=usb.get("flexio4_mask", 0),
+        buffer_profile=usb.get("buffer_profile"),
+        **{
+            flag: "--" + flag.replace("_", "-") in usb.get("research_flags", [])
+            for flag in base.GPIO_FLAGS
+        },
+    )
+    files = base.collect_source_files((*base.SOURCE_INPUTS, *profile.extra_inputs))
+    expected = base._source_id(
+        files,
+        base.profile_fingerprint(profile),
+        manifest["target"]["carrier"],
+        root=base.REPOSITORY_ROOT,
+    )
+    source = manifest["source"]
+    if (
+        source["source_id"] != expected
+        or source["build_id"] != f"thingdaq-{expected[:16]}"
+    ):
+        raise base.BuildError("HOLD: Composite build ID differs from pinned inputs")
+    return verdict
 
 
 def platform_hash(platform: Path) -> str:
@@ -178,6 +351,7 @@ def pinned_profile(name: str) -> base.StagedUsbProfile:
     }
     if name == "composite":
         config = json.loads(DESCRIPTOR_CONFIG.read_text())
+        verdict = eligibility(config["usb_descriptors"])
         session = config["vendor_session"]
         keepalive, lease = session["host_keepalive_ms"], session["lease_ms"]
         if not (
@@ -194,7 +368,13 @@ def pinned_profile(name: str) -> base.StagedUsbProfile:
             descriptor_contract=config["usb_descriptors"],
             session_lease_ms=lease,
             cdc_tx_bytes=3 * 2048,
-            extra_inputs=(Path(__file__).resolve(), DESCRIPTOR_CONFIG, *patches),
+            extra_inputs=(
+                Path(__file__).resolve(),
+                DESCRIPTOR_CONFIG,
+                Path(__file__).with_name("dump_usb_descriptors.py").resolve(),
+                *([ALLOCATION] if verdict["production"] else []),
+                *patches,
+            ),
             # The Serial EP0 array occupies 128 bytes after DMA alignment, composite 256.
             minimum_heap_bytes=base.MINIMUM_RAM2_FREE_FOR_HEAP_BYTES - 128,
             descriptor_buffer_bytes=256,

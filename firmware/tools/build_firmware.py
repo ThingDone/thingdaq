@@ -2301,6 +2301,14 @@ def build(
             "ep0_dma_buffer": {"address": address, "bytes": size},
             "hardware_enumeration": "unverified",
         }
+        if contract:
+            if __package__:
+                from .build_composite_usb import verify_identity
+            else:
+                from build_composite_usb import verify_identity
+            manifest["usb_profile"]["eligibility"] = verify_identity(
+                contract, descriptors
+            )
         if profile.flexio4_mask:
             manifest["usb_profile"]["flexio4_mask"] = profile.flexio4_mask
             manifest["usb_profile"]["flexio4_pages"] = flexio4_pages(

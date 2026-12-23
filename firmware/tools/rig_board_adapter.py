@@ -16,7 +16,8 @@ def board():
 
 
 def candidates(*, port_enumerator=None, composite_cdc=False):
-    from thingdone_daq.discovery import SerialPortCandidate
+    from thingdone_daq import _usb_contract as usb
+    from thingdone_daq import discovery
 
     state = board()
     if not state.get("present") or state.get("flashing"):
@@ -27,8 +28,15 @@ def candidates(*, port_enumerator=None, composite_cdc=False):
     if not port:
         return ()
     vid, pid = (int(part, 16) for part in state["usb_id"].split(":"))
+    expected = (
+        (usb.VID, usb.PID)
+        if composite_cdc
+        else (discovery.TEENSY_USB_SERIAL_VID, discovery.TEENSY_USB_SERIAL_PID)
+    )
+    if (vid, pid) != expected:
+        return ()
     return (
-        SerialPortCandidate(
+        discovery.SerialPortCandidate(
             port=port,
             vid=vid,
             pid=pid,
@@ -45,6 +53,8 @@ def matches(context, backend, hardware_serial, locator, port_enumerator):
     state = board()
     if not state.get("present") or state.get("flashing"):
         return
+    if state["usb_id"].lower() != f"{transport.usb.VID:04x}:{transport.usb.PID:04x}":
+        return
     serial = state["usb_serial"]
     if hardware_serial is not None and serial != hardware_serial:
         return
@@ -57,6 +67,11 @@ def matches(context, backend, hardware_serial, locator, port_enumerator):
     for device in context.getDeviceIterator():
         if (device.getBusNumber(), device.getDeviceAddress()) != (bus, address):
             continue
+        if (device.getVendorID(), device.getProductID()) != (
+            transport.usb.VID,
+            transport.usb.PID,
+        ):
+            continue
         with closing(device.open()) as handle:
             if handle.getSerialNumber() != serial:
                 raise ValueError("owned USB node serial changed")
@@ -66,7 +81,7 @@ def matches(context, backend, hardware_serial, locator, port_enumerator):
                 )
         speed, packet = transport._packet_size(device)
         # Do not return a device or tty from a superseded enumeration.
-        ports = candidates()
+        ports = candidates(composite_cdc=True)
         current = board()
         if (
             current["seq"] != state["seq"]
@@ -105,6 +120,8 @@ def flash_serial(serial, image_path):
     rig_job enforces frozen-image membership, four flashes and deadline limits.
     Never retry an uncertain flash: its request may already have been accepted.
     """
+    from thingdone_daq import discovery
+
     helper = importlib.import_module("rig_job")
     if helper.board()["usb_serial"] != str(serial):
         raise ValueError("not this job's board")
@@ -115,6 +132,8 @@ def flash_serial(serial, image_path):
     if (
         state["usb_serial"] != str(serial)
         or not state.get("present")
+        or state["usb_id"].lower()
+        != f"{discovery.TEENSY_USB_SERIAL_VID:04x}:{discovery.TEENSY_USB_SERIAL_PID:04x}"
         or not state.get("serial_port")
     ):
         raise ValueError("flash reply does not identify the returned board")

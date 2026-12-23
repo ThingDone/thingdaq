@@ -19,8 +19,11 @@ async function main() {
     await page.locator('#mode').selectOption('usb');
     if (!await page.evaluate(() => typeof navigator.usb?.getDevices === 'function'))
       throw Object.assign(new Error('WebUSB unavailable on worker'), {unavailable: true});
-    const devices = await page.evaluate(async () => (await navigator.usb.getDevices())
-      .filter(d => d.vendorId === 0x16c0 && d.productId === 0x04f2).map(d => d.serialNumber));
+    const devices = await page.evaluate(async () => {
+      const {usb_descriptors: {vid, pid}} = await (await fetch('/experiment.json')).json();
+      return (await navigator.usb.getDevices())
+        .filter(d => d.vendorId === vid && d.productId === pid).map(d => d.serialNumber);
+    });
     if (!devices.includes(serial)) throw Object.assign(new Error('No prior grant for this serial'), {unavailable: true});
     if (devices.filter(s => s === serial).length !== 1) throw new Error('Ambiguous board serial');
     const option = page.locator('#permitted option').filter({hasText: new RegExp('(?:^| · )' + serial + '$')});

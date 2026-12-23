@@ -17,8 +17,11 @@
     "lease_ms": 5000
   },
   "usb_descriptors": {
-    "revision": 1,
+    "revision": 2,
     "identity_scope": "internal-experiment",
+    "allocation": null,
+    "manufacturer": "Teensyduino",
+    "product": "ThingDAQ",
     "vid": 5824,
     "pid": 1266,
     "bcd_device": 633,
@@ -51,7 +54,7 @@
     },
     "webusb": {
       "vendor_code": 33, "get_url_index": 2, "landing_page_index": 1,
-      "landing_url": "http://localhost:8000/"
+      "landing_url": "https://daq.thingdone.com/app/"
     },
     "ms_os_20": {
       "vendor_code": 34, "descriptor_index": 7, "configuration_subset_value": 0,

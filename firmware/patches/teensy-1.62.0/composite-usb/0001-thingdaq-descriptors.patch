@@ -213,12 +213,12 @@ index 0000000..21fabf9
 +};
 +
 +// WebUSB encodes the HTTP scheme separately and omits the string terminator.
-+#define LANDING_HOST_PATH "localhost:8000/"
++#define LANDING_HOST_PATH "daq.thingdone.com/app/"
 +struct thingdaq_url_descriptor {
 +        uint8_t length, type, scheme;
 +        char host_path[sizeof(LANDING_HOST_PATH) - 1];
 +};
 +
 +PROGMEM const struct thingdaq_url_descriptor thingdaq_url = {
-+        sizeof(struct thingdaq_url_descriptor), 3, 0, LANDING_HOST_PATH
++        sizeof(struct thingdaq_url_descriptor), 3, 1, LANDING_HOST_PATH
 +};

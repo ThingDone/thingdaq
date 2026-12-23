@@ -211,7 +211,7 @@ static void check_composite(void)
 	request(get_os_set, 0, 7, 65535);
 	assert(flushed == set_length && usb_descriptor_buffer[0] == 10);
 	request(get_url, landing_page, 2, 65535);
-	assert(flushed == 18 && usb_descriptor_buffer[1] == 3);
+	assert(flushed == 25 && memcmp(usb_descriptor_buffer, "\x19\x03\x01" "daq.thingdone.com/app/", 25) == 0);
 	request(0x0680, 0x0302, 0x0409, 65);
 	assert(flushed == 64 && !(endpoint_queue_head[1].config & (1u << 29)));
 	unsigned entries = 0;

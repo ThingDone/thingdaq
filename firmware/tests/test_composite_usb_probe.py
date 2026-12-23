@@ -23,7 +23,7 @@ from firmware.tools.composite_usb_capture import SeededDevice
 
 def test_experimental_descriptor_contract():
     usb = probe.evidence.load_json_object(probe.CONFIG)["usb_descriptors"]
-    assert (usb["revision"], usb["vid"], usb["pid"]) == (1, 0x16C0, 0x04F2)
+    assert (usb["revision"], usb["vid"], usb["pid"]) == (2, 0x16C0, 0x04F2)
     assert (usb["bcd_usb"], usb["bcd_device"]) == (0x0210, 0x0279)
     assert usb["configuration_value"] == 1
     interfaces = usb["interfaces"]
