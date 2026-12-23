@@ -9,10 +9,19 @@ from firmware.tools.release140_grade import grade
 
 
 def offline(meta, summary):
-    if "matrix" in summary:
-        failed = len(summary["matrix"]) != 40 or any(
-            row["errors"] or len(row["legs"]) != 2 or row["simulated"] is not True
-            for row in summary["matrix"]
+    if meta["spec"]["experiment"] == "transitions":
+        spec = meta["spec"]
+        matrix = summary.get("matrix", [])
+        failed = len(matrix) != len(spec["cells"]) or bool(
+            check_transitions(
+                spec,
+                [
+                    {"case": case, "raw": raw}
+                    for case, raw in zip(spec["cells"], matrix, strict=True)
+                ],
+                meta["binding"],
+                simulated=True,
+            )
         )
         results = []
     else:
@@ -40,7 +49,7 @@ def offline(meta, summary):
     }
 
 
-def check_transitions(spec, rows, b):
+def check_transitions(spec, rows, b, *, simulated=False):
     from firmware.tools.native_transitions import transition_cell
     from firmware.tools.release140_grade import grade_transition_leg
     from firmware.tools.run_input_isolation import digest
@@ -54,11 +63,16 @@ def check_transitions(spec, rows, b):
         raw = item["raw"]
         board = raw.get("board", {})
         if (
-            raw.get("simulated") is not False
-            or board.get("simulated") is not False
-            or board.get("build_id") != b["build"]["build_id"]
-            or digest(board.get("hardware_serial", "").encode()) != b["board"]
-            or raw.get("usb", {}).get("negotiated_mbps") != 480
+            raw.get("simulated") is not simulated
+            or board.get("simulated") is not simulated
+            or (
+                not simulated
+                and (
+                    board.get("build_id") != b["build"]["build_id"]
+                    or digest(board.get("hardware_serial", "").encode()) != b["board"]
+                    or raw.get("usb", {}).get("negotiated_mbps") != 480
+                )
+            )
             or raw.get("errors") != []
             or len(raw.get("legs", [])) != 2
         ):
@@ -82,7 +96,7 @@ def check_transitions(spec, rows, b):
             ):
                 errors.append("wrong transition epoch or layout")
             checked = dict(leg, errors=list(leg["errors"]))
-            grade_transition_leg(cell, checked, False, controls)
+            grade_transition_leg(cell, checked, simulated, controls)
             errors.extend(checked["errors"])
             previous = leg["run_id"]
     return errors

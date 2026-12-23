@@ -260,6 +260,8 @@ def test_duplicate_job_rejected(tmp_path, service):
     meta = bench.read(next((tmp_path / "jobs").glob("*/attempt.json")))
     with pytest.raises(ValueError, match="duplicate accepted job"):
         report({"one": meta, "two": meta})
+    with pytest.raises(ValueError, match="duplicate accepted job"):
+        admission.resume_all(tmp_path, {"one": meta, "two": meta}, set())
 
 
 @pytest.mark.parametrize("defect", ["prefix", "queued-over-sparse"])
@@ -339,3 +341,30 @@ def test_late_observation_preserves_original(tmp_path, service):
     bench.native.save(directory / "job/reference.json", {"instrument": "different"})
     with pytest.raises(ValueError, match="changed sealed"):
         bench.main(["grade", "--root", str(tmp_path), *ARGS])
+
+
+def test_campaign_regrades_first_transition_requests(tmp_path):
+    from firmware.tools.release140_report import offline
+
+    spec = next(
+        row
+        for row in plan(tmp_path, REV, True)["jobs"]
+        if row["name"] == "serial-transitions"
+    )
+    meta = bench.prepare_attempt(tmp_path, spec, REV, True)
+    data = bench.simulate(meta)
+    assert offline(meta, data)["verdict"] == "UNVERIFIED"
+    matrix = data["matrix"]
+    assert offline(meta, {"matrix": matrix[1:]})["verdict"] == "FAIL"
+    legs = matrix[0]["legs"]
+    source = legs.pop(0)
+    assert offline(meta, data)["verdict"] == "FAIL"
+    legs.insert(0, source)
+    for leg, command in ((source, "CONFIGURE"), (legs[1], "START")):
+        replies = leg["responses"]
+        index = next(i for i, r in enumerate(replies) if r["command"] == command)
+        replies.insert(index, dict(replies[index], request_id=1, error_code=1))
+        assert offline(meta, data)["verdict"] == "FAIL"
+        replies.pop(index)
+    source["trace_truncated"] = True
+    assert offline(meta, data)["verdict"] == "FAIL"

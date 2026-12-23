@@ -1005,6 +1005,10 @@ def grade_transition_leg(cell, leg, simulated, controls):
         errors.append("wrong applied layout")
     if leg["start_attempts"] != 1:
         errors.append("expected exactly one START")
+    if leg.get("trace_truncated") or any(
+        r.get("error_code") != 0 or "error" in r for r in leg["responses"]
+    ):
+        errors.append("failed or incomplete request trace")
     ids = [r.get("request_id") for r in leg["responses"]]
     if len(set(ids)) != len(ids) or not all(map(valid_run_id, ids)):
         errors.append("invalid or repeated request ID")
