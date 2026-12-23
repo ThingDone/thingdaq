@@ -188,6 +188,18 @@ class TeensyPlatform final : public Platform {
     DMA_CERR = board::kGpioEdmaChannel;
     DMA_CINT = board::kGpioEdmaChannel;
     DMA_CDNE = board::kGpioEdmaChannel;
+#if THINGDAQ_FLEXIO4
+    // Keep the measured descriptor in the response, then release channel 2
+    // for FlexIO4 only if the diagnostic's final transfer has retired.
+    if (gpio_dma_route::edmaRequestBusy() ||
+        (DMA_HRS & gpio_dma_route::kEdmaChannelMask) != 0U ||
+        (tcd.CSR & DMA_TCD_CSR_ACTIVE) != 0U) {
+      addError(snapshot, protocol_v1::GpioClockError::kEdmaChannelError);
+    } else {
+      gpio_dma_route::retireIdleTcd(tcd);
+      gpio_dma_route::barrier();
+    }
+#endif
     return true;
   }
 

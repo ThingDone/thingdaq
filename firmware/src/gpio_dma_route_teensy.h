@@ -99,6 +99,24 @@ inline IMXRT_DMA_TCD_t &auxEdmaTcd() {
   return IMXRT_DMA_TCD[board::kAuxGpioEdmaChannel];
 }
 
+#if THINGDAQ_FLEXIO4
+// Only the owner may retire a TCD, after requests and ACTIVE are clear.
+// Volatile field stores keep the compiler from using memset on the registers.
+inline void retireIdleTcd(volatile IMXRT_DMA_TCD_t &tcd) {
+  tcd.SADDR = nullptr;
+  tcd.SOFF = 0;
+  tcd.ATTR = 0U;
+  tcd.NBYTES_MLNO = 0U;
+  tcd.SLAST = 0;
+  tcd.DADDR = nullptr;
+  tcd.DOFF = 0;
+  tcd.CITER_ELINKNO = 0U;
+  tcd.DLASTSGA = 0;
+  tcd.CSR = 0U;
+  tcd.BITER_ELINKNO = 0U;
+}
+#endif
+
 inline bool selectedOutputBusy() {
   return (*xbarControlRegister() &
           (kXbarSelectedEdge | kXbarSelectedInterruptEnable |

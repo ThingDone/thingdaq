@@ -853,6 +853,14 @@ StopReport stopHardwareImpl(StopReason reason, bool standalone) {
     report.status = OperationStatus::kInvalidStopProgress;
     return report;
   }
+#if THINGDAQ_FLEXIO4
+  // FlexIO4 treats a populated channel 2 TCD as a foreign owner. Retire
+  // both idle descriptors while we still hold their vector leases.
+  for (Bank bank : {Bank::kPrimary, Bank::kAuxiliary}) {
+    gpio_dma_route::retireIdleTcd(hardwareTcd(bank));
+  }
+  gpio_dma_route::barrier();
+#endif
   g_primary_vector.release();
   g_auxiliary_vector.release();
   g_hardware_prepared = false;

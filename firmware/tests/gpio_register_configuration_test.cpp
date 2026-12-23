@@ -14,6 +14,32 @@
 #include "gpio_raw_capture.h"
 #include "interrupt_vectors_teensy.h"
 
+#if THINGDAQ_FLEXIO4
+// Model one 1 MHz PIT event per DWT poll during the clock diagnostic.
+namespace fake_imxrt {
+std::uint32_t diagnosticCycles() {
+  if (!(pit_channels[0].TCTRL & PIT_TCTRL_TEN)) return ++arm_dwt_cyccnt;
+  auto &tcd = thingdaq::gpio_dma_route::edmaTcd();
+  if (dma_erq & thingdaq::gpio_dma_route::kEdmaChannelMask) {
+    *static_cast<volatile std::uint32_t *>(tcd.DADDR) =
+        *static_cast<const volatile std::uint32_t *>(tcd.SADDR);
+    --tcd.CITER_ELINKNO;
+  }
+  return arm_dwt_cyccnt += F_CPU / 1000000U;
+}
+}  // namespace fake_imxrt
+
+#undef ARM_DWT_CYCCNT
+#define ARM_DWT_CYCCNT fake_imxrt::diagnosticCycles()
+#define DMA_CR 0U
+#define DMA_ES 0U
+#include "gpio_clock_diagnostic_teensy.cpp"
+#undef DMA_ES
+#undef DMA_CR
+#undef ARM_DWT_CYCCNT
+#define ARM_DWT_CYCCNT fake_imxrt::arm_dwt_cyccnt
+#endif
+
 namespace {
 
 namespace board = thingdaq::board;
@@ -618,6 +644,14 @@ void testInterruptVectorOwnershipAndRollback() {
   fake_imxrt::interrupts_enabled = true;
 }
 
+// Model the hardware ESG reload that precedes a major-loop interrupt.
+void queueGpioCompletion(dual::Bank bank, bool wide) {
+  const auto next = wide ? dual::g_queued_destinations[dual::bankIndex(bank)]
+                         : capture::g_ring.queuedDestination();
+  dual::hardwareTcd(bank) = dual::descriptorBank(bank)[next];
+  DMA_INT |= dual::channelMask(bank);
+}
+
 void testCaptureDmaFaults() {
   auto &raw = capture::teensyRawCapture();
   auto &paired = dual::teensyDualBankCapture();
@@ -665,12 +699,8 @@ void testCaptureDmaFaults() {
         // Reload the actual queued descriptor before signaling INT. A bad
         // destination would otherwise hide a missed error on the other bank.
         auto complete = [&](dual::Bank bank) {
-          const auto channel = dual::channel(bank);
           const auto irq = bank == dual::Bank::kPrimary ? IRQ_DMA_CH2 : IRQ_DMA_CH3;
-          const auto next = wide ? dual::g_queued_destinations[dual::bankIndex(bank)]
-                                 : capture::g_ring.queuedDestination();
-          IMXRT_DMA_TCD[channel] = dual::descriptorBank(bank)[next];
-          DMA_INT |= 1U << channel;
+          queueGpioCompletion(bank, wide);
           expect(NVIC_IS_ENABLED(irq), "live DMA vector enabled");
           if (NVIC_IS_ENABLED(irq)) fake_imxrt::interrupt_vectors[irq]();
         };
@@ -806,6 +836,106 @@ void finishCompare() {
     interrupt_pending[2] = true;
   }
 }
+
+void expectFlexioStart(const std::string &after) {
+  auto &raw = capture::teensyRawCapture();
+  constexpr auto page = static_cast<thingdaq::protocol_v2::RateProfile>(6U);
+  static_assert(thingdaq::board_profile::packedPage(6U));
+  const auto resources = fx::snapshot();
+  expect(resources.channel_free && resources.irq_free && resources.source65_free,
+         after + ": DMA requests, IRQ and source released");
+  expect(resources.tcd_free, after + ": FlexIO4 requires free channel 2 and 18 TCDs");
+  const auto status = raw.startGpio4(page);
+  expect(status == capture::StartStatus::kOk, after + ": first FlexIO4 START succeeds");
+  if (status != capture::StartStatus::kOk) return;
+  expect(raw.stop().ok(), after + ": stop FlexIO4");
+  const auto tail = raw.acquireReady();
+  expect(tail.ok() && raw.release(tail.handle) == capture::OperationStatus::kOk &&
+         raw.rawSnapshot().quiescent, after + ": drain final FlexIO4 word");
+}
+
+void testDualBankToFlexio() {
+  using namespace fake_imxrt;
+  auto &paired = dual::teensyDualBankCapture();
+  constexpr auto profile = thingdaq::protocol_v2::RateProfile::kAdc1mhzGpio1mhz;
+  constexpr auto samples = thingdaq::stream_layout::kV3Gpio16Samples;
+  auto &pit = pit_channels[board::kGpioPitChannel];
+  auto &pair_pit = pit_channels[thingdaq::protocol_v1::kAdcTriggerPairPitChannel];
+  for (bool combined : {false, true}) {
+    const std::string mode = combined ? "ADC+GPIO16" : "GPIO16";
+    const auto started = combined ? paired.prepare(2U, profile, samples)
+                                  : paired.start(1U, profile, samples);
+    expect(started == dual::StartStatus::kOk, mode + ": start at 1 MS/s");
+    if (started != dual::StartStatus::kOk) return;
+    if (combined) {
+      // Model the shared trigger scheduler arming and stopping both streams.
+      ADC_ETC_CTRL = dual::kAdcTriggerEnableMask;
+      pair_pit.TCTRL = PIT_TCTRL_TEN;
+      pit.TCTRL = PIT_TCTRL_TEN;
+    }
+    queueGpioCompletion(dual::Bank::kPrimary, true);
+    queueGpioCompletion(dual::Bank::kAuxiliary, true);
+    if (combined) {
+      pit.TCTRL = 0U;
+      pair_pit.TCTRL = 0U;
+      ADC_ETC_CTRL = 0U;
+    }
+    const auto stopped = combined ? paired.stopAfterTriggers() : paired.stop();
+    const auto block = paired.acquireReady();
+    expect(stopped.ok() && stopped.ready_buffers_to_drain == 1U &&
+           block.ok() && block.handle.sample_count == samples &&
+           paired.release(block.handle) == dual::OperationStatus::kOk &&
+           paired.rawSnapshot().quiescent, mode + ": drain joined block after STOP");
+    expect(fx::tcdFree(board::kAuxGpioEdmaChannel), mode + ": retire channel 3 TCD");
+    expectFlexioStart(mode);
+  }
+
+  // SERQ is written after both TCDs are installed. Fail the route readback.
+  const auto writes = set_request.writes[board::kAuxGpioEdmaChannel];
+  set_request.ignored_mask = route::kAuxEdmaChannelMask;
+  const auto failed = paired.start(3U, profile, samples);
+  set_request.ignored_mask = 0U;
+  expect(failed == dual::StartStatus::kHardwareError &&
+         set_request.writes[board::kAuxGpioEdmaChannel] == writes + 1U &&
+         !paired.rawSnapshot().hardware_prepared && paired.rawSnapshot().quiescent,
+         "GPIO16 rolls back failed ERQ readback");
+  expect(fx::tcdFree(board::kAuxGpioEdmaChannel), "GPIO16 rollback retires channel 3 TCD");
+  expectFlexioStart("GPIO16 rollback");
+
+  expect(paired.start(4U, profile, samples) == dual::StartStatus::kOk,
+         "restart GPIO16 after rollback");
+  auto &aux = route::auxEdmaTcd();
+  aux.CSR |= DMA_TCD_CSR_ACTIVE;
+  expect(!paired.stop().ok() && dual::g_primary_vector.owned() &&
+         dual::g_auxiliary_vector.owned() && route::edmaTcd().SADDR == &GPIO2_PSR &&
+         aux.SADDR == &GPIO1_PSR, "active auxiliary DMA retains both leases and TCDs");
+  aux.CSR = static_cast<std::uint16_t>(aux.CSR & ~DMA_TCD_CSR_ACTIVE);
+  expect(paired.stop().ok() && fx::tcdFree(board::kAuxGpioEdmaChannel),
+         "retry GPIO16 STOP after both banks idle");
+  expectFlexioStart("GPIO16 STOP retry");
+}
+
+void testClockDiagnosticToFlexio() {
+  auto &runner = thingdaq::gpio_clock::teensyRunner();
+  constexpr thingdaq::protocol::GpioClockDiagnosticRequest request{1000000U, 32U};
+  constexpr auto channel_error = thingdaq::gpio_clock::errorBit(
+      thingdaq::protocol_v1::GpioClockError::kEdmaChannelError);
+  fake_imxrt::clear_request.ignored_mask = route::kEdmaChannelMask;
+  const auto stuck = runner.run(request);
+  expect(stuck.ok() && (stuck.response.hardware_error_flags & channel_error) &&
+         route::edmaRequestBusy() && route::edmaTcd().SADDR && route::edmaTcd().DADDR,
+         "clock diagnostic reports stuck ERQ and retains the live TCD");
+  fake_imxrt::clear_request.ignored_mask = 0U;
+  route::disableEdmaRequest();
+
+  const auto result = runner.run(request);
+  const auto &response = result.response;
+  expect(result.ok() && !response.hardware_error_flags &&
+         response.dma_sample_count == 32U && response.tcd_saddr && response.tcd_daddr &&
+         response.tcd_citer_final == response.tcd_biter - 32U,
+         "1 MHz clock diagnostic preserves the measured TCD snapshot");
+  expectFlexioStart("GPIO clock diagnostic");
+}
 #endif
 
 void testPackedBackend() {
@@ -901,8 +1031,12 @@ void testPackedBackend() {
   dma_channel_allocated_mask = 4; reject(); dma_channel_allocated_mask = 0;
   interrupt_pending[2] = true; reject(); interrupt_pending[2] = false;
   interrupt_vectors[2] = [] {}; reject(); interrupt_vectors[2] = nullptr;
-  dma_tcd[18].CSR = 2; reject(); dma_tcd[18].CSR = 0;
-  t.BITER_ELINKNO = 1; reject(); t.BITER_ELINKNO = 0;
+  dma_tcd[18].CSR = 2; reject();
+  expect(dma_tcd[18].CSR == 2, "preserve foreign DMA18 descriptor");
+  dma_tcd[18].CSR = 0;
+  t.BITER_ELINKNO = 1; reject();
+  expect(t.BITER_ELINKNO == 1, "preserve foreign DMA2 descriptor");
+  t.BITER_ELINKNO = 0;
   dmamux_chcfg[31] = 0x80000041U; reject(); dmamux_chcfg[31] = 0;
   set_request.ignored_mask = 4;
   expect(raw.startGpio4(eight) == Status::kHardwareError && !flex.SHIFTSDEN.armed,
@@ -1042,6 +1176,8 @@ void testPackedBackend() {
   restored();
   pit_channels[0].TCTRL = 0;
   xbara1_ctrl[0] = 0;
+  testDualBankToFlexio();
+  testClockDiagnosticToFlexio();
 #else
   static_assert(!thingdaq::settings::boardSupports(
       thingdaq::settings::record(thingdaq::protocol_v3::kFlexio4Configurations[0])));

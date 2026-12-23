@@ -12,6 +12,12 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 FIRMWARE_SOURCE = REPOSITORY_ROOT / "firmware/src"
 FAKE_TEENSY_INCLUDE = REPOSITORY_ROOT / "firmware/tests/fakes/teensy40"
 CPP_TEST = REPOSITORY_ROOT / "firmware/tests/gpio_register_configuration_test.cpp"
+BARE_PACKED_FLAGS = [
+    "-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1",
+    "-DTHINGDAQ_GPIO8_INDEX=1",
+    "-DTHINGDAQ_CARRIER_REV_C=0",
+    "-DUSB_THINGDAQ_COMPOSITE",
+]
 
 
 class GpioRegisterConfigurationTests(unittest.TestCase):
@@ -34,17 +40,23 @@ class GpioRegisterConfigurationTests(unittest.TestCase):
             ]
         )
 
-    def test_packed_gpio2_control_and_flexio2(self):
-        flags = [
-            "-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1",
-            "-DTHINGDAQ_GPIO8_INDEX=1",
-            "-DTHINGDAQ_CARRIER_REV_C=0",
-            "-DUSB_THINGDAQ_COMPOSITE",
-        ]
-        self.check_registers([*flags, "-DTHINGDAQ_GPIO2_TEST=1"])
-        self.check_registers([*flags, "-DTHINGDAQ_FLEXIO4=1"])
+    def test_packed_gpio2_control(self) -> None:
+        self.check_registers([*BARE_PACKED_FLAGS, "-DTHINGDAQ_GPIO2_TEST=1"])
 
-    def check_registers(self, flags: list[str]) -> None:
+    def test_flexio4_capture_and_dma_handoffs(self) -> None:
+        self.check_registers(
+            [
+                *BARE_PACKED_FLAGS,
+                "-DTHINGDAQ_RELEASE_FIXED_1MHZ=1",
+                "-DTHINGDAQ_FLEXIO4=1",
+                "-DTHINGDAQ_GPIO4_MASK=31",
+            ],
+            extra_sources=("gpio_clock_diagnostic.cpp", "protocol.cpp", "checksum.cpp"),
+        )
+
+    def check_registers(
+        self, flags: list[str], *, extra_sources: tuple[str, ...] = ()
+    ) -> None:
         compiler = shutil.which("g++")
         if compiler is None:
             self.skipTest("g++ is required for target-register adapter tests")
@@ -75,6 +87,7 @@ class GpioRegisterConfigurationTests(unittest.TestCase):
                     str(FIRMWARE_SOURCE / "gpio_dual_bank_capture.cpp"),
                     str(FIRMWARE_SOURCE / "variable_rate_scheduler.cpp"),
                     str(FIRMWARE_SOURCE / "statistics.cpp"),
+                    *(str(FIRMWARE_SOURCE / name) for name in extra_sources),
                     "-o",
                     str(executable),
                 ],
