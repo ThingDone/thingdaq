@@ -31,8 +31,12 @@ from firmware.tools.collect_composite_benchmark import (
     digest,
     load_run,
 )
-from firmware.tools.composite_usb_benchmark import make_plan, pinned_input
-from firmware.tools.composite_usb_candidate import CANDIDATE, ROOT
+from firmware.tools.composite_usb_benchmark import (
+    checkpoint_path,
+    make_plan,
+    pinned_input,
+)
+from firmware.tools.composite_usb_candidate import CANDIDATE
 from firmware.tools.composite_usb_rate_sweep import (
     capture_checks,
     rate_sweeps,
@@ -81,6 +85,9 @@ METRICS = {
 
 class Missing(ValueError):
     """The evidence is unavailable; it cannot qualify a cell."""
+
+
+ROOT = CANDIDATE.parents[1]
 
 
 def require(condition, reason):
@@ -607,7 +614,7 @@ def aggregate(directories):
     plan = pinned_input(candidate["qualification_plan"])
     for path, checksum in candidate["configuration_sha256"].items():
         require(
-            evidence.sha256_file(ROOT / path) == checksum,
+            evidence.sha256_file(checkpoint_path(path)) == checksum,
             f"configuration changed: {path}",
         )
     benchmark = make_plan()

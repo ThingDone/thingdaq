@@ -13,6 +13,7 @@ from pathlib import Path
 from firmware.tools import build_composite_usb as builder
 from firmware.tools import dump_usb_descriptors as descriptors
 from firmware.tools import freeze_soak_candidate as freeze
+from firmware.tools.composite_usb_benchmark import checkpoint_path
 from firmware.tools.experiment_evidence import load_json_object, sha256_file
 from webusb import serve
 
@@ -183,7 +184,7 @@ def make_candidate(working):
             "source_sha256": page["source_sha256"],
         },
         "configuration_sha256": {
-            path: sha256_file(ROOT / path) for path in config_paths
+            path: sha256_file(checkpoint_path(path)) for path in config_paths
         },
         "qualification_plan": {
             "path": PLAN.relative_to(ROOT).as_posix(),

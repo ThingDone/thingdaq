@@ -456,6 +456,7 @@ class V3Capabilities:
                 {
                     "lane_pins": tuple(c.FLEXIO4_PROFILE[0][2:]),
                     "backend": "FLEXIO2_SHIFTBUF3_DMA",
+                    "carrier": "bare",
                     "snapshots_per_request": c.FLEXIO4_PROFILE[0][1],
                 }
                 if self.flexio4
@@ -1260,7 +1261,9 @@ def decode_v3_response(frame: V3Frame) -> V3Response:
         value = V3AppliedSettings.from_payload(data)
     elif kind == c.FrameKind.GET_GPIO_CAPTURE_RESPONSE:
         value = V3GpioCapture.from_payload(data)
-        _require(not value.active_page or frame.header.run_id, "missing packed run ID")
+        _require(
+            not value.active_page or frame.header.run_id != 0, "missing packed run ID"
+        )
     elif kind == c.FrameKind.STATIC_BANK_RESPONSE:
         value = OutputStatus.from_payload(data)
     elif kind == c.FrameKind.GET_CARRIER_RESPONSE:

@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "kind": "thingdaq-composite-usb-experiment",
+  "baseline_commit": "251a3c58a0a23435631cabaff6c1063995d10d12",
+  "protocol_version": 3,
+  "firmware": {
+    "core_id": "teensy:avr",
+    "core_version": "1.62.0",
+    "compiler": "Arm GNU",
+    "compiler_version": "15.2.1",
+    "usb_stack": "patched-teensy-core",
+    "cpu_clock_hz": 600000000
+  },
+  "vendor_session": {
+    "version": 1,
+    "host_keepalive_ms": 1000,
+    "lease_ms": 5000
+  },
+  "usb_descriptors": {
+    "revision": 1,
+    "identity_scope": "internal-experiment",
+    "vid": 5824,
+    "pid": 1266,
+    "bcd_device": 633,
+    "bcd_usb": 528,
+    "device_class": 239,
+    "device_subclass": 2,
+    "device_protocol": 1,
+    "serial_string_index": 3,
+    "serial_source": "usb_init_serialnumber",
+    "ep0_max_packet_bytes": 64,
+    "configuration_value": 1,
+    "cdc_iad": {"first_interface": 0, "interface_count": 2, "class": 2, "subclass": 2, "protocol": 1},
+    "interfaces": {
+      "cdc_control": {
+        "number": 0, "alternate": 0, "class": 2, "subclass": 2, "protocol": 1,
+        "endpoints": [{"address": 130, "transfer": "interrupt"}]
+      },
+      "cdc_data": {
+        "number": 1, "alternate": 0, "class": 10, "subclass": 0, "protocol": 0,
+        "endpoints": [{"address": 3, "transfer": "bulk"}, {"address": 132, "transfer": "bulk"}]
+      },
+      "vendor_bulk": {
+        "number": 2, "alternate": 0, "class": 255, "subclass": 0, "protocol": 0,
+        "endpoints": [{"address": 5, "transfer": "bulk"}, {"address": 133, "transfer": "bulk"}]
+      }
+    },
+    "max_packet_bytes": {
+      "bulk": {"full_speed": 64, "high_speed": 512},
+      "interrupt": {"full_speed": 16, "high_speed": 16}
+    },
+    "webusb": {
+      "vendor_code": 33, "get_url_index": 2, "landing_page_index": 1,
+      "landing_url": "http://localhost:8000/"
+    },
+    "ms_os_20": {
+      "vendor_code": 34, "descriptor_index": 7, "configuration_subset_value": 0,
+      "first_interface": 2, "compatible_id": "WINUSB",
+      "device_interface_guid": "{2846F860-6A3E-49B8-A6C1-467C785224B6}"
+    }
+  },
+  "interfaces": {
+    "vendor_bulk": ["acquisition_commands", "sample_data"],
+    "cdc": ["identification", "read_only_status"]
+  },
+  "gpio_sample_rate_hz": 1000000,
+  "adc_pair_rate_hz": 1000000,
+  "inputs": [
+    {"gpio_width_bits": 8, "aux_bank_mode": "DISABLED", "pattern_seed": 805},
+    {"gpio_width_bits": 16, "aux_bank_mode": "INPUT", "pattern_seed": 1610}
+  ],
+  "streams": ["digital-only", "combined"],
+  "encodings": [
+    {"gpio_policy": "RAW", "adc_policy": "RAW"},
+    {"gpio_policy": "RLE_AUTO", "adc_policy": "PACK12"}
+  ],
+  "simulation": {
+    "seed": 0,
+    "frame_count": 32,
+    "queue_capacity_bytes": 65536,
+    "max_buffered_blocks": 64,
+    "max_buffered_events": 32,
+    "max_pending_requests": 8
+  }
+}

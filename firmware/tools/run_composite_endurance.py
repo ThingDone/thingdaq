@@ -90,6 +90,7 @@ def frozen_files():
                 "firmware/tests/rig_composite_preflight.py",
                 "protocol/protocol-v3.json",
                 "experiments/composite-usb.json",
+                "experiments/composite-usb-rev1.json",
                 "experiments/composite-usb-candidate.json",
                 "experiments/composite-usb-qualification-plan.json",
                 "experiments/composite-usb-tuning.json",
@@ -102,6 +103,10 @@ def frozen_files():
     files = {
         p.relative_to(ROOT).as_posix(): p.read_bytes() for p in paths if p.is_file()
     }
+    # This historical worker hashes the original descriptor at its original path.
+    files["experiments/composite-usb.json"] = files[
+        "experiments/composite-usb-rev1.json"
+    ]
     files.update(usb_binding_files())
     return files
 

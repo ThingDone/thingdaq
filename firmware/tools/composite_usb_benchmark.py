@@ -17,8 +17,15 @@ from firmware.tools.composite_usb_workloads import workload_cells
 POLICY = ROOT / "experiments/composite-usb-benchmark.json"
 
 
+def checkpoint_path(name):
+    # Phase 06 predates the HTTPS landing page. Keep the original bytes pinned.
+    if name == "experiments/composite-usb.json":
+        return ROOT / "experiments/composite-usb-rev1.json"
+    return ROOT / name
+
+
 def pinned_input(ref):
-    path = ROOT / ref["path"]
+    path = checkpoint_path(ref["path"])
     if evidence.sha256_file(path) != ref["sha256"]:
         raise ValueError(f"benchmark input differs from frozen SHA-256: {path}")
     return evidence.load_json_object(path)

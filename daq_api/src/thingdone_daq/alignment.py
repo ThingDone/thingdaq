@@ -152,13 +152,13 @@ class AlignedInterval:
             reference = self.gpio
         coverage_ticks = _block_coverage_ticks(reference)
         duration = (
-            reference.end_tick_exclusive - reference.first_sample_ticks
+            reference.end_tick_exclusive - reference.t0_ticks
         ) & constants.UINT64_MAX
         if duration != coverage_ticks:
             raise ValueError("source block does not cover one selected interval")
-        if reference.first_sample_ticks % coverage_ticks:
+        if reference.t0_ticks % coverage_ticks:
             raise ValueError("source block is not aligned to a frame interval")
-        if reference.first_sample_ticks + coverage_ticks > constants.UINT64_MAX:
+        if reference.t0_ticks + coverage_ticks > constants.UINT64_MAX:
             raise ValueError("aligned intervals cannot cross timestamp wrap")
 
         if self.adc is not None and self.gpio is not None:
@@ -215,7 +215,7 @@ class AlignedInterval:
         if self.adc is not None:
             return self.adc.first_sample_ticks
         assert self.gpio is not None
-        return self.gpio.first_sample_ticks
+        return self.gpio.t0_ticks
 
     @property
     def end_tick_exclusive(self) -> int:
@@ -489,35 +489,31 @@ class TimestampAligner:
             frame_coverage_ticks=_block_coverage_ticks(item),
             profile_signature=_block_profile_signature(item),
         )
-        if item.first_sample_ticks < self._next_output_ticks:
+        if item.t0_ticks < self._next_output_ticks:
             raise TimestampAlignmentError(
                 f"late or reordered {_block_kind(item).name} interval at "
-                f"{item.first_sample_ticks}; alignment already emitted through "
+                f"{item.t0_ticks}; alignment already emitted through "
                 f"{self._next_output_ticks}"
             )
-        existing_slot = self._pending.get(item.first_sample_ticks)
+        existing_slot = self._pending.get(item.t0_ticks)
         if (
             isinstance(item, ADCBlock)
             and existing_slot is not None
             and existing_slot.adc is not None
         ):
-            raise TimestampAlignmentError(
-                f"duplicate ADC interval at {item.first_sample_ticks}"
-            )
+            raise TimestampAlignmentError(f"duplicate ADC interval at {item.t0_ticks}")
         if (
             isinstance(item, GPIOBlock)
             and existing_slot is not None
             and existing_slot.gpio is not None
         ):
-            raise TimestampAlignmentError(
-                f"duplicate GPIO interval at {item.first_sample_ticks}"
-            )
+            raise TimestampAlignmentError(f"duplicate GPIO interval at {item.t0_ticks}")
 
-        outputs.extend(self._drain(item.first_sample_ticks))
-        slot = self._pending.get(item.first_sample_ticks)
+        outputs.extend(self._drain(item.t0_ticks))
+        slot = self._pending.get(item.t0_ticks)
         if slot is None:
             slot = _PendingInterval()
-            self._pending[item.first_sample_ticks] = slot
+            self._pending[item.t0_ticks] = slot
         if isinstance(item, ADCBlock):
             assert slot.adc is None
             slot.adc = item
@@ -630,8 +626,8 @@ class TimestampAligner:
     def _push_announced_gap(self, gap: StreamGap) -> list[AlignmentItem]:
         coverage_ticks = gap.item_period_ticks * gap.items_per_frame
         if (
-            gap.expected_first_sample_ticks % coverage_ticks
-            or gap.observed_first_sample_ticks % coverage_ticks
+            gap.missing_start_ticks % coverage_ticks
+            or gap.missing_end_ticks % coverage_ticks
         ):
             raise TimestampAlignmentError(
                 "stream gap is not aligned to selected frame coverage"
@@ -641,7 +637,7 @@ class TimestampAligner:
             None,
             frame_coverage_ticks=coverage_ticks,
         )
-        if gap.observed_first_sample_ticks < self._next_output_ticks:
+        if gap.missing_end_ticks < self._next_output_ticks:
             raise TimestampAlignmentError(
                 "stream gap describes an already emitted interval"
             )
@@ -649,7 +645,7 @@ class TimestampAligner:
             gap.kind,
             gap.run_id,
             gap.observed_sequence,
-            gap.observed_first_sample_ticks,
+            gap.missing_end_ticks,
         )
         if key in self._announced_gaps:
             raise TimestampAlignmentError("duplicate StreamGap announcement")
@@ -662,18 +658,16 @@ class TimestampAligner:
     @staticmethod
     def _validate_block_interval(block: ADCBlock | GPIOBlock) -> None:
         coverage_ticks = _block_coverage_ticks(block)
-        duration = (
-            block.end_tick_exclusive - block.first_sample_ticks
-        ) & constants.UINT64_MAX
+        duration = (block.end_tick_exclusive - block.t0_ticks) & constants.UINT64_MAX
         if duration != coverage_ticks:
             raise TimestampAlignmentError(
                 f"{_block_kind(block).name} does not cover one frame interval"
             )
-        if block.first_sample_ticks % coverage_ticks:
+        if block.t0_ticks % coverage_ticks:
             raise TimestampAlignmentError(
                 f"{_block_kind(block).name} timestamp is not frame aligned"
             )
-        if block.first_sample_ticks + coverage_ticks > constants.UINT64_MAX:
+        if block.t0_ticks + coverage_ticks > constants.UINT64_MAX:
             raise TimestampAlignmentError(
                 f"{_block_kind(block).name} interval crosses timestamp wrap"
             )
@@ -808,7 +802,7 @@ class TimestampAligner:
                 f"{kind.name} sequence/timestamp continuity is invalid: {exc}"
             ) from exc
 
-        key = (kind, block.run_id, block.sequence, block.first_sample_ticks)
+        key = (kind, block.run_id, block.sequence, block.t0_ticks)
         announced = self._announced_gaps.get(key)
         embedded = block.gap if isinstance(block, ADCBlock) else None
         supplied = announced if announced is not None else embedded

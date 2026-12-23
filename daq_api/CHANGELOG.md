@@ -1,5 +1,13 @@
 # Python SDK changelog
 
+## 1.4.0 — internal candidate
+
+- Retain protocol v3 and the 1 MHz Serial default. Composite supports 2 and
+  4 MS/s GPIO and standalone 8 MS/s RAW GPIO8 on the vendor interface.
+- Keep 12 MS/s GPIO8, high-rate adaptive encoding, packed inputs, bare-only
+  FlexIO and static drive out of the candidate. Research peers require
+  explicit discovery. Physical qualification and USB allocation are pending.
+
 ## 1.3.1 — corrective release
 
 - Fix firmware 1.3.0 acquisition faults: preserve GPIO8 scatter/gather and

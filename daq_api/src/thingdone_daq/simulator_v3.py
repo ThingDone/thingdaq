@@ -267,7 +267,7 @@ class SimulatedV3Device:
         self._settings = self._capabilities.defaults
         self._state = c.DeviceState.STOPPED
         self._run_id = 0
-        self._capture = {}
+        self._capture: dict[str, int] = {}
         self._pending_data = False
         self._arm_failure = False
         self._rollback_pending = False

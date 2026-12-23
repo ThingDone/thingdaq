@@ -129,7 +129,7 @@ inline constexpr char kUsbMode[] = "ThingDAQ Composite";
 inline constexpr char kUsbMode[] = "USB Serial";
 #endif
 inline constexpr char kOptimization[] = "o2std (-O2)";
-inline constexpr SemanticVersion kFirmwareVersion{1U, 3U, 1U};
+inline constexpr SemanticVersion kFirmwareVersion{1U, 4U, 0U};
 inline constexpr std::uint8_t kProtocolVersion =
     protocol_v1::kProtocolVersion;
 inline constexpr protocol_v1::BoardId kBoardId =

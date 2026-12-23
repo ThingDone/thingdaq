@@ -66,7 +66,7 @@ def _gpio_timestamps(block: GPIOBlock) -> Any:
 
     timestamps = np.arange(block.item_count, dtype=_TIMESTAMP_DTYPE)
     timestamps *= np.uint64(block.sample_period_ticks)
-    timestamps += np.uint64(block.first_sample_ticks)
+    timestamps += np.uint64(block.t0_ticks)
     return _readonly(timestamps)
 
 

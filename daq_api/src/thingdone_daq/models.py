@@ -578,7 +578,7 @@ class AdcTriggerMetadata:
         return self.completion_delta_cycles * 1_000_000_000 / self.dwt_clock_hz
 
 
-def _unsigned(name: str, value: int, bits: int) -> None:
+def _unsigned(name: str, value: object, bits: int) -> None:
     if (
         not isinstance(value, int)
         or isinstance(value, bool)
@@ -7281,8 +7281,7 @@ class StreamGap:
         if self.indexed_span:
             return
         tick_after_gap = (
-            self.expected_first_sample_ticks
-            + self.missing_items * self.item_period_ticks
+            self.missing_start_ticks + self.missing_items * self.item_period_ticks
         ) & constants.UINT64_MAX
         if self.observed_first_sample_ticks != tick_after_gap:
             raise ValueError("missing item count disagrees with stream timestamps")
@@ -7315,12 +7314,14 @@ class StreamGap:
     def missing_start_ticks(self) -> int:
         if self.indexed_span:
             raise ValueError("indexed gap has no legacy tick view")
+        assert self.expected_first_sample_ticks is not None
         return self.expected_first_sample_ticks
 
     @property
     def missing_end_ticks(self) -> int:
         if self.indexed_span:
             raise ValueError("indexed gap has no legacy tick view")
+        assert self.observed_first_sample_ticks is not None
         return self.observed_first_sample_ticks
 
     @property

@@ -1,6 +1,6 @@
 # thingdone-daq: ThingDAQ Python API
 
-The **1.3.1 SDK** supports Serial and native USB over public protocol **v3**.
+The **1.4.0 SDK** supports Serial and native USB over public protocol **v3**.
 Use `thingdone-daq probe --carrier` while stopped to inspect carrier detection
 and latched control faults. The default Serial configuration uses fixed
 **600 MHz**, **1 MHz ADC pairs/GPIO**, **12-bit ADC PACK12**, **GPIO RLE_AUTO**,
@@ -9,11 +9,11 @@ Python and wire versions are independent. The
 [v1.3.1 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.1)
 includes the Serial and composite firmware images and matching Python wheel.
 
-Install the downloaded wheel with
+Install the published 1.3.1 wheel with
 `python -m pip install ./thingdone_daq-1.3.1-py3-none-any.whl`. For native
 USB use `python -m pip install "./thingdone_daq-1.3.1-py3-none-any.whl[usb]"`
 and the composite firmware. From the repository root you can also install
-with `python -m pip install ./daq_api`. The PyPI version may differ from the
+the 1.4.0 candidate with `python -m pip install ./daq_api`. The PyPI version may differ from the
 GitHub release. Run these checks without hardware.
 
 ```bash
@@ -132,7 +132,7 @@ and [API reference](https://github.com/ThingDone/thingdaq/blob/main/doc/referenc
 ## Distribution and publication boundary
 
 The host API and firmware are versioned independently from the wire protocol;
-this checkout assigns semantic version `1.3.1` to both and uses wire protocol v3.
+this checkout assigns semantic version `1.4.0` to both and uses wire protocol v3.
 Historical release 1.1.0 used wire protocol v2. The
 host value is single-sourced in `thingdone_daq._version`, exposed as
 `thingdone_daq.__version__`, and consumed by the build metadata declared in

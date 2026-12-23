@@ -215,6 +215,7 @@ class DistributionArtifactTests(unittest.TestCase):
         self.assertEqual(expected, self.sdist_files["LICENSE"])
 
     def test_archive_metadata_matches_public_typed_project(self) -> None:
+        self.assertEqual("1.4.0", __version__)
         wheel_metadata_name = next(
             name for name in self.wheel_files if name.endswith(".dist-info/METADATA")
         )

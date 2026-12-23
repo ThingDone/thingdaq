@@ -301,6 +301,8 @@ def _add_acquisition_arguments(parser: argparse.ArgumentParser) -> None:
         help=(
             f"Standard v3 uses {standard.name.lower()}. "
             f"Optional v3 pages are {optional}. "
+            "1.4.0 Serial uses 1 MHz. Composite adds 2 and 4 MS/s and standalone "
+            "8 MS/s RAW GPIO8. Faster pages and bare-only FlexIO require research firmware. "
             "Select an exact advertised GPIO width, policy and rate. "
             f"Historical v2-only profiles are {v2_only}. "
             "The 1 and 4 MS/s GPIO profiles with 1 MHz ADC also exist on v2."

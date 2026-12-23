@@ -135,7 +135,9 @@ def test_packed_grader():
     assert settings_for(cell).gpio_width_bits == 4
     status = {
         "gpio_capture_id": 5,
-        "active_page": 6, "encoding": 3, "page_mask": 31,
+        "active_page": 6,
+        "encoding": 3,
+        "page_mask": 31,
         "gpio_capture_root_hz": 96000000,
         "gpio_capture_compare": 0xF05,
         "gpio_shifter_overflows": 0,

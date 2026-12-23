@@ -678,3 +678,23 @@ def test_failed_arm_holds_status_until_verified_recovery():
     assert (
         device.status().adc_frames_produced == device.status().gpio_frames_produced == 0
     )
+
+
+@pytest.mark.parametrize(
+    "row",
+    sorted(
+        set(
+            c.INDEXED_CONFIGURATIONS
+            + c.GPIO4_CONFIGURATIONS
+            + c.FLEXIO4_CONFIGURATIONS
+            + c.GPIO8_CONFIGURATIONS
+        )
+        - set(c.EXPERIMENTAL_CONFIGURATIONS)
+    ),
+)
+def test_candidate_rejects_direct_research_configure(row):
+    device = SimulatedV3Device(experimental_rates=True)
+    original = device.settings
+    reply = device.receive(raw_request(payload=row))
+    assert decode_v3_response(decode_v3_frame(reply[0])).error_code
+    assert command(device, c.CommandKind.START, 2).value.settings == original

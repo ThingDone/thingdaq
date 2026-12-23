@@ -732,7 +732,9 @@ class ThingDAQ:
             )
         if flexio4 and not gpio4_packed:
             raise ValueError("FlexIO2 requires packed GPIO4")
-        if (gpio4_packed or gpio8_index or gpio8_rle or gpio12_rle) and not experimental_rates:
+        if (
+            gpio4_packed or gpio8_index or gpio8_rle or gpio12_rle
+        ) and not experimental_rates:
             raise ValueError("indexed GPIO8 requires experimental rates")
         if static_bank and protocol_version != 3:
             raise ValueError("static bank requires v3")
