@@ -4,6 +4,7 @@ import hashlib
 import json
 import platform
 import signal
+import sys
 import time
 import traceback
 from contextlib import contextmanager
@@ -167,6 +168,31 @@ def capture_request(request, case):
     return req
 
 
+def browser_cdc_status(request):
+    """Probe only the assigned composite CDC function while WebUSB owns bulk."""
+    from thingdone_daq import ThingDAQ
+    from thingdone_daq.identity import ExpectedDeviceIdentity
+
+    from firmware.tests.rig_composite_preflight import wait_for_board
+
+    if request["campaign"]["mode"] != "webusb":
+        raise ValueError("CDC probe requires a WebUSB campaign")
+    serial, build = request["hardware_serial"], request["build_id"]
+    with discovery_scope(serial):
+        found = wait_for_board(serial, build, True, time.monotonic() + 3)
+        expected = ExpectedDeviceIdentity(hardware_serial=int(serial), build_id=build)
+        with ThingDAQ.open(
+            found.candidate, transport="composite-cdc", expected_identity=expected
+        ) as cdc:
+            info = cdc.device_info
+            return {
+                "hardware_serial": info.hardware_serial,
+                "build_id": info.build_id,
+                "simulated": info.simulated,
+                "status": asdict(cdc.status()),
+            }
+
+
 def measure(request, case):
     req = capture_request(request, case)
     raw = {"errors": [], "request": req, "container_before": container_limits()}
@@ -182,6 +208,7 @@ def measure(request, case):
             browser = request["campaign"]["browser"]
             port = browser["port"]
             req.update(
+                webusb_release=True,
                 condition={"display": False},
                 page_sha256=serve.provenance()["source_sha256"],
                 diagnostic_request={
@@ -200,8 +227,8 @@ def measure(request, case):
                     ),
                 )
             )
-            return raw
-        capture_native(req, raw)
+        else:
+            capture_native(req, raw)
     except Exception as exc:  # noqa: BLE001 - retain each failed hardware cell
         raw["errors"].append(f"{type(exc).__name__}: {exc}")
         # The SDK reader retains the backend exception separately from __cause__.
@@ -210,6 +237,8 @@ def measure(request, case):
             raw["reader_cause"] = f"{type(cause).__name__}: {cause}"
         raw["traceback"] = traceback.format_exc()
     raw["container_after"] = container_limits()
+    if req.get("webusb_release"):
+        return raw
     if "begin" in raw and "end" in raw:
         begin, end = raw["begin"], raw["end"]
         seconds = (end["time_ns"] - begin["time_ns"]) / 1e9
@@ -306,17 +335,26 @@ def measure_cases(request, wire):
             okay = len(raw["legs"]) == 2 and not raw["errors"]
         else:
             raw = measure(request, case)
-            okay = (
-                not raw["errors"]
-                and (
-                    "metrics" in raw
-                    or (
-                        request.get("campaign", {}).get("mode") == "webusb"
-                        and "end" in raw
+            if request.get("campaign", {}).get("mode") == "webusb":
+                complete = raw.get("transport_closed") is True and all(
+                    raw.get(k)
+                    for k in (
+                        "begin",
+                        "end",
+                        "stop_response",
+                        "final_status",
+                        "final_loss",
+                        "final_reader",
+                        "final_decoded",
+                        "cdc",
+                        "landing_descriptor_hex",
+                        "final_owner",
+                        "rediscovery",
                     )
                 )
-                and not raw.get("unavailable")
-            )
+            else:
+                complete = "metrics" in raw
+            okay = not raw["errors"] and complete and not raw.get("unavailable")
         failed |= not okay
         print(
             "EVIDENCE "
@@ -423,4 +461,11 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--cdc-status"]:
+        print(
+            json.dumps(
+                browser_cdc_status(json.loads(Path("request.json").read_bytes()))
+            )
+        )
+        raise SystemExit(0)
     raise SystemExit(main())

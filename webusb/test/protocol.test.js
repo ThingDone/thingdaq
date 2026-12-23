@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as v from '../public/generated-v3.js';
 import { FrameParser, gpioSpan, adler32, command, exactJSON, hex, record, sealFrame, writeFields } from '../public/protocol.js';
-import { Worker } from 'node:worker_threads';
+import { makeWorker } from './worker-thread.js';
 import { Capture, advertised } from '../public/capture.js';
 import { SimulatedUSB } from '../public/simulation.js';
 import { VendorSession } from '../public/usb.js';
@@ -158,13 +158,6 @@ test('only exact advertised tuples can be selected', () => {
 
 // Replay real binary replies through the bulk read loop. START and its first two
 // data frames share one transfer, and a lost GPIO interval precedes the STOP tail.
-function makeWorker() {
-  const worker = new Worker(new URL('./worker-thread.js', import.meta.url));
-  worker.on('message', data => worker.onmessage({data}));
-  worker.on('error', error => worker.onerror(error));
-  return worker;
-}
-
 function replay({carrierReply, wrongId = false, extraFrames = 0, shiftedGap = false} = {}) {
   let stopped = false;
   const readers = [];
@@ -244,6 +237,12 @@ for (const display of [true, false]) {
       assert.equal(final.items, 410n);
       assert.equal(final.loss, 2n);
       assert.equal(final.sequences, 1n);
+      assert.equal(final.stopResponse.state, v.DeviceState.DRAINING);
+      assert.equal(final.bufferedBytes, 0);
+      assert.equal(final.reader.gpio_items_received, 408n);
+      assert.equal(final.reader.adc_items_received, 2n);
+      assert.deepEqual(final.decoded.gpio, {items: 408n, frames: 102n});
+      assert.deepEqual(final.decoded.adc, {items: 2n, frames: 1n});
       assert.equal(final.streams.gpio.frames, 102n);
       assert.equal(final.streams.gpio.gaps, 2n);
       assert.equal(final.streams.adc.frames, 1n);

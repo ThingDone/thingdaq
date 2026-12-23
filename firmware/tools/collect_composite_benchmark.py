@@ -329,6 +329,30 @@ def request(args):
     }
 
 
+def decode_browser_counters(raw):
+    """Recover exact BigInt values from the page without coercing IDs or hex."""
+
+    def counters(record, keys=None):
+        for key in record if keys is None else keys:
+            value = record.get(key)
+            if isinstance(value, str) and value.isascii() and value.isdecimal():
+                record[key] = int(value)
+
+    for name in ("begin", "end"):
+        snap = raw.get(name, {})
+        counters(
+            snap, ("wire_bytes", "decoded_bytes", "sequence_errors", "missing_items")
+        )
+        for section in ("reader", "status", "checked", "mismatches"):
+            counters(snap.get(section, {}))
+        for stream in snap.get("streams", {}).values():
+            counters(stream)
+    for section in ("final_status", "final_reader", "final_loss"):
+        counters(raw.get(section, {}))
+    for stream in raw.get("final_decoded", {}).values():
+        counters(stream)
+
+
 def collect_browser(req, args):
     if not req["simulate"] and not (
         args.browser_profile and args.browser_profile.is_dir()
@@ -356,6 +380,7 @@ def collect_browser(req, args):
                 command.append(str(args.browser_profile.resolve()))
             result = subprocess.run(
                 command,
+                env=dict(os.environ, THINGDAQ_PYTHON=sys.executable),
                 check=False,
                 input=json.dumps(req),
                 text=True,
@@ -365,6 +390,8 @@ def collect_browser(req, args):
             if result.returncode:
                 raise RuntimeError(result.stderr.strip())
             raw = json.loads(result.stdout)
+            if req.get("webusb_release"):
+                decode_browser_counters(raw)
             if speed is not None:
                 raw["usb"] = {"negotiated_mbps": speed}
             for name in ("begin", "end"):

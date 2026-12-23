@@ -218,6 +218,7 @@ export class Capture {
     await this.request(v.CommandKind.START, undefined, frame => {
       checkEcho(frame.fields, s);
       this.run = {id: frame.header.run_id, settings: s, streams: new Map(), waveform: display ? new Waveform() : null,
+        decoded: {adc: {items: 0n, frames: 0n}, gpio: {items: 0n, frames: 0n}},
         referencePatterns, checked: {adc: 0n, gpio: 0n}, mismatches: {adc: 0n, gpio: 0n}, measureTransitions, transitionPairs: 0n, changedPairs: 0n, adjacentPairs: 0n, adjacentChanges: 0n, decodedBytes: 0n, sequenceErrors: 0n, received: 0n};
       this.lastData = performance.now();
       this.watchdog = setInterval(() => {
@@ -228,7 +229,8 @@ export class Capture {
       }, 250);
     });
     const applied = record('settings', readback.fields.settings);
-    return {gpio_sample_rate_hz: applied.stream_mask & v.StreamMask.GPIO ? applied.gpio_sample_rate_hz : 0,
+    return {run_id: this.run.id,
+      gpio_sample_rate_hz: applied.stream_mask & v.StreamMask.GPIO ? applied.gpio_sample_rate_hz : 0,
       adc_pair_rate_hz: applied.stream_mask & v.StreamMask.ADC ? applied.adc_pair_rate_hz : 0,
       v3_settings_hex: hex(readback.fields.settings), timestamp_hz: this.board.timestamp_hz,
       gpio_sample_period_ticks: this.parser.gpioPeriod, adc_pair_period_ticks: this.timing.adc_pair_period_ticks};
@@ -274,9 +276,13 @@ export class Capture {
     run.streams.set(h.kind, {sequence: (h.sequence + 1) >>> 0, index: firstIndex + BigInt(h.item_count),
       endTick: h.first_sample_ticks + BigInt(h.item_count * (adc ? this.timing.adc_pair_period_ticks : this.parser.gpioPeriod)),
       frames: (prior?.frames ?? 0n) + 1n, gaps: (prior?.gaps ?? 0n) + gap,
+      wireBytes: (prior?.wireBytes ?? 0n) + BigInt(h.total_length),
       items: (prior?.items ?? 0n) + BigInt(h.item_count)});
     run.received += BigInt(h.item_count);
-    run.decodedBytes += BigInt(h.item_count * width);
+    // Count decoded samples independently of the wire header. ADC items are pairs.
+    run.decoded[stream].frames++;
+    run.decoded[stream].items += BigInt(samples.length / (adc ? 2 : 1));
+    run.decodedBytes += BigInt(samples.byteLength);
     if (!adc) {
       if (run.measureTransitions && samples.length) {
         let changes = 0;
@@ -299,13 +305,19 @@ export class Capture {
 
   snapshot() {
     const run = this.run;
-    const streams = {};
+    const streams = {}, reader = {};
     for (const [name, kind] of [['adc', v.FrameKind.ADC_DATA], ['gpio', v.FrameKind.GPIO_DATA]]) {
       const stream = run.streams.get(kind);
+      reader[name + '_frames_received'] = stream?.frames ?? 0n;
+      reader[name + '_items_received'] = stream?.items ?? 0n;
+      reader[name + '_wire_bytes_received'] = stream?.wireBytes ?? 0n;
+      reader[name + '_decoded_bytes_received'] = run.decoded[name].items *
+        BigInt(name === 'adc' ? 4 : run.settings.gpio_width_bits / 8);
       streams[name] = {frames: stream?.frames ?? 0n, items: stream?.items ?? 0n, gaps: stream?.gaps ?? 0n,
         index: stream?.index ?? null, tick: stream?.endTick ?? null};
     }
-    return {runId: run.id, streams, checked: run.checked, mismatches: run.mismatches,
+    return {runId: run.id, streams, reader, decoded: run.decoded, bufferedBytes: this.parser.length,
+      checked: run.checked, mismatches: run.mismatches,
       adjacentPairs: run.adjacentPairs, adjacentChanges: run.adjacentChanges,
       transitionPairs: run.transitionPairs, changedPairs: run.changedPairs,
       items: run.received, loss: streams.adc.gaps + streams.gpio.gaps, sequences: run.sequenceErrors,
@@ -356,7 +368,8 @@ export class Capture {
     const run = this.run;
     requireWire(run, 'No acquisition to stop');
     clearInterval(this.watchdog);
-    let state = checkState(await this.request(v.CommandKind.STOP));
+    const stopResponse = checkState(await this.request(v.CommandKind.STOP));
+    let state = stopResponse;
     requireWire(state.run_id === run.id && state.state !== v.DeviceState.RUNNING, 'STOP did not stop production');
     const drainBy = performance.now() + 5000;
     do {
@@ -367,6 +380,7 @@ export class Capture {
     } while (state.state !== v.DeviceState.STOPPED);
     requireWire(this.parser.length === 0, 'Incomplete frame after final STOP status');
     const snapshot = this.snapshot();
+    snapshot.stopResponse = stopResponse;
     snapshot.loss = reconcile(snapshot.streams, state);
     this.run = null;
     return {snapshot, status: state, statusLatencyMs: this.statusLatencyMs};

@@ -1833,3 +1833,223 @@ def test_static_worker_grade(capture, mode):
     )
     summary["evidence"][0]["raw"]["bank"]["streams"]["gpio"]["decoded"] -= 1
     assert grade(case, summary)["fixture_check"] == "FAIL"
+
+
+@pytest.fixture(scope="module", params=[2, 4])
+def browser_capture(request):
+    """Run the browser benchmark against an in-memory USB peer at both rates."""
+    import io
+    import subprocess
+    from contextlib import redirect_stdout
+
+    from thingdone_daq import usb_transport
+
+    from firmware.tests.rig_native_usb_benchmark import measure_cases
+    from firmware.tools import collect_composite_benchmark as collector
+    from firmware.tools.release140_plan import schedule
+
+    spec = next(s for s in schedule() if s["name"] == f"webusb-{request.param}m")
+    cell = spec["cells"][0]
+    spec["settings"] = [cases.settings_for(cell).to_bytes().hex()]
+    spec["slot"] = fingerprint(spec)
+    campaign = {"mode": "webusb", "browser": {"profile": ".", "port": 0}}
+    job = dict(
+        spec,
+        cases=spec["cells"],
+        hardware_serial=SERIAL,
+        build_id="fixture",
+        campaign=campaign,
+    )
+    diag = {"version": 1, "state": 1, "generation": 1, "run_valid": 1, "run_id": 1}
+    diagnostic = usb_transport._DIAGNOSTICS.pack(
+        *(diag.get(k, 0) for k in usb_transport._DIAGNOSTIC_FIELDS)
+    )
+    run = subprocess.run
+
+    def mock_usb(command, **kwargs):
+        if command[0] == "node":
+            req = json.loads(kwargs["input"])
+            kwargs["input"] = json.dumps({"req": req, "diagnostic": diagnostic.hex()})
+            command = ["node", str(collector.ROOT / "webusb/test/benchmark-fixture.js")]
+        return run(command, **kwargs)
+
+    output = io.StringIO()
+    with pytest.MonkeyPatch.context() as patch, redirect_stdout(output):
+        patch.setattr(collector, "vendor_speed", lambda serial: 480)
+        patch.setattr(subprocess, "run", mock_usb)
+        code = measure_cases(job, json.dumps(job).encode())
+    item = json.loads(output.getvalue().removeprefix("EVIDENCE "))
+    raw = item["raw"]
+    assert raw["errors"] == []
+    assert code == 0 and item["result"] == "PASS" and item["case"] == cell
+    assert raw["board"]["simulated"] is False
+    # The peer replayed every frame at accelerated speed. Project its clock
+    # onto the planned interval on the test copy only.
+    raw["begin"]["time_ns"] = raw["started_ns"] + spec["warmup"] * 10**9
+    raw["end"]["time_ns"] = raw["begin"]["time_ns"] + spec["duration"] * 10**9
+    return spec, raw
+
+
+@pytest.fixture
+def browser_job(browser_capture, capture, tmp_path, monkeypatch):
+    from firmware.tools import release140_admission as admission
+    from firmware.tools import release140_bench as bench
+    from firmware.tools.release140_report import physical
+
+    spec, raw = deepcopy(browser_capture)
+    seed, data, _ = capture
+    spec["evidence"] = str(tmp_path)
+    binding = {k: seed[k] for k in ("board", "build", "cpus", "recovery")}
+    binding["options"] = {}
+    meta = {"spec": spec, "binding": binding, "attempt": spec["name"]}
+    case = next(bench.windows(meta))
+    data.pop("case_id")
+    item = data["evidence"][0]
+    item.update(case=case["cell"], raw=raw)
+    bind_request(case, data)
+    job = tmp_path / "job"
+    job.mkdir()
+    bench.record(job / "provenance.json", {"request_sha256": item["request_sha256"]})
+    monkeypatch.setattr(
+        admission,
+        "validate_result",
+        lambda m, d: (d["native_request"], d["submission"]),
+    )
+
+    def report():
+        rows, summaries = [], {}
+        assert not grade(case, data)["rankable"]
+        result = physical(meta, data, rows, summaries)
+        assert not rows and not summaries and not result["rankable"]
+        assert not result["windows"][0]["rankable"]
+        return result
+
+    return raw, report
+
+
+def test_webusb_release_delivery(browser_job):
+    raw, report = browser_job
+    result = report()
+    assert result["verdict"] == "PASS", result["reasons"]
+    window = result["windows"][0]
+    assert window["delivery"] == "PASS" and window["recovered"]
+    assert window["cadence"] == window["pin_values"] == "UNVERIFIED"
+    for unit in ("frames", "items"):
+        count = raw["final_status"][f"gpio_{unit}_produced"]
+        assert count > raw["end"]["streams"]["gpio"][unit]
+        assert window["totals"]["gpio"][unit] == {
+            "produced": count,
+            "received": count,
+            "decoded": count,
+            "dropped": 0,
+        }
+
+
+@pytest.mark.parametrize(
+    "path,value",
+    [
+        ("final_loss.missing_items", 1),
+        ("final_loss.sequence_errors", 1),
+        ("final_loss.checksum_errors", 1),
+        ("final_loss.parser_errors", 1),
+        ("final_loss.buffered_bytes", 1),
+        ("final_loss.queued_blocks", 1),
+        ("stop_response.run_id", 2),
+        ("stop_response.state", v3.DeviceState.RUNNING),
+        ("final_status.gpio_items_dropped", 1),
+        ("final_status.pending_frames", 1),
+        ("final_status.state", v3.DeviceState.DRAINING),
+        ("final_status.run_id", 2),
+        ("final_reader.gpio_items_received", 1),
+        ("final_decoded.gpio.frames", 1),
+        ("advertised_settings_hex", "ff"),
+        ("applied_settings_hex", "ff"),
+        ("generation", 2),
+        ("begin.diagnostic_hex", "00"),
+        ("begin.diagnostics.generation", 2),
+        ("end.diagnostics.state", 0),
+        ("final_owner.state", 0),
+        ("final_owner.generation", 2),
+        ("cdc.status.state", v3.DeviceState.STOPPED),
+        ("cdc.status.run_id", 2),
+        ("cdc.simulated", True),
+        ("landing_descriptor_hex", "030301"),
+        ("transport_closed", False),
+        ("rediscovery.hardware_serial", "other"),
+        ("board.simulated", True),
+        ("request.simulate", True),
+        ("end.throttled_periods", 1),
+        ("end.time_ns", 1),
+    ],
+)
+def test_webusb_faults(browser_job, path, value):
+    raw, report = browser_job
+    *keys, field = path.split(".")
+    target = raw
+    for k in keys:
+        target = target[k]
+    assert field in target
+    if path == "end.time_ns":
+        target[field] -= value
+    else:
+        target[field] = value
+    assert report()["verdict"] != "PASS"
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "rediscovery",
+        "cdc",
+        "final_loss",
+        "stop_response",
+        "final_status",
+        "landing_descriptor_hex",
+        "final_decoded",
+        "final_reader",
+        "advertised_settings_hex",
+    ],
+)
+def test_webusb_missing_evidence(browser_job, field):
+    raw, report = browser_job
+    del raw[field]
+    assert report()["verdict"] == "UNVERIFIED"
+
+
+@pytest.mark.parametrize("mhz", [2, 4])
+def test_webusb_cdc_probe_preserves_owner(monkeypatch, mhz):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from thingdone_daq import InMemoryTransport, SerialPortCandidate, ThingDAQ
+    from thingdone_daq import _usb_contract as usb
+
+    from daq_api.tests.test_version_negotiation import PhysicalV3Device
+    from firmware.tests import rig_native_usb_benchmark as worker
+    from firmware.tools.release140_plan import cell
+
+    device = PhysicalV3Device(experimental_rates=True)
+    port = SerialPortCandidate("offline", usb.VID, usb.PID, SERIAL)
+    monkeypatch.setattr(worker, "discovery_scope", lambda serial: nullcontext())
+    monkeypatch.setattr(
+        "firmware.tests.rig_composite_preflight.wait_for_board",
+        lambda *args: SimpleNamespace(candidate=port),
+    )
+    monkeypatch.setattr(
+        "thingdone_daq.client.SerialTransport",
+        lambda *args, **kwargs: InMemoryTransport(device),
+    )
+    with ThingDAQ.open(InMemoryTransport(device)) as owner:
+        settings = cases.settings_for(cell(mhz))
+        owner.get_capabilities(settings.rate_profile)
+        owner.configure(settings)
+        run_id = owner.start()
+        cdc = worker.browser_cdc_status(
+            {
+                "campaign": {"mode": "webusb"},
+                "hardware_serial": SERIAL,
+                "build_id": device.info().build_id,
+            }
+        )
+        assert cdc["status"]["state"] == owner.status().state == v3.DeviceState.RUNNING
+        assert cdc["status"]["run_id"] == run_id

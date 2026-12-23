@@ -822,26 +822,7 @@ def check_packed(case, raw, statuses, expect, failures):
         failures.append("FlexIO2 incomplete STOP word")
 
 
-def check_reader(case, raw, expect, failures, missing, *, zero_start=False):
-    """Reconcile warmup, window and drain separately from foreground delivery."""
-
-    def counter(record, key):
-        value = record.get(key)
-        if value is None:
-            missing.append(key)
-        elif not valid_counter(value) or value >= 1 << 64:
-            failures.append(key)
-        else:
-            return value
-        return None
-
-    points = [raw.get(k) or {} for k in ("begin", "end")]
-    readers = [p.get("reader") or {} for p in points] + [raw.get("final_reader") or {}]
-    final = raw.get("final_status") or {}
-    statuses = [p.get("status") or {} for p in points] + [final]
-    check_packed(case, raw, statuses, expect, failures)
-    data_bytes = [0, 0, 0]
-    decoded = [0, 0]
+def check_native_queues(case, raw, points, readers, counter, expect, failures, missing):
     queued = [0, 0]
     native = raw.get("request", {}).get("controls", {}).get("native", {})
     # The owned native worker configures at most 64 buffered blocks.
@@ -893,6 +874,173 @@ def check_reader(case, raw, expect, failures, missing, *, zero_start=False):
             received = counter(readers[-1], source)
             if received is not None:
                 expect(parser, key, received)
+    return queued
+
+
+def check_webusb(case, raw, points, statuses, counter, expect, failures, missing):
+    """Recheck the browser's lease, read-only CDC witness and STOP boundary."""
+    from thingdone_daq import usb_transport
+
+    from firmware.tools.release140_plan import cell
+
+    if (
+        case["cell"] not in (cell(2), cell(4))
+        or case["transport"] != "usb"
+        or case["stimulus"] != "unstimulated"
+    ):
+        failures.append("unexpected WebUSB case")
+    request = raw.get("request") or {}
+    expect(request, "webusb_release", True)
+    expect(request, "simulate", False)
+    expect(request.get("case") or {}, "required_mbps", 480)
+    expect(request.get("case") or {}, "rate_profile", case["cell"]["rate_profile"])
+    serial = (raw.get("board") or {}).get("hardware_serial")
+    if serial:
+        expect(request, "hardware_serial", serial)
+    page = request.get("page_sha256")
+    if not page:
+        missing.append("page_sha256")
+    elif not isinstance(page, str) or not SHA256_PATTERN.fullmatch(page):
+        failures.append("page_sha256")
+    else:
+        expect(raw.get("page") or {}, "source_sha256", page)
+    timing = raw.get("applied_timing") or {}
+    expect(timing, "v3_settings_hex", case["settings_hex"])
+    expect(timing, "gpio_sample_rate_hz", rate(case, "gpio"))
+    expect(timing, "gpio_sample_period_ticks", v3.TIMESTAMP_HZ // rate(case, "gpio"))
+    expect(timing, "timestamp_hz", v3.TIMESTAMP_HZ)
+    expect(timing, "adc_pair_rate_hz", 0)
+    expect(raw, "vid_pid", [usb.VID, usb.PID])
+    expect(raw, "usb_configuration_value", usb.CONFIGURATION)
+    endpoints = raw.get("endpoints") or {}
+    expect(endpoints, "in", usb.BULK_IN & 15)
+    expect(endpoints, "out", usb.BULK_OUT)
+    expect(endpoints, "packetSize", usb.HIGH_SPEED_PACKET)
+    # GET_URL returns bLength, URL descriptor type, HTTPS scheme and UTF-8 suffix.
+    suffix = usb.LANDING_URL.removeprefix("https://").encode()
+    expect(
+        raw, "landing_descriptor_hex", (bytes([len(suffix) + 3, 3, 1]) + suffix).hex()
+    )
+
+    run = raw.get("run_id")
+    if valid_run_id(run):
+        expect(timing, "run_id", run)
+    generation = counter(raw, "generation")
+    if generation is not None and not 1 <= generation <= 0xFFFF:
+        failures.append("USB generation")
+    for status in statuses:
+        expect(status, "response_status", 0)
+        expect(status, "error_code", 0)
+        for unit in ("frames", "items"):
+            counter(status, "gpio_" + unit + "_produced")
+            expect(status, "gpio_" + unit + "_dropped", 0)
+            expect(status, "adc_" + unit + "_produced", 0)
+            expect(status, "adc_" + unit + "_dropped", 0)
+    for unit in ("frames", "items"):
+        expect(raw.get("final_reader") or {}, "adc_" + unit + "_received", 0)
+        expect((raw.get("final_decoded") or {}).get("adc") or {}, unit, 0)
+    for point in points:
+        expect(point, "missing_items", 0)
+        diagnostic = point.get("diagnostic_hex")
+        if diagnostic is None or point.get("diagnostics") is None:
+            missing.append("vendor diagnostics")
+        elif generation is not None:
+            try:
+                decoded = usb_transport.decode_vendor_diagnostics(
+                    bytes.fromhex(diagnostic), generation
+                )
+            except (
+                ValueError,
+                TypeError,
+                usb_transport.UsbSessionError,
+                usb_transport.UsbLeaseLostError,
+            ):
+                failures.append("vendor ownership")
+            else:
+                expect(point, "diagnostics", decoded)
+        for s in ("adc", "gpio"):
+            stream = stream_snapshot(point, s)
+            expect(stream, "gaps", 0)
+            for unit in ("items", "frames"):
+                received = counter(point.get("reader") or {}, f"{s}_{unit}_received")
+                if received is not None:
+                    expect(stream, unit, received)
+            if s == "gpio" and valid_counter(stream.get("items")):
+                expect(stream, "index", stream["items"])
+        wire = counter(point, "wire_bytes")
+        payload = counter(point.get("reader") or {}, "gpio_wire_bytes_received")
+        if wire is not None and payload is not None and wire < payload:
+            failures.append("WebUSB wire bytes")
+
+    cdc = raw.get("cdc") or {}
+    expect(cdc, "simulated", False)
+    expect(cdc, "build_id", case["build"]["build_id"])
+    cdc_status = cdc.get("status") or {}
+    expect(cdc_status, "state", DeviceState.RUNNING)
+    for key in (*STATUS_ZERO, *stream_faults("gpio")):
+        if cdc_status.get(key):
+            failures.append("CDC " + key)
+    owner = raw.get("final_owner") or {}
+    expect(owner, "state", 1)
+    if generation is not None:
+        expect(owner, "generation", generation)
+    stop = raw.get("stop_response") or {}
+    if valid_run_id(run):
+        expect(cdc_status, "run_id", run)
+        expect(stop, "run_id", run)
+    expect(stop, "response_status", 0)
+    expect(stop, "error_code", 0)
+    pending = counter(stop, "pending_frames")
+    if pending is not None:
+        expect(stop, "state", DeviceState.DRAINING if pending else DeviceState.STOPPED)
+    for key in (
+        "missing_items",
+        "sequence_errors",
+        "parser_errors",
+        "checksum_errors",
+        "buffered_bytes",
+        "discarded_bytes",
+        "queued_blocks",
+        "queued_bytes",
+    ):
+        expect(raw.get("final_loss") or {}, key, 0)
+    expect(raw, "transport_closed", True)
+    found = raw.get("rediscovery") or {}
+    expect(found, "vid_pid", [usb.VID, usb.PID])
+    if serial:
+        expect(cdc, "hardware_serial", serial)
+        expect(found, "hardware_serial", serial)
+
+
+def check_reader(case, raw, expect, failures, missing, *, zero_start=False):
+    """Reconcile warmup, window and drain separately from foreground delivery."""
+
+    def counter(record, key):
+        value = record.get(key)
+        if value is None:
+            missing.append(key)
+        elif not valid_counter(value) or value >= 1 << 64:
+            failures.append(key)
+        else:
+            return value
+        return None
+
+    points = [raw.get(k) or {} for k in ("begin", "end")]
+    readers = [p.get("reader") or {} for p in points] + [raw.get("final_reader") or {}]
+    final = raw.get("final_status") or {}
+    statuses = [p.get("status") or {} for p in points] + [final]
+    check_packed(case, raw, statuses, expect, failures)
+    data_bytes = [0, 0, 0]
+    decoded = [0, 0]
+    browser = case.get("experiment") == "webusb"
+    if browser:
+        check_webusb(case, raw, points, statuses, counter, expect, failures, missing)
+        # The page decodes synchronously in the worker. There is no SDK block queue.
+        queued = [None, None]
+    else:
+        queued = check_native_queues(
+            case, raw, points, readers, counter, expect, failures, missing
+        )
     fields = ("items", "frames", "wire_bytes")
     if "gpio" not in streams(case):
         for record in [*readers, *statuses]:
@@ -1060,7 +1208,8 @@ def check_reader(case, raw, expect, failures, missing, *, zero_start=False):
             expect(point, "decoded_bytes", decoded[i])
         if queued[i] is not None:
             expect(readers[i], "queued_blocks", queued[i])
-    check_control_bytes(case, raw, readers, data_bytes, failures, missing)
+    if not browser:
+        check_control_bytes(case, raw, readers, data_bytes, failures, missing)
 
 
 def delivery_totals(final, reader, consumed, stream, unit):
@@ -1202,6 +1351,7 @@ def grade(case, summary, reference=None):
         or raw.get("request", {}).get("simulate") is True
     )
     fixture_run = "fixture_reason" in summary
+    browser = case["experiment"] == "webusb" and not fixture_run
     if settings_for(case["cell"]).to_bytes().hex() != case["settings_hex"]:
         failures.append("case settings")
 
@@ -1254,8 +1404,9 @@ def grade(case, summary, reference=None):
     expect(raw.get("usb", {}), "negotiated_mbps", 480)
     for key in ("advertised_settings_hex", "applied_settings_hex"):
         expect(raw, key, case["settings_hex"])
-    expect(raw, "gaps", {})
-    expect(raw, "sequence_errors", 0)
+    if not browser:
+        expect(raw, "gaps", {})
+        expect(raw, "sequence_errors", 0)
     a, b = raw.get("begin") or {}, raw.get("end") or {}
     final = raw.get("final_status") or {}
     reader = raw.get("final_reader") or {}
@@ -1268,8 +1419,8 @@ def grade(case, summary, reference=None):
         failures.append("run_id")
     geometry = [a.get("transfers"), b.get("transfers")]
     controls = raw.get("request", {}).get("controls", {})
-    if "vendor" in controls:
-        geometry.append(controls["vendor"])
+    if browser or "vendor" in controls:
+        geometry.append(controls.get("vendor"))
     for transfers in geometry if case["transport"] != "serial" else []:
         if transfers is not None and not isinstance(transfers, dict):
             failures.append("transfers")
@@ -1303,16 +1454,17 @@ def grade(case, summary, reference=None):
         expect(final, "run_id", run_id)
     expect(final, "state", DeviceState.STOPPED)
     zero(final, (*STATUS_ZERO, "pending_frames"))
-    zero(reader, (*READER_ZERO, *DRAIN))
-    for snapshot in (a.get("reader") or {}, b.get("reader") or {}, reader):
-        for key in snapshot:
-            if key in READER_ZERO or key.endswith(
-                ("_queue_drops", "_blocks_discarded")
-            ):
-                expect(snapshot, key, 0)
-    zero(raw.get("final_parser") or {}, PARSER_ZERO)
     stop = raw.get("stop_counters") or {}
-    expect(stop, "packet_owned_depth", 0)
+    if not browser:
+        zero(reader, (*READER_ZERO, *DRAIN))
+        for snapshot in (a.get("reader") or {}, b.get("reader") or {}, reader):
+            for key in snapshot:
+                if key in READER_ZERO or key.endswith(
+                    ("_queue_drops", "_blocks_discarded")
+                ):
+                    expect(snapshot, key, 0)
+        zero(raw.get("final_parser") or {}, PARSER_ZERO)
+        expect(stop, "packet_owned_depth", 0)
     if raw.get("started_ns") is None or a.get("time_ns") is None:
         missing.append("warmup")
     elif not valid_counter(raw["started_ns"]) or not valid_counter(a["time_ns"]):
@@ -1329,6 +1481,8 @@ def grade(case, summary, reference=None):
         ("decoded_bytes", "logical_MB_s", 1e-6),
         ("wire_bytes", "wire_MB_s", 1e-6),
     ):
+        if browser and key == "cpu_ns":
+            continue  # Browser process CPU statistics are not a throughput gate.
         diff = change(a, b, key)
         if diff is not None and seconds:
             metrics[label] = diff * factor / seconds
@@ -1339,9 +1493,10 @@ def grade(case, summary, reference=None):
     logical = 0
     for s in streams(case):
         zero(final, stream_faults(s))
-        zero(stop, (*STOP[s], s + "_raw_ring_overruns"))
-        zero(reader, (s + "_block_queue_drops", s + "_item_queue_drops"))
-        expect(raw.get("stop_tail_items") or {}, s, 0)
+        if not browser:
+            zero(stop, (*STOP[s], s + "_raw_ring_overruns"))
+            zero(reader, (s + "_block_queue_drops", s + "_item_queue_drops"))
+            expect(raw.get("stop_tail_items") or {}, s, 0)
         start, end = (stream_snapshot(point, s) for point in (a, b))
         count = change(start, end, "items")
         if count is not None and seconds:
@@ -1413,11 +1568,8 @@ def grade(case, summary, reference=None):
         if case["duration"] == 600:
             expect(request, "qualification_role", "endurance")
             check_temperatures(raw, failures, missing)
-        expect(
-            request.get("controls", {}).get("native", {}),
-            "read_size",
-            case["read_size"],
-        )
+        if not browser:
+            expect(controls.get("native", {}), "read_size", case["read_size"])
         expect(request.get("case", {}), "v3_settings_hex", case["settings_hex"])
         expect(summary, "outcome", "PASS")
         if not summary.get("rollback") or not case.get("recovery"):
@@ -1429,7 +1581,7 @@ def grade(case, summary, reference=None):
                 not simulated
                 and board.get("hardware_serial") is not None
                 and digest(board["hardware_serial"].encode()) == case["board"]
-                and valid_stop(raw)
+                and (not failures and not missing if browser else valid_stop(raw))
             )
         if not simulated:
             cadence, pins = physical_checks(
@@ -1461,6 +1613,7 @@ def grade(case, summary, reference=None):
         "recovered": recovered,
         "fixture_check": verdict if fixture_run else None,
         "rankable": delivery == "PASS"
+        and case["experiment"] != "webusb"
         and throttle == 0
         and summary.get("unthrottled") is True
         and (summary.get("resources") or {}).get("cpu_throttled_periods") == 0

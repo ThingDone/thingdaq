@@ -192,7 +192,7 @@ def physical(meta, data, rows, summaries):
         )
         result["rankable"] = (
             eligible
-            and spec["experiment"] != "static"
+            and spec["experiment"] not in ("static", "webusb")
             and result["cadence"] == result["pin_values"] == "PASS"
         )
         row = dict(

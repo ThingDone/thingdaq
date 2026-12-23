@@ -24,12 +24,21 @@ test('benchmark fixtures honor width, enabled streams, codec and display conditi
         controls: {vendor: {in_transfers: display ? 4 : 2, transfer_bytes: display ? 32768 : 16384}, common: {status_interval_ms: 1000},
           browser: {display_poll_interval_ms_when_enabled: 100}}};
       const r = await collect(req);
+      const drained = r.run_id > 0 && r.stop_response?.run_id === r.run_id &&
+        r.final_status?.run_id === r.run_id && r.transport_closed &&
+        r.advertised_settings_hex === code &&
+        Object.values(r.final_loss).every(value => Number(value) === 0) &&
+        ['gpio', 'adc'].every(stream => ['items', 'frames'].every(unit => {
+          const count = r.final_status[stream + '_' + unit + '_produced'];
+          return count === r.final_reader[stream + '_' + unit + '_received'] &&
+            count === r.final_decoded[stream][unit];
+        }));
       const gpioToAdcRatio = s.gpio_sample_rate_hz / 1000000;
       const combinedExperimental = gpioToAdcRatio > 1 && s.stream_mask === (StreamMask.ADC | StreamMask.GPIO);
       const valueChecks = Number(r.end?.checked.gpio) > 0 &&
         (Number(r.end?.mismatches.gpio) === 0) === (s.gpio_policy === GpioPolicy.RAW) &&
         Number(r.end?.mismatches.adc) === 0;
-      results.push({rate: gpioToAdcRatio, valueChecks, coverage: !combinedExperimental ||
+      results.push({rate: gpioToAdcRatio, valueChecks, drained, coverage: !combinedExperimental ||
         Number(r.final_status?.gpio_items_produced) === gpioToAdcRatio * Number(r.final_status?.adc_items_produced),
         pool: r.end?.transfers.in_transfers === req.controls.vendor.in_transfers &&
         r.end?.transfers.transfer_bytes === req.controls.vendor.transfer_bytes, errors: r.errors, settings: r.applied_settings_hex === code,
@@ -44,5 +53,5 @@ test('benchmark fixtures honor width, enabled streams, codec and display conditi
   expect(results.filter(r => r.rate === 8)).toEqual([
     expect.objectContaining({width: 8, streams: 2, policy: 0}),
   ]);
-  for (const result of results) expect(result).toMatchObject({valueChecks: true, coverage: true, pool: true, errors: [], settings: true, gpio: true, adc: true});
+  for (const result of results) expect(result).toMatchObject({valueChecks: true, drained: true, coverage: true, pool: true, errors: [], settings: true, gpio: true, adc: true});
 });
