@@ -177,10 +177,14 @@ def inspect(root, kind):
     extra = {}
     if kind == "composite":
         settings = base.BUFFER_PROFILES["frame-tail"]
+        flags = usb.get("research_flags", [])
+        known = ["--" + flag.replace("_", "-") for flag in base.GPIO_FLAGS]
+        check(flags == [f for f in known if f in flags], "invalid qualification flags")
+        indexed, rle, indexed_rle = (f in flags for f in known)
         check(
             usb["buffer_settings"] == settings
             and usb["experimental_rate_pages"]
-            == base.V3_CONTRACT["experimental_rate_pages"],
+            == base.enabled_rate_pages(indexed, rle, indexed_rle),
             "wrong rate or buffer profile",
         )
         diag = base.composite_diagnostic_budget(
@@ -195,6 +199,7 @@ def inspect(root, kind):
             packet,
             measured["gpio_raw_dma_buffers"],
             measured["auxiliary_input_resources"],
+            indexed=indexed or indexed_rle,
         )
         capture["deadline_stop_tcd"] = base.dma_allocation_usage(
             nm,
@@ -231,7 +236,7 @@ def inspect(root, kind):
     rates = [base.V3_CONTRACT["defaults"]]
     if kind == "composite":
         rates += usb["experimental_rate_pages"]["rate_profiles"]
-    filters = base.V3_CONTRACT["experimental_rate_pages"]["configuration_filters"]
+    filters = usb.get("experimental_rate_pages", {}).get("configuration_filters", {})
     peak = 0
     depth = measured["auxiliary_input_resources"]["raw_ring_depth_per_bank"]
     raw_ring_us = []

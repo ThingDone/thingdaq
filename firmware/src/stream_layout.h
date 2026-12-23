@@ -54,6 +54,7 @@ inline constexpr std::size_t kStreamCount = 2U;
 struct FrameLayout {
   std::uint32_t item_count = 0U;
   std::uint32_t item_bytes = 0U;
+  // On indexed GPIO only, these are sample positions, never 8 MHz ticks.
   std::uint32_t item_period_ticks = 0U;
   std::uint32_t payload_bytes = 0U;
   std::uint32_t frame_bytes = 0U;
@@ -103,6 +104,12 @@ struct RunLayout {
   protocol_v3::GpioPolicy gpio_policy = protocol_v3::GpioPolicy::kRaw;
   protocol_v3::AdcPolicy adc_policy = protocol_v3::AdcPolicy::kRaw;
 
+  // Apply identical admission and tail semantics to both arms of the trial.
+  constexpr bool gpio8Trial() const {
+    return protocol_version == protocol_v3::kProtocolVersion &&
+        board_profile::gpio8Trial(static_cast<std::uint8_t>(rate_profile));
+  }
+
   constexpr std::uint32_t prefixBytes() const {
     return protocol_version == protocol_v3::kProtocolVersion
                ? protocol_v3::kDataPrefixBytes : 0U;
@@ -129,7 +136,7 @@ struct RunLayout {
           streams[0].valid() && streams[1].valid() &&
           streams[0].item_bytes == 4U && streams[1].item_bytes == (input ? 2U : 1U) &&
           streams[0].item_period_ticks == rate.adc_period_ticks &&
-          streams[1].item_period_ticks == rate.gpio_period_ticks &&
+          streams[1].item_period_ticks == rate.gpioPositionStep() &&
           streams[0].frame_bytes <= protocol_v3::kPacketStorageBytes - prefixBytes() &&
           streams[1].frame_bytes <= protocol_v3::kPacketStorageBytes - prefixBytes();
     }
@@ -254,6 +261,9 @@ constexpr FrameLayout makeFrameLayout(std::uint32_t item_count,
 
 // The acquisition layout owner supplies logical block counts. No codec may
 // infer sample counts or time coverage from its encoded length.
+#if THINGDAQ_INDEXED_PAGE
+THINGDAQ_STREAM_LAYOUT_COLD_CODE(".flashmem.stream_layout.indexed_setup")
+#endif
 inline Result publicV3(const settings::Record &settings,
                        std::uint32_t adc_pairs, std::uint32_t gpio_samples) {
   Result result{};
@@ -271,7 +281,7 @@ inline Result publicV3(const settings::Record &settings,
       settings[protocol_v3::kSettingsAdcPolicyOffset]);
   layout.streams[0] = makeFrameLayout(adc_pairs, 4U, rate.adc_period_ticks);
   layout.streams[1] = makeFrameLayout(gpio_samples,
-      settings[protocol_v3::kSettingsGpioWidthBitsOffset] / 8U, rate.gpio_period_ticks);
+      settings[protocol_v3::kSettingsGpioWidthBitsOffset] / 8U, rate.gpioPositionStep());
   result.status = layout.valid() ? Status::kOk : Status::kInvalidGeneratedContract;
   return result;
 }

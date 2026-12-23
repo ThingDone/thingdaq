@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from dataclasses import replace as dataclass_replace
 from enum import Enum, IntEnum
+from fractions import Fraction
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Generic, TypeAlias, TypeVar, overload
 
@@ -6104,7 +6105,9 @@ def _validate_v3_block_payload(
         gpio_span(
             rate.rate_profile,
             rate.gpio_sample_rate_hz,
-            v3_constants.UNIT_TICKS,
+            v3_constants.UNIT_SAMPLE_INDEX
+            if rate.gpio_indexed
+            else v3_constants.UNIT_TICKS,
             rate.gpio_sample_period_ticks,
             first_sample_ticks,
             count,
@@ -6461,6 +6464,14 @@ class ADCBlock:
         return AdcChannelView(self, AdcConverter.ADC1)
 
     @property
+    def first_position(self) -> int:
+        return self.first_sample_ticks
+
+    @property
+    def end_position(self) -> int:
+        return self.end_tick_exclusive
+
+    @property
     def end_tick_exclusive(self) -> int:
         return (
             self.first_sample_ticks + self.item_count * self.pair_period_ticks
@@ -6598,7 +6609,7 @@ class GPIOBlock:
 
     run_id: int
     sequence: int
-    first_sample_ticks: int
+    first_sample_ticks: int | None
     payload: bytes
     flags: constants.FrameFlag = constants.FrameFlag.NONE
     checksum_algorithm: constants.ChecksumAlgorithm = (
@@ -6610,11 +6621,19 @@ class GPIOBlock:
     )
     protocol_version: int = constants.PROTOCOL_VERSION
     encoded_payload: bytes | None = None
+    indexed_start: int | None = None
 
     def __post_init__(self) -> None:
         _unsigned("run_id", self.run_id, 32)
         _unsigned("sequence", self.sequence, 32)
-        _unsigned("first_sample_ticks", self.first_sample_ticks, 64)
+        indexed = self.rate_profile == v3_constants.RateProfile.GPIO8_INDEX_12MHZ
+        if indexed != (self.indexed_start is not None) or indexed != (
+            self.first_sample_ticks is None
+        ):
+            raise ValueError("GPIO position does not match time domain")
+        if indexed and self.aux_bank_mode != AuxBankMode.DISABLED:
+            raise ValueError("sample index requires GPIO8")
+        _unsigned("first_position", self.first_position, 64)
         if self.run_id == 0:
             raise ValueError("GPIO blocks require a nonzero run ID")
         if not isinstance(self.payload, (bytes, bytearray, memoryview)):
@@ -6664,7 +6683,7 @@ class GPIOBlock:
                 v3_constants.FrameKind.GPIO_DATA,
                 layout.item_bytes,
                 profile,
-                self.first_sample_ticks,
+                self.first_position,
                 checksum,
             )
         elif self.encoded_payload is not None:
@@ -6819,16 +6838,49 @@ class GPIOBlock:
         return memoryview(self.payload)
 
     @property
+    def first_position(self) -> int:
+        if self.indexed_start is not None:
+            return self.indexed_start
+        assert self.first_sample_ticks is not None
+        return self.first_sample_ticks
+
+    @property
+    def position_step(self) -> int:
+        return 1 if self.indexed_start is not None else self.sample_period_ticks
+
+    @property
+    def end_position(self) -> int:
+        return (
+            self.first_position + self.item_count * self.position_step
+        ) & constants.UINT64_MAX
+
+    @property
+    def sample_period_seconds(self) -> Fraction:
+        return Fraction(
+            1, RateProfileTiming.from_profile(self.rate_profile).gpio_sample_rate_hz
+        )
+
+    @property
+    def first_time_seconds(self) -> Fraction:
+        return self.first_sample_index * self.sample_period_seconds
+
+    def _require_ticks(self) -> None:
+        if self.indexed_start is not None:
+            raise ValueError("indexed GPIO has no legacy tick view")
+
+    @property
     def timestamp_hz(self) -> int:
         """Frequency of the advertised START-relative timestamp domain."""
 
+        self._require_ticks()
         return constants.TIMESTAMP_HZ
 
     @property
     def t0_ticks(self) -> int:
         """Nominal run-relative timestamp of the first packed GPIO sample."""
 
-        return self.first_sample_ticks
+        self._require_ticks()
+        return self.first_position
 
     @property
     def t0(self) -> int:
@@ -6838,10 +6890,11 @@ class GPIOBlock:
     def t0_seconds(self) -> float:
         """Nominal first packed-byte time without a GPIO-pad latency claim."""
 
-        return self.t0_ticks / self.timestamp_hz
+        return float(self.first_time_seconds)
 
     @property
     def sample_period_ticks(self) -> int:
+        self._require_ticks()
         return RateProfileTiming.from_profile(
             self.rate_profile
         ).gpio_sample_period_ticks
@@ -6858,9 +6911,8 @@ class GPIOBlock:
 
     @property
     def end_tick_exclusive(self) -> int:
-        return (
-            self.first_sample_ticks + self.item_count * self.sample_period_ticks
-        ) & constants.UINT64_MAX
+        self._require_ticks()
+        return self.end_position
 
     @property
     def frame_coverage_ticks(self) -> int:
@@ -6868,9 +6920,9 @@ class GPIOBlock:
 
     @property
     def first_sample_index(self) -> int:
-        """Global simultaneous-snapshot index implied by the 8 MHz timestamp."""
+        """Exact START-relative snapshot index in the negotiated domain."""
 
-        return self.first_sample_ticks // self.sample_period_ticks
+        return self.first_position // self.position_step
 
     def sample(self, index: int) -> int:
         if index < 0:
@@ -6886,14 +6938,16 @@ class GPIOBlock:
             index += self.item_count
         if not 0 <= index < self.item_count:
             raise IndexError("GPIO sample index out of range")
-        return (
-            self.first_sample_ticks + index * self.sample_period_ticks
-        ) & constants.UINT64_MAX
+        return (self.t0_ticks + index * self.sample_period_ticks) & constants.UINT64_MAX
 
     def sample_seconds(self, index: int) -> float:
         """Return one nominal packed-byte START-relative time in seconds."""
 
-        return self.sample_ticks(index) / self.timestamp_hz
+        if index < 0:
+            index += self.item_count
+        if not 0 <= index < self.item_count:
+            raise IndexError("GPIO sample index out of range")
+        return float((self.first_sample_index + index) * self.sample_period_seconds)
 
     def as_numpy(self) -> GPIOArrayView:
         """Load the optional NumPy integration without expanding GPIO bits."""
@@ -7011,6 +7065,33 @@ class FirmwareLossEvidence:
 
 
 @dataclass(frozen=True, slots=True)
+class IndexedSpan:
+    """Half-open GPIO positions for gaps and host queue evictions."""
+
+    start: int
+    end: int
+    rate_hz: int
+
+    def __post_init__(self) -> None:
+        _unsigned("start", self.start, 64)
+        _unsigned("end", self.end, 64)
+        if self.end < self.start or self.rate_hz <= 0:
+            raise ValueError("invalid sample interval")
+
+    @property
+    def period(self) -> Fraction:
+        return Fraction(1, self.rate_hz)
+
+
+def _indexed_span(
+    block: ADCBlock | GPIOBlock, start: int, end: int
+) -> IndexedSpan | None:
+    if isinstance(block, GPIOBlock) and block.indexed_start is not None:
+        return IndexedSpan(start, end, block.sample_period_seconds.denominator)
+    return None
+
+
+@dataclass(frozen=True, slots=True)
 class StreamGap:
     """A measured stream gap in logical pairs (ADC) or snapshots (GPIO)."""
 
@@ -7020,8 +7101,8 @@ class StreamGap:
     observed_sequence: int
     missing_frames: int
     missing_items: int
-    expected_first_sample_ticks: int
-    observed_first_sample_ticks: int
+    expected_first_sample_ticks: int | None
+    observed_first_sample_ticks: int | None
     firmware_reported: bool = False
     firmware_overrun: bool = False
     host_queue_drops: int = 0
@@ -7031,6 +7112,15 @@ class StreamGap:
     period_ticks: int | None = None
     frame_item_count: int | None = None
     variable_frame_items: bool = False
+    indexed_span: IndexedSpan | None = None
+
+    @property
+    def item_period_seconds(self) -> Fraction:
+        return (
+            self.indexed_span.period
+            if self.indexed_span
+            else Fraction(self.item_period_ticks, constants.TIMESTAMP_HZ)
+        )
 
     def __post_init__(self) -> None:
         if isinstance(self.kind, bool):
@@ -7048,8 +7138,20 @@ class StreamGap:
         _unsigned("run_id", self.run_id, 32)
         _unsigned("expected_sequence", self.expected_sequence, 32)
         _unsigned("observed_sequence", self.observed_sequence, 32)
-        _unsigned("expected_first_sample_ticks", self.expected_first_sample_ticks, 64)
-        _unsigned("observed_first_sample_ticks", self.observed_first_sample_ticks, 64)
+        if self.indexed_span:
+            if (
+                self.expected_first_sample_ticks is not None
+                or self.observed_first_sample_ticks is not None
+                or self.indexed_span.end - self.indexed_span.start != self.missing_items
+            ):
+                raise ValueError("gap disagrees with indexed span")
+        else:
+            _unsigned(
+                "expected_first_sample_ticks", self.expected_first_sample_ticks, 64
+            )
+            _unsigned(
+                "observed_first_sample_ticks", self.observed_first_sample_ticks, 64
+            )
         _unsigned("missing_frames", self.missing_frames, 32)
         _unsigned("missing_items", self.missing_items, 64)
         _nonnegative("host_queue_drops", self.host_queue_drops)
@@ -7093,7 +7195,9 @@ class StreamGap:
             or frame_item_count <= 0
         ):
             raise ValueError("stream gap timing/layout metadata must be positive")
-        object.__setattr__(self, "period_ticks", period_ticks)
+        object.__setattr__(
+            self, "period_ticks", None if self.indexed_span else period_ticks
+        )
         object.__setattr__(self, "frame_item_count", frame_item_count)
         sequence_items = self.sequence_inferred_items
         if not isinstance(self.variable_frame_items, bool):
@@ -7129,6 +7233,8 @@ class StreamGap:
         ) & constants.UINT32_MAX
         if self.observed_sequence != sequence_after_gap:
             raise ValueError("missing frame count disagrees with stream sequences")
+        if self.indexed_span:
+            return
         tick_after_gap = (
             self.expected_first_sample_ticks
             + self.missing_items * self.item_period_ticks
@@ -7138,6 +7244,8 @@ class StreamGap:
 
     @property
     def item_period_ticks(self) -> int:
+        if self.indexed_span:
+            raise ValueError("indexed loss has no legacy tick view")
         assert self.period_ticks is not None
         return self.period_ticks
 
@@ -7160,14 +7268,20 @@ class StreamGap:
 
     @property
     def missing_start_ticks(self) -> int:
+        if self.indexed_span:
+            raise ValueError("indexed gap has no legacy tick view")
         return self.expected_first_sample_ticks
 
     @property
     def missing_end_ticks(self) -> int:
+        if self.indexed_span:
+            raise ValueError("indexed gap has no legacy tick view")
         return self.observed_first_sample_ticks
 
     @property
     def missing_duration_ticks(self) -> int:
+        if self.indexed_span:
+            raise ValueError("indexed gap has no legacy tick view")
         return self.missing_items * self.item_period_ticks
 
     @property
@@ -7205,14 +7319,14 @@ class StreamGap:
         if missing_frames > constants.UINT32_MAX // 2:
             raise ValueError("duplicate or reversed sequence is not a forward gap")
         tick_delta = (
-            current.first_sample_ticks - expected_first_sample_ticks
+            current.first_position - expected_first_sample_ticks
         ) & constants.UINT64_MAX
         if tick_delta > constants.UINT64_MAX // 2:
             raise ValueError("reversed timestamp is not a forward gap")
         period = (
             current.pair_period_ticks
             if isinstance(current, ADCBlock)
-            else current.sample_period_ticks
+            else current.position_step
         )
         if tick_delta % period:
             raise ValueError("stream timestamp gap is not sample-period aligned")
@@ -7247,6 +7361,9 @@ class StreamGap:
             flags_match=not flag_errors,
             errors=tuple(flag_errors),
         )
+        span = _indexed_span(
+            current, expected_first_sample_ticks, current.first_position
+        )
         return cls(
             kind=kind,
             run_id=current.run_id,
@@ -7254,8 +7371,8 @@ class StreamGap:
             observed_sequence=current.sequence,
             missing_frames=missing_frames,
             missing_items=missing_items,
-            expected_first_sample_ticks=expected_first_sample_ticks,
-            observed_first_sample_ticks=current.first_sample_ticks,
+            expected_first_sample_ticks=None if span else expected_first_sample_ticks,
+            observed_first_sample_ticks=None if span else current.first_position,
             firmware_reported=firmware_reported,
             firmware_overrun=bool(current.flags & constants.FrameFlag.OVERRUN_BEFORE),
             host_queue_drops=min(host_queue_drops, missing_frames),
@@ -7265,6 +7382,7 @@ class StreamGap:
             period_ticks=period,
             frame_item_count=current.item_count,
             variable_frame_items=current.protocol_version == 3,
+            indexed_span=span,
         )
 
     @classmethod
@@ -7282,15 +7400,16 @@ class StreamGap:
         previous_period = (
             previous.pair_period_ticks
             if isinstance(previous, ADCBlock)
-            else previous.sample_period_ticks
+            else previous.position_step
         )
         current_period = (
             current.pair_period_ticks
             if isinstance(current, ADCBlock)
-            else current.sample_period_ticks
+            else current.position_step
         )
         if (
-            previous_period != current_period
+            previous.rate_profile != current.rate_profile
+            or previous_period != current_period
             or (
                 current.protocol_version != 3
                 and previous.item_count != current.item_count
@@ -7299,7 +7418,7 @@ class StreamGap:
         ):
             raise ValueError("stream profile changed inside one run")
         expected_sequence = (previous.sequence + 1) & constants.UINT32_MAX
-        expected_ticks = previous.end_tick_exclusive
+        expected_ticks = previous.end_position
         return cls.from_expected(
             current,
             expected_sequence=expected_sequence,
@@ -7403,7 +7522,7 @@ class StreamAnomaly:
             active_run_id=active_run_id,
             observed_run_id=block.run_id,
             observed_sequence=block.sequence,
-            observed_first_sample_ticks=block.first_sample_ticks,
+            observed_first_sample_ticks=block.first_position,
             firmware_evidence=FirmwareLossEvidence(
                 source=block.source,
                 gap_before=bool(block.flags & constants.FrameFlag.GAP_BEFORE),
@@ -7437,8 +7556,8 @@ class HostQueueLoss:
     run_id: int
     first_sequence: int
     last_sequence: int
-    first_sample_ticks: int
-    end_sample_ticks: int
+    first_sample_ticks: int | None
+    end_sample_ticks: int | None
     dropped_blocks: int
     dropped_items: int
     policy: HostQueuePolicy = HostQueuePolicy.DROP_OLDEST_COMPLETE
@@ -7448,6 +7567,15 @@ class HostQueueLoss:
     period_ticks: int | None = None
     frame_item_count: int | None = None
     variable_frame_items: bool = False
+    indexed_span: IndexedSpan | None = None
+
+    @property
+    def item_period_seconds(self) -> Fraction:
+        return (
+            self.indexed_span.period
+            if self.indexed_span
+            else Fraction(self.item_period_ticks, constants.TIMESTAMP_HZ)
+        )
 
     def __post_init__(self) -> None:
         if any(
@@ -7493,13 +7621,19 @@ class HostQueueLoss:
             or frame_item_count <= 0
         ):
             raise ValueError("host queue timing/layout metadata must be positive")
-        object.__setattr__(self, "period_ticks", period_ticks)
+        object.__setattr__(
+            self, "period_ticks", None if self.indexed_span else period_ticks
+        )
         object.__setattr__(self, "frame_item_count", frame_item_count)
         _unsigned("run_id", self.run_id, 32)
         _unsigned("first_sequence", self.first_sequence, 32)
         _unsigned("last_sequence", self.last_sequence, 32)
-        _unsigned("first_sample_ticks", self.first_sample_ticks, 64)
-        _unsigned("end_sample_ticks", self.end_sample_ticks, 64)
+        if self.indexed_span:
+            if self.first_sample_ticks is not None or self.end_sample_ticks is not None:
+                raise ValueError("indexed loss cannot include ticks")
+        else:
+            _unsigned("first_sample_ticks", self.first_sample_ticks, 64)
+            _unsigned("end_sample_ticks", self.end_sample_ticks, 64)
         for name in (
             "dropped_blocks",
             "dropped_items",
@@ -7533,9 +7667,11 @@ class HostQueueLoss:
             if self.last_sequence != expected_last:
                 raise ValueError("contiguous host queue range has a sequence hole")
             expected_end = (
-                self.first_sample_ticks + self.dropped_items * self.item_period_ticks
+                self.first_position
+                + self.dropped_items
+                * (1 if self.indexed_span else self.item_period_ticks)
             ) & constants.UINT64_MAX
-            if self.end_sample_ticks != expected_end:
+            if self.end_position != expected_end:
                 raise ValueError("contiguous host queue range has a timestamp hole")
 
     @property
@@ -7547,7 +7683,23 @@ class HostQueueLoss:
         )
 
     @property
+    def first_position(self) -> int:
+        if self.indexed_span:
+            return self.indexed_span.start
+        assert self.first_sample_ticks is not None
+        return self.first_sample_ticks
+
+    @property
+    def end_position(self) -> int:
+        if self.indexed_span:
+            return self.indexed_span.end
+        assert self.end_sample_ticks is not None
+        return self.end_sample_ticks
+
+    @property
     def item_period_ticks(self) -> int:
+        if self.indexed_span:
+            raise ValueError("indexed loss has no legacy tick view")
         assert self.period_ticks is not None
         return self.period_ticks
 
@@ -7588,7 +7740,9 @@ class HostQueueLoss:
             first_sequence=block.sequence,
             last_sequence=block.sequence,
             first_sample_ticks=block.first_sample_ticks,
-            end_sample_ticks=block.end_tick_exclusive,
+            end_sample_ticks=None
+            if block.first_sample_ticks is None
+            else block.end_position,
             dropped_blocks=1,
             dropped_items=block.item_count,
             firmware_gap_blocks=int(bool(block.flags & constants.FrameFlag.GAP_BEFORE)),
@@ -7598,10 +7752,11 @@ class HostQueueLoss:
             period_ticks=(
                 block.pair_period_ticks
                 if isinstance(block, ADCBlock)
-                else block.sample_period_ticks
+                else block.position_step
             ),
             frame_item_count=block.item_count,
             variable_frame_items=block.protocol_version == 3,
+            indexed_span=_indexed_span(block, block.first_position, block.end_position),
         )
 
     def can_merge(self, other: HostQueueLoss) -> bool:
@@ -7609,7 +7764,8 @@ class HostQueueLoss:
             self.kind is other.kind
             and self.source is other.source
             and self.run_id == other.run_id
-            and self.item_period_ticks == other.item_period_ticks
+            and self.period_ticks == other.period_ticks
+            and self.item_period_seconds == other.item_period_seconds
             and self.variable_frame_items == other.variable_frame_items
             and (
                 self.variable_frame_items
@@ -7617,7 +7773,7 @@ class HostQueueLoss:
             )
             and other.first_sequence
             == ((self.last_sequence + 1) & constants.UINT32_MAX)
-            and other.first_sample_ticks == self.end_sample_ticks
+            and other.first_position == self.end_position
         )
 
     def merged_with(self, other: HostQueueLoss) -> HostQueueLoss:
@@ -7640,9 +7796,12 @@ class HostQueueLoss:
             firmware_overrun_blocks=(
                 self.firmware_overrun_blocks + other.firmware_overrun_blocks
             ),
-            period_ticks=self.item_period_ticks,
+            period_ticks=self.period_ticks,
             frame_item_count=self.items_per_block,
             variable_frame_items=self.variable_frame_items,
+            indexed_span=dataclass_replace(self.indexed_span, end=other.end_position)
+            if self.indexed_span
+            else None,
         )
 
     def aggregated_with(self, other: HostQueueLoss) -> HostQueueLoss:
@@ -7652,7 +7811,8 @@ class HostQueueLoss:
             self.kind is not other.kind
             or self.source is not other.source
             or self.run_id != other.run_id
-            or self.item_period_ticks != other.item_period_ticks
+            or self.period_ticks != other.period_ticks
+            or self.item_period_seconds != other.item_period_seconds
             or self.variable_frame_items != other.variable_frame_items
             or (
                 not self.variable_frame_items
@@ -7678,9 +7838,12 @@ class HostQueueLoss:
                 self.firmware_overrun_blocks + other.firmware_overrun_blocks
             ),
             contiguous=False,
-            period_ticks=self.item_period_ticks,
+            period_ticks=self.period_ticks,
             frame_item_count=self.items_per_block,
             variable_frame_items=self.variable_frame_items,
+            indexed_span=dataclass_replace(self.indexed_span, end=other.end_position)
+            if self.indexed_span
+            else None,
         )
 
 
@@ -7721,12 +7884,12 @@ def analyze_stream_continuity(
 
     sequence_delta = (current.sequence - expected_sequence) & constants.UINT32_MAX
     tick_delta = (
-        current.first_sample_ticks - expected_first_sample_ticks
+        current.first_position - expected_first_sample_ticks
     ) & constants.UINT64_MAX
     period = (
         current.pair_period_ticks
         if isinstance(current, ADCBlock)
-        else current.sample_period_ticks
+        else current.position_step
     )
     if sequence_delta > constants.UINT32_MAX // 2:
         reason = (
@@ -7749,7 +7912,7 @@ def analyze_stream_continuity(
             expected_sequence=expected_sequence,
             observed_sequence=current.sequence,
             expected_first_sample_ticks=expected_first_sample_ticks,
-            observed_first_sample_ticks=current.first_sample_ticks,
+            observed_first_sample_ticks=current.first_position,
             firmware_evidence=evidence,
         )
 
@@ -7790,7 +7953,7 @@ def analyze_stream_continuity(
             expected_sequence=expected_sequence,
             observed_sequence=current.sequence,
             expected_first_sample_ticks=expected_first_sample_ticks,
-            observed_first_sample_ticks=current.first_sample_ticks,
+            observed_first_sample_ticks=current.first_position,
             sequence_inferred_items=sequence_items,
             timestamp_inferred_items=timestamp_items,
             firmware_evidence=evidence,
@@ -7809,7 +7972,7 @@ def analyze_stream_continuity(
             expected_sequence=expected_sequence,
             observed_sequence=current.sequence,
             expected_first_sample_ticks=expected_first_sample_ticks,
-            observed_first_sample_ticks=current.first_sample_ticks,
+            observed_first_sample_ticks=current.first_position,
             sequence_inferred_items=0,
             timestamp_inferred_items=0,
             firmware_evidence=dataclass_replace(

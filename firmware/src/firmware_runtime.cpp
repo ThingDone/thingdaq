@@ -91,8 +91,12 @@ void FirmwareRuntime::populateQueryReadiness(const protocol::Request& request,
       readiness.v3_diagnostics[14U + i * 4U] = packet.source_bytes[i].framed_bytes_transmitted;
       readiness.v3_diagnostics[15U + i * 4U] = layout.item_count;
       readiness.v3_diagnostics[16U + i * 4U] = layout.frame_bytes + packet_pipeline_.layout().prefixBytes();
-      readiness.v3_diagnostics[17U + i * 4U] =
-          static_cast<std::uint64_t>(board::kPacketBufferCount) * layout.coverage_ticks;
+      auto retention = static_cast<std::uint64_t>(board::kPacketBufferCount) * layout.coverage_ticks;
+#if THINGDAQ_INDEXED_PAGE
+      if (i == 1U && board_profile::indexed(static_cast<std::uint8_t>(packet_pipeline_.layout().rate_profile)))
+        retention = retention / 3U * 2U;  // Diagnostics retain 8 MHz units.
+#endif
+      readiness.v3_diagnostics[17U + i * 4U] = retention;
     }
     readiness.v3_diagnostic_validity = (std::uint64_t{1U} << 22U) - 1U;
     diagnostic(protocol_v3::kStatusResponseAdcLogicalBytesTransmittedOffset,

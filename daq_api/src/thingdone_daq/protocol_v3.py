@@ -527,10 +527,12 @@ def decode_v3_block(frame: V3Frame, settings: V3Settings) -> ADCBlock | GPIOBloc
         or data.encoding == c.Encoding.RAW,
         "GPIO encoding differs from policy",
     )
+    indexed = settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
     return GPIOBlock(
         run_id=header.run_id,
         sequence=header.sequence,
-        first_sample_ticks=header.first_sample_ticks,
+        first_sample_ticks=None if indexed else header.first_sample_ticks,
+        indexed_start=header.first_sample_ticks if indexed else None,
         payload=data.payload,
         flags=v1.FrameFlag(header.flags),
         checksum_algorithm=v1.ChecksumAlgorithm.ADLER32,

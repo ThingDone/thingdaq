@@ -10,6 +10,21 @@
 #define THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES 0
 #endif
 
+#ifndef THINGDAQ_GPIO8_INDEX
+#define THINGDAQ_GPIO8_INDEX 0
+#endif
+#ifndef THINGDAQ_GPIO8_RLE
+#define THINGDAQ_GPIO8_RLE 0
+#endif
+#ifndef THINGDAQ_GPIO12_RLE
+#define THINGDAQ_GPIO12_RLE 0
+#endif
+#define THINGDAQ_INDEXED_PAGE (THINGDAQ_GPIO8_INDEX || THINGDAQ_GPIO12_RLE)
+#define THINGDAQ_GPIO8_TRIAL (THINGDAQ_INDEXED_PAGE || THINGDAQ_GPIO8_RLE)
+#if THINGDAQ_GPIO8_TRIAL && !THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+#error "GPIO8 qualification requires experimental Composite rates"
+#endif
+
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
 static_assert(thingdaq::input_experiment::kCpuHz == 600000000U &&
               !thingdaq::input_experiment::kEqualRates,
@@ -66,6 +81,16 @@ constexpr std::uint8_t cpuIdForHz(std::uint32_t hz) {
   return 0U;
 }
 
+constexpr bool indexed(std::uint8_t id) {
+  return THINGDAQ_INDEXED_PAGE && id == protocol_v3::kIndexedRateProfiles[0][0];
+}
+
+constexpr bool gpio8Trial(std::uint8_t id) {
+  return THINGDAQ_GPIO8_TRIAL &&
+      (id == static_cast<std::uint8_t>(protocol_v3::RateProfile::kAdc1mhzGpio8mhz) ||
+       indexed(id));
+}
+
 struct Rate {
   protocol_v3::RateProfile id{};
   std::uint32_t adc_pair_hz = 0U;
@@ -75,12 +100,18 @@ struct Rate {
   std::uint16_t adc1_phase_ticks = 0U;
 
   constexpr bool valid() const { return adc_pair_hz != 0U; }
+  // The packet pipeline advances in wire position units. The indexed page
+  // has no integral timestamp period, and advances one unit per snapshot.
+  constexpr std::uint16_t gpioPositionStep() const {
+    return indexed(static_cast<std::uint8_t>(id)) ? 1U : gpio_period_ticks;
+  }
 };
 
 using RateRecord = std::uint8_t[protocol_v3::kRateProfileInfoPayloadSize];
 
 constexpr const RateRecord* rateRecordFor(std::uint8_t id) {
   using namespace protocol_v3;
+  if (indexed(id)) return &kIndexedRateProfiles[0];
   if (kRateProfiles[0][kRateProfileInfoRateProfileOffset] == id)
     return &kRateProfiles[0];
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
@@ -90,6 +121,9 @@ constexpr const RateRecord* rateRecordFor(std::uint8_t id) {
   return nullptr;
 }
 
+#if defined(__IMXRT1062__) && THINGDAQ_INDEXED_PAGE
+__attribute__((section(".flashmem.board.rate_lookup"), noinline, noipa))
+#endif
 constexpr Rate rateFor(protocol_v3::RateProfile id) {
   using namespace protocol_v3;
   const auto* record = rateRecordFor(static_cast<std::uint8_t>(id));

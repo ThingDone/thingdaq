@@ -212,10 +212,14 @@ leaves the active settings intact. Select an advertised tuple while stopped.
 | 4 | 1,000,000 | 8 | ADC, GPIO or both |
 | 5 | 2,000,000 | 4 | GPIO8 or GPIO16, optionally with both ADCs |
 | 0 | 4,000,000 | 2 | GPIO8 or GPIO16, optionally with both ADCs |
-| 6 | 8,000,000 | 1 | GPIO8 alone, RAW, auxiliary DISABLED |
+| 6 | 8,000,000 | 1 | GPIO8 alone, RAW or opt-in RLE_AUTO |
+| 7 | 12,000,000 | 0 (sample index) | GPIO8 alone, opt-in RAW or RLE_AUTO |
 
-Profile 6 offers hardware and synthetic sources. Both policy fields are
-RAW. The record retains the nominal 1 MHz ADC rate with the ADC stream
+Pages 6 and 7 offer hardware and synthetic sources on D6–D13 with auxiliary
+disabled and ADC policy RAW. RAW is the default when available. Page 7
+requires explicit discovery and stopped settings readback before each START.
+It uses a 64-bit START-relative sample index in the header position field.
+Rate bytes 1–3 stay zero. See [[firmware-builds]] for qualification flags. The record retains the nominal 1 MHz ADC rate with the ADC stream
 disabled. The normal Serial build rejects the one-byte extension with
 `INVALID_LENGTH`. A rate-enabled build rejects unknown IDs with
 `UNSUPPORTED_CONFIGURATION`. See [[composite-usb-native-guide]].
@@ -239,8 +243,8 @@ reject these requests and send no extension records.
   unit and tick period. These describe possible modes, never live offers.
   A backend-specific offer must identify the backend separately from the
   20-byte settings and bind it to the selected tuple. Reject ambiguous offers.
-- Backend 1 reserves GPIO8 RAW or RLE_AUTO on pages 6–7. Existing page 6
-  RAW remains available through the original selector. Backend 4 reserves
+- Backend 1 describes GPIO8 on pages 6–7. Use the original one-byte selector
+  for those GPIO8 pages. Backend 4 reserves
   the GPIO2 test control on 6–7. Backend 5 reserves FlexIO2 on 6–10.
   Both four-bit modes require RAW policy and packed encoding 3, oldest
   sample in the low nibble, unused final high nibble zero. All modes require
@@ -256,7 +260,7 @@ reject these requests and send no extension records.
 Generated `GPIO_TIMINGS` vectors contain page, unit and period as u8 followed
 by little-endian u32 Hz. Through page 6 use unit 0 and the advertised period
 in 8 MHz ticks. In the 8 MHz capability fixture, 4,032 samples starting at
-tick 4,032 end at exclusive tick 8,064 and cover 504 µs. On reserved pages
+tick 4,032 end at exclusive tick 8,064 and cover 504 µs. On pages
 7–10 (12, 16, 20 and 24 MS/s), unit 1 means a u64 GPIO sample index from
 START and the tick period must be zero. At 12 MS/s the same interval
 [4,032, 8,064) covers 336 µs. One sample lasts exactly 1/12,000,000 s.

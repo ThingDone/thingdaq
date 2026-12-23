@@ -380,7 +380,7 @@ def validate_synthetic_block(
             block.item_count,
         )
     else:
-        if block.first_sample_ticks % block.sample_period_ticks:
+        if block.first_position % block.position_step:
             raise SyntheticPatternError("GPIO timestamp is not sample-period aligned")
         validate_synthetic_gpio_payload(
             block.payload,

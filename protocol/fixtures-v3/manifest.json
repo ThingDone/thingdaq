@@ -650,5 +650,5 @@
   "generator": "tools/generate_protocol.py",
   "protocol_version": 3,
   "source": "protocol/protocol-v3.json",
-  "source_sha256": "2d3c36877f91aa37b9e798060b58ad329b1f7cdf89efa4c065aeecbd31f566fe"
+  "source_sha256": "ad520caf343da0d578c3beec9aac2ac1b0ef082343b66736b924194b1aceb4f3"
 }

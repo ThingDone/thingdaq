@@ -177,17 +177,24 @@ def capture_native(req, raw, *, transition=None, peer=None):
         )
         return
     link = None
+    high = settings.rate_profile in (6, 7)
+    if high and not usb:
+        raise ValueError("GPIO8 qualification requires vendor USB")
     if simulated:
+        modes = {
+            "experimental_rates": high or "sweep" in req["case"],
+            "gpio8_index": high,
+            "gpio8_rle": high,
+            "gpio12_rle": high,
+        }
         if peer is not None:
             device = peer
         elif workload == "capacity":
             device = CapacityDevice()
         elif workload in RECOVERY or synthetic:
-            device = SimulatedV3Device(experimental_rates="sweep" in req["case"])
+            device = SimulatedV3Device(**modes)
         else:
-            device = SeededDevice(
-                req["case"]["fixture_seed"], experimental_rates="sweep" in req["case"]
-            )
+            device = SeededDevice(req["case"]["fixture_seed"], **modes)
         link = SimulatedBulkTransport(
             device,
             policy=BATCHED,
@@ -247,9 +254,8 @@ def capture_native(req, raw, *, transition=None, peer=None):
     def window(daq, settings, raw):
         baseline = daq.reader_counters if transition else None
         if (
-            "sweep" in req["case"]
-            and settings.rate_profile != daq.capabilities.defaults.rate_profile
-        ):
+            "sweep" in req["case"] or high
+        ) and settings.rate_profile != daq.capabilities.defaults.rate_profile:
             daq.get_capabilities(settings.rate_profile).require_supported(settings)
             raw["advertised_settings_hex"] = settings.to_bytes().hex()
         applied = daq.configure(settings)
@@ -258,6 +264,9 @@ def capture_native(req, raw, *, transition=None, peer=None):
             **asdict(V3Rate.for_profile(applied.settings.rate_profile)),
             "timestamp_hz": applied.clocks.timestamp_hz,
         }
+        indexed = V3Rate.for_profile(settings.rate_profile).gpio_indexed
+        if indexed:
+            raw["applied_timing"]["gpio_unit"] = "sample_index"
         patterns = {}
         for stream, words in req.get("reference_patterns", {}).items():
             fmt = (
@@ -374,7 +383,8 @@ def capture_native(req, raw, *, transition=None, peer=None):
                             item.run_id != raw["run_id"]
                             or item.sequence != (counts["frames"] & 0xFFFFFFFF)
                             or index != counts["items"]
-                            or item.first_sample_ticks != (cursors[stream]["tick"] or 0)
+                            or item.first_position
+                            != (cursors[stream]["index" if indexed else "tick"] or 0)
                             or bool(item.flags & v3.FrameFlag.EPOCH_START)
                             != (counts["frames"] == 0)
                             or item.flags & v3.FrameFlag.GAP_BEFORE
@@ -441,7 +451,7 @@ def capture_native(req, raw, *, transition=None, peer=None):
                         changed_pairs += item.sample(0) != item.sample(1)
                     cursors[stream] = {
                         "index": index + item.item_count,
-                        "tick": item.end_tick_exclusive,
+                        "tick": None if indexed else item.end_position,
                     }
                 else:
                     kind = type(item).__name__

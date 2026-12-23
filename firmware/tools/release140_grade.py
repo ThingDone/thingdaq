@@ -105,7 +105,9 @@ def fixture(case, reason):
             s: {
                 "items": seconds * rate(case, s),
                 "index": seconds * rate(case, s),
-                "tick": seconds * 8000000,
+                "tick": None
+                if rate(case, s) > v3.TIMESTAMP_HZ
+                else seconds * v3.TIMESTAMP_HZ,
             }
             for s in streams(case)
         }

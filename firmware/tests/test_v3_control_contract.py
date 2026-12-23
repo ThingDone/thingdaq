@@ -592,10 +592,19 @@ def test_extension_vectors_are_not_permissions(page, rate_device):
     for offset, value in ((7, 4), (8, 1), (11, 1), (7, 255)):
         bad = raw.copy()
         bad[offset] = value
-        with pytest.raises(ValueError):
-            V3Settings.from_bytes(bytes(bad))
+        if page in (6, 7) and offset == 8:
+            assert (
+                V3Settings.from_bytes(bytes(bad)).gpio_policy == c.GpioPolicy.RLE_AUTO
+            )
+        else:
+            with pytest.raises(ValueError):
+                V3Settings.from_bytes(bytes(bad))
         assert not exchange(rate_device, command(17, bytes(bad)))[0].ok
-    if page > 6:
+    if page == 7:
+        assert V3Settings.from_bytes(bytes(raw)).gpio_sample_rate_hz == hz
+        assert not exchange(rate_device, command(28, bytes([page])))[0].ok
+        assert not exchange(rate_device, command(17, bytes(raw)))[0].ok
+    if page > 7:
         with pytest.raises(ValueError):
             V3Settings.from_bytes(bytes(raw))
         assert not exchange(rate_device, command(17, bytes(raw)))[0].ok

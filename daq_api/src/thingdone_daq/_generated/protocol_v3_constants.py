@@ -1,12 +1,12 @@
 """Generated public protocol-v3 constants. Do not edit by hand.
 
 Source: protocol/protocol-v3.json
-Source SHA-256: 2d3c36877f91aa37b9e798060b58ad329b1f7cdf89efa4c065aeecbd31f566fe
+Source SHA-256: ad520caf343da0d578c3beec9aac2ac1b0ef082343b66736b924194b1aceb4f3
 """
 
 from enum import IntEnum, IntFlag
 
-SOURCE_SHA256 = "2d3c36877f91aa37b9e798060b58ad329b1f7cdf89efa4c065aeecbd31f566fe"
+SOURCE_SHA256 = "ad520caf343da0d578c3beec9aac2ac1b0ef082343b66736b924194b1aceb4f3"
 BYTE_ORDER = "little"
 
 MAGIC = 3735928559
@@ -364,6 +364,7 @@ class RateProfile(IntEnum):
     ADC_1MHZ_GPIO_2MHZ = 5
     ADC_1MHZ_GPIO_4MHZ = 0
     ADC_1MHZ_GPIO_8MHZ = 6
+    GPIO8_INDEX_12MHZ = 7
 
 
 class GpioPolicy(IntEnum):
@@ -586,6 +587,19 @@ RESERVED_GPIO_MODES = (
     bytes.fromhex("050804000100"),
     bytes.fromhex("050904000100"),
     bytes.fromhex("050a04000100"),
+)
+INDEXED_RATE_PROFILES = (bytes.fromhex("0700000040420f00001bb7000800000004000000"),)
+GPIO8_CONFIGURATIONS = (
+    bytes.fromhex("020001030106000800000c0040420f0000127a00"),
+    bytes.fromhex("020101030106000800000c0040420f0000127a00"),
+    bytes.fromhex("020001030106000801000c0040420f0000127a00"),
+    bytes.fromhex("020101030106000801000c0040420f0000127a00"),
+)
+INDEXED_CONFIGURATIONS = (
+    bytes.fromhex("020001030107000800000c0040420f00001bb700"),
+    bytes.fromhex("020101030107000800000c0040420f00001bb700"),
+    bytes.fromhex("020001030107000801000c0040420f00001bb700"),
+    bytes.fromhex("020101030107000801000c0040420f00001bb700"),
 )
 GPIO_TIMINGS = (
     bytes.fromhex("04000840420f00"),

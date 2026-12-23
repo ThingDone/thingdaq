@@ -63,6 +63,14 @@ class GpioBatchPackerTests(unittest.TestCase):
     def test_high_rate_gpio8_blocks_and_stop_tails(self) -> None:
         self.check_packer("-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1")
 
+    def test_trial_stop(self):
+        self.check_packer(
+            "-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1",
+            "-DTHINGDAQ_GPIO8_INDEX=1",
+            "-DTHINGDAQ_GPIO8_RLE=1",
+            "-DTHINGDAQ_GPIO12_RLE=1",
+        )
+
     def check_packer(self, *flags: str) -> None:
         compiler = shutil.which("g++")
         if compiler is None:

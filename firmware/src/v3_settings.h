@@ -47,6 +47,15 @@ constexpr TupleTable tuplesFor(std::uint8_t rate_id) {
   if (!board_profile::rateRecordFor(rate_id))
     return {kSelectableConfigurations, 0U};
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+#if THINGDAQ_GPIO8_RLE
+  if (rate_id == kGpio8Configurations[0][kSettingsRateProfileOffset])
+    return {kGpio8Configurations, std::size(kGpio8Configurations)};
+#endif
+  if (board_profile::indexed(rate_id)) {
+    constexpr auto sources = std::size(kIndexedConfigurations) / 2U;
+    return {kIndexedConfigurations + (THINGDAQ_GPIO8_INDEX ? 0U : sources),
+            sources * (THINGDAQ_GPIO8_INDEX + THINGDAQ_GPIO12_RLE)};
+  }
   if (rate_id != kBoardDefaults[kSettingsRateProfileOffset])
     return {kExperimentalConfigurations, std::size(kExperimentalConfigurations)};
 #endif

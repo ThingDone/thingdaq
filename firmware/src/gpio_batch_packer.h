@@ -157,6 +157,7 @@ class GpioBatchPacker final {
 
   struct BufferRecord {
     BufferState state = BufferState::kFree;
+    std::uint32_t samples = 0U;
     std::uint64_t first_sample = 0U;
     std::uint64_t dropped_frames_before = 0U;
     std::uint64_t raw_drop_samples_before = 0U;

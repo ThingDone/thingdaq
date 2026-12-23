@@ -273,7 +273,22 @@ def main() -> int:
         action="store_true",
         help="enable opt-in 600 MHz digital-rate capability pages",
     )
+    parser.add_argument("--gpio8-index", action="store_true", help="enable 12 MS/s RAW")
+    parser.add_argument(
+        "--gpio8-rle", action="store_true", help="enable 8 MS/s RLE_AUTO"
+    )
+    parser.add_argument(
+        "--gpio12-rle", action="store_true", help="enable 12 MS/s RLE_AUTO"
+    )
     args = parser.parse_args()
+    if any(getattr(args, flag) for flag in base.GPIO_FLAGS) and (
+        not args.experimental_rates
+        or args.buffer_profile != "frame-tail"
+        or args.capacity
+    ):
+        parser.error(
+            "GPIO8 qualification needs paced frame-tail Composite experimental rates"
+        )
     if args.experimental_rates and args.profile != "composite":
         parser.error("--experimental-rates requires --profile composite")
     if args.buffer_profile and args.profile != "composite":
@@ -286,6 +301,9 @@ def main() -> int:
             profile,
             buffer_profile=args.buffer_profile,
             experimental_rates=args.experimental_rates,
+            gpio8_index=args.gpio8_index,
+            gpio8_rle=args.gpio8_rle,
+            gpio12_rle=args.gpio12_rle,
             capacity=args.capacity,
         )
         base.build(

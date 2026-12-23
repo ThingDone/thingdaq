@@ -344,6 +344,10 @@
       {
         "name": "ADC_1MHZ_GPIO_8MHZ",
         "value": 6
+      },
+      {
+        "name": "GPIO8_INDEX_12MHZ",
+        "value": 7
       }
     ],
     "gpio_policy": [

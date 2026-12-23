@@ -493,6 +493,9 @@ def _open_device(arguments: argparse.Namespace) -> ThingDAQ:
         return ThingDAQ.simulated(
             protocol_version=arguments.simulator_version or 1,
             experimental_rates=arguments.simulate_experimental_rates,
+            gpio8_index=arguments.simulate_experimental_rates,
+            gpio8_rle=arguments.simulate_experimental_rates,
+            gpio12_rle=arguments.simulate_experimental_rates,
             control_only=False,
             strict=strict,
             command_timeout=arguments.timeout,

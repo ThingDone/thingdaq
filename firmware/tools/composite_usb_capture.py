@@ -23,8 +23,8 @@ from firmware.tools.composite_usb_transport import (
 class SeededDevice(SimulatedV3Device):
     """Alternate high-transition and compressible GPIO frames at either width."""
 
-    def __init__(self, seed: int, *, experimental_rates: bool = False) -> None:
-        super().__init__(experimental_rates=experimental_rates)
+    def __init__(self, seed: int, **modes: bool) -> None:
+        super().__init__(**modes)
         self.seed = seed
 
     def _gpio_payload(self, first: int, count: int, sequence: int) -> bytes:

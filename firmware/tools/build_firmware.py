@@ -227,6 +227,9 @@ class StagedUsbProfile:
     capacity: bool = False
     buffer_profile: str | None = None
     experimental_rates: bool = False
+    gpio8_index: bool = False
+    gpio8_rle: bool = False
+    gpio12_rle: bool = False
 
 
 def run_command(
@@ -1177,7 +1180,49 @@ def auxiliary_input_resource_contract(
     }
 
 
-def experimental_capture_budgets(packet, gpio_raw, resources):
+GPIO_FLAGS = ("gpio8_index", "gpio8_rle", "gpio12_rle")
+
+
+def enabled_rate_pages(indexed, rle=False, indexed_rle=False):
+    pages = V3_CONTRACT["experimental_rate_pages"]
+    if not (indexed or rle or indexed_rle):
+        return pages
+    filters = dict(pages["configuration_filters"])
+    rates = list(pages["rate_profiles"])
+    policies = {"6": ["RAW"]}
+    if indexed or indexed_rle:
+        base = next(r for r in rates if r["rate_profile"] == 6)
+        rates.append(
+            dict(
+                base,
+                rate_profile=7,
+                gpio_sample_rate_hz=V3_CONTRACT["extension_plan"]["page_7_hz"],
+                gpio_sample_period_ticks=0,
+            )
+        )
+        filters["7"] = dict(filters["6"])
+        policies["7"] = ["RAW"] if indexed else []
+    for page, adaptive in (("6", rle), ("7", indexed_rle)):
+        if adaptive:
+            policies[page].append("RLE_AUTO")
+            filters[page] = dict(filters[page])
+            if len(policies[page]) == 2:
+                filters[page].pop("gpio_policy")
+            else:
+                filters[page]["gpio_policy"] = 1
+    return dict(
+        pages,
+        rate_profiles=rates,
+        configuration_filters=filters,
+        gpio8_policies=policies,
+        gpio8_units={
+            page: "ticks" if page == "6" else "start_relative_sample_index"
+            for page in policies
+        },
+    )
+
+
+def experimental_capture_budgets(packet, gpio_raw, resources, *, indexed=False):
     """Compute RAW deadlines and shared-pool retention for the linked image."""
     pages = packet["total_frames"]
     page_bytes = packet["total_bytes"] // pages
@@ -1196,7 +1241,7 @@ def experimental_capture_budgets(packet, gpio_raw, resources):
     layouts = V3_CONTRACT["data_layouts"]
     depth = resources["raw_ring_depth_per_bank"]
     rows = []
-    rate_pages = V3_CONTRACT["experimental_rate_pages"]
+    rate_pages = enabled_rate_pages(indexed)
     for rate in rate_pages["rate_profiles"]:
         limits = rate_pages["configuration_filters"].get(str(rate["rate_profile"]), {})
         gpio_hz, adc_hz = rate["gpio_sample_rate_hz"], rate["adc_pair_rate_hz"]
@@ -1806,6 +1851,11 @@ def profile_fingerprint(profile: StagedUsbProfile) -> str:
         fingerprint = hashlib.sha256(
             bytes.fromhex(fingerprint) + b"rate-pages-v1"
         ).hexdigest()
+    for flag in GPIO_FLAGS:
+        if getattr(profile, flag):
+            fingerprint = hashlib.sha256(
+                bytes.fromhex(fingerprint) + flag.encode()
+            ).hexdigest()
     if profile.buffer_profile:
         buffer_settings = BUFFER_PROFILES[profile.buffer_profile]
         fingerprint = hashlib.sha256(
@@ -2001,6 +2051,18 @@ def build(
         compiler_flags += " -DTHINGDAQ_REQUIRE_REV_C=1"
     if profile and profile.experimental_rates:
         compiler_flags += " -DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1"
+    gpio_flags = [flag for flag in GPIO_FLAGS if profile and getattr(profile, flag)]
+    if gpio_flags:
+        if (
+            not profile.experimental_rates
+            or profile.capacity
+            or profile.buffer_profile != "frame-tail"
+        ):
+            raise BuildError(
+                "GPIO8 qualification requires paced frame-tail experimental rates"
+            )
+        for flag in gpio_flags:
+            compiler_flags += f" -DTHINGDAQ_{flag.upper()}=1"
     if buffer_settings:
         for key, value in buffer_settings.items():
             compiler_flags += f" -DTHINGDAQ_EP5_{key.upper()}={value}"
@@ -2193,7 +2255,10 @@ def build(
         if profile.experimental_rates:
             manifest["binary_inspection"]["experimental_capture_budgets"] = (
                 experimental_capture_budgets(
-                    packet_buffers, gpio_raw_dma_buffers, auxiliary_resources
+                    packet_buffers,
+                    gpio_raw_dma_buffers,
+                    auxiliary_resources,
+                    indexed=profile.gpio8_index or profile.gpio12_rle,
                 )
             )
             manifest["binary_inspection"]["experimental_capture_budgets"][
@@ -2204,9 +2269,13 @@ def build(
                 owner="high-rate GPIO deadline stop",
                 alignment=GPIO_RAW_DMA_BUFFER_ALIGNMENT,
             )["allocations"]["terminal"]
-            manifest["usb_profile"]["experimental_rate_pages"] = V3_CONTRACT[
-                "experimental_rate_pages"
-            ]
+            manifest["usb_profile"]["experimental_rate_pages"] = enabled_rate_pages(
+                profile.gpio8_index, profile.gpio8_rle, profile.gpio12_rle
+            )
+            if gpio_flags:
+                manifest["usb_profile"]["research_flags"] = [
+                    "--" + flag.replace("_", "-") for flag in gpio_flags
+                ]
         if profile.name == "composite":
             settings = buffer_settings or BUFFER_CONTROL
             if buffer_settings:

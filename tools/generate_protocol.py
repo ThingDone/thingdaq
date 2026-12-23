@@ -1040,6 +1040,7 @@ def validate_v3_contract(
             "ADC_1MHZ_GPIO_1MHZ": 4,
             "ADC_1MHZ_GPIO_2MHZ": 5,
             "ADC_1MHZ_GPIO_8MHZ": 6,
+            "GPIO8_INDEX_12MHZ": 7,
             "ADC_1MHZ_GPIO_4MHZ": 0,
         },
         "gpio_policy": {"RAW": 0, "RLE_AUTO": 1},
@@ -1699,7 +1700,29 @@ def v3_record_tables(contract: Mapping[str, Any]) -> dict[str, list[bytes]]:
         bytes(row) for row in contract["reserved_gpio_modes"]
     ]
     plan = contract["extension_plan"]
-    # Timing vectors include dormant pages without exposing them as RateProfile.
+    # Page 7 inherits the GPIO-only filters. Its zero period and page ID
+    # identify the generated index unit without touching reserved fields.
+    base = next(r for r in pages["rate_profiles"] if r["rate_profile"] == 6)
+    rate = dict(
+        base,
+        rate_profile=7,
+        gpio_sample_rate_hz=plan["page_7_hz"],
+        gpio_sample_period_ticks=0,
+    )
+    tables["INDEXED_RATE_PROFILES"] = [
+        encode_schema_payload(contract, "rate_profile_info", rate)
+    ]
+    for page, name in ((6, "GPIO8"), (7, "INDEXED")):
+        raw = [
+            dict(row, rate_profile=page, gpio_sample_rate_hz=plan[f"page_{page}_hz"])
+            for row in experimental
+            if row["rate_profile"] == 6
+        ]
+        tables[name + "_CONFIGURATIONS"] = [
+            encode_schema_payload(contract, "settings", dict(row, gpio_policy=policy))
+            for policy in (0, 1)
+            for row in raw
+        ]
     tables["GPIO_TIMINGS"] = [
         struct.pack(
             "<BBBI",

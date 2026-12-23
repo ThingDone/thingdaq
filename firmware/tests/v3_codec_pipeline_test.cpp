@@ -77,6 +77,86 @@ static void drain(std::ofstream *output = nullptr) {
            before.sources[source].encoded_bytes_transmitted + encoded[source]);
 }
 static std::uint64_t lateClock(void *) { return 80000U; }
+#if THINGDAQ_GPIO8_RLE
+static void testTrialPressure() {
+  const auto settings = settings::record(protocol_v3::kIndexedConfigurations[3]);
+  const auto selected = stream_layout::publicV3(settings);
+  assert(selected.ok() && selected.layout.gpio8Trial());
+  const auto startTrial = [&]() {
+    assert(pipeline.startRun(++epoch, checksum, packet::kGpioStreamMask, selected.layout)
+           == packet::OperationStatus::kOk);
+    pipeline.setDeferredClock(0U);
+  };
+  const auto send = [&](std::uint64_t pos, std::uint32_t count, bool dense) {
+    const auto h = pipeline.beginFill(packet::Stream::kGpio, count);
+    assert(h.ok());
+    auto payload = pipeline.writablePayload(h.handle);
+    assert(payload.size == count);
+    for (std::size_t i = 0; i < count; ++i)
+      payload.data[i] = dense ? static_cast<std::uint8_t>(i & 1U) : 0x78U;
+    packet::FrameCompletion done{};
+    done.payload_bytes_written = count;
+    done.first_sample_ticks = pos;
+    done.flags = pos ? 1U : 5U;
+    assert(pipeline.finishFill(h.handle, done).ok());
+  };
+  startTrial();
+  std::uint64_t pos = 0;
+  // Stall after byte zero, consume every other page, then reject a short tail.
+  while (pipeline.freeBuffers()) {
+    send(pos, 12U, true);
+    pipeline.serviceDeferred(0U);
+    pipeline.serviceReadyFrames();
+    if (!pos) {
+      assert(pipeline.prepareFrontFrame());
+      pipeline.markFrontFrameStarted();
+    }
+    pos += 12U;
+  }
+  assert(pipeline.beginFill(packet::Stream::kGpio, 37U).status == packet::OperationStatus::kPoolExhausted);
+  assert(!pipeline.snapshot().pressure_evictions);
+  for (std::uint64_t expected = 0; expected < pos; expected += 12U) {
+    const auto front = pipeline.frontFrame();
+    std::uint64_t index;
+    assert(front.size == 72U && protocol::loadU64(front, 32U, index) && index == expected);
+    pipeline.releaseFrontFrame();
+  }
+  send(pos + 37U, 4U, false);
+  pipeline.serviceDeferred(0U);
+  pipeline.serviceReadyFrames();
+  assert(pipeline.prepareFrontFrame());
+  const auto frame = pipeline.frontFrame();
+  std::uint64_t index;
+  assert(frame.size == 63U && (frame.data[6] & 10U) == 10U &&
+         protocol::loadU64(frame, 32U, index) && index == pos + 37U);
+  assert(frame.data[56] == 4U && !frame.data[57] && frame.data[58] == 0x78U);
+  pipeline.releaseFrontFrame();
+  send(pos + 41U, 9U, false);
+  pipeline.serviceDeferred(80000U, 0U);
+  assert(deferred_codec::counters[1].deadline_drops == 1U);
+  assert(pipeline.snapshot().sources[1].items_dropped == 46U);
+  pipeline.stopProduction();
+  startTrial();
+  assert(!deferred_codec::counters[1].completed && !deferred_codec::counters[1].deadline_drops);
+  assert(!pipeline.snapshot().sources[1].items_dropped);
+  pos = 0;
+  for (auto n : {1U, 2U, 3U, 4U, 4032U, 37U}) {
+    send(pos, n, false);
+    pipeline.serviceDeferred(0U);
+    pipeline.serviceReadyFrames();
+    assert(pipeline.prepareFrontFrame());
+    const auto out = pipeline.frontFrame();
+    assert(out.size == 60U + (n > 3U ? 3U : n));
+    assert(out.data[44] == (n > 3U ? 1U : 0U) && (out.data[6] & 10U) == 0U);
+    assert(protocol::loadU64(out, 32U, index) && index == pos);
+    pipeline.releaseFrontFrame();
+    pos += n;
+  }
+  assert(deferred_codec::counters[1].raw == 3U);
+  pipeline.stopProduction();
+}
+#endif
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   std::ofstream output(argv[1], std::ios::binary);
@@ -99,6 +179,9 @@ int main(int argc, char **argv) {
         assert(deferred_codec::counters[1].completed == ((policies & 1U) ? 1U : 0U));
       }
   output.close();
+#if THINGDAQ_GPIO8_RLE
+  testTrialPressure();
+#endif
   checksum = protocol_v1::kDefaultChecksumAlgorithm;
   start();
   pipeline.setDeferredClock(0xFFFFFF00ULL); fill(packet::Stream::kGpio);

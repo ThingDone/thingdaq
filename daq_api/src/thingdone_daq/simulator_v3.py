@@ -94,6 +94,9 @@ class SimulatedV3Device:
         *,
         build_id: str = "thingdaq-simulator-v3",
         experimental_rates: bool = False,
+        gpio8_index: bool = False,
+        gpio8_rle: bool = False,
+        gpio12_rle: bool = False,
         carrier: V3Carrier | None = _DIRECT,
         max_receive_bytes: int = c.MAX_CONTROL_FRAME_BYTES,
         max_requests_per_receive: int = 8,
@@ -120,11 +123,32 @@ class SimulatedV3Device:
             ),
         )
         self._experimental_pages: dict[int, V3Capabilities] = {}
+        if (gpio8_index or gpio8_rle or gpio12_rle) and not experimental_rates:
+            raise ValueError("indexed GPIO8 requires experimental rates")
         if experimental_rates:
             candidates = tuple(
-                map(V3Settings.from_bytes, c.EXPERIMENTAL_CONFIGURATIONS)
+                map(
+                    V3Settings.from_bytes,
+                    c.EXPERIMENTAL_CONFIGURATIONS
+                    + tuple(
+                        row
+                        for row in c.INDEXED_CONFIGURATIONS
+                        if (
+                            gpio12_rle
+                            if row[c.SETTINGS_GPIO_POLICY_OFFSET]
+                            else gpio8_index
+                        )
+                    )
+                    + tuple(
+                        row
+                        for row in c.GPIO8_CONFIGURATIONS
+                        if gpio8_rle and row[c.SETTINGS_GPIO_POLICY_OFFSET]
+                    ),
+                )
             )
-            for raw in c.EXPERIMENTAL_RATE_PROFILES:
+            for raw in c.EXPERIMENTAL_RATE_PROFILES + (
+                c.INDEXED_RATE_PROFILES if gpio8_index or gpio12_rle else ()
+            ):
                 rate = V3Rate.from_bytes(raw)
                 settings = tuple(
                     s for s in candidates if s.rate_profile == rate.rate_profile
@@ -172,6 +196,7 @@ class SimulatedV3Device:
         return self._experimental_pages.get(profile)
 
     def _reset_epoch(self) -> None:
+        self._index_page_seen = self._index_readback = False
         self._parser_errors = 0
         self._frames = [0, 0]
         self._items = [0, 0]
@@ -201,6 +226,7 @@ class SimulatedV3Device:
 
     def begin_host_session(self) -> None:
         """Reconnect clears parser/replay state, preserving settings and run."""
+        self._index_page_seen = self._index_readback = False
         self._request_parser.reset_session()
         self._recent_request_ids.clear()
 
@@ -338,7 +364,10 @@ class SimulatedV3Device:
             try:
                 candidate = V3Settings.from_bytes(wire[c.HEADER_SIZE : -4])
                 page = self._page(candidate.rate_profile)
-                if page is None:
+                if page is None or (
+                    candidate.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
+                    and not self._index_page_seen
+                ):
                     unsupported = True
                 else:
                     page.require_supported(candidate)
@@ -381,6 +410,11 @@ class SimulatedV3Device:
                     kind, request_id, error=c.ErrorCode.UNSUPPORTED_CONFIGURATION
                 )
             value = page
+            if (
+                profile == c.RateProfile.GPIO8_INDEX_12MHZ
+                and self._state == c.DeviceState.STOPPED
+            ):
+                self._index_page_seen = True
         elif kind == c.CommandKind.GET_CARRIER:
             assert self._carrier is not None
             value = self._carrier
@@ -395,7 +429,17 @@ class SimulatedV3Device:
             if kind == c.CommandKind.CONFIGURE:
                 assert candidate is not None
                 self._settings = candidate
+                self._index_readback = False
+            elif kind == c.CommandKind.GET_SETTINGS:
+                self._index_readback = self._index_page_seen
             elif kind == c.CommandKind.START:
+                if (
+                    self._settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
+                    and not self._index_readback
+                ):
+                    return self._reply(
+                        kind, request_id, error=c.ErrorCode.UNSUPPORTED_CONFIGURATION
+                    )
                 if (
                     self._carrier is not None
                     and self._settings.source == c.Source.HARDWARE
@@ -440,7 +484,7 @@ class SimulatedV3Device:
             if settings.stream_mask & mask
         ]
         rate = V3Rate.for_profile(settings.rate_profile)
-        periods = (rate.adc_pair_period_ticks, rate.gpio_sample_period_ticks)
+        periods = (rate.adc_pair_period_ticks, rate.gpio_position_step)
         if settings.rate_profile == c.RateProfile.ADC_1MHZ_GPIO_1MHZ:
             stream = streams[self._next_stream_index % len(streams)]
         else:
@@ -457,6 +501,10 @@ class SimulatedV3Device:
             kind = c.FrameKind.ADC_DATA
         else:
             count = c.MAX_LOGICAL_PAYLOAD_BYTES // (settings.gpio_width_bits // 8)
+            if rate.gpio_indexed or (
+                settings.rate_profile == 6 and settings.gpio_policy
+            ):
+                count = c.FIRMWARE_PAGE_BYTES
             raw = self._gpio_payload(first, count, sequence)
             samples = (
                 tuple(raw)

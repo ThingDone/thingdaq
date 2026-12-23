@@ -13,9 +13,27 @@ int runStoppedCapture(const std::string &source) {
   using Kind = thingdaq::protocol_v3::CommandKind;
   const bool analog = source == "adc";
   const bool paired = source == "gpio16";
-  const auto settings = thingdaq::test::rawRunSettings(
+  const bool rle = source == "rle";
+  const bool indexed = source == "indexed" || rle;
+  const bool trial = indexed || (THINGDAQ_GPIO8_TRIAL && source == "gpio8");
+  const std::uint8_t page = 7U;
+  auto settings = thingdaq::test::rawRunSettings(
       analog ? packet::kAdcStreamMask : packet::kGpioStreamMask,
       paired ? 16U : 8U, source == "gpio8");
+  if (indexed) {
+    settings = thingdaq::settings::record(thingdaq::protocol_v3::kIndexedConfigurations[0]);
+    if (rle) settings[thingdaq::protocol_v3::kSettingsGpioPolicyOffset] = 1U;
+    const auto timing = thingdaq::variable_rate::derive(settings);
+    assert(timing.ok() && timing.schedule.gpio_master_pit_divider == 2U &&
+           timing.schedule.gpio_master_pit_load == 1U &&
+           timing.schedule.gpio_sample_period_ticks == 0U);
+    auto bad = settings;
+    bad[thingdaq::protocol_v3::kSettingsStreamMaskOffset] = 3U;
+    assert(!thingdaq::variable_rate::derive(bad).ok());
+    auto clocks = thingdaq::variable_rate::kContractClocks;
+    --clocks.pit_hz;
+    assert(!thingdaq::variable_rate::derive(timing.schedule.profile, clocks).ok());
+  }
   assert(thingdaq::settings::boardSupports(settings));
 
   FakeCdcStream stream;
@@ -53,8 +71,18 @@ int runStoppedCapture(const std::string &source) {
     else if (paired) gpio16.complete();
     else gpio8.complete();
   };
+  if (indexed) {
+    send(Kind::kConfigure, {settings.data(), settings.size()}); // page absent
+    send(Kind::kGetCapabilities, {&page, 1U});
+  }
   send(Kind::kConfigure, {settings.data(), settings.size()});
   for (unsigned run : {1U, 2U}) {
+    if (indexed) {
+      send(Kind::kStart); // no settings readback
+      assert(firmware.runId() == run - 1U);
+      send(Kind::kGetCapabilities, {&page, 1U});
+      send(Kind::kGetSettings);
+    }
     send(Kind::kStart);
     assert(firmware.runId() == run && firmware.state() == constants::DeviceState::kRunning);
     send(Kind::kGetStatus);
@@ -65,20 +93,24 @@ int runStoppedCapture(const std::string &source) {
         complete();
         assert(!firmware.service().internal_error);
       }
-      assert(firmware.packetSnapshot().pending_frames == board::kPacketBufferCount);
+      const auto pending = firmware.packetSnapshot().pending_frames;
+      assert(pending == board::kPacketBufferCount || (rle && pending == board::kPacketBufferCount - 1U));
       adc_ring.partial = gpio8.partial = gpio16.partial = 17U;
     }
     const auto retained = analog ? board::kAdcDmaRingDepth : board::kGpioRawDmaRingDepth;
     for (std::size_t i = 0U; i < retained + 2U; ++i) complete();
     stream.available_write_size = board::kUsbTxMaxWriteBytes;
     send(Kind::kStop);
+    // A drained USB response can precede promotion of deferred STOP pages.
+    for (unsigned i = 0U; i < 512U && firmware.packetSnapshot().pending_frames; ++i)
+      assert(!firmware.service().internal_error);
     send(Kind::kGetStatus);
     send(Kind::kGetStatus);
 
     const auto packet = firmware.packetSnapshot();
     const auto &counters = packet.sources[analog ? 0U : 1U];
     assert(packet.pending_frames == 0U);
-    assert(counters.frames_evicted == (run == 2U ? retained : 0U));
+    assert(counters.frames_evicted == (run == 2U && !trial ? retained : 0U));
     const auto legacy = firmware.statistics().wireStatus(firmware.state(), {});
     assert((analog ? legacy.adc_items_dropped : legacy.gpio_items_dropped) ==
            counters.items_dropped + (run == 2U ? 17U : 0U));

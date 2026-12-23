@@ -66,6 +66,13 @@ working=benchmark-scratch/usb-build
   --profile composite --experimental-rates --buffer-profile frame-tail
 ```
 
+For GPIO8 qualification, append any combination of `--gpio8-rle` (8 MS/s
+adaptive), `--gpio8-index` (12 MS/s RAW) and `--gpio12-rle` (12 MS/s adaptive)
+to the paced Composite command. Page 6 RAW remains available. Page 7 uses
+sample indices and requires the native SDK. These modes await physical
+qualification. Budget a full 4,092-byte frame every 504 or 336 µs, including
+on dense inputs with adaptive selection. See [[protocol-v3]].
+
 Each prints the path to `teensy-core-*/artifacts/build-manifest.json`.
 The HEX and ELF sit beside it. Both tools default to corrected Serial.
 For a pristine Serial control, run

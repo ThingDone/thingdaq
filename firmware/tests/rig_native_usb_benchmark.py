@@ -105,7 +105,9 @@ def case_settings(case):
         else v3.GpioPolicy.RLE_AUTO,
         adc_policy=case.get(
             "adc_policy",
-            v3.AdcPolicy.RAW if case["codecs"] == "raw" else v3.AdcPolicy.PACK12,
+            v3.AdcPolicy.RAW
+            if case["codecs"] == "raw" or case.get("rate_profile") in (6, 7)
+            else v3.AdcPolicy.PACK12,
         ),
     )
 

@@ -236,6 +236,10 @@ class ControlState {
                             const DispatchReadiness& readiness);
   bool applySettings(const settings::Record& candidate);
   bool settings_known_ = true;
+#if THINGDAQ_INDEXED_PAGE
+  bool index_page_seen_ = false;
+  bool index_readback_ = false;
+#endif
   settings::Application& settings_application_;
   settings::Applied active_settings_{};
   // Successful CONFIGURE or a v3 START from boot selects a mode; queries never do.

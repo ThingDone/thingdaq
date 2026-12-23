@@ -206,6 +206,8 @@ class V3Session:
 
         assert self.capabilities is not None
         self.selection_page(settings.rate_profile, None).require_supported(settings)
+        if settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ:
+            self.get_rate_page(settings.rate_profile).require_supported(settings)
         response = self.command(c.CommandKind.CONFIGURE, settings.to_bytes())
         value = response.value
         if not isinstance(value, V3AppliedSettings) or value.settings != settings:
@@ -224,6 +226,13 @@ class V3Session:
         from .client import UnexpectedMessageError
 
         requested = self.applied
+        if (
+            requested
+            and requested.settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
+        ):
+            self.get_rate_page(requested.settings.rate_profile).require_supported(
+                requested.settings
+            )
         if self.get_settings() != requested:
             raise UnexpectedMessageError("settings changed before START")
         response = self.command(c.CommandKind.START)

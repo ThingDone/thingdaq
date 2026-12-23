@@ -32,7 +32,7 @@ export function advertised(c, expectedRate = v.RateProfile.ADC_1MHZ_GPIO_1MHZ) {
   requireWire(rates[0].rate_profile === expectedRate, 'Wrong capability rate page');
   gpioSpan(expectedRate, rates[0].gpio_sample_rate_hz, v.extensionPlan.unit_ticks,
     rates[0].gpio_sample_period_ticks, 0n, 1);
-  const settings = table(c.configurations, c.configuration_count, 'settings', [...v.SELECTABLE_CONFIGURATIONS, ...v.EXPERIMENTAL_CONFIGURATIONS]);
+  const settings = table(c.configurations, c.configuration_count, 'settings', [...v.SELECTABLE_CONFIGURATIONS, ...v.EXPERIMENTAL_CONFIGURATIONS, ...v.GPIO8_CONFIGURATIONS]);
   for (const s of settings) requireWire(cpus.some(p => p.cpu_profile === s.cpu_profile) &&
     rates.some(p => p.rate_profile === s.rate_profile), 'Missing advertised profile');
   const index = settings.findIndex(s => hex(s.raw) === hex(c.defaults));
@@ -123,6 +123,7 @@ export class Capture {
   }
 
   async identify(rateProfile = v.RateProfile.ADC_1MHZ_GPIO_1MHZ) {
+    requireWire(rateProfile !== v.RateProfile.GPIO8_INDEX_12MHZ, 'Unknown rate page for WebUSB. Indexed GPIO requires the native SDK');
     requireWire(Object.values(v.RateProfile).includes(rateProfile), 'Unknown rate page');
     this.read().catch(this.interrupted);
     const {fields: info} = await this.request(v.CommandKind.INFO);
