@@ -101,6 +101,10 @@ class V3Session:
         """Read one capability page without changing the active settings."""
         from .client import UnexpectedMessageError
 
+        if profile is not None and (
+            not isinstance(profile, int) or isinstance(profile, bool)
+        ):
+            raise TypeError("rate profile must be an integer or enum")
         payload = bytes([c.RateProfile(profile)]) if profile is not None else b""
         expected = c.RateProfile.ADC_1MHZ_GPIO_1MHZ if profile is None else profile
         value = self.command(c.CommandKind.GET_CAPABILITIES, payload).value

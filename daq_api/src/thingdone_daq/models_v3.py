@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass, fields
+from fractions import Fraction
 from functools import lru_cache
 
 from ._generated import protocol_v3_constants as c
@@ -191,6 +192,30 @@ class V3Clocks:
             if data[0] == profile:
                 return cls.from_bytes(data)
         raise V3FrameValidationError("unknown CPU profile")
+
+
+_GPIO_TIMINGS = frozenset(struct.unpack("<BBBI", row) for row in c.GPIO_TIMINGS)
+
+
+def gpio_span(
+    page: int, hz: int, unit: int, period: int, first: int, count: int
+) -> tuple[int, Fraction]:
+    """Return exclusive position and exact seconds. Timing alone grants no capability."""
+    _require(
+        all(
+            isinstance(v, int) and not isinstance(v, bool)
+            for v in (page, hz, unit, period, first, count)
+        )
+        and (page, unit, period, hz) in _GPIO_TIMINGS,
+        "unknown GPIO timing",
+    )
+    step = 1 if unit == c.UNIT_SAMPLE_INDEX else period
+    end = first + count * step
+    _require(
+        0 <= first < end < 1 << 64 and first % step == 0 and count <= 0xFFFFFFFF,
+        "unaligned GPIO timestamp or index wrap",
+    )
+    return end, Fraction(count, hz)
 
 
 @dataclass(frozen=True, slots=True)

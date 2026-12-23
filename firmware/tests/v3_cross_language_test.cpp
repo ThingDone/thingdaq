@@ -39,10 +39,22 @@ void runtimeSession() {
     }
     assert(false && "runtime drain exceeded bound");
   };
+  app::SerialQueryBuffers buffers{};
+  app::SerialQueryPort observer{buffers};
+  FakeCdcStream serial;
   std::string operation, argument;
   while (std::cin >> operation >> argument) {
     // Queue a command or leave a frame partially transmitted so the next
     // commands exercise production STOP/drain admission, before USB empties.
+    if (operation == "CDC") {
+      serial.appendInput(inputCommand(argument));
+      for (unsigned pass = 0; pass < 256U; ++pass)
+        observer.service(firmware, serial, 1U);
+      assert(serial.inputEmpty() && !serial.output.empty());
+      stream.output.insert(stream.output.end(), serial.output.begin(), serial.output.end());
+      serial.output.clear();
+      continue;
+    }
     if (operation == "Q") {
       stream.appendInput(inputCommand(argument));
       continue;

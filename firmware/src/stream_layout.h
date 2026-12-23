@@ -19,6 +19,23 @@
 
 namespace thingdaq::stream_layout {
 
+static_assert(protocol_v3::kPacketStorageBytes == protocol_v1::kDataFrameBytes);
+
+// Validate the START-relative half-open interval without wrapping the end.
+// A zero tick period is legal only for explicit sample-index records.
+constexpr bool validGpioSpan(std::uint8_t page, std::uint32_t hz,
+                             std::uint8_t unit, std::uint16_t period,
+                             std::uint64_t first, std::uint32_t count) {
+  for (const auto& row : protocol_v3::kGpioTimings) {
+    if (page != row[0] || unit != row[1] || period != row[2] ||
+        hz != board_profile::field<3U, 4U>(row)) continue;
+    const auto step = unit == protocol_v3::kUnitSampleIndex ? 1U : period;
+    return count && first % step == 0U &&
+        count <= (std::numeric_limits<std::uint64_t>::max() - first) / step;
+  }
+  return false;
+}
+
 enum class Status : std::uint8_t {
   kOk,
   kInvalidAuxBankMode,
@@ -113,8 +130,8 @@ struct RunLayout {
           streams[0].item_bytes == 4U && streams[1].item_bytes == (input ? 2U : 1U) &&
           streams[0].item_period_ticks == rate.adc_period_ticks &&
           streams[1].item_period_ticks == rate.gpio_period_ticks &&
-          streams[0].frame_bytes <= protocol_v1::kDataFrameBytes - prefixBytes() &&
-          streams[1].frame_bytes <= protocol_v1::kDataFrameBytes - prefixBytes();
+          streams[0].frame_bytes <= protocol_v3::kPacketStorageBytes - prefixBytes() &&
+          streams[1].frame_bytes <= protocol_v3::kPacketStorageBytes - prefixBytes();
     }
     if (gpio_policy != protocol_v3::GpioPolicy::kRaw ||
         adc_policy != protocol_v3::AdcPolicy::kRaw) return false;
@@ -269,8 +286,8 @@ inline Result publicV3(const settings::Record &settings) {
       settings[protocol_v3::kSettingsGpioWidthBitsOffset] == 16U
           ? kV3Gpio16Samples : kV3Gpio8Samples);
 }
-static_assert(kV3AdcPairs * 4U + 60U <= protocol_v1::kDataFrameBytes);
-static_assert(kV3Gpio16Samples * 2U + 60U <= protocol_v1::kDataFrameBytes);
+static_assert(kV3AdcPairs * 4U + protocol_v3::kFrameOverheadBytes <= protocol_v1::kDataFrameBytes);
+static_assert(kV3Gpio16Samples * 2U + protocol_v3::kFrameOverheadBytes <= protocol_v1::kDataFrameBytes);
 
 constexpr RunLayout legacy() {
   RunLayout result{};

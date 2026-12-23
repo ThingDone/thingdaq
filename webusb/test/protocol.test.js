@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as v from '../public/generated-v3.js';
-import { FrameParser, adler32, command, exactJSON, hex, record, sealFrame, writeFields } from '../public/protocol.js';
+import { FrameParser, gpioSpan, adler32, command, exactJSON, hex, record, sealFrame, writeFields } from '../public/protocol.js';
 import { Worker } from 'node:worker_threads';
-import { advertised } from '../public/capture.js';
+import { Capture, advertised } from '../public/capture.js';
 import { SimulatedUSB } from '../public/simulation.js';
 import { VendorSession } from '../public/usb.js';
 import { beginEvidence, finalErrors, finishEvidence } from '../public/evidence.js';
@@ -760,3 +760,20 @@ for (const width of [8, 16]) {
     });
   }
 }
+
+test('dormant timing records grant no selectable page', () => {
+  for (let page = 6; page <= 10; ++page) {
+    const hz = (page - 4) * 4000000, unit = Number(page > 6), period = 1 - unit;
+    assert.deepEqual(gpioSpan(page, hz, unit, period, 4032n, 4032),
+      {end: 8064n, duration: [4032n, BigInt(hz)]});
+    assert.throws(() => gpioSpan(page, hz, period, unit, 0n, 1));
+    assert.throws(() => gpioSpan(page, hz, unit, period, (1n << 64n) - 1n, 1));
+    if (page > 6) assert.throws(() => command(v.CommandKind.GET_CAPABILITIES, 1, Uint8Array.of(page)));
+  }
+});
+
+test('reject rate selectors before conversion to a byte or transport access', async () => {
+  for (const page of [false, -256, 6.5, 7, 256, 262]) {
+    await assert.rejects(new Capture(null).identify(page), /Unknown rate page/);
+  }
+});

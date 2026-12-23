@@ -21,6 +21,7 @@ from thingdone_daq.models_v3 import (
     V3Status,
     V3Stop,
     decode_v3_response,
+    gpio_span,
 )
 from thingdone_daq.protocol_v3 import V3FrameParser, decode_v3_block, decode_v3_frame
 
@@ -336,7 +337,9 @@ def test_carrier_malformed_requests_and_responses(executable: Path) -> None:
         )
 
 
-@pytest.mark.parametrize("kind", [0, 15, *range(21, 28), 31, 255])
+@pytest.mark.parametrize(
+    "kind", [0, 15, *range(21, 28), 31, c.STATIC_QUERY, c.EXTENSION_QUERY, 255]
+)
 def test_reserved_command_ids_have_generic_errors(executable: Path, kind: int) -> None:
     response = exchange(executable, command(kind))[0]
     assert response.kind == c.FrameKind.ERROR_RESPONSE
@@ -565,3 +568,35 @@ def test_unknown_rate_selectors_leave_control_page_intact(rate_device):
     assert all(r.error_code == c.ErrorCode.UNSUPPORTED_CONFIGURATION for r in responses)
     assert first.value == last.value
     assert first.value.defaults == V3Settings.defaults()
+
+
+@pytest.mark.parametrize("page", range(6, 11))
+def test_extension_vectors_are_not_permissions(page, rate_device):
+    hz = (page - 4) * 4_000_000
+    unit, period = int(page > 6), int(page == 6)
+    end, seconds = gpio_span(page, hz, unit, period, 4032, 4032)
+    assert end == 8064 and seconds * hz == 4032
+    for args in (
+        (page, hz, 1 - unit, period),
+        (page, hz, unit, 1 - period),
+        (page, hz + 1, unit, period),
+        (256, hz, unit, period),
+    ):
+        with pytest.raises(ValueError):
+            gpio_span(*args, 0, 1)
+    with pytest.raises(ValueError):
+        gpio_span(page, hz, unit, period, (1 << 64) - 4032, 4032)
+    raw = bytearray(next(r for r in c.EXPERIMENTAL_CONFIGURATIONS if r[5] == 6))
+    raw[5] = page
+    struct.pack_into("<I", raw, 16, hz)
+    for offset, value in ((7, 4), (8, 1), (11, 1), (7, 255)):
+        bad = raw.copy()
+        bad[offset] = value
+        with pytest.raises(ValueError):
+            V3Settings.from_bytes(bytes(bad))
+        assert not exchange(rate_device, command(17, bytes(bad)))[0].ok
+    if page > 6:
+        with pytest.raises(ValueError):
+            V3Settings.from_bytes(bytes(raw))
+        assert not exchange(rate_device, command(17, bytes(raw)))[0].ok
+    assert not exchange(rate_device, command(28, bytes([page, unit])))[0].ok

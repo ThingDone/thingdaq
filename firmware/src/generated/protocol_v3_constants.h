@@ -1,6 +1,6 @@
 // Generated public protocol-v3 constants. Do not edit by hand.
 // Source: protocol/protocol-v3.json
-// Source SHA-256: 7b659b3cfc90e1e730bebadfe9b6ec7f18e366846b844043a08cd77028feee1d
+// Source SHA-256: 2d3c36877f91aa37b9e798060b58ad329b1f7cdf89efa4c065aeecbd31f566fe
 #pragma once
 
 #include <cstdint>
@@ -16,7 +16,7 @@
 
 namespace thingdaq::protocol_v3 {
 
-inline constexpr char kSourceSha256[] = "7b659b3cfc90e1e730bebadfe9b6ec7f18e366846b844043a08cd77028feee1d";
+inline constexpr char kSourceSha256[] = "2d3c36877f91aa37b9e798060b58ad329b1f7cdf89efa4c065aeecbd31f566fe";
 inline constexpr bool kWireIsLittleEndian = true;
 inline constexpr std::uint32_t kMagic = 3735928559U;
 inline constexpr std::uint32_t kProtocolVersion = 3U;
@@ -43,6 +43,24 @@ inline constexpr std::uint32_t kGpioSampleRateHz = 1000000U;
 inline constexpr std::uint32_t kAdcPairPeriodTicks = 8U;
 inline constexpr std::uint32_t kGpioSamplePeriodTicks = 8U;
 inline constexpr std::uint32_t kAdc1PhaseTicks = 4U;
+inline constexpr std::uint32_t kFirmwarePageBytes = 4032U;
+inline constexpr std::uint32_t kPacketStorageBytes = 4096U;
+inline constexpr std::uint32_t kFrameOverheadBytes = 60U;
+inline constexpr std::uint32_t kExtensionQuery = 33U;
+inline constexpr std::uint32_t kExtensionResponse = 161U;
+inline constexpr std::uint32_t kStaticQuery = 32U;
+inline constexpr std::uint32_t kStaticResponse = 160U;
+inline constexpr std::uint32_t kBackendGpio8 = 1U;
+inline constexpr std::uint32_t kBackendGpio2Test = 4U;
+inline constexpr std::uint32_t kBackendFlexio2 = 5U;
+inline constexpr std::uint32_t kPackedEncoding = 3U;
+inline constexpr std::uint32_t kUnitTicks = 0U;
+inline constexpr std::uint32_t kUnitSampleIndex = 1U;
+inline constexpr std::uint32_t kPage6Hz = 8000000U;
+inline constexpr std::uint32_t kPage7Hz = 12000000U;
+inline constexpr std::uint32_t kPage8Hz = 16000000U;
+inline constexpr std::uint32_t kPage9Hz = 20000000U;
+inline constexpr std::uint32_t kPage10Hz = 24000000U;
 inline constexpr std::uint32_t kHeaderMagicOffset = 0U;
 inline constexpr std::uint32_t kHeaderVersionOffset = 4U;
 inline constexpr std::uint32_t kHeaderKindOffset = 5U;
@@ -548,6 +566,31 @@ inline constexpr std::uint8_t kSelectableConfigurations[][20] THINGDAQ_V3_TABLE_
   {2U, 1U, 1U, 3U, 2U, 4U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 64U, 66U, 15U, 0U},
   {3U, 0U, 1U, 3U, 2U, 4U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 64U, 66U, 15U, 0U},
   {3U, 1U, 1U, 3U, 2U, 4U, 1U, 16U, 0U, 0U, 12U, 0U, 64U, 66U, 15U, 0U, 64U, 66U, 15U, 0U},
+};
+
+inline constexpr std::uint8_t kReservedGpioModes[][6] THINGDAQ_V3_TABLE_DATA("RESERVED_GPIO_MODES") = {
+  {1U, 6U, 8U, 0U, 0U, 1U},
+  {1U, 6U, 8U, 1U, 0U, 1U},
+  {1U, 7U, 8U, 0U, 1U, 0U},
+  {1U, 7U, 8U, 1U, 1U, 0U},
+  {4U, 6U, 4U, 0U, 0U, 1U},
+  {4U, 7U, 4U, 0U, 1U, 0U},
+  {5U, 6U, 4U, 0U, 0U, 1U},
+  {5U, 7U, 4U, 0U, 1U, 0U},
+  {5U, 8U, 4U, 0U, 1U, 0U},
+  {5U, 9U, 4U, 0U, 1U, 0U},
+  {5U, 10U, 4U, 0U, 1U, 0U},
+};
+
+inline constexpr std::uint8_t kGpioTimings[][7] THINGDAQ_V3_TABLE_DATA("GPIO_TIMINGS") = {
+  {4U, 0U, 8U, 64U, 66U, 15U, 0U},
+  {5U, 0U, 4U, 128U, 132U, 30U, 0U},
+  {0U, 0U, 2U, 0U, 9U, 61U, 0U},
+  {6U, 0U, 1U, 0U, 18U, 122U, 0U},
+  {7U, 1U, 0U, 0U, 27U, 183U, 0U},
+  {8U, 1U, 0U, 0U, 36U, 244U, 0U},
+  {9U, 1U, 0U, 0U, 45U, 49U, 1U},
+  {10U, 1U, 0U, 0U, 54U, 110U, 1U},
 };
 
 }  // namespace thingdaq::protocol_v3

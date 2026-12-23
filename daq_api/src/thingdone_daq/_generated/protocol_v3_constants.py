@@ -1,12 +1,12 @@
 """Generated public protocol-v3 constants. Do not edit by hand.
 
 Source: protocol/protocol-v3.json
-Source SHA-256: 7b659b3cfc90e1e730bebadfe9b6ec7f18e366846b844043a08cd77028feee1d
+Source SHA-256: 2d3c36877f91aa37b9e798060b58ad329b1f7cdf89efa4c065aeecbd31f566fe
 """
 
 from enum import IntEnum, IntFlag
 
-SOURCE_SHA256 = "7b659b3cfc90e1e730bebadfe9b6ec7f18e366846b844043a08cd77028feee1d"
+SOURCE_SHA256 = "2d3c36877f91aa37b9e798060b58ad329b1f7cdf89efa4c065aeecbd31f566fe"
 BYTE_ORDER = "little"
 
 MAGIC = 3735928559
@@ -34,6 +34,24 @@ GPIO_SAMPLE_RATE_HZ = 1000000
 ADC_PAIR_PERIOD_TICKS = 8
 GPIO_SAMPLE_PERIOD_TICKS = 8
 ADC1_PHASE_TICKS = 4
+FIRMWARE_PAGE_BYTES = 4032
+PACKET_STORAGE_BYTES = 4096
+FRAME_OVERHEAD_BYTES = 60
+EXTENSION_QUERY = 33
+EXTENSION_RESPONSE = 161
+STATIC_QUERY = 32
+STATIC_RESPONSE = 160
+BACKEND_GPIO8 = 1
+BACKEND_GPIO2_TEST = 4
+BACKEND_FLEXIO2 = 5
+PACKED_ENCODING = 3
+UNIT_TICKS = 0
+UNIT_SAMPLE_INDEX = 1
+PAGE_6_HZ = 8000000
+PAGE_7_HZ = 12000000
+PAGE_8_HZ = 16000000
+PAGE_9_HZ = 20000000
+PAGE_10_HZ = 24000000
 HEADER_MAGIC_OFFSET = 0
 HEADER_VERSION_OFFSET = 4
 HEADER_KIND_OFFSET = 5
@@ -555,6 +573,29 @@ SELECTABLE_CONFIGURATIONS = (
     bytes.fromhex("020101030204011000000c0040420f0040420f00"),
     bytes.fromhex("030001030204011000000c0040420f0040420f00"),
     bytes.fromhex("030101030204011000000c0040420f0040420f00"),
+)
+RESERVED_GPIO_MODES = (
+    bytes.fromhex("010608000001"),
+    bytes.fromhex("010608010001"),
+    bytes.fromhex("010708000100"),
+    bytes.fromhex("010708010100"),
+    bytes.fromhex("040604000001"),
+    bytes.fromhex("040704000100"),
+    bytes.fromhex("050604000001"),
+    bytes.fromhex("050704000100"),
+    bytes.fromhex("050804000100"),
+    bytes.fromhex("050904000100"),
+    bytes.fromhex("050a04000100"),
+)
+GPIO_TIMINGS = (
+    bytes.fromhex("04000840420f00"),
+    bytes.fromhex("05000480841e00"),
+    bytes.fromhex("00000200093d00"),
+    bytes.fromhex("06000100127a00"),
+    bytes.fromhex("070100001bb700"),
+    bytes.fromhex("0801000024f400"),
+    bytes.fromhex("090100002d3101"),
+    bytes.fromhex("0a010000366e01"),
 )
 
 COMMAND_RESPONSE_KINDS = {

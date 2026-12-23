@@ -1,9 +1,7 @@
 import * as v from './generated-v3.js';
-import { FrameParser, hex, record, requireWire, sealFrame, writeFields } from './protocol.js';
+import { FrameParser, hex, unhex, record, requireWire, sealFrame, writeFields } from './protocol.js';
 
 import { QUERY, OPEN, KEEPALIVE, CLOSE } from './usb.js';
-
-const unhex = raw => Uint8Array.from(raw.match(/../g), pair => parseInt(pair, 16));
 
 export const scenarios = ['healthy', 'carrier-legacy', 'carrier-buffered', 'carrier-fault', 'carrier-unavailable',
   'experimental-rates', 'full-speed', 'malformed', 'slow-consumer', 'lease-loss', 'disconnect'];

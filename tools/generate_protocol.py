@@ -1187,6 +1187,58 @@ def validate_v3_contract(
         ],
         "invalid rate definitions",
     )
+    # Reservations are deliberately outside live enums and selectable tables.
+    plan = contract["extension_plan"]
+    require(
+        plan
+        == dict(
+            firmware_page_bytes=4032,
+            packet_storage_bytes=4096,
+            frame_overhead_bytes=60,
+            extension_query=0x21,
+            extension_response=0xA1,
+            static_query=0x20,
+            static_response=0xA0,
+            backend_gpio8=1,
+            backend_gpio2_test=4,
+            backend_flexio2=5,
+            packed_encoding=3,
+            unit_ticks=0,
+            unit_sample_index=1,
+            **{f"page_{i}_hz": (i - 4) * 4_000_000 for i in range(6, 11)},
+        )
+        and all(type(n) is int for n in plan.values())
+        and not {row["value"] for row in contract["frame_kinds"]}.intersection(
+            plan[k]
+            for k in (
+                "extension_query",
+                "extension_response",
+                "static_query",
+                "static_response",
+            )
+        ),
+        "invalid or active v3 extension reservation",
+    )
+    # Backend, page, width, policy, unit, period. No live capability uses these rows.
+    modes = contract["reserved_gpio_modes"]
+    require(
+        modes
+        == [
+            [
+                backend,
+                page,
+                8 if backend == 1 else 4,
+                policy,
+                int(page > 6),
+                int(page == 6),
+            ]
+            for backend in (1, 4, 5)
+            for page in range(6, 11 if backend == 5 else 8)
+            for policy in range(2 if backend == 1 else 1)
+        ]
+        and all(type(n) is int for row in modes for n in row),
+        "invalid reserved GPIO mode",
+    )
     pages = contract["experimental_rate_pages"]
     require(
         pages["cpu_profile"] == 1 and pages["stream_masks"] == [2, 3],
@@ -1582,7 +1634,7 @@ def v3_scalar_constants(contract: Mapping[str, Any]) -> dict[str, int]:
     result.update(
         {
             k.upper(): int(v)
-            for group in ("limits", "timing")
+            for group in ("limits", "timing", "extension_plan")
             for k, v in contract[group].items()
         }
     )
@@ -1628,7 +1680,7 @@ def v3_record_tables(contract: Mapping[str, Any]) -> dict[str, list[bytes]]:
             .items()
         )
     ]
-    return {
+    tables = {
         name: [encode_schema_payload(contract, schema, record) for record in records]
         for name, schema, records in (
             ("DEFAULT_SETTINGS", "settings", [contract["defaults"]]),
@@ -1643,6 +1695,27 @@ def v3_record_tables(contract: Mapping[str, Any]) -> dict[str, list[bytes]]:
             ),
         )
     }
+    tables["RESERVED_GPIO_MODES"] = [
+        bytes(row) for row in contract["reserved_gpio_modes"]
+    ]
+    plan = contract["extension_plan"]
+    # Timing vectors include dormant pages without exposing them as RateProfile.
+    tables["GPIO_TIMINGS"] = [
+        struct.pack(
+            "<BBBI",
+            r["rate_profile"],
+            plan["unit_ticks"],
+            r["gpio_sample_period_ticks"],
+            r["gpio_sample_rate_hz"],
+        )
+        for r in contract["rate_profiles"] + pages["rate_profiles"]
+    ] + [
+        struct.pack(
+            "<BBBI", page, plan["unit_sample_index"], 0, plan[f"page_{page}_hz"]
+        )
+        for page in range(7, 11)
+    ]
+    return tables
 
 
 def render_javascript_v3(contract: Mapping[str, Any], source_hash: str) -> bytes:
@@ -1663,6 +1736,7 @@ def render_javascript_v3(contract: Mapping[str, Any], source_hash: str) -> bytes
         "version": contract["protocol_version"],
         "limits": contract["limits"],
         "timing": contract["timing"],
+        "extensionPlan": contract["extension_plan"],
         "layouts": layouts,
         "frames": {
             entry["value"]: {

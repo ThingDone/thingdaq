@@ -6088,14 +6088,10 @@ def _validate_v3_block_payload(
     if checksum_algorithm != constants.ChecksumAlgorithm.ADLER32:
         raise ValueError("protocol-v3 blocks require Adler-32")
 
-    from .models_v3 import V3Rate
+    from .models_v3 import V3Rate, gpio_span
 
     rate = V3Rate.for_profile(v3_constants.RateProfile(profile))
-    period = (
-        rate.adc_pair_period_ticks
-        if kind == v3_constants.FrameKind.ADC_DATA
-        else rate.gpio_sample_period_ticks
-    )
+    period = rate.adc_pair_period_ticks
     if not isinstance(encoded_payload, bytes):
         raise TypeError("protocol-v3 blocks require immutable encoded_payload bytes")
     if (
@@ -6104,7 +6100,16 @@ def _validate_v3_block_payload(
     ):
         raise ValueError("protocol-v3 decoded sample length is invalid")
     count = len(payload) // item_bytes
-    if first_sample_ticks % period or (
+    if kind == v3_constants.FrameKind.GPIO_DATA:
+        gpio_span(
+            rate.rate_profile,
+            rate.gpio_sample_rate_hz,
+            v3_constants.UNIT_TICKS,
+            rate.gpio_sample_period_ticks,
+            first_sample_ticks,
+            count,
+        )
+    elif first_sample_ticks % period or (
         first_sample_ticks + count * period > constants.UINT64_MAX
     ):
         raise ValueError("protocol-v3 block timestamp is unaligned or would wrap")

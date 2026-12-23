@@ -327,3 +327,13 @@ def test_status_model_field_order_matches_every_generated_diagnostic_offset():
         assert (
             getattr(c, f"STATUS_RESPONSE_{field.name.upper()}_OFFSET") == 80 + 8 * index
         )
+
+
+def test_invalid_page_does_not_reach_transport():
+    device = RecordingDevice()
+    with ThingDAQ.open(InMemoryTransport(device)) as daq:
+        before = list(device.commands)
+        for page in (False, 6.0, -1, 7, 256):
+            with pytest.raises((TypeError, ValueError)):
+                daq.get_capabilities(page)
+        assert device.commands == before

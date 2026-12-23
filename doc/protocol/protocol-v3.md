@@ -7,6 +7,8 @@ tags:
   - wire-contract
   - offline
 related:
+  - '[[firmware-builds]]'
+  - '[[release-1.3.1]]'
   - '[[protocol-v3-upgrade]]'
   - '[[protocol-v3-migration]]'
   - '[[protocol-v2]]'
@@ -217,6 +219,52 @@ RAW. The record retains the nominal 1 MHz ADC rate with the ADC stream
 disabled. The normal Serial build rejects the one-byte extension with
 `INVALID_LENGTH`. A rate-enabled build rejects unknown IDs with
 `UNSUPPORTED_CONFIGURATION`. See [[composite-usb-native-guide]].
+
+### Page selection and reserved extensions
+
+Start with the empty request. On the Composite vendor interface, query the
+desired page explicitly. Check the returned rate ID, frequencies, periods,
+CPU and all 20 settings bytes against the advertised rows before CONFIGURE.
+Require an exact echo and GET_SETTINGS readback before START. Never infer
+support from a numeric rate or a generated timing vector. An unknown command
+or unsupported selector grants no capability. Composite CDC is query-only.
+The [[release-1.3.1]] fixtures retain their original bytes.
+
+The schema reserves the following **inactive** identifiers. Current builds
+reject these requests and send no extension records.
+
+- Reserve `0x21/0xA1` for separate discovery of supported modes and static
+  bank availability. The generated `RESERVED_GPIO_MODES` rows encode six
+  u8 values in order — backend, page, width in bits, GPIO policy, position
+  unit and tick period. These describe possible modes, never live offers.
+  A backend-specific offer must identify the backend separately from the
+  20-byte settings and bind it to the selected tuple. Reject ambiguous offers.
+- Backend 1 reserves GPIO8 RAW or RLE_AUTO on pages 6–7. Existing page 6
+  RAW remains available through the original selector. Backend 4 reserves
+  the GPIO2 test control on 6–7. Backend 5 reserves FlexIO2 on 6–10.
+  Both four-bit modes require RAW policy and packed encoding 3, oldest
+  sample in the low nibble, unused final high nibble zero. All modes require
+  600 MHz, GPIO alone, auxiliary disabled and ADC RAW. FlexIO requires a
+  bare board and no output owner.
+- Reserve `0x20/0xA0` for static bank operations after explicit discovery.
+  Keep capability byte 7, rate bytes 1–3 and settings byte 11 zero.
+  No new header flags apply. Separate backend diagnostics must never set
+  ADC validity bits or populate unavailable ADC slots.
+
+### Position examples
+
+Generated `GPIO_TIMINGS` vectors contain page, unit and period as u8 followed
+by little-endian u32 Hz. Through page 6 use unit 0 and the advertised period
+in 8 MHz ticks. In the 8 MHz capability fixture, 4,032 samples starting at
+tick 4,032 end at exclusive tick 8,064 and cover 504 µs. On reserved pages
+7–10 (12, 16, 20 and 24 MS/s), unit 1 means a u64 GPIO sample index from
+START and the tick period must be zero. At 12 MS/s the same interval
+[4,032, 8,064) covers 336 µs. One sample lasts exactly 1/12,000,000 s.
+Keep duration as logical count divided by Hz. Never round an index to ticks.
+Reject misalignment and exclusive ends above 2⁶⁴ − 1. Advance sequence once
+per frame per stream, independent of compression.
+
+### Capability tables
 
 Capabilities use fixed capacities of two CPU records, one rate record and
 64 complete settings records; counts bound the valid leading entries and
@@ -523,7 +571,10 @@ v1/v2 count validation remains intact.
 [[protocol-v3-firmware-layouts]] records production v3 framing: 1008 ADC pairs,
 4032 GPIO8 samples or 2016 GPIO16 samples per frame, with a 4092-byte RAW envelope
 inside each existing 4096-byte packet page. PACK12 ADC frames contain 3084 wire
-bytes. Device-specific limits can be smaller than the protocol maxima above.
+bytes. A 44-byte header, 12-byte prefix and four-byte Adler-32 consume 60
+bytes. The packet storage limit leaves 4036 bytes before alignment, rounded
+down to 4032 for production. Generic decoders still accept 4048 decoded
+bytes under the protocol ceiling. See [[firmware-builds]] for linked limits.
 
 GET_STATUS retains the original 80-byte state/logical-counter prefix and appends
 37 little-endian u64 diagnostic fields and a u64 validity bitmap (384-byte payload

@@ -529,7 +529,7 @@ protocol::Result ControlState::encodeQuery(const protocol::Request& request,
       return protocol::encodeV3InfoResponse(request, run_id_, hardware_serial_,
                                             active_settings_.clocks, response);
     case CommandKind::kGetCapabilities:
-      if (!board_profile::rateRecordFor(request.capability_rate))
+      if (!settings::tuplesFor(request.capability_rate).count)
         return reject_query(ErrorCode::kUnsupportedConfiguration);
       return protocol::encodeV3CapabilitiesResponse(request, run_id_, settings_application_, response);
     case CommandKind::kGetSettings:

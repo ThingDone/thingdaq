@@ -780,3 +780,27 @@ def test_legacy_run_cannot_inherit_v3_codec_diagnostics(cpp):
     assert status.gpio_max_frame_bytes is None
     assert status.transport_errors == 0
     assert all(f.header.version == 2 for f in frames if f.header.kind in (1, 2))
+
+
+def test_high_rate_configuration_is_vendor_only(tmp_path):
+    peer = compile_peer(tmp_path, 600, ["-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1"])
+    raw = next(r for r in c.EXPERIMENTAL_CONFIGURATIONS if r[5] == 6 and r[1] == 1)
+    frames, _ = exchange(
+        peer,
+        [
+            "CDC " + command(17, raw, 1).hex(),
+            "CDC " + command(18, request_id=2).hex(),
+            request(command(29, request_id=3)),
+            request(command(17, raw, 4)),
+            request(command(29, request_id=5)),
+        ],
+    )
+    results = replies(frames)
+    for key in (1, 2):
+        assert results[key].error_code == c.ErrorCode.UNSUPPORTED_CONFIGURATION
+    assert results[3].value.settings == V3Settings.defaults()
+    assert (
+        results[4].value.settings.to_bytes()
+        == results[5].value.settings.to_bytes()
+        == raw
+    )

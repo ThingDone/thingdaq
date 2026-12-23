@@ -5,11 +5,18 @@
 #include <vector>
 
 #include "control_state.h"
+#include "stream_layout.h"
 
 namespace wire = thingdaq::protocol;
 namespace v1 = thingdaq::protocol_v1;
 namespace v3 = thingdaq::protocol_v3;
 namespace settings = thingdaq::settings;
+using thingdaq::stream_layout::validGpioSpan;
+static_assert(validGpioSpan(6, 8000000, 0, 1, 0, 4032));
+static_assert(validGpioSpan(7, 12000000, 1, 0, 4032, 4032));
+static_assert(!validGpioSpan(7, 12000000, 0, 1, 0, 1));
+static_assert(!validGpioSpan(10, 24000000, 1, 0, UINT64_MAX, 1));
+static_assert(!validGpioSpan(11, 24000000, 1, 0, 0, 1));
 
 class FakeApplication final : public settings::Application {
  public:

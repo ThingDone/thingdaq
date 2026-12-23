@@ -7,6 +7,7 @@ tags:
   - build
   - protocol-v3
 related:
+  - '[[release-1.3.1]]'
   - '[[protocol-v3-migration]]'
   - '[[protocol-v3-upgrade]]'
   - '[[protocol-v3]]'
@@ -109,6 +110,53 @@ use different logical item counts. V3 STATUS exposes the selected layout's
 retention. Firmware **1.3.1**, wire protocol **3**, and SDK **1.3.1** are
 independently versioned. The 62-cell [[protocol-v3-hardware]] results and
 `firmware/soak/protocol-v3-release.json` apply to [[release-1.2.0]].
+
+## Reproduce the paired memory check
+
+Use the two commands above with a fresh working directory for each pair.
+Retain the size summaries by redirecting each build's stdout and stderr to
+the corresponding log. Run from the repository root with the pinned tools.
+
+```bash
+set -e
+mkdir -p benchmark-scratch/release140
+build_pair() {
+  mkdir -p "$1"
+  .venv/bin/python firmware/tools/build_firmware.py --working "$1/serial" >"$1/serial.log" 2>&1
+  .venv/bin/python firmware/tools/build_composite_usb.py --profile composite \
+    --experimental-rates --buffer-profile frame-tail --working "$1/composite" >"$1/composite.log" 2>&1
+}
+controls=$(mktemp -d benchmark-scratch/release140/controls.XXXXXX)
+build_pair "$controls"
+.venv/bin/python firmware/tools/release140_budget.py "$controls" >"$controls/before.json"
+# After changing the firmware, keep controls unchanged.
+candidate=$(mktemp -d benchmark-scratch/release140/candidate.XXXXXX)
+build_pair "$candidate"
+.venv/bin/python firmware/tools/release140_budget.py "$candidate" --controls "$controls" >"$candidate/after.json"
+```
+
+Retain each manifest, ELF, map, HEX, EEP and the Composite stack reports
+under `build/core/usb.c.su` and `build/sketch/src/{teensy_usb,vendor_session,vendor_bulk}.cpp.su`.
+Deltas compare each image with its own control. Sizes are bytes. The
+Phase 04 pair measured as follows on Teensy 4.0.
+
+| Linked measurement | Serial | Composite | Gate |
+| --- | ---: | ---: | --- |
+| Flash including headers | 190460 | 199676 | Reconcile size report |
+| ITCM including ARM exception index | 32424 | 32440 | ≤32768, one bank |
+| Bank padding | 344 | 328 | 32768 minus ITCM |
+| RAM1 locals and stack | 32992 | 32832 | ≥32768 |
+| RAM2 free | 4096 | 4128 | ≥4096 Serial, ≥3968 Composite |
+| USB IRQ estimate | unavailable | 236 | ≤256 Composite |
+
+The checker compares `_itcm_block_count`, `_estack - _ebss` and the DMA
+section with the map and size log. Both queues share 200 packet pages.
+Allow one 4096-byte scratch page for profitable RLE. At 4032 logical bytes
+per remaining page, the worst advertised aggregate RAW byte rates of 6 and
+12 MB/s give 133728 and 66864 µs of empty-pool capacity. The shortest
+GPIO raw ring coverage is 8064 and 2016 µs respectively. These are storage
+bounds. They do not establish physical timing or sustainable USB throughput.
+See [[protocol-v3]] for rate selection and [[release-1.3.1]] for the baseline.
 
 ## Return from composite USB to Serial
 

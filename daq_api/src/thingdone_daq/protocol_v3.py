@@ -22,8 +22,7 @@ if TYPE_CHECKING:
     from .models_v3 import V3Settings
 
 _MIN_GPIO_PERIOD = min(
-    struct.unpack(c.RATE_PROFILE_INFO_STRUCT_FORMAT, raw)[6]
-    for raw in (*c.RATE_PROFILES, *c.EXPERIMENTAL_RATE_PROFILES)
+    1 if row[1] == c.UNIT_SAMPLE_INDEX else row[2] for row in c.GPIO_TIMINGS
 )
 _HEADER = struct.Struct(c.HEADER_STRUCT_FORMAT)
 _PREFIX = struct.Struct(c.DATA_PREFIX_STRUCT_FORMAT)

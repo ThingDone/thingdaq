@@ -5,6 +5,7 @@ export function requireWire(condition, message) {
 }
 
 export const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+export const unhex = raw => Uint8Array.from(raw.match(/../g), pair => parseInt(pair, 16));
 export const exactJSON = (value, space) => JSON.stringify(value, (_, x) => typeof x === 'bigint' ? x.toString() : x, space);
 const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 const readers = {u8: 'getUint8', u16: 'getUint16', u32: 'getUint32', u64: 'getBigUint64'};
@@ -72,6 +73,21 @@ export function command(kind, requestId, payload = new Uint8Array()) {
   });
   bytes.set(payload, v.layouts.header.size);
   return sealFrame(bytes);
+}
+
+// A timing vector is not an advertisement. Only negotiated pages reach capture.
+export function gpioSpan(page, hz, unit, period, first, count) {
+  requireWire([page, hz, unit, period, count].every(Number.isInteger) &&
+    typeof first === 'bigint' && count > 0 && count <= 0xffffffff &&
+    v.GPIO_TIMINGS.some(raw => {
+      const row = unhex(raw);
+      return row[0] === page && row[1] === unit && row[2] === period &&
+        view(row).getUint32(3, true) === hz;
+    }), 'Unknown GPIO timing');
+  const step = unit === v.extensionPlan.unit_sample_index ? 1n : BigInt(period);
+  const end = first + BigInt(count) * step;
+  requireWire(first >= 0n && first % step === 0n && end < (1n << 64n), 'Invalid GPIO span');
+  return {end, duration: [BigInt(count), BigInt(hz)]};
 }
 
 function checkHeader(h, gpioPeriod) {

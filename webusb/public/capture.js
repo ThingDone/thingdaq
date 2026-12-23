@@ -1,5 +1,5 @@
 import * as v from './generated-v3.js';
-import { command, FrameParser, hex, record, requireWire } from './protocol.js';
+import { gpioSpan, command, FrameParser, hex, record, requireWire } from './protocol.js';
 import { Waveform } from './waveform.js';
 import { deadline } from './usb.js';
 
@@ -30,6 +30,8 @@ export function advertised(c, expectedRate = v.RateProfile.ADC_1MHZ_GPIO_1MHZ) {
   const cpus = table(c.cpu_profiles, c.cpu_profile_count, 'cpu_profile_info', v.CPU_PROFILES);
   const rates = table(c.rate_profiles, c.rate_profile_count, 'rate_profile_info', [...v.RATE_PROFILES, ...v.EXPERIMENTAL_RATE_PROFILES]);
   requireWire(rates[0].rate_profile === expectedRate, 'Wrong capability rate page');
+  gpioSpan(expectedRate, rates[0].gpio_sample_rate_hz, v.extensionPlan.unit_ticks,
+    rates[0].gpio_sample_period_ticks, 0n, 1);
   const settings = table(c.configurations, c.configuration_count, 'settings', [...v.SELECTABLE_CONFIGURATIONS, ...v.EXPERIMENTAL_CONFIGURATIONS]);
   for (const s of settings) requireWire(cpus.some(p => p.cpu_profile === s.cpu_profile) &&
     rates.some(p => p.rate_profile === s.rate_profile), 'Missing advertised profile');
@@ -121,6 +123,7 @@ export class Capture {
   }
 
   async identify(rateProfile = v.RateProfile.ADC_1MHZ_GPIO_1MHZ) {
+    requireWire(Object.values(v.RateProfile).includes(rateProfile), 'Unknown rate page');
     this.read().catch(this.interrupted);
     const {fields: info} = await this.request(v.CommandKind.INFO);
     requireWire(info.protocol_version === v.version && info.board_id === v.BoardId.TEENSY_40 &&

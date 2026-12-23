@@ -12,9 +12,13 @@ namespace thingdaq::settings {
 // Wire-sized values avoid padding, heap storage and a second metadata table.
 // Public decoded payload is cache-line aligned and leaves room for the prefix
 // in every existing 4096-byte packet page. Shared by metadata and acquisition.
-inline constexpr std::uint32_t kDecodedPayloadBytes = 4032U;
+inline constexpr std::uint32_t kDecodedPayloadBytes = protocol_v3::kFirmwarePageBytes;
 inline constexpr std::uint32_t kRawFrameBytes = kDecodedPayloadBytes +
     protocol_v3::kHeaderSize + protocol_v3::kDataPrefixBytes + protocol_v3::kTrailerSize;
+
+static_assert(kDecodedPayloadBytes <= protocol_v3::kMaxLogicalPayloadBytes &&
+              kRawFrameBytes == kDecodedPayloadBytes + protocol_v3::kFrameOverheadBytes &&
+              kRawFrameBytes <= protocol_v3::kPacketStorageBytes);
 
 using Record = std::array<std::uint8_t, protocol_v3::kSettingsPayloadSize>;
 using Clocks =
@@ -40,11 +44,11 @@ struct TupleTable {
 };
 constexpr TupleTable tuplesFor(std::uint8_t rate_id) {
   using namespace protocol_v3;
+  if (!board_profile::rateRecordFor(rate_id))
+    return {kSelectableConfigurations, 0U};
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
   if (rate_id != kBoardDefaults[kSettingsRateProfileOffset])
     return {kExperimentalConfigurations, std::size(kExperimentalConfigurations)};
-#else
-  (void)rate_id;
 #endif
   return {kSelectableConfigurations, std::size(kSelectableConfigurations)};
 }
@@ -110,11 +114,19 @@ class Application {
 class FixedBuildApplication final : public Application {
  public:
   Record defaults() const override { return kBuildDefaults; }
+  // Discovery and stopped configuration only. Keep the tuple scan out of ITCM
+  // and prevent apply() from inlining a duplicate copy.
+#if defined(__IMXRT1062__)
+  __attribute__((section(".flashmem.settings.supports"), noinline, noipa))
+#endif
   bool supports(const Record& candidate) const override {
     return kBuildCpuProfile != 0U && boardSupports(candidate) &&
            candidate[protocol_v3::kSettingsCpuProfileOffset] ==
                kBuildCpuProfile;
   }
+#if defined(__IMXRT1062__)
+  __attribute__((section(".flashmem.settings.apply"), noinline, noipa))
+#endif
   bool apply(const Record& candidate, Applied& readback) override {
     if (!supports(candidate)) return false;
     readback = {candidate, clocksFor(kBuildCpuProfile)};
