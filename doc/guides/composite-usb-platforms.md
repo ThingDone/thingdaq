@@ -4,6 +4,7 @@ title: Qualify composite USB binding on Linux and Windows
 created: 2026-12-02
 tags: [usb, linux, windows, qualification]
 related:
+  - '[[firmware-builds]]'
   - '[[composite-usb-native-guide]]'
   - '[[composite-usb-browser-guide]]'
   - '[[composite-usb-descriptors]]'
@@ -11,7 +12,9 @@ related:
 
 # Qualify composite USB binding on Linux and Windows
 
-Run from the 1.3.0 checkout with an idle board running the composite image. Use the board's decimal USB serial and the build ID for that image. The commands below use an example serial and the Phase 06 frozen build. Install the native SDK in the active Python environment. The Linux host needs libusb-1.0. The Windows host needs an architecture-matched libusb runtime and Windows PowerShell with the PnpDevice module. See [[composite-usb-native-guide]] for installation and [[composite-usb-browser-guide]] for browser permission and capture.
+For current internal builds, follow [[firmware-builds]] and [[composite-usb-descriptors]]. Match `16c0:04f2` and the board serial before opening CDC. Verify INFO against the expected build. On Windows, check that the CDC and WinUSB children belong to that same parent. On Linux, verify the tty parent and current raw USB node again after reconnect. Serial rollback requires `16c0:0483` and the expected Serial INFO.
+
+The historical examples use the 1.3.0 checkout with an idle board running the composite image. Use the board's decimal USB serial and the build ID for that image. The commands below use an example serial and the Phase 06 frozen build. Install the native SDK in the active Python environment. The Linux host needs libusb-1.0. The Windows host needs an architecture-matched libusb runtime and Windows PowerShell with the PnpDevice module. See [[composite-usb-native-guide]] for installation and [[composite-usb-browser-guide]] for browser permission and capture.
 
 ```sh
 python -m pip install "./daq_api[usb]"

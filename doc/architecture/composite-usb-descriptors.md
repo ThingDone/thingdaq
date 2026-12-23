@@ -11,11 +11,15 @@ related:
 
 # Composite USB descriptor contract
 
-Revision 1 of `usb_descriptors` in `experiments/composite-usb.json` defines the wire identity for [[composite-usb-experiment]]. JSON stores descriptor fields as integers. The tables below use hexadecimal for class codes, addresses and setup fields. Hardware enumeration is unverified.
+Revision 2 of `usb_descriptors` in `experiments/composite-usb.json` defines the wire identity for [[composite-usb-experiment]]. JSON stores descriptor fields as integers. The tables below use hexadecimal for class codes, addresses and setup fields. Hardware enumeration is unverified.
 
 ## Device identity and allocation
 
 The internal experiment uses `16C0:04F2`. The pinned package's board and core definitions and the tracked experiment repository had no matching PID at checkpoint `15c6f8d`. Serial uses `0483` and the package's USB Disk personality uses `0484`. The collision check covers these sources only. Public distribution requires a VID/PID allocation.
+
+String indexes 1 and 2 resolve to `Teensyduino` and `ThingDAQ`. The firmware supplies a strong product symbol. The manifest records these under `usb_profile.linked_descriptors.strings`. Revision 2 keeps the v1.3.1 VID/PID and chip serial format. Use the expected INFO build ID to distinguish the two images.
+
+Production remains **HOLD**. The contract has `identity_scope=internal-experiment` and `allocation=null`. After vendor approval, review the original record and capture its issuer, reference, product (`ThingDAQ`), scope (`production`), integer vid and pid in `experiments/thingdaq-usb-allocation.json`. Set `allocation.path` to the filename and `allocation.sha256` to its file digest. Explicitly update the scope and all affected firmware and host identifiers, then rebuild and requalify. The check verifies the recorded fields and digest. Vendor authorization requires separate review.
 
 Use `bcdUSB=0210` for BOS discovery and retain the Teensy 4.0 model marker `bcdDevice=0279`. String index 3 comes from the core's `usb_init_serialnumber()`, including its decimal formatting of the chip's OTP value. The device and qualifier describe class/subclass/protocol `EF/02/01`, 64-byte EP0 and one configuration. The qualifier reports the same USB revision for the opposite speed.
 
@@ -37,7 +41,7 @@ The i.MX RT core configures endpoint numbers through 7, with separate RX and TX 
 | WebUSB URL | C0 | 21 | 0001 | 0002 |
 | Microsoft OS 2.0 descriptor set | C0 | 22 | 0000 | 0007 |
 
-BOS advertises the WebUSB 1.0 and Microsoft OS 2.0 platform capabilities. Their vendor codes are the corresponding bRequest bytes above. The host can first request a prefix with wLength. URL index 1 encodes the development address `http://localhost:8000/` with scheme byte 0 and UTF-8 payload `localhost:8000/`. Browser access still requires a user-initiated Connect action. [Chrome device guide](https://developer.chrome.com/docs/capabilities/build-for-webusb)
+BOS advertises the WebUSB 1.0 and Microsoft OS 2.0 platform capabilities. Their vendor codes are the corresponding bRequest bytes above. The host can first request a prefix with wLength. URL index 1 encodes `https://daq.thingdone.com/app/` with the three-byte header `19 03 01` (25 bytes total, URL type 3, HTTPS scheme 1) followed by `daq.thingdone.com/app/` without a terminating NUL. The local development server stays at `http://localhost:8000/`. Browser access still requires a user-initiated Connect action. [Chrome device guide](https://developer.chrome.com/docs/capabilities/build-for-webusb)
 
 The OS 2.0 set uses Windows version `06030000` and alternate-enumeration code 0. The configuration subset byte is 0 for the first configuration, as in Microsoft's composite example. The USB SET_CONFIGURATION value is 1. Within that subset, only the function starting at interface 2 gets the compatible ID `WINUSB` and registry property `DeviceInterfaceGUIDs`. Its REG_MULTI_SZ contains the single braced GUID from the JSON. Encode the property name with one UTF-16LE NUL and the value with two. Omit the upstream MS OS 1.0 string at index EE and its F8 handler in this personality. [Microsoft OS 2.0 specification](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/microsoft-os-2-0-descriptors-specification) and [Microsoft configuration subset example](https://learn.microsoft.com/en-us/windows-hardware/drivers/stream/uvc-camera-implementation-guide#bos-and-ms-os-20-descriptor)
 
@@ -62,7 +66,7 @@ record for v1.3.0 predates these corrections.
 |---|---|---|
 | `upstream` (Serial comparison) | None | `36a34f2bc489ed39eafee2e760191ada53fc69e522b28dff8a6eb1aa2008d29e` |
 | `serial` (default) | `common/0001` | `6319a53f6918bc71d55f5fcc44509748e682b9b6c7cf46762d64ba330cf4fd1c` |
-| `composite` | `composite-usb/0001` through `0007`, then `common/0001` | `30c0f6571fc8460a895ec5b8159cf5c3093742d483622f310725109e7f2bd474` |
+| `composite` | `composite-usb/0001` through `0007`, then `common/0001` | `aa494ff1b17e12468225436ccf4cba11cf20d1e0237488e9dc6e0b5de2a4be09` |
 
 The manifest records the patch hashes, staged core and sketch compile definitions,
 linked descriptors and EP0 allocation. Serial retains the upstream descriptor

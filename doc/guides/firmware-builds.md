@@ -80,6 +80,23 @@ For a pristine Serial control, run
 See
 [[composite-usb-descriptors]] for the core fingerprints and offline replay.
 
+Inspect the linked bytes before packaging. With the Composite build above,
+run from the repository root with one fresh workspace under `$working/composite`.
+
+```sh
+manifest=$(echo "$working"/composite/teensy-core-*/artifacts/build-manifest.json)
+.venv/bin/python firmware/tools/dump_usb_descriptors.py "$manifest"
+.venv/bin/python firmware/tools/dump_usb_descriptors.py --production "$manifest"
+```
+
+The first command verifies the ELF hash and prints the descriptors. The second
+is the Composite release gate. It currently exits 1 with
+`HOLD: no production VID/PID allocation for ThingDAQ 16c0:04f2`.
+Internal builds remain usable. Check `usb_profile.eligibility.production`
+and `usb_profile.descriptor_contract.identity_scope` in the manifest.
+The build ID covers the descriptor contract, patch series, verification code
+and any pinned allocation file. Rebuild after changing these inputs.
+
 Public settings come from `protocol/protocol-v3.json`, through generated
 constants and `board_profile.h` / `v3_settings.h`: fixed 600 MHz, 1 MHz ADC
 pairs and GPIO samples, auxiliary DISABLED (8 GPIO bits), RLE_AUTO and PACK12.

@@ -4,6 +4,8 @@ title: Browser composite USB acquisition
 created: 2026-12-02
 tags: [webusb, protocol-v3, simulation, evidence]
 related:
+  - '[[composite-usb-descriptors]]'
+  - '[[firmware-builds]]'
   - '[[composite-usb-browser]]'
   - '[[composite-usb-native-guide]]'
   - '[[composite-usb-experiment]]'
@@ -11,11 +13,16 @@ related:
 
 # Browser composite USB acquisition
 
-For physical capture, choose `firmware-composite.ino.hex` from the
-[v1.3.0 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.0).
+For internal bench work, use the Composite image from [[firmware-builds]].
+Revision 2 of [[composite-usb-descriptors]] retains the v1.3.1 pair
+`16c0:04f2`. Verify the decimal hardware serial and expected INFO build ID
+when migrating or restoring a board. CDC supports identification and read-only
+status while one acquisition owner claims interface 2 (EP5 OUT and IN).
+The firmware advertises `https://daq.thingdone.com/app/`. Local development
+still uses `http://localhost:8000/`. Browser permissions are origin-specific.
 To switch back, [return from composite USB to Serial](firmware-builds.md#return-from-composite-usb-to-serial).
 
-**Before flashing**, check D4 and D5. Both 1.3.0 images default to
+**Before flashing**, check D4 and D5. Both images default to
 `--carrier auto` and probe these pins at boot. If existing circuitry on a
 bare Teensy uses either pin, [build from source with `--carrier bare`](firmware-builds.md#optional-thing-done-daq-rev-c-carrier).
 Rev C bench qualification is pending.
