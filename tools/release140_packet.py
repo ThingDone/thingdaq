@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import zipfile
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from firmware.tools import release140_admission as admission
@@ -20,12 +21,25 @@ from firmware.tools import release140_report as report
 from firmware.tools.build_composite_usb import require_production
 from firmware.tools.release140_bench import git, plan, read
 from firmware.tools.release140_cases import fingerprint, measured_paths
+from firmware.tools.release140_series import series
 
 ROOT = freeze.base.REPOSITORY_ROOT
 VERSION = "1.4.0"
 SDK = ("thingdone_daq-1.4.0-py3-none-any.whl", "thingdone_daq-1.4.0.tar.gz", "sdk.zip")
 SUFFIX = {"serial": "", "composite": "-composite", "bare": "-composite-bare"}
 sha = freeze.base.sha256
+EVIDENCE_ERRORS = (
+    OSError,
+    RuntimeError,
+    ValueError,
+    KeyError,
+    IndexError,
+    TypeError,
+    AttributeError,
+    subprocess.CalledProcessError,
+    tarfile.TarError,
+    zipfile.BadZipFile,
+)
 
 
 def require(ok, reason):
@@ -195,54 +209,231 @@ def schedule(root, f):
     return [j for j in rows if j["stage"] == "final" and enabled(j)]
 
 
-def regrade(spec, row, identity, revision, bundle, rollback, board):
-    directory = Path(spec["evidence"])
-    meta = read(directory / "attempt.json")
-    b = meta["binding"]
+@dataclass
+class Campaign:
+    """Keep series local to a campaign and reject job reuse across all phases."""
+
+    revision: str
+    bundle: str
+    owner: dict
+    seen: set
+    rows: list = field(default_factory=list)
+    summaries: dict = field(default_factory=dict)
+
+    def regrade(self, spec, identity):
+        directory = Path(spec["evidence"])
+        meta = read(directory / "attempt.json")
+        b = meta["binding"]
+        require(
+            meta["spec"] == spec
+            and meta["revision"] == self.revision
+            and meta["simulated"] is False
+            and meta["attempt"],
+            "stale or simulated attempt",
+        )
+        rollback = self.owner["original_serial"]
+        require(
+            b["build"] == identity
+            and b["bundle"] == self.bundle
+            and b["board"] == digest(self.owner["hardware_serial"].encode())
+            and b["recovery"] == rollback
+            and identity["hex_sha256"] != rollback["hex_sha256"],
+            "wrong image, worker, assignment or rollback",
+        )
+        data = read(directory / "job/summary.json")
+        # physical verifies the sealed request, downloaded bytes, first START
+        # traces for transitions, and the original Serial restoration.
+        grade = report.physical(meta, data, self.rows, self.summaries)
+        job = grade["job_id"]
+        require(job and job not in self.seen, "reused job")
+        self.seen.add(job)
+        require(grade["restoration"] == "PASS", "unverified restoration")
+        if spec["stage"] != "trial":
+            require(grade["verdict"] == "PASS", f"failed physical job {spec['name']}")
+        return dict(
+            grade,
+            attempt=meta["attempt"],
+            metadata=fingerprint(meta),
+            evidence=fingerprint(data),
+        )
+
+
+def supporting_plan(root, revision, stages):
+    document = plan(root, revision, False)
     require(
-        meta["spec"] == spec
-        and meta["revision"] == revision
-        and meta["simulated"] is False
-        and meta["attempt"] == row["attempt"],
-        "stale or simulated attempt",
+        read(root / "plan.json") == document,
+        "changed or simulated campaign plan",
+    )
+    return {j["slot"]: j for j in document["jobs"] if j["stage"] in stages}
+
+
+def bound_image(bindings, stage, profile, expected, revision):
+    path = Path(bindings[stage][profile])
+    _, identity = admission.image(
+        path, "serial" if profile == "serial" else "composite"
     )
     require(
-        b["build"] == identity
-        and b["bundle"] == bundle
-        and b["board"] == board
-        and b["recovery"] == rollback,
-        "wrong image, worker, assignment or rollback",
+        identity.items() <= expected.items() and identity["git_commit"] == revision,
+        f"wrong {stage} {profile} image",
     )
-    data = read(directory / "job/summary.json")
-    grade = report.physical(meta, data, [], {})
+    return identity
+
+
+def check_controls(w, f, seen):
+    result = read(w / "controls/results.json")
+    require(result.get("jobs") and result.get("images"), "missing control campaign")
+    require(f["assignment"], "missing control assignment and rollback")
+    path = Path(result["images"])
+    root = path.parents[1]
+    images = read(path)
+    revision = result["revision"]
+    specs = supporting_plan(root, revision, ("control", "candidate"))
     require(
-        grade["verdict"] == "PASS"
-        and grade["restoration"] == "PASS"
-        and grade["job_id"] == row["job_id"]
-        and fingerprint(data) == row["evidence_sha256"],
-        "failed or changed physical job",
+        images["revision"] == revision
+        and images["rollback"] == f["assignment"]["original_serial"]
+        and result["baseline"] == result["transitions"] == "PASS"
+        and result["physical_jobs"] == result["verified_restorations"] == len(specs)
+        and len(result["jobs"]) == len(specs),
+        "incomplete control or candidate results",
     )
-    if spec["experiment"] in ("flexio4", "rle") and spec["stimulus"] != "unstimulated":
-        require(grade["rankable"], "missing independent verification")
-    return grade["job_id"]
+    bindings = read(root / "bindings.json")
+    builds = {}
+    for stage, profile in sorted({(s["stage"], s["profile"]) for s in specs.values()}):
+        expected = images[stage][profile]
+        source = (
+            f["original"][profile]["git_commit"] if stage == "control" else revision
+        )
+        identity = bound_image(bindings, stage, profile, expected, source)
+        if stage == "control":
+            require(
+                identity.items() <= f["original"][profile].items(),
+                "wrong baseline image",
+            )
+        builds[stage, profile] = identity
+
+    campaign = Campaign(revision, images["bundle"], f["assignment"], seen)
+    for row in result["jobs"]:
+        spec = specs.pop(row["job"]["slot"], None)
+        require(spec == row["job"], "missing, repeated or changed control slot")
+        grade = campaign.regrade(spec, builds[spec["stage"], spec["profile"]])
+        require(
+            row["physical"] == row["restoration"] == "PASS"
+            and fingerprint(grade) == fingerprint(row["grade"]),
+            "changed control grade",
+        )
+
+
+def check_trials(w, f, bundle, seen):
+    selection = read(w / "trials/selection.json")
+    current = selection.get("current", {})
+    require(current.get("jobs"), "missing trial campaign")
+    require(f["assignment"], "missing trial assignment and rollback")
+    revision = selection["revision"]
+    require(
+        current["revision"] == revision
+        and selection["baseline"] == selection["transitions"] == "PASS",
+        "stale trial campaign or unverified controls",
+    )
+    root = Path(current["jobs"][0]["spec"]["evidence"]).parents[1]
+    specs = supporting_plan(root, revision, ("trial",))
+    bindings = read(root / "bindings.json")
+    campaign = Campaign(revision, current.get("bundle", bundle), f["assignment"], seen)
+    builds = {}
+    count = 0
+    for row in current["jobs"]:
+        spec = specs.pop(row["spec"]["slot"], None)
+        require(spec == row["spec"], "missing, repeated or changed trial slot")
+        # The selection can include offline-only slots for deferred modes.
+        # Regrade every retained live attempt, including unsuccessful trials.
+        if row["physical"] == "UNVERIFIED" and not Path(spec["evidence"]).exists():
+            continue
+        profile = spec["profile"]
+        if profile not in builds:
+            builds[profile] = bound_image(
+                bindings, "trial", profile, current["images"][profile], revision
+            )
+        grade = campaign.regrade(spec, builds[profile])
+        require(
+            row["planned_hex"] == builds[profile]["hex_sha256"]
+            and row["physical"] == grade["verdict"]
+            and all(row[k] == grade[k] for k in ("attempt", "metadata", "evidence"))
+            and row["grade"] == fingerprint(grade),
+            "changed trial grade",
+        )
+        count += 1
+    require(
+        count == selection["physical_jobs"] == selection["observed_restorations"]
+        and not any(Path(s["evidence"]).exists() for s in specs.values()),
+        "incomplete trial history",
+    )
+    groups, _ = series(campaign.rows, campaign.summaries)
+    best = {}
+    for group in groups:
+        rate = group["bounds_hz"]["independent_repeated"]
+        if not rate:
+            continue
+        profile = group["profile"]
+        mode = profile["experiment"]
+        if mode == "rle":
+            mode = "gpio8_raw" if profile["policy"] == "raw" else "gpio8_rle_auto"
+        elif mode == "gpio4":
+            mode = "gpio2_packed"
+        best[mode] = max(best.get(mode, 0), rate)
+    claimed = selection["best_repeatable_hz"]
+    require(
+        best.get("gpio8_raw", 0) >= 8000000,
+        "no independent GPIO8 RAW repeats at 8 MS/s or higher",
+    )
+    require(
+        best == {k: v for k, v in claimed.items() if v is not None},
+        "changed trial rates",
+    )
+
+
+def check_endurance(campaign, expected):
+    """Check every workload at every enabled rate, including lower FlexIO steps."""
+    groups, _ = series(campaign.rows, campaign.summaries)
+    complete = set()
+    for group in groups:
+        profile = group["profile"]
+        for hz, rate in group["rates"].items():
+            windows = rate["windows"]
+            attempts = [
+                (seconds, a)
+                for seconds, window in windows.items()
+                for a in window["attempts"]
+            ]
+            require(
+                profile["kind"] == "physical"
+                and not profile["throttled"]
+                and sorted((s, a["repetition"]) for s, a in attempts)
+                == [(10, 1), (60, 1), (60, 2), (600, 1)]
+                and all(a["delivery"] == "PASS" for _, a in attempts),
+                f"incomplete {profile['experiment']} {profile['stimulus']} series at {hz} Hz",
+            )
+            # Unstimulated controls exercise delivery but cannot establish a rate.
+            if profile["stimulus"] != "unstimulated":
+                require(
+                    profile["coverage"] == "independent"
+                    and all(w["verdict"] == "PASS" for w in windows.values()),
+                    f"unverified {profile['stimulus']} series at {hz} Hz",
+                )
+            complete.update(a["job_id"] for _, a in attempts)
+    require(complete == expected, "missing mandatory endurance jobs")
 
 
 def qualify(w, cid, f, q, bundle, ids, errors):
-    controls = read(w / "controls/results.json")
-    trials = read(w / "trials/selection.json")
     if not (f["identity"]["production"] is True and q["production"] is True):
         errors["08"] = f["identity"].get("reason", "no production allocation")
-    if (
-        controls["baseline"] != "PASS"
-        or controls["transitions"] != "PASS"
-        or not controls["physical_jobs"]
-        or controls["physical_jobs"] != controls["verified_restorations"]
-    ):
-        errors["10"] = (
-            "baseline, first START transitions or control recovery unverified"
-        )
-    if (trials["best_repeatable_hz"]["gpio8_raw"] or 0) < 8000000:
-        errors["11"] = "no independent GPIO8 RAW 8 MS/s repeats"
+    seen = set()
+    try:
+        check_controls(w, f, seen)
+    except EVIDENCE_ERRORS as exc:
+        errors.setdefault("10", str(exc))
+    try:
+        check_trials(w, f, bundle, seen)
+    except EVIDENCE_ERRORS as exc:
+        errors.setdefault("11", str(exc))
     if not f["assignment"] or f["production"] != "GO" or f["internal"] or f["pending"]:
         errors["12"] = "internal freeze or missing assignment and rollback binding"
     if f["assignment"]:
@@ -267,7 +458,9 @@ def qualify(w, cid, f, q, bundle, ids, errors):
         and [j["slot"] for j in jobs] == [r["slot"] for r in q["cases"]],
         "missing or changed mandatory slots",
     )
-    seen = set()
+    campaign = Campaign(f["revision"], bundle, f["assignment"], seen)
+    final_jobs = []
+    endurance = set()
     tested = set()
     for spec, row in zip(jobs, q["cases"], strict=True):
         if (
@@ -280,17 +473,19 @@ def qualify(w, cid, f, q, bundle, ids, errors):
         kind = {"serial": "serial", "usb": "composite", "flexio4": "bare"}[
             spec["profile"]
         ]
-        job = regrade(
-            spec,
-            row,
-            ids[kind],
-            f["revision"],
-            bundle,
-            q["rollback_reference"],
-            digest(f["assignment"]["hardware_serial"].encode()),
+        grade = campaign.regrade(spec, ids[kind])
+        require(
+            grade["attempt"] == row["attempt"]
+            and grade["job_id"] == row["job_id"]
+            and grade["rankable"] is row["rankable"]
+            and grade["evidence"] == row["evidence_sha256"],
+            "changed physical job",
         )
-        require(job and job not in seen, "reused job")
-        seen.add(job)
+        if spec["experiment"] in ("flexio4", "rle"):
+            if spec["stimulus"] != "unstimulated":
+                require(grade["rankable"], "missing independent verification")
+            endurance.add(grade["job_id"])
+        final_jobs.append(grade["job_id"])
         tested.add(kind)
     if (
         tested != set(ids)
@@ -299,7 +494,9 @@ def qualify(w, cid, f, q, bundle, ids, errors):
         or q["physical_attempts"] != len(jobs)
     ):
         errors.setdefault("13", "qualification or counts failed")
-    return sorted(seen)
+    if "13" not in errors:
+        check_endurance(campaign, endurance)
+    return sorted(final_jobs)
 
 
 def evaluate(w, cid, revision, seal, qualification):
@@ -347,17 +544,7 @@ def evaluate(w, cid, revision, seal, qualification):
             exclusions=q["exclusions"],
         )
         verdict["jobs"] = qualify(w, cid, f, q, bundle, verdict["images"], errors)
-    except (
-        OSError,
-        RuntimeError,
-        ValueError,
-        KeyError,
-        IndexError,
-        TypeError,
-        subprocess.CalledProcessError,
-        tarfile.TarError,
-        zipfile.BadZipFile,
-    ) as exc:
+    except EVIDENCE_ERRORS as exc:
         errors[phase] = str(exc)
     verdict.update(
         verdict="HOLD" if errors else "GO", earliest_phase=min(errors, default=None)
