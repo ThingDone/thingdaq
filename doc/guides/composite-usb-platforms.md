@@ -47,6 +47,9 @@ and sends a top-level JSON false on `/start`. Resume by retained ID or tag
 without changing the option. Avoid `/health` during capture because it reads
 the hubs. Check the effective pause in `results.json` and `summary.json`,
 including the reason and duration, alongside the Serial rollback evidence.
+The [8 MS/s fixture measurements](../results/usb-8m-fixture-isolation-20261224.md)
+show how to distinguish suppression of hub traffic from a change in capture
+reliability.
 
 ### First START transitions
 
