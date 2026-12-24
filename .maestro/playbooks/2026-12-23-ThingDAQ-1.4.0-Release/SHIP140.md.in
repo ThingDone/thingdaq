@@ -1,0 +1,163 @@
+# ThingDAQ v1.4.0 release
+
+Launch two task-based Auto Runs from this directory. Run 01 on
+`auto-run-experiments-1221` and 02 through 05 in order on `auto-run-main-1222`.
+They can start together. Only the second worker owns rig admission, publication
+and the single final WebUSB dispatch. Keep mutable checklists and evidence local.
+Generate missing documents without overwriting progress.
+
+```bash
+python3 - <<'PY'
+import re
+from pathlib import Path
+
+parts = re.split(r"^<!-- (SHIP140-\d{2}\.md) -->\n", Path("SHIP140.md.in").read_text(), flags=re.M)
+common, rig = parts[0].split("<!-- Common -->\n")[1].split("<!-- Rig -->\n")
+for name, body in zip(parts[1::2], parts[2::2], strict=True):
+    if not Path(name).exists():
+        with open(name, "x") as doc:
+            doc.write(body.replace("{{common}}", common.strip()).replace("{{rig}}", rig.strip()).rstrip() + "\n")
+PY
+```
+
+<!-- Common -->
+Bill's 2026-12-23 release decision supersedes the earlier allocation wait and
+combined 4 MS/s repair. Composite `16c0:04f2` is a temporary placeholder for
+**1.4.0 only**. Bill plans to replace it in about a week. No issuer assignment
+is claimed. Keep stock Serial `16c0:0483`. Exclude hardware ADC + GPIO8 at
+4 MS/s for every codec pairing. Preserve GPIO-only 4 and 8 MS/s.
+
+Read `AGENTS.md`. Work in your assigned Maestro worktree. Use
+`P=/home/bill/agents/teensy_daq/.maestro/playbooks`,
+`W=$P/Working/ship140-20261223` and `OLD=$P/Working/rig140-53a3126`.
+Use `umask 077` and create `$W` if needed. Save task results, commands,
+commit IDs, paths and resume points on disk. Read the relevant prior task
+notes before continuing. Never edit historical freezes, grades or assignments.
+Use the worktree SDK first on PYTHONPATH and the installed pinned tools.
+Use a private directory under `benchmark-scratch/` for disposable builds.
+Validate each cohesive change, commit only your files and push `HEAD:main`
+to origin. Reconcile concurrent pushes with a fresh fetch, integrate upstream
+without losing work, rerun affected gates and verify remote ancestry. No force,
+gate bypass or unrelated changes. Never publish a failing intermediate commit.
+
+Resolve technical problems autonomously. On genuine failure keep evidence,
+finish independent work, leave dependent tasks open and halt before unsafe
+steps. Only route a decision that requires Bill to `a_PM` via background
+Maestro dispatch. Do not wait for Bill or send routine updates to the PM.
+<!-- Rig -->
+Use only the new sealed campaign in `$W/current.json`. Verify revision, inputs,
+plans, rollback and seals before each group. Compare against
+`$OLD/production-followup.md` for tooling details only. Its old counts,
+identity requirement and publication instructions are superseded.
+
+For every job reconcile both campaign roots first. Match stage, name and
+repetition against the sealed selection. Run one selected case at a time with
+`python -B -m firmware.tools.release140_bench run --root "$root" --stage "$stage" --case "$name" --repetition "$rep"`.
+Verify the current assignment and service preflight for each new admission.
+Use only `firmware/tools/run_input_isolation.py` through the runner for HTTP.
+Retry every 5xx every 30 seconds until ten continuous minutes per request.
+Queue time consumes neither execution nor retry time. Follow retained IDs
+with `/status` and reconcile the saved submission tag against the journal
+before any `/start` retry. Resume through the same case and runner `--resume`.
+Never duplicate a job, rerun a failed grade to get a pass, execute archived
+clients or submit the broad plan. Verify each unique receipt, request, grade
+and exact original Serial restoration before the next job. Suspend admissions
+on uncertain ownership, evidence or restoration and reconcile first.
+
+<!-- SHIP140-01.md -->
+---
+type: playbook
+title: ThingDAQ 1.4.0 firmware and host mode limits
+created: 2026-12-23
+tags: [thingdaq, firmware, release]
+related: ['[[SHIP140-02]]', '[[release-1.4.0-rig]]']
+---
+
+# 01 · Refuse the unsupported combination
+
+{{common}}
+
+- [ ] On `auto-run-experiments-1221` confirm a clean worktree, fetch and fast-forward to `origin/main` containing `ef58eef` and this template. Trace CONFIGURE and START, rate page 0, admission, capabilities and the actual hardware path in `firmware/src`. Add targeted regression cases under `firmware/tests` for GPIO8 at 4 MS/s with ADC on, covering RAW and RLE_AUTO crossed with RAW and PACK12. Test direct wire requests, rejection before DMA or run ID advance, and a subsequent valid start. Keep positive coverage for standalone GPIO8 4/8, ADC only, combined GPIO8 1/2 and combined GPIO16 1 MS/s on the applicable transports. Record the initial failures in `$W/mode-tests.log`.
+- [ ] Implement the smallest firmware admission fix for those four cases, including any alternate hardware entry points. Use the established unsupported configuration response. Keep rate page 0 for standalone capture, preserve unaffected legacy and simulated behavior and avoid protocol renumbering. Check capability reporting and defaults. Run affected native protocol, runtime and DMA tests and the pinned Serial and Composite builds with descriptor and memory budget checks. Resolve regressions and push the validated firmware and tests.
+- [ ] Align the SDK and in-repo `webusb/` selections, validation, examples and tests wherever they offer the removed mode. Identify firmware by negotiated capabilities and version or build, never VID/PID alone. Keep v1.3.1 compatibility and raw historical evidence decoding. Document the supported matrix and refusal in the appropriate user guide. Leave release tooling, backlog, report and top-level README to 02–05.
+- [ ] Run affected SDK and WebUSB unit and browser tests, protocol generation check, Ruff, mypy and whitespace checks. Push verified host and guide work and verify both checkpoints on `origin/main`. Atomically write `$W/mode.json` with full pushed SHA, supported matrix by transport, exact refusal, changes and validation logs. This is the input to [[SHIP140-03]]. No rig, tag or web dispatch here.
+
+<!-- SHIP140-02.md -->
+---
+type: playbook
+title: ThingDAQ 1.4.0 temporary USB identity and release selection
+created: 2026-12-23
+tags: [thingdaq, release, usb]
+related: ['[[SHIP140-01]]', '[[SHIP140-03]]']
+---
+
+# 02 · Bind the temporary ID and narrow the schedule
+
+{{common}}
+
+- [ ] On `auto-run-main-1222` confirm clean status, fetch and fast-forward to `origin/main` including `ef58eef` and this template. Trace `firmware/tools/build_composite_usb.py`, `release140_freeze.py`, `tools/release140_packet.py` and linked descriptor checks. Record the explicit version, pair, decision date, replacement owner and approximate timing in a tracked release policy. Keep allocation absent. Document in `doc/architecture/composite-usb-descriptors.md` that this identity is temporary and shared with v1.3.1. No vendor application or issuer claim.
+- [ ] Add focused tests for a narrowly scoped 1.4.0 temporary eligibility path through the freeze and packet checks. Reject the wrong version, VID, PID, altered policy or seal, internal freeze, mismatched linked descriptors at either speed, absent explicit scope and substitution for ordinary production allocation. Check the temporary status appears in public manifests and validation. Retain strict ordinary production checks.
+- [ ] Implement that explicit release path bound to the reviewed policy digest, candidate version, stock pair and verified descriptors. Reuse existing checks. Make the release verdict distinguish temporary eligibility from allocated production. Keep historical HOLD and all non-identity gates intact. Verify vendor interface 2, EP5 OUT/IN, chip serial, landing URL, WinUSB and recovery selectors. Run build, descriptor, freeze, packet and discovery tests and push the cohesive change.
+- [ ] Add schedule regression tests for exactly 8 v1.3.1 controls, 22 candidates and 29 finals. Require all four combined 2 MS/s cases, standalone GPIO8 4 and 8 MS/s, transitions, endurance and recovery. Reject stale, missing, duplicate or substituted rows. Preserve gradability of historical evidence and the shared-clock STOP checks.
+- [ ] Update `firmware/tools/release140_plan.py` and affected release selectors and assertions to omit only `combined-4m-{raw,compressed}-adc{0,1}` from candidate and final. Use case identities, never delete by shifted ordinal. The former final slots 23–26 are unsupported. Run the affected plan, admission, grade, freeze and packet suites. Update `doc/firmware-backlog.md` and add a dated scope note to `doc/results/release-1.4.0-rig.md` preserving the 29/33 historical verdict and unresolved counts. Validate docs and push. Record both pushed changes and checks in `$W/scope.json`.
+
+<!-- SHIP140-03.md -->
+---
+type: playbook
+title: ThingDAQ 1.4.0 integration and fresh freeze
+created: 2026-12-23
+tags: [thingdaq, release, rig]
+related: ['[[SHIP140-01]]', '[[SHIP140-02]]', '[[SHIP140-04]]']
+---
+
+# 03 · Integrate both workers and freeze the release
+
+{{common}}
+
+- [ ] On `auto-run-main-1222` verify `$W/scope.json`. Check the live shared service and current installation per `doc/guides/composite-usb-platforms.md` using `run_input_isolation.service_preflight` and `request_json(service, "version")` only. Obtain the service from current configuration or verify the project's service reference live. Use AGENTS.md retry rules. The queue grants exclusive access during each job. Confirm the current board and authorization for unstimulated flash, the three non-driving recovery tests and Serial restore. Cross-check `experiments/composite-usb-candidate.json`, its original Serial manifest under `$P/2026-12-02-Teensydaq/Working`, adjacent HEX via `verify_hex` and current service/board ownership. Prepare a fresh bounded assignment for this release under `$W` using verified current authority. Never extend the expired internal run or infer authority from old job data. Record the source, scope and expiry privately. If owner authorization is genuinely missing, route only that decision to a_PM and continue offline preparation.
+- [ ] Join [[SHIP140-01]] before pinning. Verify `$W/mode.json`, completed checkboxes and `node /home/bill/agents/Maestro/dist/cli/maestro-cli.js auto-run-status --json --agent 71fd0ce5-b283-4577-b1b7-65485f63d8ff`. While work or its Cue fixes are active, wait for completion and follow progress in `$P/Working/review-loop`. Resolve outstanding findings, including any incomplete mode work if that worker stopped. Fetch and integrate the latest pushed work from both runs. Verify SHA ancestry and independently check all four refusals, retained positive cases, temporary identity and the 30/29 selection in the same tree. Record final integration SHA and evidence in `$W/integration.json`.
+- [ ] On the clean integrated SHA run `tools/generate_protocol.py --check` with Python, Ruff format and lint on daq_api, firmware and tools, mypy on daq_api/src/thingdone_daq, full `python -m pytest -rs`, `npm test` and `npm run test:e2e` in webusb, plus `git diff --check`. Review skips. Resolve failures, test and push any fixes before pinning clean live main. Retain logs under `$W`.
+- [ ] Follow the build recipes in `$OLD/production-followup.md` and `$OLD/review-fix-1/production-followup-amendment.md` adapted to the explicit temporary eligibility path. From the clean pinned SHA build the 1.4.0 SDK twice, compare wheels, runtime ZIPs and extracted source trees, run Twine strict checks and isolated installation and simulation tests. Build fresh AUTO stock Serial and Composite (`--profile composite --experimental-rates --buffer-profile frame-tail`) with the pinned epoch, private cores and existing tools. Verify both manifests, linked descriptors at both speeds, temporary policy, artifact hashes and `release140_budget`. Record immutable artifact paths, IDs and hashes under `$W/builds.json`.
+- [ ] Prepare a unique campaign under `$W` using the new SHA and the verified builds. Reuse existing release tooling. Bind a fresh valid assignment and independent rollback in both roots. Verify with `release140_admission.assignment`, including the 900 s margin. Bind verified v1.3.1 controls, new candidate and final manifests. Generate fresh plans via `release140_bench plan`, use `supporting_plan` and `schedule` for 30 comparisons and 29 finals under `host-delivery`. Seal worker, sources, tests, SDKs, manifests, policy, plans, selected rows, bindings, assignment, budgets and rollback as in `$OLD/production-followup.md`. Verify with packet `inputs` and `images` against an independently saved freeze digest. Save absolute roots, revision, seals and ordered case identities to `$W/current.json` for [[SHIP140-04]]. Never relabel an internal freeze, copy grades or reuse old receipts.
+
+<!-- SHIP140-04.md -->
+---
+type: playbook
+title: ThingDAQ 1.4.0 physical host delivery
+created: 2026-12-23
+tags: [thingdaq, release, rig]
+related: ['[[SHIP140-03]]', '[[SHIP140-05]]']
+---
+
+# 04 · Qualify both images
+
+{{common}}
+
+{{rig}}
+
+- [ ] Run the eight control jobs on the comparison root. Require six clean acquisition controls. Preserve both v1.3.1 transition outcomes including exact counts. Only fully traced historical refusals verified by `check_control_refusals` may count as negative controls and remain FAIL. Verify all restorations and retain results.
+- [ ] Run the first eight candidate rows on the comparison root. Compare the nine acquisition windows and both transition matrices with controls. Require every candidate START on its first attempt, full STOP accounting and clean restorations.
+- [ ] Run the remaining 14 candidates, covering ten standalone and combined 1 MS/s cases and all four ADC + GPIO8 2 MS/s policies. Require 22 candidate passes in total. Regrade all 30 comparisons with current checks, seal controls/results.json and summary-seal.json, bind supporting_campaigns and verify `check_controls` before finals.
+- [ ] On the final root run the six acquisition jobs and two transition matrices. Verify nine delivery windows, 40 transition pairs per transport, 160 first STARTs with zero retries, STOP drains and restoration. Reconcile production and host totals.
+- [ ] On the final root run the six standalone and four combined 1 MS/s cases plus four combined GPIO8 2 MS/s cases. Verify codecs, both banks, shared-clock residuals, delivery, tails, STOP and restoration. Confirm no combined 4 MS/s row was run.
+- [ ] Run all four GPIO8 RAW 8 MS/s endurance finals in order for 10, 60, 60 and 600 s with separate warmups and receipts. Verify `check_endurance`, including an uninterrupted long run. Run the read-pause, lease-expiry and reset-reconnect finals. Verify fresh post-fault delivery and STOP drains. Require 29 passing finals and 59 unique restored jobs overall.
+- [ ] Regrade from disk with `tools.release140_packet` and one shared set of job IDs. Seal the new qualification with actual IDs, raw digests, measured intervals, comparisons, settings, STOP accounting, restorations, worker, scope, freeze and revision. Verify `qualify`, store independent digests in `$W/qualification.json` and preserve all evidence. No rate promotion. External stimulus, electrical behavior, independent cadence and physical WebUSB remain unverified. If inputs must change, validate and push the fix, make a new freeze per [[SHIP140-03]] and requalify before release.
+
+<!-- SHIP140-05.md -->
+---
+type: playbook
+title: ThingDAQ 1.4.0 publication and WebUSB handoff
+created: 2026-12-23
+tags: [thingdaq, release, github, webusb]
+related: ['[[SHIP140-04]]', '[[release-1.3.1]]']
+---
+
+# 05 · Publish v1.4.0 and dispatch WebUSB support
+
+{{common}}
+
+- [ ] On `auto-run-main-1222` verify `$W/{mode,scope,integration,builds,current,qualification}.json` and completed 01–04. Recheck both seals and latest main against the tested SHA. Evaluate the packet twice. Require identical GO verdicts for the temporary release, zero reasons, 30 comparisons, 29 final passes and 59 distinct restorations. Test rejection of bad identity, stale SDK, changed seal, duplicate ID, missing repeat and failed restoration on disposable copies. Render through `tools.release140_packet`, verify the ten public files, both HEX and SDK digests, `SHA256SUMS` and absence of private data. Write public notes with the temporary ID, planned replacement, supported matrix, dropped mode, transition fix, limitations and recovery. Save local paths, digest list, notes hash and GO in `$W/release.json`.
+- [ ] Publish GitHub release `v1.4.0` in `ThingDone/thingdaq` only for that verified GO and exact tested commit. Inspect remote tag and drafts first. Reuse matching state, create only missing tag and draft, upload missing assets and compare every draft byte to the packet before publishing. Never overwrite a conflicting tag or asset. Verify public tag target, download all assets to a new private directory and compare hashes and `sha256sum -c SHA256SUMS`. Smoke-test the downloaded wheel in an isolated venv with `pip check` and `thingdone-daq capture --simulate --simulator-version 3 --duration 0.1 --strict-loss --json`. Save verified URLs, IDs, hashes, SHA and results to `$W/publication.json`. No PyPI.
+- [ ] From the verified publication write `doc/results/release-1.4.0.md` with YAML metadata and links to the historical rig report. Update README, SDK README, firmware backlog and recovery examples and their integrity assertions. Clearly distinguish the original HOLD and the new scoped result. Document temporary Composite `16c0:04f2` and Bill's replacement in about a week, stock Serial `16c0:0483`, supported combinations by transport and unsupported ADC + GPIO8 4 MS/s across all four policy pairs. Run documentation integrity, layout and distribution tests, check links and whitespace, commit and push. Recheck tag and public downloads against `$W/publication.json`.
+- [ ] After both workers' release work and verified publication, dispatch exactly once to `thingdaq_web` using the command below. Verify target ID against the roster. Prepare `$W/web-handoff.md` from `$W/publication.json`, `$W/mode.json` and the published docs. Explicitly ask it to implement and test ThingDAQ v1.4.0 support on the WebUSB app's appropriate branch. Include release URL, tag SHA, both public HEX URLs and hashes, build IDs, temporary Composite VID/PID and replacement timing, Serial recovery ID, v3, interface 2, OUT 0x05 and IN 0x85, landing URL, verified supported rates, widths and codecs by transport. Explain the first START fix, physical browser test gap, version detection via INFO because v1.3.1 shares the ID, chooser/reconnect and image catalog updates, and hiding or refusing only combined ADC + GPIO8 4 MS/s while retaining standalone 4/8 and combined 1/2. Request compatibility and regression tests, including reconnect and first START. Save the returned target and tab receipt under `$W` and verify acceptance before checking this last box. Reconcile uncertain acknowledgements with the same dispatch ID and identical message. Never send a speculative release or duplicate.
+  - `node /home/bill/agents/Maestro/dist/cli/maestro-cli.js dispatch 30a6c950-2c97-45af-a26b-94b110fb8e63 "$(cat "$W/web-handoff.md")" --background --new-tab --dispatch-id 86aa7829-54ed-4503-8642-cc7ca45fc838`
