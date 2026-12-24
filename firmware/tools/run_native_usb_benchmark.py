@@ -445,7 +445,7 @@ def follow(directory, service, *, authorize_start=None, bind_submission=False):
         return 0 if summary["outcome"] == "PASS" else 1
 
 
-def valid_vcc_pause(block, container_seconds, request):
+def valid_vcc_pause(block, container_seconds, request, outcome):
     if not isinstance(block, dict):
         return False
     paused = block.get("paused_seconds")
@@ -456,9 +456,12 @@ def valid_vcc_pause(block, container_seconds, request):
         == "disabled for this job by vcc_logging=false on /start"
         and rig.valid_timestamp(paused)
         and rig.valid_timestamp(container_seconds)
-        and paused
-        >= container_seconds
-        >= len(request["cases"]) * (request["warmup"] + request["duration"])
+        and paused >= container_seconds
+        and (
+            outcome != "PASS"
+            or container_seconds
+            >= len(request["cases"]) * (request["warmup"] + request["duration"])
+        )
     )
 
 
@@ -501,7 +504,10 @@ def summarize(request, saved, result):
                 not disabled
                 or "vcc_logging" in result
                 or not valid_vcc_pause(
-                    block, resources.get("container_seconds"), request
+                    block,
+                    resources.get("container_seconds"),
+                    request,
+                    summary["outcome"],
                 )
             ):
                 summary["outcome"] = "INFRASTRUCTURE_FAIL"

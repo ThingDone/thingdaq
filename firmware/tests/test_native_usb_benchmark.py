@@ -552,8 +552,13 @@ def benchmark_result(directory, fault=None):
 
     request = json.loads((directory / "request.json").read_text())
     provenance = json.loads((directory / "provenance.json").read_text())
+    outcome = "FAIL" if fault == "capture" else "PASS"
     rows = [
-        {"result": "PASS", "case": case, "request_sha256": provenance["request_sha256"]}
+        {
+            "result": outcome,
+            "case": case,
+            "request_sha256": provenance["request_sha256"],
+        }
         for case in request["cases"]
     ]
     stdout = "\n".join("EVIDENCE " + json.dumps(row) for row in rows)
@@ -576,7 +581,7 @@ def benchmark_result(directory, fault=None):
         "results": {
             "completed": True,
             "program_success": True,
-            "exit_code": 0,
+            "exit_code": int(fault == "capture"),
             "stdout": stdout,
             "resources": resources,
             "usb": {"requested": True},
@@ -798,6 +803,37 @@ def test_vcc_replay_requires_effective_pause(prepared, change):
         result["results"]["vcc_logging"] = dict(VCC_OFF, **change)
     summary = runner.summarize(req, proof, result)
     assert summary["outcome"] == "INFRASTRUCTURE_FAIL"
+    assert summary["rollback"][0]["result"] == "PASS"
+    assert not summary["performance_comparable"]
+
+
+@pytest.mark.parametrize(
+    "fault, block, expected",
+    [
+        ("capture", dict(VCC_OFF, paused_seconds=51.62), "TEST_FAIL"),
+        ("capture", dict(VCC_OFF, paused_seconds=51.61), "INFRASTRUCTURE_FAIL"),
+        ("capture", dict(VCC_OFF, enabled=True), "INFRASTRUCTURE_FAIL"),
+        ("capture", dict(VCC_OFF, enabled=0), "INFRASTRUCTURE_FAIL"),
+        ("capture", None, "INFRASTRUCTURE_FAIL"),
+        (None, VCC_OFF, "INFRASTRUCTURE_FAIL"),
+    ],
+)
+def test_vcc_replay_short_capture(prepared, fault, block, expected):
+    import json
+
+    directory = prepare_vcc(prepared, ["vcc_logging"])
+    req, proof = (
+        json.loads((directory / (name + ".json")).read_text())
+        for name in ("request", "provenance")
+    )
+    result = benchmark_result(directory, fault)
+    assert 51.62 < len(req["cases"]) * (req["warmup"] + req["duration"])
+    result["results"]["resources"]["container_seconds"] = 51.62
+    if block is not None:
+        result["results"]["vcc_logging"] = block
+    summary = runner.summarize(req, proof, result)
+    assert summary["outcome"] == expected
+    assert summary["vcc_logging"] == block
     assert summary["rollback"][0]["result"] == "PASS"
     assert not summary["performance_comparable"]
 
