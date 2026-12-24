@@ -1,0 +1,170 @@
+# ThingDAQ 1.4.0 USB recovery and fresh qualification
+
+One task-based Auto Run on `auto-run-main-1222`, phases 01 through 03 in order.
+The dated folder contains the worktree checklists. Launch the same documents
+from the agent's configured shared Auto Run folder for the review loop.
+Keep mutable progress, rig identities and evidence out of Git. Generate once
+from this directory. Never replace a running or completed checklist.
+
+```bash
+umask 077
+python3 - <<'PY'
+from pathlib import Path
+import re
+
+parts = re.split(r"^<!-- (USB140-\d{2}\.md) -->\n", Path("USB140.md.in").read_text(), flags=re.M)
+common = parts[0].split("<!-- Common -->\n")[1].strip()
+for name, body in zip(parts[1::2], parts[2::2], strict=True):
+    with Path(name).open("x") as doc:
+        doc.write(body.replace("{{common}}", common).rstrip() + "\n")
+PY
+```
+
+<!-- Common -->
+Bill via a_PM on 2026-12-24 at 01:59 EST authorized separate USB
+diagnostics and one fresh qualification after diagnosis and remediation.
+At 02:01 he required Auto Run for review. Use this run for all remaining work.
+The earlier SHIP140-04 item 4 FAIL is permanent. Never submit to those
+roots, extend an assignment, edit historical evidence, import grades or
+substitute a diagnostic for a qualification job. Retain the existing release
+and publication rules. No tagging, publishing or WebUSB dispatch in this run.
+
+Read `AGENTS.md`. Work on `auto-run-main-1222` with `umask 077` and the
+worktree SDK first on PYTHONPATH. Use the installed pinned tools and private
+`benchmark-scratch/` build directories. Define these paths for every task.
+
+```bash
+P=/home/bill/agents/teensy_daq/.maestro/playbooks
+SHIP=$P/2026-12-23-ThingDAQ-1.4.0-Release
+H=$P/Working/ship140-20261223
+D=$H/usb-diagnostics.4UywwNQa
+W=$P/Working/usb140-20261224
+OLD=$P/Working/rig140-53a3126
+```
+
+Create `$W` privately as needed. Read prior task notes and verify retained
+inputs before resuming. Save commands, hashes, receipts, exact paths, results
+and resume points under `$W`. Keep each campaign separate. Use the original
+SHIP140 documents for requirements and recipes only. Their completed tasks,
+old roots, selections and halt marker belong to the previous attempt.
+Preserve temporary Composite `16c0:04f2` for 1.4.0 only and stock Serial
+`16c0:0483`. Exclude hardware ADC + GPIO8 at 4 MS/s for all codec pairs.
+Retain GPIO-only 4 and 8 MS/s. No outputs, stimulus or physical WebUSB.
+
+Validate each cohesive change, commit only relevant files and push
+`HEAD:main` to origin. Fetch, integrate concurrent pushes, rerun affected
+gates and verify remote ancestry. No force, gate bypass or unrelated edits.
+Use only `firmware/tools/run_input_isolation.py` through project runners
+for rig HTTP. Retry every 5xx every 30 s until ten continuous minutes per
+request. Queue residence consumes neither execution nor retry time. Follow
+saved IDs via `/status`. Reconcile saved submission tags against the journal
+before any `/start` retry. Resume retained jobs with the runner's `--resume`.
+Never duplicate a job, execute archived clients or rerun a failed grade.
+Check ownership, current assignment, service, exact request and Serial
+rollback before each admission. Serialize all jobs. Verify each unique
+receipt, result and exact original Serial restoration including same-board
+INFO before the next job. Suspend admissions on uncertainty and reconcile.
+
+Use only background Maestro dispatch to the roster-verified `a_PM` for
+decisions Bill must make. Reconcile the already accepted path request in
+`$D/decision.log` before any follow-up. No duplicate request or routine
+updates. Finish independent work first. Leave unmet tasks unchecked. If a
+physical action or decision is indispensable, record the dependency and
+use a Maestro HITL pause before the dependent work. Verify the answer and
+evidence on resume. Halt on a genuine terminal failure. Never mark success
+to trigger review. On successful completion let `autorun.completed` drive
+`teensy-review-loop` for Fable, Astra and any fix rounds.
+
+<!-- USB140-01.md -->
+---
+type: playbook
+title: ThingDAQ 1.4.0 USB diagnosis and corrective action
+created: 2026-12-24
+tags: [thingdaq, usb, diagnostics, rig]
+related: ['[[SHIP140-04]]', '[[USB140-02]]', '[[USB140-03]]']
+---
+
+# 01 · Diagnose the failed USB capture and verify the correction
+
+{{common}}
+
+## Handoff from the interactive session
+
+The review scope includes `b92e491..4192238` even though the diagnostic
+commit predates this run. The original `ship-2d1453dd6aa6-delivery-88yZMQw0`
+failed on `final/usb-8m-long` in its measured 60 s window. The reader
+reported `TransportDisconnectedError` with transfer status ERROR. No end or
+STOP totals exist for that window. Its grade remains FAIL.
+
+- [x] Preserved both roots, all 38 receipts, original assignment, freeze and HOLD. Verified the kernel disconnect followed rollback initiation. See `$H/SHIP140-04-first-finals.C5COdnvq/SHIP140-04-item4.md` and `$D/incident.md`.
+- [x] Added diagnostic direction, generation, reported bytes and partial host counters at `41922383d52d750f9b97a43a44b56ae7b6252ee7` on main. Injected IN ERROR matched the read path. OUT ERROR failed during STATUS. The physical trigger remains unknown. The full suite passed 4,458 tests with 11 expected skips, 89 WebUSB units and 20 mocked browser cases.
+- [x] Completed three standalone probes on the unchanged Composite image. Traced 180 and 600 s and untraced 120 s at 8 MS/s passed with 1,815,568 frames through STOP and three exact Serial restorations. No pending probe. Requested controlled USB path isolation via a_PM. See `$D/report.json` and `$D/decision.log`. No correction, new campaign or publication was claimed.
+
+## Remaining diagnostic work
+
+- [ ] Independently audit the handoff from disk. Match the original job in `$D/incident.md`, failed grade, freeze, assignment, comparison seal, 38 receipts and eight final records to `first-finals-HOLD.json` (SHA-256 `9860629e995ac27a9a93124dd97543bb911bcfc24c944c2e1bda0504dc82591e`). Verify `$D/checksums.sha256` and all three raw jobs against `$D/report.json` (SHA-256 `9d5bd0bae72a792868e280ab21a20f84ec1f9d1b894f396d864b2c58214dd394`). Confirm disjoint IDs, valid drains, rollback and no outstanding submissions. Save an independent `$W/handoff.json` with findings, review range, evidence links and current a_PM decision status. Do not run prior clients.
+- [ ] Review the actual `4192238` diff and reproduce the error propagation offline through the simulated USB backend, SDK reader and native measurement worker. Exercise nonempty IN ERROR, OUT ERROR, STALL and NO_DEVICE, distinguishing warmup from measurement. Reuse existing tests and the injection evidence. Check that no uncertain bytes, success metrics or fabricated STOP enter a failed window. Add targeted regression coverage for any demonstrated gap and run the affected SDK, native window, admission and grading suites. Record evidence and any pushed changes in `$W/diagnostic-tests.md`.
+- [ ] Correlate retained libusb traces, device and host counters, kernel timing and board-follow logs. Check for new evidence or an owner update via a_PM on the existing path request. Identify a discriminating experiment and document it in `$W/isolation.md`. Continue software analysis independently. If a controlled cable or rig change is needed and still outstanding, park before the next task with the exact dependency and the existing a_PM receipt. Do not infer that a change occurred from a clean run or elapsed time.
+- [ ] Execute the controlled investigation separately from qualification. Recheck current service, board, owner, authorized path and independent rollback per [[SHIP140-03]] item 1. Bind a new bounded diagnostic assignment for changed or expired conditions within Bill's scope. Use the current native benchmark runner with distinct unstimulated diagnostic roots, retained tags, rollback reserves, matched GPIO8 RAW 8 MS/s settings and bounded USB trace collection. Keep one variable per comparison. Preserve errors, link status, counters, timings and exact restorations. Record the identified cause, evidence, uncertainty and needed corrective action in `$W/diagnosis.md`. If inconclusive, pursue remaining discriminating tests and leave the qualification gate closed.
+- [ ] Address the diagnosed fault within scope. For a software fault add a failing regression, implement the correction, validate and push. For a rig fault verify the owner-confirmed correction and installation. Verify the affected path under sustained 8 MS/s load with separate diagnostics including the normal untraced worker, clean delivery, STOP accounting and exact Serial rollback. Record the change, evidence digests and residual limitations in `$W/remediation.json`. Require a supported diagnosis and verified corrective action before declaring readiness. Instrumentation, non-recurrence, cycling power or retrying alone cannot satisfy this gate.
+
+<!-- USB140-02.md -->
+---
+type: playbook
+title: ThingDAQ 1.4.0 fresh assignment and freeze
+created: 2026-12-24
+tags: [thingdaq, release, rig, freeze]
+related: ['[[USB140-01]]', '[[SHIP140-03]]', '[[USB140-03]]']
+---
+
+# 02 · Prepare an independent qualification campaign
+
+{{common}}
+
+Require completed [[USB140-01]] and independently verify `$W/remediation.json`
+before admission, pinning or freezing. Recheck this prerequisite on resume.
+Follow `$SHIP/SHIP140-03.md` with the new `$W` and fresh evidence. Keep
+`$H` and `$D` read-only. Do not reuse any prior campaign authorization file.
+
+- [ ] Verify original mode and scope decisions, both workers' integration, closed review findings and any corrective commits on clean live main. Require ancestry of `2d1453d`, `b92e491` and `4192238`. Independently check all four refusals, positive modes, temporary identity and the ordered 8/22/29 matrix. Save current scope, mode and integration evidence under `$W` with links to historical decisions.
+- [ ] Confirm the live queued installation, service health and version through the runner, current owner, board and rollback using `experiments/composite-usb-candidate.json`, original Serial manifest, adjacent HEX via `verify_hex` and same-board identity. Issue a fresh bounded assignment under `$W/assignment.json` for the 59 host-delivery jobs only, including three non-driving recoveries and original Serial restoration. Verify the 900 s margin and record source, scope, expiry and cutoff. Never derive authority from old job data.
+- [ ] Run Python protocol generation with `--check`, Ruff format check and lint on daq_api, firmware and tools, mypy on daq_api/src/thingdone_daq, full `python -m pytest -rs`, WebUSB `npm test` and `npm run test:e2e`, and `git diff --check`. Review skips. Fix and retest failures before pinning the clean pushed SHA, tree and epoch in `$W/pin.json`.
+- [ ] Follow [[SHIP140-03]] item 4 and the production recipes in `$OLD` with the explicit temporary identity policy. Build the SDK twice, compare wheels, runtime ZIPs and extracted sources, run strict Twine checks and isolated installs and simulations. Build fresh AUTO stock Serial and Composite with `--profile composite --experimental-rates --buffer-profile frame-tail` on private cores at the pinned epoch. Verify manifests, both-speed linked descriptors, artifact hashes, build IDs and `release140_budget`. Preserve immutable outputs and `$W/builds.json`.
+- [ ] Create unique comparison and final roots under `$W` and a new candidate ID. Verify disjointness from all earlier roots. Bind the fresh assignment and independent rollback in both via `release140_admission.assignment`. Bind verified v1.3.1 controls and the new candidate and final manifests. Use `release140_bench plan`, `supporting_plan` and `schedule` for exactly 30 comparisons and 29 finals. Seal worker, sources, tests, SDKs, manifests, policy, plans, selections, bindings, assignment, budgets and rollback per [[SHIP140-03]] item 5. Verify packet `inputs` and `images` against an independent freeze digest. Save absolute roots, revision, ordered identities and seals in a new read-only `$W/current.json`. Reconcile existing state before any resumed step.
+
+<!-- USB140-03.md -->
+---
+type: playbook
+title: ThingDAQ 1.4.0 fresh host delivery qualification
+created: 2026-12-24
+tags: [thingdaq, release, rig, qualification]
+related: ['[[USB140-01]]', '[[USB140-02]]', '[[SHIP140-04]]', '[[SHIP140-05]]']
+---
+
+# 03 · Qualify both rebuilt images and retain the review packet
+
+{{common}}
+
+Require completed [[USB140-01]] and [[USB140-02]]. Verify remediation,
+live pin, assignment, independent rollback, input seals and plans on disk
+before each group. Use only the fresh `$W/current.json`. Reconcile both new
+roots before every job. Match stage, name and repetition exactly. Use one
+selected row at a time through the current runner.
+
+```bash
+python -B -m firmware.tools.release140_bench run --root "$root" --stage "$stage" --case "$name" --repetition "$rep"
+```
+
+Never submit the broad plan. Require unique jobs, receipts and restorations
+disjoint from prior campaigns and diagnostics. Preserve any mandatory failure
+and stop dependent work. If sealed inputs change, keep this freeze intact
+and reassess scope through a_PM before any additional campaign.
+
+- [ ] Run all eight v1.3.1 controls. Require six clean acquisition controls across nine windows. Record both transition matrices with exact counts. Only fully traced historical refusals verified by `check_control_refusals` may count as negative controls and must retain FAIL. Verify eight exact restorations.
+- [ ] Run the first eight candidates and compare the nine acquisition windows and both transition matrices to these controls. Require every candidate START on its first attempt, complete STOP accounting and restored Serial.
+- [ ] Run the remaining 14 candidates covering ten standalone and combined 1 MS/s cases and all four combined GPIO8 2 MS/s policies. Require 22 candidate passes. Regrade all 30 comparisons from disk, seal `controls/results.json` and `summary-seal.json`, bind `supporting_campaigns` and verify `check_controls` against the same revision, worker and images before finals.
+- [ ] Run the six acquisition finals including the new `usb-8m-long` and both transition matrices exactly once on the new final root. Verify nine delivery windows, 40 transition pairs per transport, 160 first STARTs with zero retries, production and host totals, STOP drains and original Serial restoration. Preserve any failure without resubmission.
+- [ ] Run the six standalone and four combined 1 MS/s finals and four combined GPIO8 2 MS/s finals. Verify codecs, banks, shared-clock residuals, delivery, tails, STOP and restoration. Confirm no combined 4 MS/s row ran.
+- [ ] Run the four GPIO8 RAW 8 MS/s endurance finals in order for 10, 60, 60 and 600 seconds with independent warmups and receipts. Verify `check_endurance` including uninterrupted delivery, temperature, health, STOP and restoration.
+- [ ] Run read-pause, lease-expiry and reset-reconnect finals. Verify fresh post-fault delivery, STOP drains and restoration. Require 29 passing finals and 59 unique restored jobs overall.
+- [ ] Regrade from disk with `tools.release140_packet` and a shared set of IDs. Verify `qualify`, actual IDs, raw digests, intervals, comparisons, settings, STOP accounting, restorations, worker, scope, freeze and revision. Retain independent digests in `$W/qualification.json` and a linked review report in `$W/qualification.md` covering the original HOLD, `4192238`, corrective work and fresh evidence. Verify original seals again. No rate promotion or claims about external stimulus, pin values, independent cadence or physical WebUSB. Leave [[SHIP140-05]] to its existing authority and gates after review. Record new evidence paths for that handoff and finish this Auto Run normally only on verified success.
