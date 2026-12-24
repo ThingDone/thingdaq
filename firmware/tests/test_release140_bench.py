@@ -29,10 +29,11 @@ ARGS = ["--stage", "candidate", "--case", "usb-8m"]
 REV = "1" * 40
 
 
-def image(root, profile, revision):
+def image(root, profile, revision, *, data=None):
     folder = root / profile
     folder.mkdir()
-    data = profile.encode()
+    if data is None:
+        data = profile.encode()
     (folder / "firmware.ino.hex").write_bytes(data)
     path = folder / "build-manifest.json"
     bench.native.save(
@@ -215,6 +216,41 @@ def service(tmp_path, monkeypatch, request, checkout):
 
 def run(root):
     return bench.main(["run", "--root", str(root), *ARGS])
+
+
+@pytest.mark.parametrize(
+    "transport,suffix,count",
+    [("serial", "ccc054958b7f55a3", 2), ("usb", "786d3f00aba010c3", 6)],
+)
+def test_control_schedule_binds_v131_only(tmp_path, service, transport, suffix, count):
+    document = bench.read(tmp_path / "plan.json")
+    controls = [
+        row
+        for row in document["jobs"]
+        if row["stage"] == "control" and row["transport"] == transport
+    ]
+    assert len(controls) == count
+    root = tmp_path / "control"
+    root.mkdir()
+    profile = "serial" if transport == "serial" else "composite"
+    revision = "fddfd6ad15d01d004cd3942965784223f531aa91"
+    path = image(root, profile, revision, data=f"v1.3.1-{profile}".encode())
+    manifest = bench.read(path)
+    source = manifest["source"]
+    source.update(source_id=suffix + "0" * 48, build_id="thingdaq-" + suffix)
+    bench.native.save(path, manifest)
+    bench.native.save(tmp_path / "bindings.json", {"control": {transport: str(path)}})
+    for spec in controls:
+        binding = admission.bind(tmp_path, spec, document["revision"])
+        assert binding["build"]["build_id"] == source["build_id"]
+    for substitution in (
+        {"git_commit": document["revision"]},
+        {"source_id": "0" * 64, "build_id": "thingdaq-" + "0" * 16},
+    ):
+        bench.native.save(path, dict(manifest, source=dict(source, **substitution)))
+        with pytest.raises(ValueError, match="wrong control"):
+            admission.bind(tmp_path, controls[0], document["revision"])
+    assert "http://fake/start" not in service["calls"]
 
 
 def test_bind_unchanged_descendant(tmp_path, checkout, service):

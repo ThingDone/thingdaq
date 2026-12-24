@@ -1371,28 +1371,37 @@ def test_status_partial_release(capture, omit):
     assert grade(case, summary)["delivery"] == "FAIL"
 
 
-def combined_capture(capture, codecs, *, width=8, rate=4):
-    cell = plan_cell(rate, width, "combined", codecs, int(codecs == "compressed"))
-    assert worker_case(capture, cell, case_settings(cell).to_bytes().hex())["rankable"]
+def combined_capture(capture, codecs, *, width=8, rate=4, adc=None):
+    if adc is None:
+        adc = int(codecs == "compressed")
+    cell = plan_cell(rate, width, "combined", codecs, adc)
+    assert worker_case(capture, cell, cases.settings_for(cell).to_bytes().hex())[
+        "rankable"
+    ]
     return capture
 
 
 @pytest.mark.parametrize(
-    "rate,codecs,pairs,samples,verdict",
+    "rate,codecs,adc,pairs,samples,verdict",
     [
-        (4, "raw", 65_013_823, 260_048_031, "FAIL"),
-        (4, "compressed", 65_010_781, 260_042_459, "FAIL"),
-        (2, "raw", 65_011_766, 130_023_531, "PASS"),
-        (2, "raw", 65_013_058, 130_026_116, "PASS"),
-        (1, "raw", 65_016_551, 65_016_551, "PASS"),
-        (4, "raw", 65_000_000, 260_000_001, "FAIL"),
-        (4, "raw", 65_000_000, 260_000_000, "PASS"),
-        (4, "raw", 65_000_000, 259_999_997, "PASS"),
-        (4, "raw", 65_000_000, 259_999_996, "FAIL"),
+        # Frozen 53a3126 finals remain gradable independently of new admissions.
+        (4, "raw", 0, 65_012_714, 260_050_131, "FAIL"),
+        (4, "raw", 1, 65_013_823, 260_048_031, "FAIL"),
+        (4, "compressed", 0, 65_010_781, 260_042_459, "FAIL"),
+        (4, "compressed", 1, 65_009_929, 260_039_012, "FAIL"),
+        (2, "raw", 0, 65_011_766, 130_023_531, "PASS"),
+        (2, "raw", 1, 65_013_058, 130_026_116, "PASS"),
+        (2, "compressed", 0, 65_011_421, 130_022_842, "PASS"),
+        (2, "compressed", 1, 65_009_541, 130_019_081, "PASS"),
+        (1, "raw", 0, 65_016_551, 65_016_551, "PASS"),
+        (4, "raw", 0, 65_000_000, 260_000_001, "FAIL"),
+        (4, "raw", 0, 65_000_000, 260_000_000, "PASS"),
+        (4, "raw", 0, 65_000_000, 259_999_997, "PASS"),
+        (4, "raw", 0, 65_000_000, 259_999_996, "FAIL"),
     ],
 )
-def test_shared_clock_stop_counts(capture, rate, codecs, pairs, samples, verdict):
-    case, summary, raw = combined_capture(capture, codecs, rate=rate)
+def test_shared_clock_stop_counts(capture, rate, codecs, adc, pairs, samples, verdict):
+    case, summary, raw = combined_capture(capture, codecs, rate=rate, adc=adc)
     reader_snapshots(case, raw, combined_items=(pairs, samples))
     assert raw["stop_tail_items"] == {"adc": 0, "gpio": 0}
     assert raw["final_status"]["adc_items_produced"] == pairs
