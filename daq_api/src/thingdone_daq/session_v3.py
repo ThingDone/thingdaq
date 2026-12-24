@@ -31,7 +31,8 @@ class V3Session:
         self._composite_cdc = composite_cdc
         self._carrier_supported: bool | None = None
         self.capabilities: V3Capabilities | None = None
-        self._pages: dict[c.RateProfile, V3Capabilities] = {}
+        self._advertised_pages: dict[c.RateProfile, V3Capabilities] = {}
+        self._selection_pages: dict[c.RateProfile, V3Capabilities] = {}
         self.applied: V3AppliedSettings | None = None
         self.identity: V3Info | None = None
         self.state = c.DeviceState.STOPPED
@@ -115,23 +116,24 @@ class V3Session:
             or value.rate_profiles[0].rate_profile != expected
         ):
             raise UnexpectedMessageError("wrong capability rate page")
-        # INFO distinguishes firmware releases that share the same USB IDs.
-        assert self.identity is not None
-        value = value._for_firmware(self.identity.firmware_version)
         if value.gpio4_supported:
             capture = self.get_gpio_capture()
             if not capture.supports(expected):
                 raise UnexpectedMessageError("GPIO4 backend/page mismatch")
             value = replace(value, gpio_capability=capture.gpio_capture_id)
-        self._pages[expected] = value
-        return value
+        # A peer can retain settings that this SDK refuses to configure or start.
+        assert self.identity is not None
+        selectable = value._for_firmware(self.identity.firmware_version)
+        self._advertised_pages[expected] = value
+        self._selection_pages[expected] = selectable
+        return selectable
 
     def selection_page(
         self, profile: int | None, gpio_hz: int | None
     ) -> V3Capabilities:
         """Only a successful explicit query makes an experimental tuple selectable."""
         assert self.capabilities is not None
-        for rate_id, page in self._pages.items():
+        for rate_id, page in self._selection_pages.items():
             if rate_id == profile or (
                 profile is None and gpio_hz == page.rate_profiles[0].gpio_sample_rate_hz
             ):
@@ -203,9 +205,10 @@ class V3Session:
         from .client import UnexpectedMessageError
 
         assert self.capabilities is not None
-        page = self._pages.get(value.settings.rate_profile) or self.get_rate_page(
-            value.settings.rate_profile
-        )
+        profile = value.settings.rate_profile
+        if profile not in self._advertised_pages:
+            self.get_rate_page(profile)
+        page = self._advertised_pages[profile]
         page.require_supported(value.settings)
         clocks = next(
             record
@@ -220,16 +223,18 @@ class V3Session:
         if info is None or info.clocks != value.clocks:
             raise UnexpectedMessageError("INFO clocks differ from applied settings")
 
-    def configure(self, settings: V3Settings) -> V3AppliedSettings:
-        from .client import UnexpectedMessageError
-
-        assert self.capabilities is not None
+    def _require_selectable(self, settings: V3Settings) -> None:
         self.selection_page(settings.rate_profile, None).require_supported(settings)
         if (
             settings.gpio_width_bits == 4
             or settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
         ):
             self.get_rate_page(settings.rate_profile).require_supported(settings)
+
+    def configure(self, settings: V3Settings) -> V3AppliedSettings:
+        from .client import UnexpectedMessageError
+
+        self._require_selectable(settings)
         response = self.command(c.CommandKind.CONFIGURE, settings.to_bytes())
         value = response.value
         if not isinstance(value, V3AppliedSettings) or value.settings != settings:
@@ -248,13 +253,8 @@ class V3Session:
         from .client import UnexpectedMessageError
 
         requested = self.applied
-        if requested and (
-            requested.settings.gpio_width_bits == 4
-            or requested.settings.rate_profile == c.RateProfile.GPIO8_INDEX_12MHZ
-        ):
-            self.get_rate_page(requested.settings.rate_profile).require_supported(
-                requested.settings
-            )
+        if requested is not None:
+            self._require_selectable(requested.settings)
         if self.get_settings() != requested:
             raise UnexpectedMessageError("settings changed before START")
         response = self.command(c.CommandKind.START)

@@ -36,8 +36,7 @@ class RecordingDevice(SimulatedV3Device):
         return super()._reply(kind, request_id, value, error)
 
 
-@pytest.mark.parametrize("version", ["1.3.1", "1.4.0"])
-def test_page_zero_selection_uses_info_and_preserves_historical_wire(version):
+def _historical_peer(version):
     class Peer(RecordingDevice):
         def info(self):
             return replace(super().info(), firmware_version=version)
@@ -51,6 +50,13 @@ def test_page_zero_selection_uses_info_and_preserves_historical_wire(version):
     device = Peer()
     profile = V3RateProfile.ADC_1MHZ_GPIO_4MHZ
     device._experimental_pages[profile] = historical
+    return device, historical, payload
+
+
+@pytest.mark.parametrize("version", ["1.3.1", "1.4.0"])
+def test_page_zero_selection_uses_info_and_preserves_historical_wire(version):
+    device, historical, payload = _historical_peer(version)
+    profile = V3RateProfile.ADC_1MHZ_GPIO_4MHZ
     with ThingDAQ.open(InMemoryTransport(device)) as daq:
         page = daq.get_capabilities(profile)
         assert page.defaults == historical.defaults
@@ -93,6 +99,53 @@ def test_page_zero_selection_uses_info_and_preserves_historical_wire(version):
             with pytest.raises(V3FrameValidationError, match="unsupported default"):
                 daq.get_capabilities(profile)
     assert historical.to_payload() == payload
+
+
+@pytest.mark.parametrize("gpio_policy", V3GpioPolicy)
+@pytest.mark.parametrize("adc_policy", V3AdcPolicy)
+@pytest.mark.parametrize(
+    "version, advertised", [("1.4.0", True), ("1.4.0", False), ("1.3.1", True)]
+)
+def test_retained_page_zero_settings(version, advertised, gpio_policy, adc_policy):
+    device, historical, payload = _historical_peer(version)
+    profile = V3RateProfile.ADC_1MHZ_GPIO_4MHZ
+    retained = historical.select_settings(
+        adc=True, gpio=True, gpio_policy=gpio_policy, adc_policy=adc_policy
+    )
+    device._settings = retained
+    if not advertised:
+        device._experimental_pages[profile] = replace(
+            historical, configurations=(historical.defaults,)
+        )
+        with pytest.raises(V3FrameValidationError, match="settings not advertised"):
+            ThingDAQ.open(InMemoryTransport(device))
+        return
+
+    with ThingDAQ.open(InMemoryTransport(device)) as daq:
+        assert daq.get_settings().settings == retained
+        assert daq.status().state == c.DeviceState.STOPPED
+        if version == "1.3.1":
+            assert daq.start() == 1
+            assert device.settings == retained
+            assert daq.stop() == c.DeviceState.STOPPED
+            return
+
+        page = daq.get_capabilities(profile)
+        assert len(page.configurations) == 28
+        assert retained not in page.configurations
+        assert historical.to_payload() == payload
+        with pytest.raises(V3FrameValidationError) as exc:
+            daq.start()
+        assert exc.value.error_code == c.ErrorCode.UNSUPPORTED_CONFIGURATION
+        assert c.CommandKind.START not in device.commands
+        assert device.run_id == 0
+        with pytest.raises(V3FrameValidationError) as exc:
+            daq.configure(retained)
+        assert exc.value.error_code == c.ErrorCode.UNSUPPORTED_CONFIGURATION
+        assert c.CommandKind.CONFIGURE not in device.commands
+        assert daq.configure(page.defaults).settings == page.defaults
+        assert daq.start() == 1
+        assert daq.stop() == c.DeviceState.STOPPED
 
 
 def test_metadata_exports_and_read_only_selection():
