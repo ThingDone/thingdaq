@@ -680,6 +680,26 @@ def test_failed_arm_holds_status_until_verified_recovery():
     )
 
 
+@pytest.mark.parametrize("gpio", c.GpioPolicy)
+@pytest.mark.parametrize("adc", c.AdcPolicy)
+def test_candidate_refuses_combined_gpio8_page_zero_before_start(gpio, adc):
+    device = SimulatedV3Device(experimental_rates=True)
+    settings = replace(
+        device.settings,
+        rate_profile=c.RateProfile.ADC_1MHZ_GPIO_4MHZ,
+        gpio_sample_rate_hz=4_000_000,
+        gpio_policy=gpio,
+        adc_policy=adc,
+    )
+    original = device.settings
+    reply = command(device, c.CommandKind.CONFIGURE, 1, settings)
+    assert reply.error_code == c.ErrorCode.UNSUPPORTED_CONFIGURATION
+    assert device.settings == original and device.run_id == 0
+    standalone = replace(settings, stream_mask=c.StreamMask.GPIO)
+    assert command(device, c.CommandKind.CONFIGURE, 2, standalone).ok
+    assert command(device, c.CommandKind.START, 3).value.settings == standalone
+
+
 @pytest.mark.parametrize(
     "row",
     sorted(

@@ -15,7 +15,7 @@ related:
 
 The 1.4.0 Composite candidate in [[firmware-builds]] is for internal bench work.
 Mock browser tests leave physical ownership and rediscovery unverified.
-Revision 2 of [[composite-usb-descriptors]] retains the v1.3.1 pair
+Revision 2 of [[composite-usb-descriptors]] temporarily shares the v1.3.1 pair
 `16c0:04f2`. Verify the decimal hardware serial and expected INFO build ID
 when migrating or restoring a board. CDC supports identification and read-only
 status while one acquisition owner claims interface 2 (EP5 OUT and IN).
@@ -84,7 +84,7 @@ Use the Fixture selector while disconnected, or append a test flag such as `?sim
 | `carrier-buffered` | Simulated AUTO match with buffered inputs and no fault |
 | `carrier-fault` | Opens stopped with a simulated latched DIR mismatch. Choose **Read carrier** before attempting capture. |
 | `carrier-unavailable` | Opens stopped with CLOCK_UNAVAILABLE. ADC-only capture remains available. |
-| `experimental-rates` | Select a 2, 4 or 8 MS/s GPIO page before connecting. At 8 MS/s the two choices are hardware and synthetic RAW GPIO8 with ADC off. |
+| `experimental-rates` | Select a 2, 4 or 8 MS/s GPIO page before connecting. The 4 MS/s page offers 28 settings. At 8 MS/s the two choices are hardware and synthetic RAW GPIO8 with ADC off. |
 | `full-speed` | 64-byte bulk endpoint descriptors. The other personas use 512-byte descriptors |
 | `malformed` | One damaged GPIO checksum, a sequence event and four missing GPIO samples |
 | `slow-consumer` | Three batches produced per service opportunity. The two-frame device buffer drops excess batches and final STATUS accounts for the lost items |
@@ -92,6 +92,12 @@ Use the Fixture selector while disconnected, or append a test flag such as `?sim
 | `disconnect` | The device unplugs during capture with transfers outstanding |
 
 ## Physical capture
+
+Each connection reads INFO and the selected capability page. Firmware 1.4.0
+omits **GPIO8 + ADC · inputs** at 4 MS/s for every codec pair. Choose 1 or
+2 MS/s for that combination. Standalone GPIO8 at 4 and 8 MS/s remains
+available. The same USB pair can identify v1.3.1, which can still offer the
+combined setting. See the [hardware mode table and CONFIGURE refusal](composite-usb-native-guide.md#140-hardware-capture-modes).
 
 Select **WebUSB device** on localhost in a WebUSB-capable browser. Choose a previously permitted device or use **Connect** to open the chooser for experimental VID/PID `16c0:04f2`. The device must run the composite firmware and Interface 2 must be available. The session leaves CDC available. Select a setting advertised by the device and keep the page active during capture. After suspension, lease expiry or unplug, reconnect to obtain a new generation.
 

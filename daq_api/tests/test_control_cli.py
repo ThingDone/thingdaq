@@ -281,7 +281,7 @@ class ControlCliTests(unittest.TestCase):
                     "adc_1mhz_gpio_8mhz",
                     help_text,
                 )
-                self.assertIn("gpio8", help_text)
+                self.assertIn("4 ms/s hardware gpio8 requires adc off", help_text)
 
     def test_capture_and_monitor_share_defaults_and_action(self) -> None:
         parser = build_parser()

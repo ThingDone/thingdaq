@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import struct
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from fractions import Fraction
 from functools import lru_cache
 
@@ -570,6 +570,29 @@ class V3Capabilities:
             tuple(map(V3Rate.from_bytes, c.RATE_PROFILES)),
             tuple(map(V3Settings.from_bytes, c.SELECTABLE_CONFIGURATIONS)),
         )
+
+    def _for_firmware(self, version: str) -> V3Capabilities:
+        """Restrict live selection without changing historical wire decoding."""
+        if version != "1.4.0":
+            return self
+        settings = tuple(
+            s
+            for s in self.configurations
+            if not (
+                s.rate_profile == c.RateProfile.ADC_1MHZ_GPIO_4MHZ
+                and s.source == c.Source.HARDWARE
+                and s.stream_mask == (c.StreamMask.ADC | c.StreamMask.GPIO)
+                and s.gpio_width_bits == 8
+            )
+        )
+        if len(settings) == len(self.configurations):
+            return self
+        if self.defaults not in settings:
+            raise V3FrameValidationError(
+                "firmware 1.4.0 advertised an unsupported default",
+                error_code=c.ErrorCode.UNSUPPORTED_CONFIGURATION,
+            )
+        return replace(self, configurations=settings)
 
     def require_supported(self, settings: V3Settings) -> None:
         self.to_payload()

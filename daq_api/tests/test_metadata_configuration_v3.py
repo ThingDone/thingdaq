@@ -2,6 +2,7 @@
 
 import struct
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from thingdone_daq import (
@@ -21,6 +22,7 @@ from thingdone_daq import (
 )
 from thingdone_daq._generated import protocol_v3_constants as c
 from thingdone_daq.models_v3 import V3Info, V3Status
+from thingdone_daq.protocol_v3 import V3FrameValidationError
 from thingdone_daq.simulator_v3 import SimulatedV3Device
 
 
@@ -32,6 +34,65 @@ class RecordingDevice(SimulatedV3Device):
     def _reply(self, kind, request_id, value=None, error=c.ErrorCode.OK):
         self.commands.append(kind)
         return super()._reply(kind, request_id, value, error)
+
+
+@pytest.mark.parametrize("version", ["1.3.1", "1.4.0"])
+def test_page_zero_selection_uses_info_and_preserves_historical_wire(version):
+    class Peer(RecordingDevice):
+        def info(self):
+            return replace(super().info(), firmware_version=version)
+
+    # Same device identity and pre-fix advertisement, including all four pairs.
+    path = Path(__file__).resolve().parents[2] / "protocol/fixtures-v3-experimental"
+    wire = (path / "capabilities-4mhz.bin").read_bytes()
+    payload = low_level.decode_v3_frame(wire).payload
+    historical = V3Capabilities.from_payload(payload)
+    assert len(historical.configurations) == 32
+    device = Peer()
+    profile = V3RateProfile.ADC_1MHZ_GPIO_4MHZ
+    device._experimental_pages[profile] = historical
+    with ThingDAQ.open(InMemoryTransport(device)) as daq:
+        page = daq.get_capabilities(profile)
+        assert page.defaults == historical.defaults
+        assert len(page.configurations) == (28 if version == "1.4.0" else 32)
+        for gpio in V3GpioPolicy:
+            for adc in V3AdcPolicy:
+                options = {
+                    "adc": True,
+                    "gpio": True,
+                    "gpio_policy": gpio,
+                    "adc_policy": adc,
+                }
+                settings = historical.select_settings(**options)
+                if version == "1.3.1":
+                    assert daq.configure(settings).settings == settings
+                    continue
+                device.commands.clear()
+                with pytest.raises(DeviceCapabilityError, match="not advertised"):
+                    daq.configure(gpio_sample_rate_hz=4_000_000, **options)
+                with pytest.raises(V3FrameValidationError) as exc:
+                    daq.configure(settings)
+                assert exc.value.error_code == c.ErrorCode.UNSUPPORTED_CONFIGURATION
+                assert device.commands == []
+                assert (
+                    device.run_id == 0 and device.settings == daq.capabilities.defaults
+                )
+                assert page.select_settings(**options, source=c.Source.SYNTHETIC)
+        assert daq.configure(page.defaults).settings == historical.defaults
+        assert daq.start() == 1
+        assert daq.stop() == c.DeviceState.STOPPED
+        # A partial page cannot grant any settings omitted by the peer.
+        device._experimental_pages[profile] = replace(
+            historical, configurations=(historical.defaults,)
+        )
+        assert daq.get_capabilities(profile).configurations == (historical.defaults,)
+        if version == "1.4.0":
+            device._experimental_pages[profile] = replace(
+                historical, defaults=historical.select_settings(adc=True, gpio=True)
+            )
+            with pytest.raises(V3FrameValidationError, match="unsupported default"):
+                daq.get_capabilities(profile)
+    assert historical.to_payload() == payload
 
 
 def test_metadata_exports_and_read_only_selection():

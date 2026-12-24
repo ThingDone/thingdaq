@@ -19,7 +19,13 @@ function table(bytes, count, layout, known) {
   return entries;
 }
 
-export function advertised(c, expectedRate = v.RateProfile.ADC_1MHZ_GPIO_1MHZ) {
+// Apply release limits only to selectable settings. Historical wire tuples stay valid.
+export function hardwareAdcGpio8At4MHz(s) {
+  return s.rate_profile === v.RateProfile.ADC_1MHZ_GPIO_4MHZ && s.source === v.Source.HARDWARE &&
+    s.stream_mask === (v.StreamMask.ADC | v.StreamMask.GPIO) && s.gpio_width_bits === 8;
+}
+
+export function advertised(c, expectedRate = v.RateProfile.ADC_1MHZ_GPIO_1MHZ, firmwareVersion) {
   for (const [name, limit] of Object.entries(v.limits)) {
     if (name in c) requireWire(c[name] > 0 && c[name] <= limit, 'Unsupported capability ' + name);
   }
@@ -39,9 +45,10 @@ export function advertised(c, expectedRate = v.RateProfile.ADC_1MHZ_GPIO_1MHZ) {
   const settings = table(c.configurations, c.configuration_count, 'settings', [...v.SELECTABLE_CONFIGURATIONS, ...v.EXPERIMENTAL_CONFIGURATIONS, ...v.GPIO8_CONFIGURATIONS]);
   for (const s of settings) requireWire(cpus.some(p => p.cpu_profile === s.cpu_profile) &&
     rates.some(p => p.rate_profile === s.rate_profile), 'Missing advertised profile');
-  const index = settings.findIndex(s => hex(s.raw) === hex(c.defaults));
-  requireWire(index >= 0, 'Defaults absent from capability table');
-  return [settings[index], ...settings.filter((_, i) => i !== index)];
+  const selectable = firmwareVersion === '1.4.0' ? settings.filter(s => !hardwareAdcGpio8At4MHz(s)) : settings;
+  const index = selectable.findIndex(s => hex(s.raw) === hex(c.defaults));
+  requireWire(index >= 0, 'Defaults absent from selectable configurations');
+  return [selectable[index], ...selectable.filter((_, i) => i !== index)];
 }
 
 function settingsLabel(s) {
@@ -141,7 +148,7 @@ export class Capture {
       info.firmware_version, info.build_id].join(' · ');
     const selector = rateProfile === v.RateProfile.ADC_1MHZ_GPIO_1MHZ ? undefined : Uint8Array.of(rateProfile);
     this.capabilities = (await this.request(v.CommandKind.GET_CAPABILITIES, selector)).fields;
-    this.settings = advertised(this.capabilities, rateProfile);
+    this.settings = advertised(this.capabilities, rateProfile, info.firmware_version);
     this.timing = record('rate_profile_info', this.capabilities.rate_profiles);
     this.configurations = this.settings.map(settingsLabel);
   }

@@ -8,8 +8,8 @@ def main() -> None:
     with ThingDAQ.simulated(
         protocol_version=3, static_bank=True, experimental_rates=True
     ) as daq:
-        daq.get_capabilities(rate_profile=V3RateProfile.ADC_1MHZ_GPIO_4MHZ)
-        daq.configure(adc=True, gpio=True, gpio_sample_rate_hz=4_000_000)
+        page = daq.get_capabilities(rate_profile=V3RateProfile.ADC_1MHZ_GPIO_2MHZ)
+        daq.configure(page.select_settings(adc=True, gpio=True))
         print("simulated", daq.outputs.enable())
         try:
             counts = {"adc": 0, "gpio": 0}

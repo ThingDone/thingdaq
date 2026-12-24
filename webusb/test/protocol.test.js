@@ -63,6 +63,17 @@ test('explicit rate pages preserve the capability envelope and exact tuple membe
     assert.equal(dv(fields.rate_profiles).getUint16(14, true), ticks);
     const settings = advertised(fields, id);
     assert.equal(settings.length, count);
+    if (id === v.RateProfile.ADC_1MHZ_GPIO_4MHZ) {
+      const legacy = advertised(fields, id, '1.3.1');
+      const current = advertised(fields, id, '1.4.0');
+      assert.deepEqual(legacy, settings);
+      assert.deepEqual(current, legacy.filter(s => s.source !== v.Source.HARDWARE ||
+        s.stream_mask !== (v.StreamMask.GPIO | v.StreamMask.ADC) || s.gpio_width_bits !== 8));
+      assert.equal(current.length, 28);
+      assert.equal(fields.configuration_count, 32);
+      const excluded = legacy.find(s => !current.some(row => hex(row.raw) === hex(s.raw)));
+      assert.throws(() => advertised({...fields, defaults: excluded.raw}, id, '1.4.0'), /default/i);
+    }
     if (hz === 8000000) {
       assert.deepEqual(new Set(settings.map(s => s.source)), new Set([v.Source.HARDWARE, v.Source.SYNTHETIC]));
       assert.ok(settings.every(s => s.stream_mask === v.StreamMask.GPIO &&
@@ -690,6 +701,25 @@ async function fixtureWire(t, scenario) {
   };
   return {device, send, read, session};
 }
+
+test('page zero fixture refuses all four hardware ADC + GPIO8 pairs and keeps standalone START', async t => {
+  const {send, read} = await fixtureWire(t, 'experimental-rates');
+  const k = v.CommandKind;
+  const id = v.RateProfile.ADC_1MHZ_GPIO_4MHZ;
+  const page = await send(k.GET_CAPABILITIES, 0, v.ErrorCode.OK, Uint8Array.of(id));
+  assert.equal(page.configuration_count, 28);
+  await send(k.CONFIGURE, 0, v.ErrorCode.OK, page.defaults);
+  for (const gpio_policy of Object.values(v.GpioPolicy)) {
+    for (const adc_policy of Object.values(v.AdcPolicy)) {
+      const raw = page.defaults.slice();
+      writeFields(raw, 'settings', 0, {stream_mask: v.StreamMask.GPIO | v.StreamMask.ADC, gpio_policy, adc_policy});
+      await send(k.CONFIGURE, 0, v.ErrorCode.UNSUPPORTED_CONFIGURATION, raw);
+    }
+  }
+  assert.deepEqual((await send(k.START, 1)).settings, page.defaults);
+  assert.equal((await read()).header.kind, v.FrameKind.GPIO_DATA);
+  await send(k.STOP, 1);
+});
 
 test('failed arm holds STATUS until verified recovery', async t => {
   const {device, send, read, session} = await fixtureWire(t, 'healthy');

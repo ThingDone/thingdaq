@@ -547,7 +547,7 @@ The device must advertise the exact combination of rates, streams and policies.
 | --- | --- |
 | `adc_1mhz_gpio_1mhz` | Standard v3 and release v2 |
 | `adc_1mhz_gpio_2mhz` | Optional v3 page |
-| `adc_1mhz_gpio_4mhz` | Optional v3 page (ID 0) and historical v2 |
+| `adc_1mhz_gpio_4mhz` | Optional v3 page (ID 0) and historical v2. On firmware 1.4.0 hardware GPIO8 requires `--streams gpio` at this rate. |
 | `adc_1mhz_gpio_8mhz` | Optional v3 page for RAW GPIO8 alone (`--streams gpio`, auxiliary bank disabled) |
 | `adc_500khz_gpio_2mhz`, `adc_250khz_gpio_1mhz`, `adc_125khz_gpio_500khz` | Historical v2 only |
 

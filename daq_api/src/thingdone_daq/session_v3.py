@@ -115,6 +115,9 @@ class V3Session:
             or value.rate_profiles[0].rate_profile != expected
         ):
             raise UnexpectedMessageError("wrong capability rate page")
+        # INFO distinguishes firmware releases that share the same USB IDs.
+        assert self.identity is not None
+        value = value._for_firmware(self.identity.firmware_version)
         if value.gpio4_supported:
             capture = self.get_gpio_capture()
             if not capture.supports(expected):

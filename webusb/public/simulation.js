@@ -1,4 +1,5 @@
 import * as v from './generated-v3.js';
+import { hardwareAdcGpio8At4MHz } from './capture.js';
 import { FrameParser, hex, unhex, record, requireWire, sealFrame, writeFields } from './protocol.js';
 
 import { QUERY, OPEN, KEEPALIVE, CLOSE } from './usb.js';
@@ -91,8 +92,10 @@ class FixtureDevice {
       return [v.SELECTABLE_CONFIGURATIONS.includes(this.settingsHex) ? this.settingsHex : hex(this.bootSettings)];
     }
     if (!this.experimental) return [];
-    return v.EXPERIMENTAL_CONFIGURATIONS.filter(raw =>
-      (!this.settingsHex || raw === this.settingsHex) && record('settings', unhex(raw)).rate_profile === profile);
+    return v.EXPERIMENTAL_CONFIGURATIONS.filter(raw => {
+      const settings = record('settings', unhex(raw));
+      return (!this.settingsHex || raw === this.settingsHex) && settings.rate_profile === profile && !hardwareAdcGpio8At4MHz(settings);
+    });
   }
 
   applySettings(bytes) {
@@ -248,7 +251,10 @@ class FixtureDevice {
       }
       case v.CommandKind.CONFIGURE: {
         const settings = request.fields.settings;
-        requireWire(this.page(record('settings', settings).rate_profile).includes(hex(settings)), 'Unsupported fixture settings');
+        if (!this.page(record('settings', settings).rate_profile).includes(hex(settings))) {
+          reject(v.ErrorCode.UNSUPPORTED_CONFIGURATION);
+          break;
+        }
         this.applySettings(settings);
         fields = {settings: this.settings};
         break;

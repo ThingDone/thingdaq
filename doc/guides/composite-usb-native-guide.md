@@ -13,7 +13,7 @@ related:
 
 The 1.4.0 Composite candidate in [[firmware-builds]] is for internal bench work.
 Physical delivery and first START remain unverified.
-Revision 2 of [[composite-usb-descriptors]] retains the v1.3.1 pair
+Revision 2 of [[composite-usb-descriptors]] temporarily shares the v1.3.1 pair
 `16c0:04f2`. Verify the decimal hardware serial and expected INFO build ID
 when migrating or restoring a board. CDC supports identification and read-only
 status while one acquisition owner claims interface 2 (EP5 OUT and IN).
@@ -92,6 +92,36 @@ python -m thingdone_daq.usb_example --hardware-serial 123456
 
 Windows driver binding, Linux device permissions, negotiated speed and physical throughput require checks on the target host. The fake backend models high-speed descriptors and asynchronous callbacks in software.
 
+## 1.4.0 hardware capture modes
+
+Use the v3 INFO firmware version and build ID together with GET_CAPABILITIES
+on every connection. The USB IDs alone cannot distinguish v1.3.1 from 1.4.0.
+The table lists settings accepted by the stock builds at 600 MHz. Sustained
+delivery and electrical performance require separate qualification.
+
+| GPIO rate | Page | Acquisition transport | GPIO alone | GPIO with ADC |
+| --- | --- | --- | --- | --- |
+| 1 MS/s | 4 (boot) | Serial or Composite vendor interface | GPIO8, GPIO16 | GPIO8, GPIO16 |
+| 2 MS/s | 5 | Composite vendor interface | GPIO8, GPIO16 | GPIO8, GPIO16 |
+| 4 MS/s | 0 | Composite vendor interface | GPIO8, GPIO16 | GPIO16 only |
+| 8 MS/s | 6 | Composite vendor interface | GPIO8 RAW only | None |
+
+ADC runs at 1 million pairs/s. For ADC alone use the boot page on either
+transport. Pages 4, 5 and 0 allow GPIO RAW or RLE_AUTO with ADC RAW or
+PACK12 for the combinations shown. The boot default is ADC + GPIO8 with
+PACK12 and RLE_AUTO. Page 0 defaults to GPIO8 alone with RAW policies.
+
+**Hardware ADC + GPIO8 at 4 MS/s is unsupported in 1.4.0** for all four
+policy pairs. Use 2 MS/s for combined GPIO8 or select `--streams gpio` for
+4 MS/s GPIO8. The SDK rejects the combination before CONFIGURE (CLI exit 7).
+A direct CONFIGURE on a stopped, ready board returns
+`UNSUPPORTED_CONFIGURATION` (8) on either transport. It leaves the applied
+settings and run ID unchanged. START would use the previous settings.
+
+Composite page 0 has 28 settings including synthetic sources. The SDK and
+browser still accept the four additional settings from v1.3.1 when advertised.
+Historical 32-setting pages remain decodable.
+
 ## Experimental rate sweeps
 
 On a stopped v3 device, call `daq.get_capabilities(V3RateProfile.ADC_1MHZ_GPIO_8MHZ)` or request the 2 or 4 MHz page. Select settings from the returned page, then call `daq.configure(settings)`. The SDK checks the exact tuple, CONFIGURE echo and GET_SETTINGS readback. Calling `daq.configure()` restores the boot defaults. The browser monitor offers the same pages before Connect. Select the `experimental-rates` fixture to exercise them offline.
@@ -113,6 +143,9 @@ python -m firmware.tools.composite_usb_rate_sweep --series native-vendor-digital
   --build-manifest "$MANIFEST" --buffer-profile frame-tail \
   --hardware-serial SIM-TEENSY40-V3 --simulate --output replay
 ```
+
+The historical combined GPIO8 sweep includes a 4 MS/s step and is incompatible
+with 1.4.0. The digital-only GPIO8 series above retains both 4 and 8 MS/s.
 
 Physical screens use the retained-job runner and the same collector. Supply `--inputs` with a JSON object keyed by `screen-1000000`, `screen-2000000`, `screen-4000000` and `recovery-1000000`. Include `screen-8000000` for digital-only RAW GPIO8 sweeps. Each entry can name `context` and `reference` files relative to the inputs file. Use the Phase 06 pin map, instrument, board serial and stimulus identity. Bind each reference to its exact `v3_settings_hex` and `request_id` (`<output-directory-name>-<series>-<step-key>`).
 

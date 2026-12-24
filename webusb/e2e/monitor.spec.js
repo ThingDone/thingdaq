@@ -350,7 +350,7 @@ test('explicit rate pages require advertisement and export applied timing', asyn
   await expect(page.locator('#error')).toContainText('UNSUPPORTED_CONFIGURATION');
   await expect(page.locator('#start')).toBeDisabled();
   await page.locator('#scenario').selectOption('experimental-rates');
-  for (const [label, hz, ticks, count] of [['2', 2000000, 4, 32], ['4', 4000000, 2, 32], ['8', 8000000, 1, 2]]) {
+  for (const [label, hz, ticks, count] of [['2', 2000000, 4, 32], ['4', 4000000, 2, 28], ['8', 8000000, 1, 2]]) {
     await page.locator('#profile').selectOption('ADC_1MHZ_GPIO_' + label + 'MHZ');
     await page.locator('#connect').click();
     await expect(page.locator('#config option')).toHaveCount(count);
@@ -363,6 +363,32 @@ test('explicit rate pages require advertisement and export applied timing', asyn
     expect(report.passed).toBe(true);
     expect(report.cases[0].applied_timing).toMatchObject({gpio_sample_rate_hz: hz, adc_pair_rate_hz: 0,
       gpio_sample_period_ticks: ticks, timestamp_hz: 8000000});
+  }
+});
+
+test('page zero follows INFO on reconnect with the same USB IDs and legacy advertisement', async ({page}) => {
+  await mockDevice(page, 'experimental-rates');
+  for (const version of ['1.4.0', '1.3.1']) {
+    await page.locator('#disconnect').click();
+    await page.locator('#profile').selectOption('ADC_1MHZ_GPIO_4MHZ');
+    await page.evaluate(async version => {
+      const {layouts, EXPERIMENTAL_CONFIGURATIONS} = await import('/generated-v3.js');
+      const {record, sealFrame, writeFields, unhex} = await import('/protocol.js');
+      const device = navigator.usb.device;
+      const info = device.fixtures.get('info-response.bin');
+      const length = layouts.info_response.fields.firmware_version[2];
+      writeFields(info, 'info_response', layouts.header.size,
+        {firmware_version: new TextEncoder().encode(version.padEnd(length, '\0'))});
+      sealFrame(info);
+      device.page = id => EXPERIMENTAL_CONFIGURATIONS.filter(raw => record('settings', unhex(raw)).rate_profile === id);
+    }, version);
+    await page.locator('#connect').click();
+    await expect(page.locator('#identity')).toContainText(version);
+    const options = page.locator('#config option');
+    await expect(options.filter({hasText: 'GPIO8 + ADC · inputs'})).toHaveCount(version === '1.4.0' ? 0 : 4);
+    await expect(options.filter({hasText: 'GPIO8 + ADC · synthetic'})).toHaveCount(4);
+    await expect(options.filter({hasText: 'GPIO16 + ADC · inputs'})).toHaveCount(4);
+    await expect(options.filter({hasText: 'GPIO8 · inputs'})).toHaveCount(4);
   }
 });
 

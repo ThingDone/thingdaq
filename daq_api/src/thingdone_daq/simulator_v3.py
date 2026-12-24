@@ -196,7 +196,7 @@ class SimulatedV3Device:
                 settings = tuple(
                     s for s in candidates if s.rate_profile == rate.rate_profile
                 )
-                self._experimental_pages[rate.rate_profile] = replace(
+                page = replace(
                     self._capabilities,
                     defaults=settings[0],
                     configurations=settings,
@@ -204,6 +204,10 @@ class SimulatedV3Device:
                     if any(s.gpio_width_bits == 4 for s in settings)
                     else 0,
                     rate_profiles=(rate,),
+                )
+                # The opt-in static-bank peer replays pre-release research runs.
+                self._experimental_pages[rate.rate_profile] = (
+                    page if static_bank else page._for_firmware("1.4.0")
                 )
         self._request_parser = BoundedIncrementalParser(
             magic_bytes=c.MAGIC.to_bytes(4, "little"),

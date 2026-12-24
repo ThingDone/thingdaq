@@ -433,7 +433,9 @@ def test_explicit_rate_page_acquisition_and_return_to_control(profile):
         boot = daq.get_capabilities()
         page = daq.get_capabilities(profile)
         (rate,) = page.rate_profiles
-        assert len(page.configurations) == 32
+        assert len(page.configurations) == (
+            28 if profile == c.RateProfile.ADC_1MHZ_GPIO_4MHZ else 32
+        )
         assert daq.configuration == boot.defaults
         settings = page.select_settings(
             adc=True, gpio=True, aux_bank_mode=c.AuxBankMode.INPUT

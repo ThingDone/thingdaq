@@ -4,6 +4,8 @@
 
 - Retain protocol v3 and the 1 MHz Serial default. Composite supports 2 and
   4 MS/s GPIO and standalone 8 MS/s RAW GPIO8 on the vendor interface.
+- Exclude hardware ADC + GPIO8 at 4 MS/s for all codec pairs on firmware
+  1.4.0. Keep v1.3.1 settings when advertised and preserve historical decoding.
 - Keep 12 MS/s GPIO8, high-rate adaptive encoding, packed inputs, bare-only
   FlexIO and static drive out of the candidate. Research peers require
   explicit discovery. Physical qualification and USB allocation are pending.

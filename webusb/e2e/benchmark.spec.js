@@ -13,8 +13,9 @@ test('benchmark fixtures honor width, enabled streams, codec and display conditi
     for (const code of [...SELECTABLE_CONFIGURATIONS, ...EXPERIMENTAL_CONFIGURATIONS]) {
       const s = record('settings', Uint8Array.from(code.match(/../g), b => parseInt(b, 16)));
       if (s.source !== Source.HARDWARE || s.cpu_profile !== CpuProfile.CPU_600MHZ ||
-          !(s.stream_mask & StreamMask.GPIO) ||
-          s.adc_pair_rate_hz !== 1000000 || (s.gpio_policy === GpioPolicy.RAW) !== (s.adc_policy === AdcPolicy.RAW)) continue;
+          !(s.stream_mask & StreamMask.GPIO) || s.adc_pair_rate_hz !== 1000000) continue;
+      const excluded = s.gpio_sample_rate_hz === 4000000 && s.gpio_width_bits === 8 && (s.stream_mask & StreamMask.ADC);
+      if (!excluded && (s.gpio_policy === GpioPolicy.RAW) !== (s.adc_policy === AdcPolicy.RAW)) continue;
       const display = s.gpio_width_bits === 16;
       // Frozen RAW GPIO frames alternate zero and all ones. Give the compressed
       // cases a deliberately incorrect reference to exercise mismatch accounting.
@@ -24,6 +25,10 @@ test('benchmark fixtures honor width, enabled streams, codec and display conditi
         controls: {vendor: {in_transfers: display ? 4 : 2, transfer_bytes: display ? 32768 : 16384}, common: {status_interval_ms: 1000},
           browser: {display_poll_interval_ms_when_enabled: 100}}};
       const r = await collect(req);
+      if (excluded) {
+        results.push({refused: true, errors: r.errors, closed: r.transport_closed, run: r.run_id});
+        continue;
+      }
       const drained = r.run_id > 0 && r.stop_response?.run_id === r.run_id &&
         r.final_status?.run_id === r.run_id && r.transport_closed &&
         r.advertised_settings_hex === code &&
@@ -48,10 +53,18 @@ test('benchmark fixtures honor width, enabled streams, codec and display conditi
     }
     return results;
   });
-  const configurations = new Set(results.map(r => [r.rate, r.width, r.streams, r.policy].join('/')));
-  expect(configurations.size).toBe(25);
+  const refused = results.filter(r => r.refused);
+  expect(refused).toHaveLength(4);
+  for (const result of refused) {
+    expect(result.run).toBeUndefined();
+    expect(result.closed).toBe(true);
+    expect(result.errors).toEqual([expect.stringContaining('UNSUPPORTED_CONFIGURATION')]);
+  }
+  const accepted = results.filter(r => !r.refused);
+  const configurations = new Set(accepted.map(r => [r.rate, r.width, r.streams, r.policy].join('/')));
+  expect(configurations.size).toBe(23);
   expect(results.filter(r => r.rate === 8)).toEqual([
     expect.objectContaining({width: 8, streams: 2, policy: 0}),
   ]);
-  for (const result of results) expect(result).toMatchObject({valueChecks: true, drained: true, coverage: true, pool: true, errors: [], settings: true, gpio: true, adc: true});
+  for (const result of accepted) expect(result).toMatchObject({valueChecks: true, drained: true, coverage: true, pool: true, errors: [], settings: true, gpio: true, adc: true});
 });
