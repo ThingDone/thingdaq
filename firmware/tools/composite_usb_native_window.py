@@ -17,7 +17,11 @@ from thingdone_daq.client import BlockTimeoutError
 from thingdone_daq.identity import ExpectedDeviceIdentity
 from thingdone_daq.models import HostQueueLoss
 from thingdone_daq.models_v3 import V3Rate, V3Settings
-from thingdone_daq.reader import QueueWaitTimeoutError, RequestTimeoutError
+from thingdone_daq.reader import (
+    DeviceDisconnectedError,
+    QueueWaitTimeoutError,
+    RequestTimeoutError,
+)
 from thingdone_daq.simulator_v3 import SimulatedV3Device
 from thingdone_daq.synthetic import SyntheticPatternError, validate_synthetic_block
 from thingdone_daq.usb_bulk import UsbBulkTransport
@@ -709,11 +713,23 @@ def capture_native(req, raw, *, transition=None, peer=None):
         ):
             raise ValueError("START reused the interrupted run ID")
         raw["started_ns"] = time.monotonic_ns()
-        consume(timed_items(req["warmup_seconds"]))
-        raw["begin"] = snapshot()
-        latency = soak.BoundedLatency()
-        consume(timed_items(req["duration"]))
-        raw["end"] = snapshot()
+        try:
+            consume(timed_items(req["warmup_seconds"]))
+            raw["begin"] = snapshot()
+            latency = soak.BoundedLatency()
+            consume(timed_items(req["duration"]))
+            raw["end"] = snapshot()
+        except DeviceDisconnectedError:
+            # Host counters only. Never issue a new command on a failed link
+            # or let a partial capture stand in for the end or STOP snapshot.
+            if isinstance(daq.transport, UsbBulkTransport):
+                raw["usb_failure"] = {
+                    "time_ns": time.monotonic_ns(),
+                    "transfers": asdict(daq.transport.transfer_stats),
+                    "reader": asdict(daq.reader_counters),
+                    "parser": asdict(daq.parser_counters),
+                }
+            raise
         if endurance:
             record_health("running")
         raw["status_latency"] = latency.summary()

@@ -318,8 +318,13 @@ class UsbBulkTransport:
                         "USB transfer overflow, byte count is uncertain"
                     )
                 if status not in (_Status.COMPLETED, _Status.TIMED_OUT):
+                    # The backend's reported length is diagnostic only. No part
+                    # of an uncertain completion can enter the byte stream.
+                    direction = "IN" if transfer in self._inputs else "OUT"
                     raise TransportDisconnectedError(
-                        f"USB transfer ended with {status.name}"
+                        f"USB transfer ended with {status.name} "
+                        f"(bulk {direction}, generation {self.generation}, "
+                        f"reported bytes {transfer.getActualLength()})"
                     )
                 actual = transfer.getActualLength()
                 slot = self._inputs.get(transfer)

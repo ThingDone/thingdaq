@@ -191,7 +191,12 @@ def test_out_short_and_timeout_progress_flush_and_single_writer(speed, packet):
 @pytest.mark.parametrize(
     "status,actual,error,match",
     [
-        (1, 2, TransportDisconnectedError, "ERROR"),
+        (
+            1,
+            2,
+            TransportDisconnectedError,
+            r"ERROR \(bulk IN, generation \d+, reported bytes 2\)",
+        ),
         (3, 2, TransportDisconnectedError, "CANCELLED"),
         (4, 0, TransportDisconnectedError, "STALL"),
         (5, 0, TransportDisconnectedError, "NO_DEVICE"),
@@ -211,8 +216,26 @@ def test_uncertain_input_stops_stream_and_drains_other_slots(
     with pytest.raises(error, match=match):
         transport.write(b"x")
     assert not transport.is_open
+    assert transport.transfer_stats.in_bytes == 0
     transport.close()
     assert first.cancelled.is_set()
+    bus.assert_released()
+
+
+def test_failed_out_reports_direction_without_accepting_prefix():
+    bus = Bus()
+    transport = bus.open(in_transfers=1)
+    incoming = bus.submitted()
+    with ThreadPoolExecutor(1) as pool:
+        writing = pool.submit(transport.write, b"abc")
+        assert bus.submitted(usb.BULK_OUT).complete(status=1, actual=1).wait(1)
+        with pytest.raises(
+            TransportDisconnectedError, match="bulk OUT, .*reported bytes 1"
+        ):
+            writing.result(1)
+    assert transport.transfer_stats.out_bytes == 0
+    transport.close()
+    assert incoming.cancelled.is_set()
     bus.assert_released()
 
 

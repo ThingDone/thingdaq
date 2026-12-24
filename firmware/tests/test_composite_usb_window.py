@@ -102,6 +102,38 @@ def test_campaign_diagnostics_outside_window(monkeypatch, seconds, refuse):
     campaign_window(monkeypatch, seconds, refuse)
 
 
+@pytest.mark.parametrize("warmup", [0, 5])
+def test_disconnect_preserves_only_partial_usb_counters(monkeypatch, warmup):
+    peer = TransitionPeer()
+    request = {
+        "hardware_serial": peer.info().hardware_serial,
+        "build_id": "test",
+        "transport": "usb",
+        "in_transfers": 4,
+        "transfer_bytes": 16384,
+        "warmup": warmup,
+        "duration": 60,
+    }
+    req = capture_request(request, transition_cell("gpio8"))
+    req["simulate"] = True
+    raw = {"errors": []}
+    failure = window.DeviceDisconnectedError("disconnected", OSError("link lost"))
+
+    def disconnect(*args, **kwargs):
+        raise failure
+
+    monkeypatch.setattr(window.ThingDAQ, "read_block", disconnect)
+    with pytest.raises(window.DeviceDisconnectedError) as caught:
+        window.capture_native(req, raw, peer=peer)
+    assert caught.value is failure
+    assert ("begin" in raw) == (warmup == 0)
+    assert not {"end", "final_reader", "final_status", "metrics"}.intersection(raw)
+    partial = raw["usb_failure"]
+    assert partial["time_ns"] >= raw["started_ns"]
+    assert partial["transfers"]["in_bytes"] >= partial["reader"]["bytes_read"] > 0
+    assert partial["parser"]["corruption_events"] == 0
+
+
 @pytest.mark.parametrize("seconds", [10, 60, 600])
 def test_walk_diagnostics_outside_window(monkeypatch, seconds):
     campaign_window(monkeypatch, seconds, walk=True)
