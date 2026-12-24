@@ -394,12 +394,7 @@ def test_soak_temperature_and_diagnostic_accounting(soak_capture):
         raw["final_reader"][key] += 1
 
 
-@pytest.mark.parametrize("delayed", [None, "before"])
-def test_soak_native_temperature_probes(soak_capture, monkeypatch, delayed):
-    from firmware.tests.test_composite_usb_window import campaign_window
-
-    case, summary, raw = soak_capture
-    window = campaign_window(monkeypatch, 600, delayed=delayed)
+def apply_temperature_probes(raw, window):
     # Keep the accelerated peer's real control traffic and timing. Substitute
     # only the fixture's full-rate stream counts at the three boundaries.
     for key in (
@@ -412,7 +407,7 @@ def test_soak_native_temperature_probes(soak_capture, monkeypatch, delayed):
         "temperature_probes",
         "status_latency",
     ):
-        raw[key] = window[key]
+        raw[key] = deepcopy(window[key])
     for key, probe in zip(
         ("begin", "end", "final_reader"), raw["temperature_probes"], strict=True
     ):
@@ -433,10 +428,25 @@ def test_soak_native_temperature_probes(soak_capture, monkeypatch, delayed):
         if key != "begin":
             for point in ("begin", "end"):
                 probe[point]["bytes_read"] += added
+    # A delayed running sample consumes a burst between end and STOP.
+    running = raw["temperature_probes"][1]
+    if len(running["attempts"]) > 1:
+        running["end"]["bytes_read"] = (
+            window["temperature_probes"][1]["end"]["bytes_read"] + added
+        )
+
+
+@pytest.mark.parametrize("delayed", [None, "before", "running", "after"])
+def test_soak_native_temperature_probes(soak_capture, monkeypatch, delayed):
+    from firmware.tests.test_composite_usb_window import campaign_window
+
+    case, summary, raw = soak_capture
+    window = campaign_window(monkeypatch, 600, delayed=delayed)
+    apply_temperature_probes(raw, window)
     result = grade(case, summary)
     assert result["rankable"] and result["delivery"] == "PASS", result
-    assert observations(raw)["temperature_probes"] == window["temperature_probes"]
-    if delayed:
+    assert observations(raw)["temperature_probes"] == raw["temperature_probes"]
+    if delayed == "before":
         before, running, after = raw["temperature_probes"]
         first, last = before["attempts"]
         for row, key, bad in (
@@ -457,6 +467,46 @@ def test_soak_native_temperature_probes(soak_capture, monkeypatch, delayed):
             row[key] = original
     del raw["temperature_probes"]
     assert "temperature probe evidence" in grade(case, summary)["failures"]
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["strip", "drop-retry", "shift-bytes", "early-stop", "precision", "health-error"],
+)
+def test_soak_rejects_inconsistent_probe_history(soak_capture, monkeypatch, fault):
+    from firmware.tests.test_composite_usb_window import campaign_window
+
+    case, summary, raw = soak_capture
+    case["temperature_probes_required"] = True
+    apply_temperature_probes(raw, campaign_window(monkeypatch, 600, delayed="before"))
+    assert grade(case, summary)["delivery"] == "PASS"
+    before, running, _ = raw["temperature_probes"]
+    if fault == "strip":
+        for key in (
+            "temperature_probes",
+            "start_requested_ns",
+            "stop_requested_ns",
+            "drained_ns",
+        ):
+            del raw[key]
+    elif fault == "drop-retry":
+        # Keep the local reply count, bytes and request IDs self-consistent.
+        before["attempts"].pop(0)
+        before["health"]["request_id"] += 1
+        before["begin"]["responses_matched"] += 1
+        before["end"]["bytes_read"] -= 60
+    elif fault == "shift-bytes":
+        for point in ("begin", "end"):
+            before[point]["bytes_read"] += 60
+    elif fault == "early-stop":
+        running["end"]["bytes_read"] = raw["final_reader"]["bytes_read"]
+    elif fault == "precision":
+        before["attempts"][-1]["celsius"] = raw["temperatures"][0]["celsius"] = 53.1251
+    else:
+        raw["diagnostics_unavailable"] = ["GET_RUNTIME_HEALTH_REQUEST: BUSY"]
+    result = grade(case, summary)
+    assert result["delivery"] == "FAIL" and not result["rankable"], result
+    assert "temperature probe evidence" in result["failures"]
 
 
 def test_soak_keeps_packed_readbacks_separate_from_health(capture):

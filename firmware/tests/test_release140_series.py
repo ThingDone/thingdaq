@@ -398,6 +398,37 @@ def test_full_campaign_and_missing_soak(capture):
     assert not ranking.assess(rows[0])["metrics"]
 
 
+@pytest.mark.parametrize("delayed", [None, "before", "running", "after"])
+def test_endurance_packet_rechecks_temperature(capture, monkeypatch, delayed):
+    from firmware.tests.test_composite_usb_window import campaign_window
+    from tools.release140_packet import Campaign, check_endurance
+
+    window = campaign_window(monkeypatch, 600, delayed=delayed)
+
+    def populate(case, summary, raw):
+        worker.complete_worker_totals(raw)
+        if case["duration"] == 600:
+            worker.apply_temperature_probes(raw, window)
+
+    rows, summaries = campaign(capture, populate, experiment="rle")
+    packet = Campaign("a" * 40, "fixture", {}, set(), rows, summaries)
+    jobs = {r["job_id"] for r in rows}
+    check_endurance(packet, jobs)
+    soak = rows[-1]
+    summary = summaries[soak["case_id"], soak["attempt"]]
+    raw = summary["evidence"][0]["raw"]
+    if delayed:
+        probe = next(p for p in raw["temperature_probes"] if p["phase"] == delayed)
+        probe["attempts"][0]["status"] = "UNAVAILABLE"
+    else:
+        raw["temperatures"][0] = None
+    assert soak["delivery"] == "PASS"
+    replay = ranking.assess(soak, summary)
+    assert replay["delivery"] == "FAIL" and not replay["metrics"]
+    with pytest.raises(ValueError, match="incomplete rle unstimulated series"):
+        check_endurance(packet, jobs)
+
+
 @pytest.mark.parametrize("fault", ["stop", "counts", "rate", "repeat", "both"])
 def test_no_false_confirmation(capture, fault):
     def break_counter(case, summary, raw):

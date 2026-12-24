@@ -267,6 +267,25 @@ def test_control_schedule_binds_v131_only(tmp_path, service, transport, suffix, 
     assert "http://fake/start" not in service["calls"]
 
 
+def test_new_endurance_binding_requires_probe_evidence(tmp_path, service):
+    document = bench.read(tmp_path / "plan.json")
+    path = tmp_path / "bindings.json"
+    bench.native.save(path, {"final": bench.read(path)["candidate"]})
+    for seconds in (60, 600):
+        spec = next(
+            s
+            for s in document["jobs"]
+            if s["stage"] == "final"
+            and s["name"] == f"gpio8-8m-raw-unstimulated-{seconds}s"
+        )
+        meta = bench.prepare_attempt(tmp_path, spec, document["revision"], False)
+        (case,) = bench.windows(meta)
+        assert case.get("temperature_probes_required") is (
+            True if seconds == 600 else None
+        )
+    assert "http://fake/start" not in service["calls"]
+
+
 def test_bind_unchanged_descendant(tmp_path, checkout, service):
     document = bench.read(tmp_path / "plan.json")
     revision = document["revision"]

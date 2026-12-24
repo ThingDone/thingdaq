@@ -483,6 +483,7 @@ def _phase_traffic(probe, phase, health_sample, sample):
                 sample["phase"] != phase
                 or row["status"] != sample["status"]
                 or not finite(row["celsius"])
+                or round(row["celsius"], 3) != row["celsius"]
                 or row["celsius"] != sample["celsius"]
             ):
                 raise ValueError("temperature differs from last attempt")
@@ -502,6 +503,12 @@ def _probe_traffic(raw, readers):
     probes = raw["temperature_probes"]
     if not isinstance(probes, list) or len(probes) != len(TEMPERATURE_PHASES):
         raise ValueError("wrong probe count")
+    if (
+        raw.get("diagnostics_unavailable")
+        and all(raw["health_samples"])
+        and all(raw["temperatures"])
+    ):
+        raise ValueError("conflicting diagnostic errors")
     before, running, after = probes
     times = [
         before["end"]["time_ns"],
@@ -543,7 +550,6 @@ def _probe_traffic(raw, readers):
     if (
         running["begin"]["responses_matched"] != readers[1]["responses_matched"]
         or running["begin"]["bytes_read"] < readers[1]["bytes_read"]
-        or running["end"]["bytes_read"] > readers[2]["bytes_read"]
         or after["begin"]["responses_matched"] != readers[2]["responses_matched"] + 1
         or after["begin"]["bytes_read"]
         != readers[2]["bytes_read"]
@@ -551,9 +557,39 @@ def _probe_traffic(raw, readers):
         + v2.STATUS_RESPONSE_PAYLOAD_SIZE
     ):
         raise ValueError("diagnostic boundary")
-    # Include setup traffic in the pre-START lower bound. Only the running
-    # checkpoint contributes to the measured-end to drained-reader delta.
     return before["end"], traffic[1]
+
+
+def _warmup_bytes(case, replies, capture_bytes):
+    """Replies after the baseline through the begin snapshot, excluding data."""
+    # V3Session.start reads SETTINGS and INFO before the START settings echo.
+    size = (
+        3 * v3.MIN_FRAME_BYTES
+        + 2 * v3.SETTINGS_RESPONSE_PAYLOAD_SIZE
+        + v3.INFO_RESPONSE_PAYLOAD_SIZE
+    )
+    replies -= 3
+    if (
+        capture_bytes
+        or case["cell"].get("rate_profile") == v3.RateProfile.GPIO8_INDEX_12MHZ
+    ):
+        # START refreshes the rate page. A packed page also reads the GPIO
+        # capture backend, which the worker reads again at the begin snapshot.
+        size += (
+            v3.MIN_FRAME_BYTES
+            + v3.CAPABILITIES_RESPONSE_PAYLOAD_SIZE
+            + 2 * capture_bytes
+        )
+        replies -= 1 + 2 * int(bool(capture_bytes))
+    if case["experiment"] == "static":
+        # Prepare queries the bank. Enable queries it once more before writing.
+        commands = 3 if case["cell"].get("bank") == "walk" else 1
+        size += commands * BANK_BYTES
+        replies -= commands
+    # At least the begin STATUS, plus one per elapsed warmup interval.
+    if replies < 1:
+        return None
+    return size + replies * STATUS_BYTES
 
 
 def check_control_bytes(case, raw, readers, data, failures, missing):
@@ -581,12 +617,13 @@ def check_control_bytes(case, raw, readers, data, failures, missing):
         or "temperatures" in raw
     )
     before_count = before_bytes = running_count = 0
-    if {
+    probes = "temperature_probes_required" in case or not {
         "temperature_probes",
         "start_requested_ns",
         "stop_requested_ns",
         "drained_ns",
-    }.intersection(raw):
+    }.isdisjoint(raw)
+    if probes:
         if not endurance:
             failures.append("unexpected temperature probes")
             return
@@ -641,6 +678,17 @@ def check_control_bytes(case, raw, readers, data, failures, missing):
     pending = case["read_size"] + v3.MAX_DATA_FRAME_BYTES - 1
     controls = drained - tail_bytes
     before_writes = controls - writes * BANK_BYTES - capture_bytes
+    if probes:
+        # Only the drained snapshot has no read-ahead. Subtract the measured
+        # and post-window commands to reconcile the baseline exactly. Reserve
+        # every STOP and final readback byte after the running diagnostic.
+        running_end = raw["temperature_probes"][1]["end"]["bytes_read"]
+        if (
+            before_writes - polls * STATUS_BYTES - before_bytes
+            != _warmup_bytes(case, begin_count - before_count, capture_bytes)
+            or totals[2] - running_end < tail_bytes - running_bytes
+        ):
+            failures.append("temperature probe evidence")
     if not (
         totals[0] < totals[1] <= totals[2] - tail_bytes
         and start >= before_bytes + STATUS_BYTES

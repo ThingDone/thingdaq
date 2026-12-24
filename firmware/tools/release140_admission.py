@@ -260,6 +260,10 @@ def _bind_with_version(root, spec, revision):
         "worker_blob": members["firmware/tests/rig_native_usb_benchmark.py"],
         "bundle": fingerprint(members),
     }
+    if spec["duration"] == 600:
+        # Seal the requirement outside the worker's raw record. Deleting the
+        # whole probe trace must not select the legacy single-read grader.
+        binding["temperature_probes_required"] = True
     return binding, version
 
 
