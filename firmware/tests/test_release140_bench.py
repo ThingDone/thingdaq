@@ -559,7 +559,8 @@ def test_resume_download_and_duplicate_invocation(tmp_path, service):
         )
         assert spec.pop("vcc_logging") is False
         with pytest.raises(ValueError, match="vcc_logging"):
-            admission.permissions(service["owner"], spec, {})
+            admission.bind(tmp_path, spec, git("rev-parse", "HEAD"))
+        assert not service["calls"]
     service["interrupt"] = True
     with pytest.raises(requests.ConnectionError):
         run(tmp_path)

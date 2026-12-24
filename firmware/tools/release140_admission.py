@@ -84,7 +84,6 @@ def assignment(working, service):
 
 
 def permissions(owner, spec, manifest):
-    check_vcc_policy(owner, spec)
     mode = spec["experiment"]
     opts = {
         "budget": spec["planned_program_seconds"],
@@ -180,6 +179,7 @@ def bind(root, spec, revision):
     owner = load_json_object(root / "assignment.json")
     service = os.environ.get("FW_RIG_SERVICE") or owner["service"]
     owner = assignment(root, service)
+    check_vcc_policy(owner, spec)
     path = Path(
         load_json_object(root / "bindings.json")[spec["stage"]][spec["profile"]]
     ).resolve()
