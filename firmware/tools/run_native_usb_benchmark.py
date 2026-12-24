@@ -128,8 +128,14 @@ def prepare(args, *, limits=None, bind_submission=False):
         cases = transition_cases()
         args.duration, args.warmup = 1, 0
     campaign = getattr(args, "campaign", None)
+    disable_vcc = getattr(args, "no_vcc_logging", False)
     if campaign:
         spec, options = campaign
+        if disable_vcc:
+            raise ValueError(
+                "campaign vcc_logging must be bound in the job specification"
+            )
+        disable_vcc = rig.vcc_logging_disabled(spec)
         args.duration, args.warmup = spec["duration"], spec["warmup"]
         cases = spec["cells"]
         if not args.transitions:
@@ -220,6 +226,9 @@ def prepare(args, *, limits=None, bind_submission=False):
         "cases": cases,
         "physical_input": "unstimulated rig inputs; no pin-value or independent cadence claim",
     }
+    if disable_vcc:
+        rig.require_vcc_option(version)
+        request["vcc_logging"] = False
     if campaign:
         request["campaign"] = options
         request["physical_input"] = options["stimulus"]
@@ -305,6 +314,7 @@ def reseal_schedule(args):
                 )
             },
             gpio_rate_hz=cases[0].get("gpio_rate_hz", 1_000_000),
+            no_vcc_logging=rig.vcc_logging_disabled(request),
             transitions=transitions,
             width="both" if transitions else selection("width"),
             streams="both" if transitions else selection("streams"),
@@ -346,6 +356,18 @@ def reseal_schedule(args):
     )
 
 
+def verify_vcc_receipt(directory, request, submission):
+    rig.check_vcc_receipt(request, submission)
+    if rig.vcc_logging_disabled(request):
+        rig.require_vcc_option(
+            rig.load_submission(directory / "admission-version.json")
+        )
+        if rig.submission_identity(submission) != request["submission"]:
+            raise rig.InvalidSubmission(
+                "vcc_logging receipt has a different submission"
+            )
+
+
 def follow(directory, service, *, authorize_start=None, bind_submission=False):
     import fcntl
 
@@ -365,6 +387,11 @@ def follow(directory, service, *, authorize_start=None, bind_submission=False):
             raise ValueError("retained job inputs changed")
         folder = None
         options = {}
+        disabled = rig.vcc_logging_disabled(request)
+        if disabled:
+            rig.require_vcc_option(saved["version"])
+            if "submission" not in request or request["schema_version"] < 2:
+                raise ValueError("vcc_logging requires a sealed submission")
         if request.get("schema_version", 1) >= 2:
             folder = (directory / "folder.zip").read_bytes()
             if rig.digest(folder) != saved["folder_sha256"]:
@@ -404,6 +431,11 @@ def follow(directory, service, *, authorize_start=None, bind_submission=False):
             authorize_start=authorize_start,
             **options,
         )
+        # Always track an accepted ID first, even with a torn receipt.
+        if disabled:
+            verify_vcc_receipt(
+                directory, request, rig.load_submission(directory / "submission.json")
+            )
         summary = summarize(request, saved, result)
         save(directory / "summary.json", summary)
         print(
@@ -411,6 +443,23 @@ def follow(directory, service, *, authorize_start=None, bind_submission=False):
             flush=True,
         )
         return 0 if summary["outcome"] == "PASS" else 1
+
+
+def valid_vcc_pause(block, container_seconds, request):
+    if not isinstance(block, dict):
+        return False
+    paused = block.get("paused_seconds")
+    return (
+        block.get("enabled") is False
+        and block.get("requested") is False
+        and block.get("reason")
+        == "disabled for this job by vcc_logging=false on /start"
+        and rig.valid_timestamp(paused)
+        and rig.valid_timestamp(container_seconds)
+        and paused
+        >= container_seconds
+        >= len(request["cases"]) * (request["warmup"] + request["duration"])
+    )
 
 
 def summarize(request, saved, result):
@@ -442,6 +491,20 @@ def summarize(request, saved, result):
             and (summary["usb"] or {}).get("requested") is True
         )
         summary["unthrottled"] = resources.get("cpu_throttled_periods") == 0
+        disabled = rig.vcc_logging_disabled(request)
+        if disabled:
+            rig.require_vcc_option(saved["version"])
+        if disabled or "vcc_logging" in details or "vcc_logging" in result:
+            block = details.get("vcc_logging")
+            summary["vcc_logging"] = block
+            if (
+                not disabled
+                or "vcc_logging" in result
+                or not valid_vcc_pause(
+                    block, resources.get("container_seconds"), request
+                )
+            ):
+                summary["outcome"] = "INFRASTRUCTURE_FAIL"
         rollback = summary["rollback"]
         cleanup_ok = (
             len(rollback) == 1
@@ -477,6 +540,11 @@ def main(argv=None, *, authorize_start=None, bind_submission=False, campaign=Non
     mode.add_argument("--resume", action="store_true")
     mode.add_argument("--submit-prepared", action="store_true")
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument(
+        "--no-vcc-logging",
+        action="store_true",
+        help="pause rig voltage sampling for this high-bandwidth job only",
+    )
     workload = parser.add_mutually_exclusive_group()
     workload.add_argument(
         "--transitions",
@@ -519,6 +587,10 @@ def main(argv=None, *, authorize_start=None, bind_submission=False, campaign=Non
     args = parser.parse_args(argv)
     if not args.service:
         parser.error("--service is required")
+    if args.no_vcc_logging and (
+        args.resume or args.submit_prepared or args.reseal_schedule
+    ):
+        parser.error("vcc_logging is fixed when preparing a new job")
     if args.reseal_schedule:
         if (
             not args.experiment

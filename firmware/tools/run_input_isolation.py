@@ -131,6 +131,27 @@ def service_preflight(service: str) -> dict:
     return health
 
 
+def require_vcc_option(version):
+    # Older rigs advertise the same version and silently ignore this field.
+    options = version.get("job_options")
+    if not isinstance(options, list) or "vcc_logging" not in options:
+        raise ValueError("rig does not advertise vcc_logging")
+
+
+def vcc_logging_disabled(record):
+    """Sealed jobs use omission for the default and literal false to opt out."""
+    if "vcc_logging" not in record:
+        return False
+    if record["vcc_logging"] is not False:
+        raise ValueError("expected vcc_logging to be false or omitted")
+    return True
+
+
+def check_vcc_receipt(request, submission):
+    if vcc_logging_disabled(request) != vcc_logging_disabled(submission):
+        raise InvalidSubmission("saved vcc_logging differs from sealed request")
+
+
 def save_record(path, value):
     """Publish a complete JSON record, including across client interruption."""
     staging = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
@@ -320,6 +341,9 @@ def submit_program(
     options = {
         key: value for key, value in (("cpus", cpus), ("usb", usb)) if value is not None
     }
+    # Derive this option exclusively from the frozen request, including on resume.
+    if sealed_request is not None and vcc_logging_disabled(sealed_request):
+        options["vcc_logging"] = False
     identity.update(options)
     if folder is not None:
         identity["folder_sha256"] = digest(folder)
@@ -347,6 +371,7 @@ def submit_program(
             )
     if resumed:
         submission = load_submission(submission_path)
+        check_vcc_receipt(identity, submission)
         if any(submission.get(key) != value for key, value in identity.items()) or any(
             key in submission and key not in identity
             for key in ("folder_sha256", "cpus", "usb")
@@ -411,11 +436,21 @@ def submit_program(
                 entry = zipfile.ZipInfo("firmware.ino.hex")
                 entry.compress_type = zipfile.ZIP_DEFLATED
                 archive.writestr(entry, firmware)
+
+            def authorize_post():
+                if "vcc_logging" in options:
+                    version = request_json(service, "version")
+                    require_vcc_option(version)
+                    save_record(evidence_dir / "admission-version.json", version)
+                # Recheck the assignment after any capability discovery retries.
+                if authorize_start is not None:
+                    authorize_start()
+
             started = request_json(
                 service,
                 "start",
                 recover_start=recover,
-                authorize_start=authorize_start,
+                authorize_start=authorize_post,
                 fields={
                     "auth": auth,
                     "python": program,

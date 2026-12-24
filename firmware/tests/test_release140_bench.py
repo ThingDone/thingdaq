@@ -133,7 +133,12 @@ def service(tmp_path, monkeypatch, request, checkout):
     def get(url, **kwargs):
         calls.append(url)
         if url.endswith("/version"):
-            return reply(body={"job_limits": {"cpus_max": 2}})
+            return reply(
+                body={
+                    "job_limits": {"cpus_max": 2},
+                    "job_options": ["usb", "cpus", "vcc_logging"],
+                }
+            )
         assert url.endswith("/health")
         return reply(
             body={
@@ -155,6 +160,10 @@ def service(tmp_path, monkeypatch, request, checkout):
             assert bench.read(job.parent / "seal.json") == admission.verify(meta)
             assert (job / "submission.json").exists()
             state["tag"] = kwargs["json"]["agent_name"]
+            if state.get("pause"):
+                assert kwargs["json"]["vcc_logging"] is False
+            else:
+                assert "vcc_logging" not in kwargs["json"]
             if state.get("late"):
                 return reply(500)
             if state.get("expire"):
@@ -199,8 +208,10 @@ def service(tmp_path, monkeypatch, request, checkout):
                         "cpus": 2,
                         "cpus_requested": 2,
                         "cpu_throttled_periods": 0,
+                        "container_seconds": 25,
                     },
                     "usb": {"requested": True},
+                    **({"vcc_logging": state["pause"]} if state.get("pause") else {}),
                     "stdout": stdout,
                 }
             }
@@ -328,6 +339,43 @@ def test_bind_wrong_checkout_or_image(tmp_path, checkout, service, fault):
     assert revision in str(error.value)
     assert name in str(error.value)
     assert not service["calls"]
+
+
+def test_sealed_vcc_admission_and_replay(tmp_path, service):
+    service["pause"] = {
+        "enabled": False,
+        "requested": False,
+        "reason": "disabled for this job by vcc_logging=false on /start",
+        "paused_seconds": 40.3,
+    }
+    plan = bench.read(tmp_path / "plan.json")
+    (row,) = [
+        r for r in plan["jobs"] if r["stage"] == "candidate" and r["name"] == "usb-8m"
+    ]
+    spec = dict(row, vcc_logging=False)
+    meta = bench.prepare_attempt(tmp_path, spec, plan["revision"], False)
+    summary = admission.follow(tmp_path, meta, True)
+    assert summary["vcc_logging"] == service["pause"] and summary["outcome"] == "PASS"
+    request, receipt = admission.validate_result(meta, summary)
+    assert request["vcc_logging"] is receipt["vcc_logging"] is False
+    with pytest.raises(ValueError, match="vcc_logging"):
+        admission.verify(dict(meta, spec=row))
+    with pytest.raises(ValueError, match="summary differs"):
+        admission.validate_result(
+            meta, dict(summary, vcc_logging=dict(service["pause"], enabled=0))
+        )
+    job = Path(row["evidence"]) / "job"
+    for name, data in [
+        ("submission", dict(receipt, vcc_logging=0)),
+        ("admission-version", {"job_options": ["usb"]}),
+    ]:
+        path = job / (name + ".json")
+        original = bench.read(path)
+        bench.native.save(path, data)
+        with pytest.raises(ValueError, match="vcc_logging"):
+            admission.validate_result(meta, summary)
+        bench.native.save(path, original)
+    assert service["calls"].count("http://fake/start") == 1
 
 
 def test_write_once_preserves_original(tmp_path):

@@ -343,6 +343,7 @@ def test_prepared_folder_freezes_rollback_resources_and_request(prepared):
     directory = prepared.output
     request = json.loads((directory / "request.json").read_text())
     provenance = json.loads((directory / "provenance.json").read_text())
+    assert "vcc_logging" not in request
     assert request["cpus"] == 2.5 and request["usb"] is True
     assert provenance["planned_program_seconds"] == 809
     assert provenance["folder_sha256"] == runner.rig.digest(
@@ -500,6 +501,7 @@ def test_resealed_resume_after_interrupted_start(prepared, monkeypatch, scenario
         events.append(endpoint)
         fields = kwargs["json"]
         if endpoint == "start":
+            assert "vcc_logging" not in fields
             starts.append(fields["agent_name"])
             if len(starts) == 1:
                 if scenario != "empty-journal":
@@ -627,3 +629,203 @@ def test_sealed_transitions(prepared):
         for n in (1, 2)
         for pair in itertools.permutations(names, 2)
     ]
+
+
+VCC_OFF = {
+    "enabled": False,
+    "requested": False,
+    "reason": "disabled for this job by vcc_logging=false on /start",
+    "paused_seconds": 90.25,
+}
+
+
+def prepare_vcc(prepared, options):
+    prepared.output = prepared.output.with_name("vcc")
+    prepared.no_vcc_logging = True
+    prepared.width, prepared.streams, prepared.codecs = "8", "gpio", "raw"
+    version = {
+        "version": "1.2.0",
+        "job_options": options,
+        "job_limits": {"cpus_max": 2.5},
+    }
+    runner.prepare(prepared, limits=(2.5, version), bind_submission=True)
+    return prepared.output
+
+
+@pytest.mark.parametrize("options", [None, "vcc_logging", ["usb", "cpus"]])
+def test_vcc_requires_explicit_capability(prepared, options):
+    with pytest.raises(ValueError, match="vcc_logging"):
+        prepare_vcc(prepared, options)
+    assert not prepared.output.exists()
+
+
+@pytest.mark.parametrize(
+    "scenario", ["accepted", "lost", "unsupported", "tamper", "downgrade"]
+)
+def test_vcc_admission_and_resume(prepared, monkeypatch, scenario):
+    import json
+    import zipfile
+
+    directory = prepare_vcc(prepared, ["vcc_logging"])
+    args = ["--service", prepared.service, "--output", str(directory)]
+    request = json.loads((directory / "request.json").read_text())
+    proof = json.loads((directory / "provenance.json").read_text())
+    with zipfile.ZipFile(directory / "folder.zip") as archive:
+        wire = archive.read("request.json")
+    assert json.loads(wire) == request and request["vcc_logging"] is False
+    assert runner.rig.digest(wire) == proof["request_sha256"]
+    assert proof["version"]["job_options"] == ["vcc_logging"]
+    accepted = "cafe0000-1111-2222-3333-444444444444"
+    events = []
+
+    def get(url, **kwargs):
+        assert url.endswith("/version")
+        events.append("version")
+        supported = scenario != "unsupported" and not (
+            scenario == "downgrade" and "start" in events
+        )
+        return reply(
+            body={
+                "version": "1.2.0",
+                "job_options": ["vcc_logging"] if supported else [],
+            }
+        )
+
+    def post(url, **kwargs):
+        endpoint = url.rsplit("/", 1)[1]
+        events.append(endpoint)
+        fields = kwargs["json"]
+        if endpoint == "start":
+            assert events.count("start") == 1
+            assert fields["vcc_logging"] is False
+            assert fields["agent_name"] == request["submission"]["agent_name"]
+            if scenario == "downgrade":
+                return reply(503)
+            if scenario in ("lost", "tamper"):
+                raise requests.ConnectionError("lost response")
+            return reply(body={"test_id": accepted})
+        assert fields["test_id"] == accepted
+        if endpoint == "results":
+            result = benchmark_result(directory)
+            result["results"].update(test_id=accepted, vcc_logging=VCC_OFF)
+            result["results"]["resources"]["container_seconds"] = 75.1
+            return reply(body=result)
+        return reply(body={"status": "success"})
+
+    def journal(command, **kwargs):
+        events.append("journal")
+        tag = request["submission"]["agent_name"]
+        assert tag in command[-1]
+        return journal_reply(
+            []
+            if scenario == "downgrade"
+            else [f"Starting new test {accepted} for board teensy (agent {tag})"]
+        )
+
+    monkeypatch.setenv("FW_RIG_AUTH", "fake")
+    monkeypatch.setattr(
+        runner.rig, "service_preflight", lambda _: events.append("health") or {}
+    )
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr(runner.rig.time, "sleep", lambda _: None)
+    monkeypatch.setattr(runner.rig.subprocess, "run", journal)
+    if scenario in ("unsupported", "downgrade"):
+        with pytest.raises(ValueError, match="vcc_logging"):
+            runner.main([*args, "--submit-prepared"])
+        assert events.count("start") == int(scenario == "downgrade")
+        if scenario == "downgrade":
+            assert events[-3:] == ["start", "journal", "version"]
+        return
+    if scenario == "accepted":
+        assert runner.main([*args, "--submit-prepared"]) == 0
+    else:
+        with pytest.raises(requests.ConnectionError):
+            runner.main([*args, "--submit-prepared"])
+    path = directory / "submission.json"
+    receipt = json.loads(path.read_text())
+    assert receipt["vcc_logging"] is False
+    if scenario == "tamper":
+        for value in (0, None, True, "false"):
+            runner.save(path, dict(receipt, vcc_logging=value))
+            with pytest.raises(ValueError):
+                runner.main([*args, "--resume"])
+        runner.save(path, {k: v for k, v in receipt.items() if k != "vcc_logging"})
+        with pytest.raises(ValueError):
+            runner.main([*args, "--resume"])
+        assert events == ["health", "version", "start"]
+        return
+    assert runner.main([*args, "--resume"]) == 0
+    assert events == [
+        "health",
+        "version",
+        "start",
+        *(["journal"] if scenario == "lost" else ["status", "results"]),
+        "status",
+        "results",
+    ]
+    assert (
+        json.loads((directory / "summary.json").read_text())["vcc_logging"] == VCC_OFF
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        None,
+        {"enabled": 0},
+        {"enabled": True},
+        {"requested": True},
+        {"reason": "failed"},
+        {"paused_seconds": None},
+        {"paused_seconds": True},
+        {"paused_seconds": float("nan")},
+        {"paused_seconds": 64},
+        {"paused_seconds": 70},
+    ],
+)
+def test_vcc_replay_requires_effective_pause(prepared, change):
+    import json
+
+    directory = prepare_vcc(prepared, ["vcc_logging"])
+    req, proof = (
+        json.loads((directory / (name + ".json")).read_text())
+        for name in ("request", "provenance")
+    )
+    result = benchmark_result(directory)
+    result["results"]["resources"]["container_seconds"] = 75
+    if change is not None:
+        result["results"]["vcc_logging"] = dict(VCC_OFF, **change)
+    summary = runner.summarize(req, proof, result)
+    assert summary["outcome"] == "INFRASTRUCTURE_FAIL"
+    assert summary["rollback"][0]["result"] == "PASS"
+    assert not summary["performance_comparable"]
+
+
+def test_cannot_override_retained_vcc_option(prepared):
+    args = ["--service", prepared.service, "--output", str(prepared.output)]
+    with pytest.raises(SystemExit):
+        runner.main([*args, "--submit-prepared", "--no-vcc-logging"])
+
+
+def test_vcc_provenance_and_result_conflict(prepared, monkeypatch):
+    import json
+
+    directory = prepare_vcc(prepared, ["vcc_logging"])
+    req, proof = (
+        json.loads((directory / (name + ".json")).read_text())
+        for name in ("request", "provenance")
+    )
+    result = benchmark_result(directory)
+    result["results"]["resources"]["container_seconds"] = 74
+    result["results"]["vcc_logging"] = VCC_OFF
+    result["vcc_logging"] = dict(VCC_OFF, enabled=True)
+    assert runner.summarize(req, proof, result)["outcome"] == "INFRASTRUCTURE_FAIL"
+    runner.save(
+        directory / "provenance.json", dict(proof, version={"version": "1.2.0"})
+    )
+    monkeypatch.setattr(
+        runner.rig, "submit_program", lambda *a, **k: pytest.fail("network accessed")
+    )
+    with pytest.raises(ValueError, match="vcc_logging"):
+        runner.follow(directory, prepared.service)

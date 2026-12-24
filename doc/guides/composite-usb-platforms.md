@@ -38,6 +38,16 @@ these checks. The [rig migration](../results/native-usb-rig-interface-20261205.m
 and [completed campaign](../results/native-usb-campaign-20261208.md) supersede
 the December 2 recovery instructions below.
 
+For a standalone high-bandwidth diagnostic, add `--no-vcc-logging` at
+preparation only. A campaign must specify `"vcc_logging": false` in the job
+before sealing. Otherwise the runner omits the field and voltage sampling
+continues. The runner requires `vcc_logging` in `/version` job options before
+each affected admission. It saves that response in `admission-version.json`
+and sends a top-level JSON false on `/start`. Resume by retained ID or tag
+without changing the option. Avoid `/health` during capture because it reads
+the hubs. Check the effective pause in `results.json` and `summary.json`,
+including the reason and duration, alongside the Serial rollback evidence.
+
 ### First START transitions
 
 Use the current checkout for the SDK and worker. Prepare separate directories

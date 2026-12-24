@@ -258,6 +258,9 @@ def verify(meta):
     job = directory / "job"
     proof = load_json_object(job / "provenance.json")
     req = load_json_object(job / "request.json")
+    native.rig.check_vcc_receipt(spec, req)
+    if native.rig.vcc_logging_disabled(spec):
+        native.rig.require_vcc_option(proof["version"])
     wire = (json.dumps(req, sort_keys=True) + "\n").encode()
     expected = {
         k: spec[k]
@@ -324,16 +327,16 @@ def validate_result(meta, summary):
     if verify(meta) != load_json_object(directory / "seal.json"):
         raise ValueError("changed job seal")
     req = load_json_object(job / "request.json")
-    if (
-        native.summarize(
-            req,
-            load_json_object(job / "provenance.json"),
-            load_json_object(job / "results.json"),
-        )
-        != summary
-    ):
+    replay = native.summarize(
+        req,
+        load_json_object(job / "provenance.json"),
+        load_json_object(job / "results.json"),
+    )
+    # Plain dict equality accepts numeric 0 in place of JSON false.
+    if fingerprint(replay) != fingerprint(summary):
         raise ValueError("summary differs from downloaded results")
     submission = load_json_object(job / "submission.json")
+    native.verify_vcc_receipt(job, req, submission)
     if (
         not summary.get("test_id")
         or summary["test_id"] != load_json_object(job / "start.json")["test_id"]
