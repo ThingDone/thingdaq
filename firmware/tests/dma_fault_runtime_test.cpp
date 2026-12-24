@@ -301,14 +301,45 @@ struct DmaRuntime {
   }
 
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  static void setGpioRate(thingdaq::settings::Record &settings, v3::RateProfile page,
+                          std::uint32_t hz) {
+    settings[v3::kSettingsRateProfileOffset] = static_cast<std::uint8_t>(page);
+    assert(wire::storeU32({settings.data(), settings.size()},
+                          v3::kSettingsGpioSampleRateHzOffset, hz));
+  }
+
+  void refuseCombinedGpio8(WireVisit &visit, thingdaq::settings::Record settings) {
+    using Error = constants::ErrorCode;
+    setGpioRate(settings, v3::RateProfile::kAdc1mhzGpio4mhz, 4000000U);
+    const auto run = firmware.runId();
+    const auto generation = firmware.statistics().generation();
+    const auto enables = fake_imxrt::set_request.writes;
+    visit.send(Kind::kConfigure, run, Error::kUnsupportedConfiguration,
+               {settings.data(), settings.size()});
+    expect(!visit.report.internal_error && !visit.report.packet_run_started &&
+               !visit.report.events.has(control::Event::kStartEpoch) &&
+               firmware.runId() == run && firmware.statistics().generation() == generation &&
+               firmware.packetSnapshot().ready_for_start,
+           "refused CONFIGURE preserves the stopped epoch");
+    expect(!visit.report.rate_configured && !DMA_ERQ &&
+               fake_imxrt::set_request.writes == enables &&
+               !capture.rawSnapshot().hardware_prepared && !gpio8.rawSnapshot().hardware_prepared,
+           "refused CONFIGURE leaves the scheduler and DMA untouched");
+    visit.stopped(run);
+
+    // Internal callers can supply a complete configuration without a wire request.
+    CombinedControllerFixture fixture;
+    const auto audit = fixture.controller.inspect(wire::publicConfiguration(settings), run + 1U);
+    expect(audit.has(acquisition::Conflict::kInvalidConfiguration) &&
+               !audit.adc_inspected && !audit.gpio_inspected,
+           "combined GPIO8 at 4 MS/s must fail before either capture is inspected");
+  }
+
   void compositeGpio8Starts(WireVisit &visit) {
     using Page = v3::RateProfile;
-    const auto check = [&](Page page, std::uint32_t hz, bool combined) {
-      auto settings = thingdaq::test::rawRunSettings(
-          combined ? packet::kAllStreamMask : packet::kGpioStreamMask);
-      settings[v3::kSettingsRateProfileOffset] = static_cast<std::uint8_t>(page);
-      assert(wire::storeU32({settings.data(), settings.size()},
-                            v3::kSettingsGpioSampleRateHzOffset, hz));
+    const auto check = [&](thingdaq::settings::Record settings, Page page, std::uint32_t hz) {
+      const bool combined = settings[v3::kSettingsStreamMaskOffset] == packet::kAllStreamMask;
+      setGpioRate(settings, page, hz);
       const auto run = firmware.runId();
       visit.send(Kind::kConfigure, run, constants::ErrorCode::kOk,
                  {settings.data(), settings.size()});
@@ -320,9 +351,18 @@ struct DmaRuntime {
       visit.stopped(run + 1U);
       assert(!DMA_ERQ && firmware.packetSnapshot().ready_for_start);
     };
-    check(Page::kAdc1mhzGpio4mhz, 4000000U, false);
-    check(Page::kAdc1mhzGpio8mhz, 8000000U, false);
-    check(Page::kAdc1mhzGpio2mhz, 2000000U, true);
+    const auto standalone = thingdaq::test::rawRunSettings(packet::kGpioStreamMask);
+    check(standalone, Page::kAdc1mhzGpio4mhz, 4000000U);
+    check(standalone, Page::kAdc1mhzGpio8mhz, 8000000U);
+    auto combined = thingdaq::test::rawRunSettings(packet::kAllStreamMask);
+    for (auto gpio : {v3::GpioPolicy::kRaw, v3::GpioPolicy::kRleAuto}) {
+      for (auto adc : {v3::AdcPolicy::kRaw, v3::AdcPolicy::kPack12}) {
+        combined[v3::kSettingsGpioPolicyOffset] = static_cast<std::uint8_t>(gpio);
+        combined[v3::kSettingsAdcPolicyOffset] = static_cast<std::uint8_t>(adc);
+        refuseCombinedGpio8(visit, combined);
+        check(combined, Page::kAdc1mhzGpio2mhz, 2000000U);
+      }
+    }
   }
 #endif
 
@@ -349,18 +389,15 @@ struct DmaRuntime {
     assert(!DMA_ERQ && stale_acks > 0U && pending_transfers == 0U);
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
     compositeGpio8Starts(visit);
-    // A single trigger-4 pulse reads a complete pair at 4 MS/s. Exercise
-    // pre-existing and temporary EMLM, then return to independent DMA.
+    // Keep paired DMA coverage on the unaffected GPIO16 page-0 tuples.
+    // Exercise pre-existing and temporary EMLM, then return to independent DMA.
     wide = false;
     for (const auto initial : {2U, 2U | DMA_CR_EMLM, 0U}) {
       const bool fast = initial != 0U;
       DMA_CR = initial;
-      auto settings = thingdaq::test::rawRunSettings(packet::kAllStreamMask);
+      auto settings = thingdaq::test::rawRunSettings(packet::kAllStreamMask, fast ? 16U : 8U);
       if (fast) {
-        settings[v3::kSettingsRateProfileOffset] =
-            static_cast<std::uint8_t>(v3::RateProfile::kAdc1mhzGpio4mhz);
-        wire::storeU32({settings.data(), settings.size()},
-                       v3::kSettingsGpioSampleRateHzOffset, 4000000U);
+        setGpioRate(settings, v3::RateProfile::kAdc1mhzGpio4mhz, 4000000U);
         adc_capture::g_boundary_request_possible = true;
         pending_transfers = 1U;
       }
@@ -380,7 +417,7 @@ struct DmaRuntime {
       assert(firmware.state() == constants::DeviceState::kRunning && !pending_transfers);
       assert((ADC_ETC_DMA_CTRL & 0xFFU) == ADC_ETC_DMA_CTRL_TRIQ_ENABLE(4U));
       assert(ADC_ETC_CTRL & ADC_ETC_CTRL_DMA_MODE_SEL);
-      assert(DMA_ERQ == (fast ? 6U : 7U));
+      assert(DMA_ERQ == (fast ? 14U : 7U));
       assert(DMAMUX_CHCFG0 == (fast ? 0U : DMAMUX_CHCFG_ENBL | DMAMUX_SOURCE_ADC1));
       assert((&DMAMUX_CHCFG0)[1] == (DMAMUX_CHCFG_ENBL | DMAMUX_SOURCE_ADC_ETC));
       const auto &tcd = IMXRT_DMA_TCD[1];
@@ -714,8 +751,11 @@ void testIdleSnapshotCannotVerifyStop() {
   const auto config = combinedPhysicalConfiguration();
   auto &controller = fixture.controller;
   assert(controller.initialize().trigger.error_flags == 0U);
+  const auto layout = controller.runLayout(config);
+  assert(layout.ok());
   assert(fixture.packet_pipeline.startRun(1U, config.data_checksum_algorithm,
-                                          config.stream_mask) == packet::OperationStatus::kOk);
+                                          config.stream_mask, layout.layout) ==
+         packet::OperationStatus::kOk);
   fixture.trigger_platform.arm_ok = false;
   fixture.gpio_capture.refuse_stop = true;
   acquisition::Report failed{}, retry{};

@@ -80,7 +80,23 @@ constexpr TupleTable tuplesFor(std::uint8_t rate_id) {
   return {kSelectableConfigurations, std::size(kSelectableConfigurations)};
 }
 
+// Hardware GPIO8 at 4 MS/s failed shared-clock checks alongside ADC.
+// Match the complete mode independently of the two codec selections.
+constexpr bool hardwareAdcGpio8At4MHz(const std::uint8_t* value) {
+  using namespace protocol_v3;
+  constexpr auto combined = static_cast<std::uint8_t>(StreamMask::kAdc) |
+                            static_cast<std::uint8_t>(StreamMask::kGpio);
+  return value[kSettingsRateProfileOffset] ==
+             static_cast<std::uint8_t>(RateProfile::kAdc1mhzGpio4mhz) &&
+         value[kSettingsSourceOffset] == static_cast<std::uint8_t>(Source::kHardware) &&
+         value[kSettingsStreamMaskOffset] == combined &&
+         value[kSettingsGpioWidthBitsOffset] == 8U;
+}
+
 constexpr bool boardSupports(const Record& value) {
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  if (hardwareAdcGpio8At4MHz(value.data())) return false;
+#endif
   for (const auto& bytes : tuplesFor(value[protocol_v3::kSettingsRateProfileOffset])) {
     bool equal = true;
     for (std::size_t i = 0U; i < value.size(); ++i)

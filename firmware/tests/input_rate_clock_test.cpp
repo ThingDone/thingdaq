@@ -113,10 +113,20 @@ void testRuntimeProjection() {
 int main() {
   testRuntimeProjection();
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  namespace v3 = td::protocol_v3;
+  unsigned refused = 0U;
   for (const auto& bytes : td::protocol_v3::kExperimentalConfigurations) {
     const auto selected = td::settings::record(bytes);
     const auto projected = td::runtime_timing::project(selected);
     const auto result = td::stream_layout::publicV3(selected);
+    if (selected[v3::kSettingsRateProfileOffset] == 0U &&
+        selected[v3::kSettingsSourceOffset] == static_cast<unsigned>(v3::Source::kHardware) &&
+        selected[v3::kSettingsStreamMaskOffset] == td::packet::kAllStreamMask &&
+        selected[v3::kSettingsGpioWidthBitsOffset] == 8U) {
+      assert(!projected.ok() && !result.ok());
+      ++refused;
+      continue;
+    }
     assert(projected.ok() && result.ok());
     const auto& schedule = projected.schedule;
     const auto gpio_hz = td::board_profile::field<td::protocol_v3::kSettingsGpioSampleRateHzOffset, 4U>(bytes);
@@ -145,6 +155,7 @@ int main() {
     ++invalid[td::protocol_v3::kSettingsGpioSampleRateHzOffset];
     assert(!td::runtime_timing::project(invalid).ok());
   }
+  assert(refused == 4U);
 #endif
   assert(td::identity::kExpectedCpuHz == THINGDAQ_EXPERIMENT_CPU_HZ);
   constexpr unsigned ipg = THINGDAQ_EXPERIMENT_CPU_HZ == 528000000U ? 132000000U : 150000000U;

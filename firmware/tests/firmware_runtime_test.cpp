@@ -564,6 +564,17 @@ class LifecycleGpioCapture final : public gpio_capture::HardwareCapture {
   explicit LifecycleGpioCapture(std::vector<std::string> &operations)
       : operations_(operations) {}
 
+  // Use the compiled GPIO default for both legacy and fixed-rate fixtures.
+  gpio_capture::StartStatus inspectStart(thingdaq::protocol_v2::RateProfile profile) override {
+    return profile == control::kPhysicalGpioConfiguration.rate_profile
+               ? inspectStart() : gpio_capture::StartStatus::kHardwareError;
+  }
+
+  gpio_capture::StartStatus prepare(thingdaq::protocol_v2::RateProfile profile) override {
+    return profile == control::kPhysicalGpioConfiguration.rate_profile
+               ? prepare() : gpio_capture::StartStatus::kHardwareError;
+  }
+
   gpio_capture::StartStatus inspectStart() override {
     ++inspect_calls;
     if (inspect_hook != nullptr) {
@@ -757,10 +768,13 @@ struct CombinedControllerFixture {
   gpio_packer::PackedBufferStorage gpio_storage{};
   gpio_packer::GpioBatchPacker gpio_frame_packer{gpio_capture,
                                                  gpio_storage};
+  thingdaq::test::FakeSchedulePlatform rate_platform;
+  thingdaq::variable_rate::Scheduler rates{rate_platform};
   acquisition::Controller controller{
       statistics,       packet_pipeline,   &gpio_capture,
       &gpio_frame_packer, &adc_initializer, &trigger_scheduler,
-      &adc_capture,     &adc_frame_packer};
+      &adc_capture,     &adc_frame_packer,
+      thingdaq::input_experiment::kReleaseFixed1MHz ? &rates : nullptr};
 };
 
 wire::Configuration combinedPhysicalConfiguration() {

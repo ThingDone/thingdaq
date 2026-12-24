@@ -4,8 +4,29 @@
 #undef main
 #include <cassert>
 
+// A direct hardware caller can bypass both the parser and ControlState.
+static void checkLegacyAdmission() {
+  namespace v2 = thingdaq::protocol_v2;
+  CombinedControllerFixture fixture;
+  assert(fixture.controller.initialize().trigger.error_flags == 0U);
+  auto combined = control::kPhysicalCombinedConfiguration;
+  combined.legacy_v2 = true;
+  assert(fixture.controller.inspect(combined, 1U).ready());
+  combined.rate_profile = v2::RateProfile::kAdc1mhzGpio4mhz;
+  assert(control::ControlState::validateConfiguration(combined) ==
+         constants::ErrorCode::kUnsupportedConfiguration);
+  for (auto version : {constants::kProtocolVersion, v2::kProtocolVersion}) {
+    combined.protocol_version = version;
+    combined.legacy_v2 = version == v2::kProtocolVersion;
+    const auto audit = fixture.controller.inspect(combined, 1U);
+    assert(audit.has(acquisition::Conflict::kInvalidConfiguration));
+    assert(!audit.adc_inspected && !audit.gpio_inspected);
+  }
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
+  checkLegacyAdmission();
   const bool auxiliary = std::string(argv[1]) == "16";
   namespace v2 = thingdaq::protocol_v2;
   namespace v3 = thingdaq::protocol_v3;

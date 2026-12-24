@@ -3288,7 +3288,10 @@ Result validateV3Settings(ByteView p) {
       p.data[kSettingsWireVersionOffset] != kProtocolVersion ||
       (p.data[kSettingsCpuProfileOffset] != 1U &&
        p.data[kSettingsCpuProfileOffset] != 2U) ||
-      !board_profile::rateRecordFor(p.data[kSettingsRateProfileOffset]) ||
+      // Even without page 0, pass this known mode to CONFIGURE admission
+      // for UNSUPPORTED_CONFIGURATION after validating the remaining fields.
+      (!board_profile::rateRecordFor(p.data[kSettingsRateProfileOffset]) &&
+       !settings::hardwareAdcGpio8At4MHz(p.data)) ||
       p.data[kSettingsAuxBankModeOffset] > 1U ||
       (p.data[kSettingsGpioWidthBitsOffset] != 8U &&
        p.data[kSettingsGpioWidthBitsOffset] != 16U) ||

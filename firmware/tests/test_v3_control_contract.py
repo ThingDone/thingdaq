@@ -6,6 +6,7 @@ import shutil
 import struct
 import subprocess
 import zlib
+from dataclasses import replace
 from itertools import product
 from pathlib import Path
 
@@ -450,6 +451,69 @@ def rate_device(tmp_path_factory):
 
 
 @pytest.mark.parametrize(
+    "gpio", [c.GpioPolicy.RAW, c.GpioPolicy.RLE_AUTO], ids=["RAW", "RLE_AUTO"]
+)
+@pytest.mark.parametrize(
+    "adc", [c.AdcPolicy.RAW, c.AdcPolicy.PACK12], ids=["RAW", "PACK12"]
+)
+def test_combined_gpio8_4mhz_refused(rate_device, gpio, adc):
+    # Send page 0 directly, without discovery or SDK tuple selection.
+    candidate = bytearray(c.DEFAULT_SETTINGS[0])
+    candidate[c.SETTINGS_STREAM_MASK_OFFSET] = c.StreamMask.ADC | c.StreamMask.GPIO
+    candidate[c.SETTINGS_SOURCE_OFFSET] = c.Source.HARDWARE
+    candidate[c.SETTINGS_GPIO_WIDTH_BITS_OFFSET] = 8
+    candidate[c.SETTINGS_RATE_PROFILE_OFFSET] = 0
+    candidate[c.SETTINGS_GPIO_POLICY_OFFSET] = gpio
+    candidate[c.SETTINGS_ADC_POLICY_OFFSET] = adc
+    struct.pack_into("<I", candidate, c.SETTINGS_GPIO_SAMPLE_RATE_HZ_OFFSET, 4_000_000)
+    standalone = candidate.copy()
+    standalone[c.SETTINGS_STREAM_MASK_OFFSET] = c.StreamMask.GPIO
+    configured, rejected, readback, start = exchange(
+        rate_device,
+        command(17, bytes(standalone))
+        + command(17, bytes(candidate), 2)
+        + command(29, request_id=3)
+        + command(18, request_id=4),
+    )
+    assert configured.ok and configured.value.settings.to_bytes() == standalone
+    assert rejected.kind == c.FrameKind.CONFIGURE_RESPONSE and rejected.request_id == 2
+    assert rejected.error_code == c.ErrorCode.UNSUPPORTED_CONFIGURATION
+    assert configured.run_id == rejected.run_id == readback.run_id == 0
+    assert readback.value == start.value == configured.value
+    assert start.ok and start.run_id == 1
+
+
+def test_serial_refuses_combined_gpio8_4mhz_without_selecting_page_zero(executable):
+    rows = [
+        row
+        for row in c.EXPERIMENTAL_CONFIGURATIONS
+        if row[c.SETTINGS_RATE_PROFILE_OFFSET] == 0
+        and row[c.SETTINGS_SOURCE_OFFSET] == c.Source.HARDWARE
+        and row[c.SETTINGS_STREAM_MASK_OFFSET] == c.StreamMask.ADC | c.StreamMask.GPIO
+        and row[c.SETTINGS_GPIO_WIDTH_BITS_OFFSET] == 8
+    ]
+    assert len(rows) == 4
+    malformed = bytearray(rows[0])
+    malformed[c.SETTINGS_RESERVED_OFFSET] = 1
+    before, *rejected, invalid, after, start = exchange(
+        executable,
+        command(29)
+        + b"".join(command(17, row, i) for i, row in enumerate(rows, 2))
+        + command(17, bytes(malformed), 6)
+        + command(29, request_id=7)
+        + command(18, request_id=8),
+    )
+    assert len(rejected) == 4
+    for response in rejected:
+        assert response.kind == c.FrameKind.CONFIGURE_RESPONSE
+        assert response.error_code == c.ErrorCode.UNSUPPORTED_CONFIGURATION
+        assert response.run_id == 0
+    assert invalid.error_code == c.ErrorCode.INVALID_PAYLOAD
+    assert before.value == after.value == start.value
+    assert start.ok and start.run_id == 1
+
+
+@pytest.mark.parametrize(
     "profile, hz, ticks", [(5, 2_000_000, 4), (0, 4_000_000, 2), (6, 8_000_000, 1)]
 )
 def test_rate_page_and_settings_readback(rate_device, profile, hz, ticks):
@@ -466,18 +530,10 @@ def test_rate_page_and_settings_readback(rate_device, profile, hz, ticks):
     wire = subprocess.run(
         [rate_device, "fixed"], input=query.to_bytes(), check=True, capture_output=True
     ).stdout
-    assert wire == golden.read_bytes()
-    # Independent allowed matrix, including both sources and encoding policies.
-    expected = {
-        (stream, source, aux, 16 if aux else 8, gpio, adc)
-        for stream, source, aux, gpio, adc in product(
-            (2, 3), (0, 1), (0, 1), (0, 1), (0, 1)
-        )
-    }
-    if hz == 8_000_000:
-        expected = {(2, source, 0, 8, 0, 0) for source in (0, 1)}
-    assert {
-        (
+    expected_wire = golden.read_bytes()
+
+    def row(s):
+        return (
             s.stream_mask,
             s.source,
             s.aux_bank_mode,
@@ -485,8 +541,29 @@ def test_rate_page_and_settings_readback(rate_device, profile, hz, ticks):
             s.gpio_policy,
             s.adc_policy,
         )
-        for s in page.value.configurations
-    } == expected
+
+    # Independent allowed matrix, including both sources and encoding policies.
+    expected = {
+        (stream, source, aux, 16 if aux else 8, gpio, adc)
+        for stream, source, aux, gpio, adc in product(
+            (2, 3), (0, 1), (0, 1), (0, 1), (0, 1)
+        )
+    }
+    if hz == 4_000_000:
+        # Keep the historical page intact. Only four hardware rows may disappear.
+        expected -= {(3, 0, 0, 8, gpio, adc) for gpio, adc in product((0, 1), repeat=2)}
+        historical = decode_v3_response(decode_v3_frame(expected_wire))
+        retained = tuple(
+            s for s in historical.value.configurations if row(s) in expected
+        )
+        assert len(retained) == 28
+        expected_wire = replace(
+            historical, value=replace(historical.value, configurations=retained)
+        ).to_bytes()
+    if hz == 8_000_000:
+        expected = {(2, source, 0, 8, 0, 0) for source in (0, 1)}
+    assert {row(s) for s in page.value.configurations} == expected
+    assert wire == expected_wire
     assert active.value.settings == V3Settings.defaults()
     caps = page.value
     assert caps.rate_profiles[0].gpio_sample_rate_hz == hz
@@ -506,10 +583,11 @@ def test_rate_page_and_settings_readback(rate_device, profile, hz, ticks):
 
 
 def test_rate_page_is_opt_in(executable, rate_device):
-    assert (
-        exchange(executable, command(28, bytes([5])))[0].error_code
-        == c.ErrorCode.INVALID_LENGTH
-    )
+    for profile in (0, 5, 6):
+        assert (
+            exchange(executable, command(28, bytes([profile])))[0].error_code
+            == c.ErrorCode.INVALID_LENGTH
+        )
     assert (
         exchange(executable, command(17, c.EXPERIMENTAL_CONFIGURATIONS[0]))[
             0

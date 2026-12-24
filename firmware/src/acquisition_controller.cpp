@@ -82,6 +82,12 @@ stream_layout::Result Controller::runLayout(
     const protocol::Configuration &configuration) {
   if (configuration.protocol_version == protocol_v3::kProtocolVersion)
     return stream_layout::publicV3(configuration.public_settings);
+  // Direct legacy callers bypass the release parser's fixed-rate check.
+  if (input_experiment::kReleaseFixed1MHz &&
+      profileFor(configuration) == Profile::kCombined && !usesAuxInput(configuration) &&
+      configuration.rate_profile == protocol_v2::RateProfile::kAdc1mhzGpio4mhz) {
+    return {stream_layout::Status::kUnsupportedRatePair};
+  }
   if (usesLegacySchedule(configuration)) {
     stream_layout::Result result{};
     result.layout = stream_layout::legacy();

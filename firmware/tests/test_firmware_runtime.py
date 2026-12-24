@@ -76,17 +76,20 @@ class FirmwareRuntimeTests(unittest.TestCase):
         self.check_runtime(CPP_TEST)
 
     def test_dma_fault_recovery_without_completion(self) -> None:
-        self.check_runtime(
-            CPP_TEST.with_name("dma_fault_runtime_test.cpp"),
-            f"-I{CPP_TEST.parent / 'fakes/teensy40'}",
-        )
+        self.check_dma_runtime()
 
     def test_composite_adc_dma_request_routing(self) -> None:
-        self.check_runtime(
-            CPP_TEST.with_name("dma_fault_runtime_test.cpp"),
-            f"-I{CPP_TEST.parent / 'fakes/teensy40'}",
-            "-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1",
-        )
+        self.check_dma_runtime("-DTHINGDAQ_EXPERIMENTAL_COMPOSITE_RATES=1")
+
+    def check_dma_runtime(self, *extra: str) -> None:
+        for release in (0, 1):
+            with self.subTest(release=release):
+                self.check_runtime(
+                    CPP_TEST.with_name("dma_fault_runtime_test.cpp"),
+                    f"-I{CPP_TEST.parent / 'fakes/teensy40'}",
+                    f"-DTHINGDAQ_RELEASE_FIXED_1MHZ={release}",
+                    *extra,
+                )
 
     def check_runtime(self, source: Path, *extra: str) -> None:
         compiler = shutil.which("g++")
