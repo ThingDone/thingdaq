@@ -8,7 +8,40 @@ related: ['[[release-1.4.0-rig]]', '[[release-1.3.1]]', '[[firmware-builds]]', '
 
 # Firmware backlog
 
-## 1.4.0 candidate on HOLD
+## 1.4.0 release scope
+
+The 2026-12-23 decision excludes **hardware ADC + GPIO8 at 4 MS/s** from
+1.4.0 for every pairing of GPIO RAW or RLE_AUTO with ADC RAW or PACK12.
+Keep all four combined 2 MS/s cases and standalone GPIO8 at 4 and 8 MS/s.
+See the [hardware capture modes](guides/composite-usb-native-guide.md#140-hardware-capture-modes).
+
+### Release gates
+
+- [ ] **08 · Temporary USB identity.** Verify the
+  [1.4.0 policy and linked descriptors](architecture/composite-usb-descriptors.md#device-identity-and-allocation)
+  on the new pair. Composite `16c0:04f2` is temporary for 1.4.0 only.
+  Serial stays `16c0:0483`. Ordinary production still requires an allocation.
+- [ ] **12 · Fresh freeze.** Rebuild and seal both images under the temporary
+  policy. Qualify the exact pair and verify restoration of the original
+  Serial image after each of the 59 jobs.
+
+### Host delivery
+
+Set `qualification_scope` to `host-delivery` in both `freeze.json` and
+`qualification.json` before sealing. The [release checker](../tools/release140_packet.py)
+uses `supporting_plan` for 30 comparisons (8 v1.3.1 controls and 22 candidates)
+and `schedule` for 29 finals. The finals repeat the candidate cases and add
+four GPIO8 RAW endurance runs at 8 MS/s (10, 60, 60 and 600 s) and three
+recovery jobs. Select by stage, case name and repetition. Omitting the scope
+keeps the full campaign, including independent trials.
+
+Require all six acquisition controls to pass. Keep verified v1.3.1 ADC
+START refusals in the two transition matrices as `FAIL` with complete traces
+and restoration evidence. Record counts by transport in `controls/results.json`
+under `control_start_refusals`. Every candidate and final START must pass
+without a retry. Keep the shared-clock STOP check enabled.
+
+## Internal 1.4.0 freeze on HOLD
 
 **29 of 33 final jobs passed host delivery. Production HOLD.** The
 [2026-12-23 rig results](results/release-1.4.0-rig.md) for the internal pair
@@ -20,22 +53,6 @@ added after the freeze. All 67 comparison and final jobs restored the
 original Serial image. Keep
 [v1.3.1](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.1) available for recovery.
 
-### Production gates
-
-- [ ] **08 · Composite USB identity.** Obtain a written ThingDAQ allocation
-  covering firmware distribution. Record and verify the
-  [allocation and digest](architecture/composite-usb-descriptors.md#device-identity-and-allocation).
-  Composite `16c0:04f2` remains `internal-experiment`. Serial uses stock `16c0:0483`.
-- [ ] **12 · Production freeze.** Update the affected firmware and host IDs,
-  rebuild both images, freeze the exact pair and repeat qualification with
-  verified Serial restoration after every job. The internal results apply
-  only to the tested builds.
-
-### Host delivery
-
-- [ ] **Combined ADC + GPIO8 at 4 MS/s.** Diagnose and fix the skew between
-  the ADC and GPIO STOP counts. Qualify the affected cases on a new freeze
-  with the shared-clock check enabled in the grader.
 - [x] **First START into ADC+GPIO.** Both final
   [transition matrices](guides/composite-usb-platforms.md#first-start-transitions)
   passed on the first attempt, 80/80 STARTs per transport. Each v1.3.1
@@ -43,22 +60,16 @@ original Serial image. Keep
   controls passed. All 26 candidates have stored PASS grades, with the
   four matching combined 4 MS/s cases also **UNRESOLVED**.
 
-For a repeat on the stock pair, set `qualification_scope` to `host-delivery`
-in both `freeze.json` and `qualification.json` before sealing. In the
-[release checker](../tools/release140_packet.py), `supporting_plan` selects
-the 34 comparisons and `schedule` selects the 33 final jobs. Omitting the
-scope keeps the full campaign, including independent trials.
-
-Require all six acquisition controls to pass. Keep verified v1.3.1 ADC
-START refusals as `FAIL` with complete traces and restoration evidence.
-Record counts by transport in `controls/results.json` under
-`control_start_refusals`. Every candidate and final START must pass without
-a retry.
-
 ## Independent follow-ups
 
 High-rate GPIO remains Composite-only. CR-002 for Serial is out of scope.
 
+- [ ] **Composite USB allocation.** Bill plans to replace the temporary
+  ID about a week after the decision. Verify the allocation and its digest,
+  update firmware and host IDs, rebuild and requalify.
+- [ ] **Combined ADC + GPIO8 at 4 MS/s.** Before restoring support in a
+  future release, diagnose the STOP count skew and qualify all four policy
+  pairs on a fresh freeze.
 - [ ] **Physical WebUSB.** Verify the advertised `https://daq.thingdone.com/app/`
   and first STARTs with the web app's `webusb` branch before retiring the
   site's retry. The 1.3.0 web checkpoint `50a77185-fc62-490c-9a30-9fcac7e3a6f7`

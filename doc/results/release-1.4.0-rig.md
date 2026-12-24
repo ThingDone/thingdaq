@@ -35,6 +35,15 @@ no allocation. **Gate 12** remains open because this freeze is internal.
 After approval, pin the allocation record, update firmware and host IDs,
 rebuild both images and qualify a new production freeze.
 
+> **2026-12-23 scope change for the next freeze.** The
+> [1.4.0 release plan](../firmware-backlog.md#140-release-scope) uses the
+> temporary Composite USB policy and excludes hardware ADC + GPIO8 at
+> 4 MS/s across all four codec pairs. The four matching candidates and
+> historical finals 23–26 remain **UNRESOLVED**. The internal verdict stays
+> **29/33, HOLD**. The new schedule requires 8 v1.3.1 controls, 22 candidates
+> and 29 finals, including all four combined 2 MS/s cases and standalone
+> GPIO8 at 4 and 8 MS/s. Those jobs require fresh evidence.
+
 ## Final host delivery
 
 The 34 comparison jobs are excluded from the final counts and times.
