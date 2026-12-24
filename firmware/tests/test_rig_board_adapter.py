@@ -1,6 +1,7 @@
 """Owned device selection survives tty/PID changes and never uses stale nodes."""
 
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -53,13 +54,15 @@ def transport(monkeypatch):
     return transport
 
 
-def test_usb_selection_rejects_unowned_nodes_and_changed_serial(state, transport):
+@pytest.fixture
+def devices():
     calls = []
 
     def device(address, serial="20428100"):
         handle = SimpleNamespace(
             getSerialNumber=lambda: serial,
             getConfiguration=lambda: 1,
+            resetDevice=lambda: calls.append(("reset", address)),
             close=lambda: calls.append("close"),
         )
 
@@ -75,6 +78,13 @@ def test_usb_selection_rejects_unowned_nodes_and_changed_serial(state, transport
             open=open_device,
         )
 
+    return device, calls
+
+
+def test_usb_selection_rejects_unowned_nodes_and_changed_serial(
+    state, transport, devices
+):
+    device, calls = devices
     wrong = device(56)
     wrong.getProductID = lambda: 0x0483
     context = SimpleNamespace(
@@ -96,6 +106,55 @@ def test_usb_selection_rejects_unowned_nodes_and_changed_serial(state, transport
     with pytest.raises(ValueError, match="serial changed"):
         list(adapter.matches(context, None, "20428100", None, None))
     assert calls[-1] == "close"
+
+
+@pytest.fixture
+def reset(state, monkeypatch):
+    from thingdone_daq import usb_transport
+
+    from firmware.tools import composite_usb_recovery as recovery
+
+    nodes = []
+    context = SimpleNamespace(getDeviceIterator=lambda: iter(nodes))
+    monkeypatch.setitem(sys.modules, "usb1", SimpleNamespace())
+    monkeypatch.setattr(recovery, "usb_context", lambda: nullcontext(context))
+    monkeypatch.setattr(usb_transport, "_packet_size", lambda d: ("high", 512))
+    with adapter.discovery_scope(state["usb_serial"]):
+        (candidate,) = adapter.candidates(composite_cdc=True)
+        yield nodes, lambda: recovery.reset_board(candidate)
+
+
+@pytest.mark.parametrize("addresses", [(55, 56), (56, 55), (55,), (), (56, 56)])
+def test_reset_selects_exactly_one_owned_node(reset, devices, addresses):
+    device, calls = devices
+    nodes, issue_reset = reset
+    nodes.extend(map(device, addresses))
+    if addresses.count(56) == 1:
+        issue_reset()
+        assert calls == [56, "close", 56, ("reset", 56), "close"]
+    else:
+        with pytest.raises(ValueError, match="reset target"):
+            issue_reset()
+        assert calls == [56, "close"] * addresses.count(56)
+
+
+@pytest.mark.parametrize("fault", ["port", "pair", "serial", "configuration"])
+def test_reset_rejects_change_since_info(state, reset, devices, fault):
+    device, calls = devices
+    nodes, issue_reset = reset
+    node = device(56)
+    nodes.append(node)
+    if fault == "port":
+        state.update(seq=2, serial_port="/dev/ttyACM1")
+    elif fault == "pair":
+        state.update(seq=2, usb_id="16c0:0483")
+    elif fault == "serial":
+        node.open().getSerialNumber = iter([state["usb_serial"], "123"]).__next__
+    else:
+        node.open().getConfiguration = iter([1, 0]).__next__
+    with pytest.raises(ValueError, match="reset target"):
+        issue_reset()
+    assert ("reset", 56) not in calls
 
 
 def test_scope_restores_sdk_hooks_even_after_failure(state, transport):

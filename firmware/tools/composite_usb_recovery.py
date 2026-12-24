@@ -7,7 +7,7 @@ from contextlib import closing
 from dataclasses import asdict
 from threading import Event
 
-from thingdone_daq import GPIOBlock, ThingDAQ
+from thingdone_daq import GPIOBlock, ThingDAQ, usb_transport
 from thingdone_daq import _usb_contract as usb
 from thingdone_daq.identity import ExpectedDeviceIdentity
 from thingdone_daq.models import HostQueueLoss, StreamGap
@@ -184,27 +184,36 @@ def owner(pipe, serial, build_id, settings_hex):
             os._exit(42)
 
 
-def reset_board(serial):
+def reset_board(candidate):
     import usb1
 
-    # Prior INFO verified the build. Reset the composite function's parent only.
+    # Use the same selector as the vendor session, including the rig's owned
+    # bus/address filter. Bind the handle to the CDC port checked by INFO.
+    serial = candidate.serial_number
+    if not serial or (candidate.vid, candidate.pid) != (usb.VID, usb.PID):
+        raise ValueError("invalid Composite USB reset target")
     with usb_context() as context:
-        for device in context.getDeviceIterator():
-            if (device.getVendorID(), device.getProductID()) != (usb.VID, usb.PID):
-                continue
-            with closing(device.open()) as handle:
-                if handle.getSerialNumber() == serial:
-                    try:
-                        handle.resetDevice()
-                    except usb1.USBErrorNotFound:
-                        # libusb requires rediscovery when reset restored a new handle.
-                        return
-                    except usb1.USBErrorNotSupported as error:
-                        raise NotImplementedError(
-                            "selected worker cannot issue a USB reset"
-                        ) from error
-                    return
-    raise ValueError("reset target disappeared")
+        matches = list(usb_transport._matches(context, usb1, serial, None, None))
+        if len(matches) != 1:
+            raise ValueError("missing, changed or ambiguous USB reset target")
+        info, device = matches[0]
+        if info.cdc_ports != (candidate,):
+            raise ValueError("USB reset target differs from CDC INFO")
+        with closing(device.open()) as handle:
+            if (
+                handle.getSerialNumber() != serial
+                or handle.getConfiguration() != usb.CONFIGURATION
+            ):
+                raise ValueError("USB reset target changed after selection")
+            try:
+                handle.resetDevice()
+            except usb1.USBErrorNotFound:
+                # libusb requires rediscovery when reset restored a new handle.
+                return
+            except usb1.USBErrorNotSupported as error:
+                raise NotImplementedError(
+                    "selected worker cannot issue a USB reset"
+                ) from error
 
 
 def interrupt_owner(req, record):
@@ -238,7 +247,7 @@ def interrupt_owner(req, record):
             if status.state.name != "RUNNING" or status.run_id != run:
                 raise ValueError("CDC did not observe the running vendor owner")
         if name == "reset-reconnect":
-            reset_board(serial)
+            reset_board(found.candidate)
         parent.send("exit")
         process.join(2)
         if process.exitcode != 42:

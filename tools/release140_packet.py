@@ -31,7 +31,7 @@ from firmware.tools.release140_grade import grade_transition_leg, valid_run_id
 from firmware.tools.release140_series import best_repeatable_hz, series
 
 ROOT = freeze.base.REPOSITORY_ROOT
-VERSION = "1.4.0"
+VERSION = freeze.VERSION
 SDK = ("thingdone_daq-1.4.0-py3-none-any.whl", "thingdone_daq-1.4.0.tar.gz", "sdk.zip")
 SUFFIX = {"serial": "", "composite": "-composite", "bare": "-composite-bare"}
 DELIVERY = "host-delivery"
@@ -111,7 +111,7 @@ def inputs(path, seal, revision):
     )
     f = read(path)
     require(f["revision"] == revision, "wrong candidate revision")
-    if f["production"] == "HOLD":
+    if f["production"] != "GO" or "usb_release" in f:
         freeze.verify(path, seal, revision)
     else:
         for name, digest in f["files"].items():
@@ -155,6 +155,7 @@ def inputs(path, seal, revision):
 
 
 def images(f, sources):
+    release = freeze.usb_release(f)
     kinds = set(f["manifests"])
     require(
         {"serial", "composite"} <= kinds <= SUFFIX.keys() and kinds == set(f["images"]),
@@ -186,10 +187,10 @@ def images(f, sources):
                 "unexpected bare profile",
             )
         else:
-            freeze.selected_image(m, kind, f["revision"])
+            freeze.selected_image(m, kind, f["revision"], release=release)
         if profile == "composite":
             require(usb["eligibility"] == f["identity"], "inconsistent allocation")
-            if f["identity"]["production"]:
+            if f.get("production") == "GO" or f["identity"]["production"]:
                 require_production(m, usb["linked_descriptors"])
         require(path.parents[2].name == profile, "wrong budget root")
         budget.inspect(path.parents[3], profile)
@@ -594,13 +595,36 @@ def check_endurance(campaign, expected):
     require(complete == expected, "missing mandatory endurance jobs")
 
 
+def check_usb(f, q):
+    """Only a matching, independently sealed qualification can use the exception."""
+    release = freeze.usb_release(f)
+    if release is None:
+        require("usb_release" not in q, "unexpected temporary USB qualification")
+        require(
+            f["identity"]["production"] is True and q["production"] is True,
+            f["identity"].get("reason", "no production allocation"),
+        )
+    else:
+        require(
+            q.get("production") is False
+            and fingerprint(q.get("usb_release")) == fingerprint(release),
+            "temporary USB qualification mismatch",
+        )
+    return release
+
+
 def qualify(w, cid, f, q, bundle, ids, errors, verdict):
     scope = f.get("qualification_scope", "full")
     require(
         scope == q.get("qualification_scope", "full"), "qualification scope mismatch"
     )
-    if not (f["identity"]["production"] is True and q["production"] is True):
-        errors["08"] = f["identity"].get("reason", "no production allocation")
+    release = None
+    try:
+        release = check_usb(f, q)
+        if release is not None:
+            verdict["usb_release"] = release
+    except EVIDENCE_ERRORS as exc:
+        errors["08"] = str(exc)
     seen = set()
     try:
         refusals = check_controls(w, f, q, seen)
@@ -615,7 +639,12 @@ def qualify(w, cid, f, q, bundle, ids, errors, verdict):
             check_trials(w, f, q, bundle, seen)
         except EVIDENCE_ERRORS as exc:
             errors.setdefault("11", str(exc))
-    if not f["assignment"] or f["production"] != "GO" or f["internal"] or f["pending"]:
+    if (
+        not f["assignment"]
+        or (f["production"] != "GO" and release is None)
+        or f["internal"]
+        or f["pending"]
+    ):
         errors["12"] = "internal freeze or missing assignment and rollback binding"
     if f["assignment"]:
         owner = f["assignment"]
@@ -748,6 +777,14 @@ def digest(data):
 def render(v, sources):
     require(v["verdict"] == "GO" and not v["reasons"], "not eligible")
     require(re.fullmatch("[0-9a-f]{40}", v["revision"]), "unsafe revision")
+    labels = {}
+    if "usb_release" in v:
+        release = freeze.temporary_usb_release()
+        require(
+            fingerprint(v["usb_release"]) == fingerprint(release),
+            "invalid public USB release",
+        )
+        labels["usb_release"] = release
     assets = {n: sources[n].read_bytes() for n in SDK}
     public = {}
     for kind, record in v["images"].items():
@@ -765,7 +802,13 @@ def render(v, sources):
             "sha256": record["hex_sha256"],
         }
         assets[f"build-manifest{suffix}.json"] = encode(
-            dict(version=VERSION, protocol=3, revision=v["revision"], **public[kind])
+            dict(
+                version=VERSION,
+                protocol=3,
+                revision=v["revision"],
+                **public[kind],
+                **labels,
+            )
         )
     require(
         {n: digest(b) for n, b in assets.items() if n in SDK or n.endswith(".hex")}
@@ -775,6 +818,7 @@ def render(v, sources):
     assets["release-validation.json"] = encode(
         {
             "verdict": "GO",
+            **labels,
             **(
                 {
                     "qualification_scope": DELIVERY,
@@ -799,6 +843,7 @@ def render(v, sources):
     assets["release-manifest.json"] = encode(
         {
             "version": VERSION,
+            **labels,
             "revision": v["revision"],
             "sha256": {n: digest(b) for n, b in assets.items()},
         }
@@ -834,7 +879,7 @@ def write(out, v, sources):
             verify(stage, assets)
             stage.rename(out / "assets")
             v["checksums_sha256"] = digest(assets["SHA256SUMS"])
-        except (ValueError, OSError, KeyError) as exc:
+        except (ValueError, OSError, KeyError, freeze.base.BuildError) as exc:
             v.update(verdict="HOLD", reasons={"14": str(exc)}, earliest_phase="14")
     (out / "verdict.json").write_bytes(encode(v))
 

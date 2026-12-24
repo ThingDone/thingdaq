@@ -189,6 +189,72 @@ def candidate(stock_pair):
     return stock_pair
 
 
+def test_fresh_temporary_freeze(tmp_path, candidate):
+    path = save(tmp_path / "freeze.json", candidate)
+    verified = freeze.verify(path, packet.sha(path), REV)
+    assert verified == candidate
+    assert verified["identity"]["production"] is False
+    assert packet.images(verified, {}) == candidate["images"]
+
+
+def test_pinned_policy_is_checked_on_disk(tmp_path, policy_copy, monkeypatch):
+    monkeypatch.setattr(base, "REPOSITORY_ROOT", tmp_path)
+    assert freeze.temporary_usb_release() == temporary()
+    with policy_copy.open("ab") as stream:
+        stream.write(b" ")
+    with pytest.raises(base.BuildError, match="changed USB policy"):
+        freeze.temporary_usb_release()
+
+
+def test_unallocated_images_cannot_claim_go(candidate):
+    del candidate["usb_release"]
+    candidate["production"] = "GO"
+    with pytest.raises(base.BuildError, match="no production"):
+        packet.images(candidate, {})
+
+
+@pytest.mark.parametrize("field", ["vid", "pid", "serial_source", "bos"])
+def test_temporary_requires_stock_serial(tmp_path, candidate, field):
+    manifest = packet.read(Path(candidate["manifests"]["serial"]))
+    linked = manifest["usb_profile"]["linked_descriptors"]
+    if field == "serial_source":
+        linked["strings"][field] = "fixed"
+    elif field == "bos":
+        linked[field] = {}
+    else:
+        linked["device"][field] += 1
+    seal_image(candidate, "serial", manifest)
+    path = save(tmp_path / "freeze.json", candidate)
+    with pytest.raises((base.BuildError, ValueError), match="Serial|linked"):
+        packet.images(candidate, {})
+    with pytest.raises(base.BuildError, match="Serial|linked"):
+        freeze.verify(path, packet.sha(path), REV)
+
+
+@pytest.mark.parametrize(
+    "fault", ["internal", "scope", "unsealed", "policy", "bare", "numeric"]
+)
+def test_temporary_candidate_cannot_authorize_itself(tmp_path, candidate, fault):
+    if fault == "internal":
+        candidate["internal"] = True
+    elif fault == "scope":
+        del candidate["usb_release"]["scope"]
+    elif fault == "unsealed":
+        del candidate["files"][POLICY]
+    elif fault == "bare":
+        candidate["manifests"]["bare"] = candidate["manifests"]["composite"]
+        candidate["images"]["bare"] = candidate["images"]["composite"]
+    elif fault == "numeric":
+        candidate["usb_release"]["production"] = 0
+    else:
+        candidate["usb_release"]["policy_sha256"] = "0" * 64
+    path = save(tmp_path / "freeze.json", candidate)
+    with pytest.raises(base.BuildError):
+        freeze.verify(path, packet.sha(path), REV)
+    with pytest.raises((base.BuildError, ValueError)):
+        packet.images(candidate, {})
+
+
 @pytest.mark.parametrize(
     "fault",
     [
@@ -202,7 +268,7 @@ def candidate(stock_pair):
         "winusb",
     ],
 )
-def test_temporary_rejects_resealed_composite(candidate, fault):
+def test_temporary_rejects_resealed_composite(tmp_path, candidate, fault):
     m = packet.read(Path(candidate["manifests"]["composite"]))
     linked = m["usb_profile"]["linked_descriptors"]
     if fault == "version":
@@ -227,6 +293,9 @@ def test_temporary_rejects_resealed_composite(candidate, fault):
         freeze.selected_image(m, "composite", REV)
     with pytest.raises((ValueError, base.BuildError), match="incompatible|linked"):
         packet.images(candidate, {})
+    path = save(tmp_path / "freeze.json", candidate)
+    with pytest.raises(base.BuildError):
+        freeze.verify(path, packet.sha(path), REV)
 
 
 @pytest.fixture
@@ -267,6 +336,41 @@ def test_temporary_needs_matching_explicit_scope(tmp_path, delivery, record, fau
         packet.render(v, sources)
 
 
+def test_rewritten_policy_cannot_be_approved_by_matching_records(
+    tmp_path, delivery, policy_copy
+):
+    f, q = delivery
+    # Keep parsed content identical and update every self-reported digest.
+    with policy_copy.open("ab") as stream:
+        stream.write(b" ")
+    digest = packet.sha(policy_copy)
+    assert digest != POLICY_SHA256
+    f["files"][POLICY] = digest
+    f["usb_release"]["policy_sha256"] = q["usb_release"]["policy_sha256"] = digest
+    v, _ = run(tmp_path, q)
+    assert v["verdict"] == "HOLD" and "08" in v["reasons"]
+
+
+def test_temporary_cannot_claim_allocated_production(tmp_path, delivery):
+    f, q = delivery
+    f.update(production="GO", identity={"production": True})
+    q["production"] = True
+    v, _ = run(tmp_path, q)
+    assert v["verdict"] == "HOLD" and "08" in v["reasons"]
+
+
+def test_historical_hold_even_with_passing_jobs(tmp_path, delivery):
+    f, q = delivery
+    del f["usb_release"], q["usb_release"], f["files"][POLICY]
+    f.update(production="HOLD", internal=True)
+    v, _ = run(tmp_path, q)
+    assert v["verdict"] == "HOLD" and "usb_release" not in v
+    assert v["reasons"] == {
+        "08": f["identity"]["reason"],
+        "12": "internal freeze or missing assignment and rollback binding",
+    }
+
+
 def test_independent_qualification_seal(tmp_path, delivery):
     _, q = delivery
     path = save(tmp_path / "final/id/qualification.json", q)
@@ -295,15 +399,32 @@ def check_public_identity(verdict, sources, expected):
     assert verdict["verdict"] == "GO" and not verdict["reasons"], verdict["reasons"]
     assets = packet.render(verdict, sources)
     assert verdict.get("usb_release") == expected
-    for name in (
+    names = (
         "build-manifest.json",
         "build-manifest-composite.json",
         "release-manifest.json",
         "release-validation.json",
-    ):
-        assert json.loads(assets[name]).get("usb_release") == expected, name
+    )
+    labels = {name: json.loads(assets[name]).get("usb_release") for name in names}
+    assert labels == dict.fromkeys(names, expected)
 
 
 def test_allocated_packet_has_no_temporary_label(tmp_path, monkeypatch):
     _, q = campaign(tmp_path, monkeypatch, scope=packet.DELIVERY, trials=())
     check_public_identity(*run(tmp_path, q), expected=None)
+
+
+def test_temporary_packet_discloses_scope(tmp_path, delivery):
+    _, q = delivery
+    check_public_identity(*run(tmp_path, q), expected=temporary())
+
+
+def test_render_discloses_temporary_verdict(tmp_path, monkeypatch):
+    # The public projection must reject any unreviewed fields in the verdict.
+    _, q = campaign(tmp_path, monkeypatch, scope=packet.DELIVERY, trials=())
+    verdict, sources = run(tmp_path, q)
+    verdict["usb_release"] = temporary()
+    check_public_identity(verdict, sources, expected=temporary())
+    verdict["usb_release"]["private_path"] = str(tmp_path)
+    with pytest.raises(ValueError, match="public USB release"):
+        packet.render(verdict, sources)

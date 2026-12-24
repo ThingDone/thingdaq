@@ -135,7 +135,7 @@ def preflight(profile, serial, build_id, wait_seconds):
         "profile": profile,
         "expected_serial": serial,
         "expected_build_id": build_id,
-        "vid": usb.VID,
+        "vid": usb.VID if composite else discovery.TEENSY_USB_SERIAL_VID,
         "pid": usb.PID if composite else discovery.TEENSY_USB_SERIAL_PID,
     }
     if system not in ("Linux", "Windows"):

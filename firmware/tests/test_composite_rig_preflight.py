@@ -174,8 +174,10 @@ def test_build_mismatch_never_claims_the_vendor_interface(monkeypatch):
     assert worker.preflight("composite", "12345", "wrong-build", 1)["result"] == "FAIL"
 
 
-def test_rollback_uses_only_serial_pid_and_info(monkeypatch):
+def test_rollback_uses_only_serial_pair_and_info(monkeypatch):
     serial_port = port("COM5", worker.discovery.TEENSY_USB_SERIAL_PID)
+    # Even if Composite moves to another vendor, rollback stays on stock Serial.
+    monkeypatch.setattr(worker.usb, "VID", 0x1234)
 
     def scan(*, composite_cdc):
         assert not composite_cdc
@@ -188,7 +190,7 @@ def test_rollback_uses_only_serial_pid_and_info(monkeypatch):
         worker, "open_vendor_session", lambda **_: pytest.fail("opened vendor")
     )
     row = worker.preflight("serial", "12345", "build", 2)
-    assert row["result"] == "PASS" and row["pid"] == 0x0483
+    assert row["result"] == "PASS" and (row["vid"], row["pid"]) == (0x16C0, 0x0483)
 
 
 def test_linux_node_uses_current_board_and_worker_namespace(tmp_path):

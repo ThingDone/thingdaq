@@ -25,6 +25,15 @@ For the i.MX RT1062, [NXP's PID program](https://community.nxp.com/t5/Kinetis-Mi
 
 The [internal 1.4.0 freeze](../results/release-1.4.0-rig.md) remains on **HOLD**. Its contract has `identity_scope=internal-experiment` and `allocation=null`. The temporary policy requires a fresh freeze and qualification.
 
+For the temporary release, use `firmware.tools.release140_freeze.temporary_usb_release()` to read the digest-pinned policy. Store its result as `usb_release` in both independently sealed records.
+
+| Record | Required USB fields |
+|---|---|
+| Fresh freeze | Set `production="TEMPORARY"`, `internal=false` and `pending=[]`. Seal the policy under its repository path in `files`. Keep the linked Composite eligibility unchanged in `identity`, including `production=false`. |
+| Qualification | Set `production=false` and match the freeze's `usb_release` exactly. Keep the measurement scope in `qualification_scope`. |
+
+The packet builder checks the stock Serial and Composite images and their linked descriptors. A GO verdict carries `usb_release` into both public build manifests, the release manifest and release validation. All physical evidence and restoration checks still apply.
+
 Ordinary production requires a reviewed VID/PID allocation. After vendor approval, review the original record and capture its issuer, reference, product (`ThingDAQ`), scope (`production`), integer vid and pid in `experiments/thingdaq-usb-allocation.json`. Set `allocation.path` to the filename and `allocation.sha256` to its file digest. Explicitly update the scope and all affected firmware and host identifiers, then rebuild and requalify. The check verifies the recorded fields and digest. Vendor authorization requires separate review.
 
 Use `bcdUSB=0210` for BOS discovery and retain the Teensy 4.0 model marker `bcdDevice=0279`. String index 3 comes from the core's `usb_init_serialnumber()`, including its decimal formatting of the chip's OTP value. The device and qualifier describe class/subclass/protocol `EF/02/01`, 64-byte EP0 and one configuration. The qualifier reports the same USB revision for the opposite speed.
