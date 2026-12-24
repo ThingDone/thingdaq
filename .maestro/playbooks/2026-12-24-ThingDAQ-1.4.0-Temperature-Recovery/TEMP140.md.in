@@ -1,0 +1,180 @@
+# ThingDAQ 1.4.0 native temperature readiness and fresh qualification
+
+One task-based Auto Run on `auto-run-main-1222`, phases 01 through 03 in order.
+The dated folder contains the worktree checklists. Launch the same documents
+from the agent's configured shared Auto Run folder for the review loop.
+Keep mutable progress, rig identities and evidence out of Git. Generate once
+from this directory. Never replace a running or completed checklist.
+
+```bash
+umask 077
+python3 - <<'PY'
+from pathlib import Path
+import re
+
+parts = re.split(r"^<!-- (TEMP140-\d{2}\.md) -->\n", Path("TEMP140.md.in").read_text(), flags=re.M)
+common = parts[0].split("<!-- Common -->\n")[1].strip()
+for name, body in zip(parts[1::2], parts[2::2], strict=True):
+    with Path(name).open("x") as doc:
+        doc.write(body.replace("{{common}}", common).rstrip() + "\n")
+PY
+```
+
+<!-- Common -->
+Bill via a_PM on 2026-12-24 at 07:28 EST authorized correcting native die
+temperature readiness, then one separate fresh qualification only after
+verification. Execute both through this Auto Run. Verify the decision in
+`$AUTH` and its linked evidence before acting. The decision is not a rig
+assignment. Keep both historical campaigns read-only, including SHIP140-04
+item 4 FAIL and USB140-03 item 6 UNVERIFIED and terminal HOLD. Never submit,
+resume, regrade for credit or publish under either old grant or freeze.
+Do not reuse an assignment, copy a grade or edit a historical checklist.
+No extra hardware probes, publication, tagging or WebUSB dispatch in this run.
+
+Read `AGENTS.md`. Work on `auto-run-main-1222` with `umask 077` and the
+worktree SDK first on PYTHONPATH. Use the installed pinned tools and private
+`benchmark-scratch/` build directories. Define these paths for every task.
+
+```bash
+P=/home/bill/agents/teensy_daq/.maestro/playbooks
+SHIP=$P/2026-12-23-ThingDAQ-1.4.0-Release
+H=$P/Working/ship140-20261223
+U=$P/Working/usb140-20261224
+W=$P/Working/temp140-20261224
+AUTH=$U/temperature-readiness-authorization.md
+OLD=$P/Working/rig140-53a3126
+```
+
+Check the submission cutoff before every new POST including retries.
+At or after **2026-12-24 15:00 EST** (20:00 UTC, epoch 1798142400), admit
+nothing. Respect any earlier withdrawal or expiry and the 900 s margin.
+Continue reconciliation and restoration of accepted jobs after cutoff.
+Record a HOLD for any unmet gate. No automatic extension or replacement run.
+
+Retain the short cable on hub 0 port 15. Read `$U/fixture-api-handoff.md`
+and the verified USB remediation in `$U/remediation.json`. Use the current
+runner's sealed policy for affected 8 MS/s slots only. Require fresh
+`/version` evidence with `vcc_logging` in job_options before every affected
+POST, including retries. Send top-level JSON `"vcc_logging": false` on
+`/start` for those jobs. Omit it elsewhere. Never poll `/health` during
+acquisition. Preserve and verify the result block with enabled exactly
+false, reason and paused_seconds on completion, resume and replay. Check
+request, discovery evidence and measured coverage. Preserve failure grades.
+
+Create `$W` privately as needed. Read prior task notes and verify retained
+inputs before resuming. Save commands, hashes, receipts, exact paths, results
+and resume points under `$W`. Keep each campaign separate. Use the original
+SHIP140 documents for requirements and recipes only. Their completed tasks,
+old roots, selections and halt marker belong to the previous attempt.
+Preserve temporary Composite `16c0:04f2` for 1.4.0 only and stock Serial
+`16c0:0483`. Exclude hardware ADC + GPIO8 at 4 MS/s for all codec pairs.
+Retain GPIO-only 4 and 8 MS/s. No outputs, stimulus or physical WebUSB.
+
+Validate each cohesive change, commit only relevant files and push
+`HEAD:main` to origin. Fetch, integrate concurrent pushes, rerun affected
+gates and verify remote ancestry. No force, gate bypass or unrelated edits.
+Use only `firmware/tools/run_input_isolation.py` through project runners
+for rig HTTP. Retry every 5xx every 30 s until ten continuous minutes per
+request. Queue residence consumes neither execution nor retry time. Follow
+saved IDs via `/status`. Reconcile saved submission tags against the journal
+before any `/start` retry. Resume retained jobs with the runner's `--resume`.
+Never duplicate a job, execute archived clients or rerun a failed grade.
+Check ownership, current assignment, service, exact request and Serial
+rollback before each admission. Serialize all jobs. Verify each unique
+receipt, result and exact original Serial restoration including same-board
+INFO before the next job. Suspend admissions on uncertainty and reconcile.
+
+Use only background Maestro dispatch to the roster-verified `a_PM` for
+decisions Bill must make. The 07:28 decision is settled.
+Do not request it again. If a new decision is indispensable, record the
+specific dependency, route it once through a_PM and pause dependent work.
+Leave unmet tasks unchecked and halt on terminal failure. Preserve evidence
+and exact resume points. On success let `autorun.completed` trigger
+`teensy-review-loop` for Fable, Astra and any fix rounds.
+
+<!-- TEMP140-01.md -->
+---
+type: playbook
+title: ThingDAQ 1.4.0 native temperature readiness
+created: 2026-12-24
+tags: [thingdaq, usb, temperature, endurance]
+related: ['[[USB140-03]]', '[[USB140-03-item6]]', '[[temperature-readiness-authorization]]', '[[TEMP140-02]]']
+---
+
+# 01 · Correct native temperature readiness and prove the fix offline
+
+{{common}}
+
+## Incident and verification
+
+The 600 s GPIO8 RAW 8 MS/s job at `b34bf04` had a single `NOT_READY`
+pre-START response. Running and after STOP both read 55.702 °C. These later
+samples cannot supply the baseline. Preserve all three phase requirements.
+Use deterministic tests and local simulation in this phase. Do not submit a
+job or create a qualification assignment, pin or freeze until the fix passes.
+
+- [ ] Verify `$AUTH` SHA-256 `015a7c015c872b96295ef1403c7e16db7940396c0ce6cd967cfb7584b8488c82` and the four linked hashes. Match `$U/endurance.knuP5eFq/decision-request.txt`, the 600 s job ID in `$AUTH`, raw readings, UNVERIFIED and both HOLDs to the sealed evidence. Verify original roots, assignments, seals, restorations and no pending work. Check the USB mitigation and review fixes through `e1b46ee` on live main. Trace `record_health` and `legacy_observation` in `firmware/tools/composite_usb_native_window.py`, SDK and firmware semantics, `release140_grade` control bytes and temperature checks, and packet replay. Record exact inputs, findings and verification plan in `$W/incident.md`.
+- [ ] Reproduce transient pre-START NOT_READY with a failing native worker regression. Reuse existing readiness logic where applicable. Correct the native path with a bounded wait for an explicit transient NOT_READY and a real valid sample in its own phase. Bound attempts and elapsed time, preserve provenance of retries and account for all control responses and bytes. Never retry START, fabricate a value, mask errors, change delivery timing or relax grading. Preserve strict runtime health and before, running and after readings, STOP accounting and legacy evidence. Exercise immediate success, NOT_READY then VALID, exhaustion, timeout, refused, malformed and unsafe readings, and unchanged non-endurance paths. Validate affected tests, push the cohesive fix and save changes and results in `$W/fix.md`.
+- [ ] Independently verify the pushed fix with deterministic native worker, grading and replay tests. Prove bounded behavior, real baseline before START on success, correct reply counts, unchanged observation windows and fail-closed treatment of missing or invalid samples. Exercise the original failure shape offline, tampering with retry evidence, valid first-read and delayed-read success and non-temperature error propagation. Require the historical missing reading to remain nonpassing. Resolve regressions, validate and push any corrections. Save exact verified commit, test commands, outputs, digests, negative controls and verdict in `$W/remediation.json`. Advance only on verified success.
+
+<!-- TEMP140-02.md -->
+---
+type: playbook
+title: ThingDAQ 1.4.0 temperature recovery assignment and freeze
+created: 2026-12-24
+tags: [thingdaq, release, rig, freeze]
+related: ['[[TEMP140-01]]', '[[SHIP140-03]]', '[[TEMP140-03]]']
+---
+
+# 02 · Prepare an independent qualification campaign
+
+{{common}}
+
+Require completed [[TEMP140-01]] and independently verify `$W/remediation.json`
+before assignment, pinning, freezing or admission. Recheck this prerequisite on resume.
+Follow `$SHIP/SHIP140-03.md` with the new `$W` and fresh evidence. Keep
+`$H` and `$U` read-only. Do not reuse any prior campaign authorization file.
+
+- [ ] Verify original mode and scope decisions, both workers' integration, closed review findings and any corrective commits on clean live main. Require ancestry of `2d1453d`, `b92e491`, `4192238`, `e1b46ee` and the verified temperature fix. Independently check all four refusals, positive modes, temporary identity and the ordered 8/22/29 matrix. Save current scope, mode and integration evidence under `$W` with links to historical decisions.
+- [ ] Confirm the live queued installation, service health and version through the runner, current owner, board and rollback using `experiments/composite-usb-candidate.json`, original Serial manifest, adjacent HEX via `verify_hex` and same-board identity. Issue a fresh bounded assignment under `$W/assignment.json` for the 59 host-delivery jobs only, including three non-driving recoveries and original Serial restoration. Bind the new decision, current owner and exact selections. Set the submission cutoff to 15:00 EST on December 24, allowing the 900 s restoration margin with assignment expiry no later than 15:15 EST. Verify budget, scope, assignment and hard cutoff before proceeding. Never derive authority from old job data.
+- [ ] Run Python protocol generation with `--check`, Ruff format check and lint on daq_api, firmware and tools, mypy on daq_api/src/thingdone_daq, full `python -m pytest -rs`, WebUSB `npm test` and `npm run test:e2e`, and `git diff --check`. Review skips. Fix and retest failures before confirming the verified fix and pinning the clean pushed SHA, tree and epoch in `$W/pin.json`.
+- [ ] Follow [[SHIP140-03]] item 4 and the production recipes in `$OLD` with the explicit temporary identity policy. Build the SDK twice, compare wheels, runtime ZIPs and extracted sources, run strict Twine checks and isolated installs and simulations. Build fresh AUTO stock Serial and Composite with `--profile composite --experimental-rates --buffer-profile frame-tail` on private cores at the pinned epoch. Verify manifests, both-speed linked descriptors, artifact hashes, build IDs and `release140_budget`. Preserve immutable outputs and `$W/builds.json`.
+- [ ] Create unique comparison and final roots under `$W` and a new candidate ID. Verify disjointness from all earlier roots. Bind the fresh assignment and independent rollback in both via `release140_admission.assignment`. Bind verified v1.3.1 controls and the new candidate and final manifests. Use `release140_bench plan`, `supporting_plan` and `schedule` for exactly 30 comparisons and 29 finals. Verify the VCC policy on all affected and unaffected selections. Seal worker, sources, tests, SDKs, manifests, policy, plans, selections, bindings, assignment, budgets and rollback per [[SHIP140-03]] item 5. Verify packet `inputs` and `images` against an independent freeze digest. Save absolute roots, revision, ordered identities and seals in a new read-only `$W/current.json`. Reconcile existing state before any resumed step.
+
+<!-- TEMP140-03.md -->
+---
+type: playbook
+title: ThingDAQ 1.4.0 temperature recovery host delivery qualification
+created: 2026-12-24
+tags: [thingdaq, release, rig, qualification]
+related: ['[[TEMP140-01]]', '[[TEMP140-02]]', '[[SHIP140-04]]', '[[SHIP140-05]]']
+---
+
+# 03 · Qualify both rebuilt images and retain the review packet
+
+{{common}}
+
+Require completed [[TEMP140-01]] and [[TEMP140-02]]. Verify remediation,
+live pin, assignment, independent rollback, input seals and plans on disk
+and compliance with the cutoff before each group. Use only the fresh
+`$W/current.json`. Reconcile both new
+roots before every job. Match stage, name and repetition exactly. Use one
+selected row at a time through the current runner.
+
+```bash
+python -B -m firmware.tools.release140_bench run --root "$root" --stage "$stage" --case "$name" --repetition "$rep"
+```
+
+Never submit the broad plan. Require unique jobs, receipts and restorations
+disjoint from prior campaigns and diagnostics. Preserve any mandatory failure
+and stop dependent work. If sealed inputs change, keep this freeze intact
+and reassess scope through a_PM before any additional campaign.
+
+- [ ] Run all eight v1.3.1 controls. Require six clean acquisition controls across nine windows. Record both transition matrices with exact counts. Only fully traced historical refusals verified by `check_control_refusals` may count as negative controls and must retain FAIL. Verify eight exact restorations.
+- [ ] Run the first eight candidates and compare the nine acquisition windows and both transition matrices to these controls. Require every candidate START on its first attempt, complete STOP accounting and restored Serial.
+- [ ] Run the remaining 14 candidates covering ten standalone and combined 1 MS/s cases and all four combined GPIO8 2 MS/s policies. Require 22 candidate passes. Regrade all 30 comparisons from disk, seal `controls/results.json` and `summary-seal.json`, bind `supporting_campaigns` and verify `check_controls` against the same revision, worker and images before finals.
+- [ ] Run the six acquisition finals including the new `usb-8m-long` and both transition matrices exactly once on the new final root. Verify nine delivery windows, 40 transition pairs per transport, 160 first STARTs with zero retries, production and host totals, STOP drains and original Serial restoration. Preserve any failure without resubmission.
+- [ ] Run the six standalone and four combined 1 MS/s finals and four combined GPIO8 2 MS/s finals. Verify codecs, banks, shared-clock residuals, delivery, tails, STOP and restoration. Confirm no combined 4 MS/s row ran.
+- [ ] Run the four GPIO8 RAW 8 MS/s endurance finals in order for 10, 60, 60 and 600 seconds with independent warmups and receipts. Verify `check_endurance` including uninterrupted delivery, three valid phase-specific die readings and health samples per job, readiness evidence, control traffic, STOP and restoration. Specifically verify pre-START validity for the independent 600 s final.
+- [ ] Run read-pause, lease-expiry and reset-reconnect finals. Verify fresh post-fault delivery, STOP drains and restoration. Require 29 passing finals and 59 unique restored jobs overall.
+- [ ] Regrade from disk with `tools.release140_packet` and a shared set of IDs. Verify `qualify`, actual IDs, raw digests, intervals, comparisons, settings, STOP accounting, restorations, worker, scope, freeze and revision. Retain independent digests in `$W/qualification.json` and a linked review report in `$W/qualification.md` covering both historical HOLDs, USB review fixes, the native readiness change and fresh evidence. Verify original seals again. No rate promotion or claims about external stimulus, pin values, independent cadence or physical WebUSB. Leave [[SHIP140-05]] to its existing authority and gates after review. Record new evidence paths for that handoff and finish this Auto Run normally only on verified success.
