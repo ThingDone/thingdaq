@@ -15,13 +15,17 @@ Revision 2 of `usb_descriptors` in `experiments/composite-usb.json` defines the 
 
 ## Device identity and allocation
 
-The internal experiment uses `16C0:04F2`. The pinned package's board and core definitions and the tracked experiment repository had no matching PID at checkpoint `15c6f8d`. Serial uses `0483` and the package's USB Disk personality uses `0484`. The collision check covers these sources only. Public distribution requires a VID/PID allocation.
+On 2026-12-23, Bill approved Composite `16c0:04f2` as a **temporary placeholder for ThingDAQ 1.4.0 only**. He plans to replace it about a week after the decision. The [USB release policy](../../experiments/release-1.4.0-usb-policy.json) keeps stock Serial `16c0:0483` unchanged and makes no claim of issuer assignment.
 
-String indexes 1 and 2 resolve to `Teensyduino` and `ThingDAQ`. The firmware supplies a strong product symbol. The manifest records these under `usb_profile.linked_descriptors.strings`. Revision 2 keeps the v1.3.1 VID/PID and chip serial format. Use the expected INFO build ID to distinguish the two images.
+Composite v1.3.1 shares `16c0:04f2` and the chip serial format with 1.4.0. Match the hardware serial to select the board and check the expected INFO build ID to distinguish the images. String indexes 1 and 2 resolve to `Teensyduino` and `ThingDAQ`. The firmware supplies a strong product symbol. The manifest records these under `usb_profile.linked_descriptors.strings`.
+
+The internal experiment used the same Composite pair. The pinned package's board and core definitions and the tracked experiment repository had no matching PID at checkpoint `15c6f8d`. The package's USB Disk personality uses `0484`. The collision check covers these sources only.
 
 For the i.MX RT1062, [NXP's PID program](https://community.nxp.com/t5/Kinetis-Microcontrollers/NXP-USB-VID-PID-Program/ta-p/1124867) offers free PIDs under its VID for approved products up to 10,000 units. Confirm how downloadable firmware and downstream builds are covered before distribution. [pid.codes](https://pid.codes/howto/) is another application route for open source projects. Neither option allocates an ID automatically.
 
-Production remains **HOLD**. The contract has `identity_scope=internal-experiment` and `allocation=null`. After vendor approval, review the original record and capture its issuer, reference, product (`ThingDAQ`), scope (`production`), integer vid and pid in `experiments/thingdaq-usb-allocation.json`. Set `allocation.path` to the filename and `allocation.sha256` to its file digest. Explicitly update the scope and all affected firmware and host identifiers, then rebuild and requalify. The check verifies the recorded fields and digest. Vendor authorization requires separate review.
+The [internal 1.4.0 freeze](../results/release-1.4.0-rig.md) remains on **HOLD**. Its contract has `identity_scope=internal-experiment` and `allocation=null`. The temporary policy requires a fresh freeze and qualification.
+
+Ordinary production requires a reviewed VID/PID allocation. After vendor approval, review the original record and capture its issuer, reference, product (`ThingDAQ`), scope (`production`), integer vid and pid in `experiments/thingdaq-usb-allocation.json`. Set `allocation.path` to the filename and `allocation.sha256` to its file digest. Explicitly update the scope and all affected firmware and host identifiers, then rebuild and requalify. The check verifies the recorded fields and digest. Vendor authorization requires separate review.
 
 Use `bcdUSB=0210` for BOS discovery and retain the Teensy 4.0 model marker `bcdDevice=0279`. String index 3 comes from the core's `usb_init_serialnumber()`, including its decimal formatting of the chip's OTP value. The device and qualifier describe class/subclass/protocol `EF/02/01`, 64-byte EP0 and one configuration. The qualifier reports the same USB revision for the opposite speed.
 

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "product": "ThingDAQ",
+  "version": "1.4.0",
+  "scope": "temporary-composite",
+  "decision_date": "2026-12-23",
+  "composite": {"vid": 5824, "pid": 1266},
+  "serial": {"vid": 5824, "pid": 1155},
+  "replacement": {
+    "owner": "Bill",
+    "timing": "about a week after the decision"
+  }
+}

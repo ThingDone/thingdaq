@@ -12,7 +12,9 @@ import unittest
 from pathlib import Path
 from urllib.parse import unquote
 
+from thingdone_daq import TEENSY_USB_SERIAL_PID, TEENSY_USB_SERIAL_VID
 from thingdone_daq._generated import protocol_v3_constants as v3
+from thingdone_daq._usb_contract import V131_COMPOSITE
 from thingdone_daq.cli import build_parser
 from thingdone_daq.protocol_v3 import encode_adc_payload, encode_gpio_payload
 
@@ -70,6 +72,28 @@ def _python_fences(path: Path) -> tuple[tuple[int, str], ...]:
 
 
 class DocumentationIntegrityTests(unittest.TestCase):
+    def test_temporary_usb_policy_matches_descriptor_guide_and_discovery(self) -> None:
+        path = REPOSITORY_ROOT / "experiments/release-1.4.0-usb-policy.json"
+        policy = json.loads(path.read_text())
+        guide = (DOC_ROOT / "architecture/composite-usb-descriptors.md").read_text()
+        self.assertEqual(policy["scope"], "temporary-composite")
+        self.assertEqual(policy["version"], "1.4.0")
+        for profile, (vid, pid) in (
+            ("composite", V131_COMPOSITE),
+            ("serial", (TEENSY_USB_SERIAL_VID, TEENSY_USB_SERIAL_PID)),
+        ):
+            self.assertEqual(policy[profile], {"vid": vid, "pid": pid})
+            self.assertIn(f"`{vid:04x}:{pid:04x}`", guide)
+        for detail in (
+            path.name,
+            f"ThingDAQ {policy['version']} only",
+            "v1.3.1",
+            policy["decision_date"],
+            policy["replacement"]["owner"],
+            policy["replacement"]["timing"],
+        ):
+            self.assertIn(detail, guide)
+
     def test_serial_recovery_links_and_procedure(self) -> None:
         guide = DOC_ROOT / "guides/firmware-builds.md"
         heading = "Return from composite USB to Serial"
