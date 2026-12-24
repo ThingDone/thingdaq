@@ -120,6 +120,19 @@ def exchange(executable: Path, wire: bytes, mode: str = "fixed") -> list[V3Respo
     return [decode_v3_response(frame) for frame in frames]
 
 
+def check_configure_and_start(executable: Path, applied: V3AppliedSettings) -> None:
+    configured, readback, start = exchange(
+        executable,
+        command(17, applied.settings.to_bytes())
+        + command(29, request_id=2)
+        + command(18, request_id=3),
+    )
+    assert configured.ok and readback.ok and start.ok
+    assert configured.run_id == readback.run_id == 0
+    assert start.run_id == 1
+    assert configured.value == readback.value == start.value == applied
+
+
 def test_discovery_and_settings_echo(executable: Path) -> None:
     responses = exchange(
         executable,
@@ -156,15 +169,7 @@ def test_discovery_and_settings_echo(executable: Path) -> None:
         if not compressed:
             assert settings.gpio_policy == c.GpioPolicy.RAW
             assert settings.adc_policy == c.AdcPolicy.RAW
-    for settings in caps.configurations:
-        responses = exchange(
-            executable, command(17, settings.to_bytes()) + command(29, request_id=2)
-        )
-        assert (
-            responses[0].value
-            == responses[1].value
-            == V3AppliedSettings(settings, info.clocks)
-        )
+        check_configure_and_start(executable, V3AppliedSettings(settings, info.clocks))
 
 
 def test_fixed_build_rejects_other_cpu_without_changing_settings(
@@ -495,15 +500,9 @@ def test_rate_page_and_settings_readback(rate_device, profile, hz, ticks):
             s.cpu_profile == c.CpuProfile.CPU_600MHZ and s.adc_pair_rate_hz == 1_000_000
         )
         assert s.stream_mask & c.StreamMask.GPIO
-        applied, readback, start = exchange(
-            rate_device,
-            command(17, s.to_bytes())
-            + command(29, request_id=2)
-            + command(18, request_id=3),
+        check_configure_and_start(
+            rate_device, V3AppliedSettings(s, active.value.clocks)
         )
-        assert applied.value.settings == readback.value.settings == s
-        assert start.error_code == c.ErrorCode.OK and start.run_id == 1
-        assert start.value.settings == s
 
 
 def test_rate_page_is_opt_in(executable, rate_device):

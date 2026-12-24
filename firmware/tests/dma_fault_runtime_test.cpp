@@ -300,6 +300,32 @@ struct DmaRuntime {
     fake_imxrt::interrupt_vectors[IRQ_DMA_CH1]();
   }
 
+#if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+  void compositeGpio8Starts(WireVisit &visit) {
+    using Page = v3::RateProfile;
+    const auto check = [&](Page page, std::uint32_t hz, bool combined) {
+      auto settings = thingdaq::test::rawRunSettings(
+          combined ? packet::kAllStreamMask : packet::kGpioStreamMask);
+      settings[v3::kSettingsRateProfileOffset] = static_cast<std::uint8_t>(page);
+      assert(wire::storeU32({settings.data(), settings.size()},
+                            v3::kSettingsGpioSampleRateHzOffset, hz));
+      const auto run = firmware.runId();
+      visit.send(Kind::kConfigure, run, constants::ErrorCode::kOk,
+                 {settings.data(), settings.size()});
+      visit.send(Kind::kStart, run + 1U);
+      assert(firmware.runId() == run + 1U && rates.selected().gpio_sample_rate_hz == hz);
+      assert(DMA_ERQ == (combined ? 7U : 4U) && visit.report.gpio_capture_started &&
+             visit.report.adc_trigger_armed == combined);
+      visit.send(Kind::kStop, run + 1U);
+      visit.stopped(run + 1U);
+      assert(!DMA_ERQ && firmware.packetSnapshot().ready_for_start);
+    };
+    check(Page::kAdc1mhzGpio4mhz, 4000000U, false);
+    check(Page::kAdc1mhzGpio8mhz, 8000000U, false);
+    check(Page::kAdc1mhzGpio2mhz, 2000000U, true);
+  }
+#endif
+
   void transitions() {
     WireVisit visit{firmware, stream, id};
     adc_trigger::TeensyPlatform timers;
@@ -322,6 +348,7 @@ struct DmaRuntime {
     latch_boundary_pulse = false;
     assert(!DMA_ERQ && stale_acks > 0U && pending_transfers == 0U);
 #if THINGDAQ_EXPERIMENTAL_COMPOSITE_RATES
+    compositeGpio8Starts(visit);
     // A single trigger-4 pulse reads a complete pair at 4 MS/s. Exercise
     // pre-existing and temporary EMLM, then return to independent DMA.
     wide = false;
