@@ -18,6 +18,84 @@ RECOVERY = ("read-pause", "lease-expiry", "reset-reconnect")
 LEGACY = {f"combined-4m-{codec}-adc{adc}" for codec in CODECS for adc in (0, 1)}
 
 
+def usb140_assignment():
+    return {
+        "release_scope": {
+            "playbook": "USB140",
+            "vcc_logging": {
+                "require_job_option": "vcc_logging",
+                "affected_high_bandwidth_jobs": {"vcc_logging": False},
+                "unrelated": "omit",
+            },
+        }
+    }
+
+
+def test_usb140_plan_binds_only_affected_slots(tmp_path):
+    original = planner.plan(tmp_path, REV, False)
+    owner = usb140_assignment()
+    save(tmp_path / "assignment.json", owner)
+    document = planner.plan(tmp_path, REV, False)
+    save(tmp_path / "plan.json", document)
+    affected = {
+        (stage, name, 1)
+        for stage in ("control", "candidate", "final")
+        for name in ("usb-8m", "usb-8m-long")
+    } | {("final", f"gpio8-8m-raw-unstimulated-{s}s", rep) for s, rep in ENDURANCE}
+    for old, row in zip(original["jobs"], document["jobs"], strict=True):
+        assert "vcc_logging" not in old
+        key = row["stage"], row["name"], row["repetition"]
+        if key in affected:
+            assert row["vcc_logging"] is False
+            assert row["slot"] != old["slot"]
+            assert row["evidence"] == str(tmp_path / "jobs" / row["slot"])
+        else:
+            assert row == old
+    rows = list(
+        packet.supporting_plan(tmp_path, REV, ("control", "candidate")).values()
+    )
+    rows += packet.schedule(
+        tmp_path,
+        {
+            "revision": REV,
+            "assignment": owner,
+            "qualification_scope": packet.DELIVERY,
+            "images": {"serial": {}, "composite": {}},
+        },
+    )
+    assert len(rows) == 59
+    assert {
+        (r["stage"], r["name"], r["repetition"]) for r in rows if "vcc_logging" in r
+    } == affected
+    next(r for r in document["jobs"] if "vcc_logging" in r)["vcc_logging"] = 0
+    save(tmp_path / "plan.json", document)
+    with pytest.raises(ValueError, match="changed or simulated"):
+        packet.supporting_plan(tmp_path, REV, ("control",))
+
+
+@pytest.mark.parametrize("value", [None, True, 0, "false", "missing"])
+def test_usb140_cannot_fall_back_to_logging(tmp_path, value):
+    owner = usb140_assignment()
+    policy = owner["release_scope"]["vcc_logging"]
+    if value == "missing":
+        del owner["release_scope"]["vcc_logging"]
+    else:
+        policy["affected_high_bandwidth_jobs"]["vcc_logging"] = value
+    save(tmp_path / "assignment.json", owner)
+    with pytest.raises(ValueError, match="vcc_logging"):
+        planner.plan(tmp_path, REV, False)
+
+
+def test_usb140_replay_rejects_default_logging_campaign(tmp_path, monkeypatch):
+    f, q = campaign(tmp_path, monkeypatch, scope=packet.DELIVERY, trials=())
+    f["assignment"].update(usb140_assignment())
+    verdict, _ = run(tmp_path, q)
+    assert verdict["verdict"] == "HOLD"
+    assert verdict["reasons"] == dict.fromkeys(
+        ("10", "13"), "vcc_logging differs from assignment"
+    )
+
+
 @pytest.mark.parametrize("stage", ["control", "candidate", "final"])
 def test_host_delivery_workloads(tmp_path, stage):
     if stage == "final":

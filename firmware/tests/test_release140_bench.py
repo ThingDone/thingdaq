@@ -16,6 +16,7 @@ from firmware.tests.test_release140_grade import (
     status_change,
 )
 from firmware.tests.test_release140_grade import capture as worker_capture  # noqa: F401
+from firmware.tests.test_release140_plan import usb140_assignment
 from firmware.tests.test_rig_http_retry import reply
 from firmware.tools import release140_admission as admission
 from firmware.tools import release140_bench as bench
@@ -121,6 +122,8 @@ def service(tmp_path, monkeypatch, request, checkout):
         "service": "http://fake",
         "serial_manifest": str(original),
     }
+    if getattr(request, "param", None) == "USB140":
+        owner.update(usb140_assignment())
     bench.native.save(tmp_path / "assignment.json", owner)
     bench.native.save(
         tmp_path / "bindings.json", {"candidate": {"usb": str(candidate)}}
@@ -341,13 +344,16 @@ def test_bind_wrong_checkout_or_image(tmp_path, checkout, service, fault):
     assert not service["calls"]
 
 
+VCC_OFF = {
+    "enabled": False,
+    "requested": False,
+    "reason": "disabled for this job by vcc_logging=false on /start",
+    "paused_seconds": 40.3,
+}
+
+
 def test_sealed_vcc_admission_and_replay(tmp_path, service):
-    service["pause"] = {
-        "enabled": False,
-        "requested": False,
-        "reason": "disabled for this job by vcc_logging=false on /start",
-        "paused_seconds": 40.3,
-    }
+    service["pause"] = VCC_OFF
     plan = bench.read(tmp_path / "plan.json")
     (row,) = [
         r for r in plan["jobs"] if r["stage"] == "candidate" and r["name"] == "usb-8m"
@@ -542,7 +548,18 @@ def test_unsealed_job_waits_for_other_pending_attempt(tmp_path, service, unseale
     assert not (unsealed_job.parent / "seal.json").exists()
 
 
+@pytest.mark.parametrize("service", ["default", "USB140"], indirect=True)
 def test_resume_download_and_duplicate_invocation(tmp_path, service):
+    if "release_scope" in service["owner"]:
+        service["pause"] = VCC_OFF
+        spec = next(
+            r
+            for r in bench.read(tmp_path / "plan.json")["jobs"]
+            if r["stage"] == "candidate" and r["name"] == "usb-8m"
+        )
+        assert spec.pop("vcc_logging") is False
+        with pytest.raises(ValueError, match="vcc_logging"):
+            admission.permissions(service["owner"], spec, {})
     service["interrupt"] = True
     with pytest.raises(requests.ConnectionError):
         run(tmp_path)

@@ -138,7 +138,7 @@ def execute(root, document, selected, action):
     for path in sorted((root / "jobs").glob("*")):
         meta = read(path / "attempt.json")
         if (
-            meta["spec"] != specs[path.name]
+            fingerprint(meta["spec"]) != fingerprint(specs[path.name])
             or meta["revision"] != revision
             or meta["simulated"] is not simulated
         ):

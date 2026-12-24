@@ -28,6 +28,7 @@ from firmware.tools.native_transitions import transition_cell
 from firmware.tools.release140_bench import git, plan, read
 from firmware.tools.release140_cases import fingerprint, measured_paths, settings_for
 from firmware.tools.release140_grade import grade_transition_leg, valid_run_id
+from firmware.tools.release140_plan import check_vcc_policy
 from firmware.tools.release140_series import best_repeatable_hz, series
 
 ROOT = freeze.base.REPOSITORY_ROOT
@@ -367,11 +368,12 @@ class Campaign:
     refusals: dict = field(default_factory=dict)
 
     def regrade(self, spec, identity, *, comparison=False):
+        check_vcc_policy(self.owner, spec)
         directory = Path(spec["evidence"])
         meta = read(directory / "attempt.json")
         b = meta["binding"]
         require(
-            meta["spec"] == spec
+            fingerprint(meta["spec"]) == fingerprint(spec)
             and meta["revision"] == self.revision
             and meta["simulated"] is False
             and meta["attempt"],
@@ -411,7 +413,7 @@ class Campaign:
 def supporting_plan(root, revision, stages):
     document = plan(root, revision, False)
     require(
-        read(root / "plan.json") == document,
+        fingerprint(read(root / "plan.json")) == fingerprint(document),
         "changed or simulated campaign plan",
     )
     return {j["slot"]: j for j in document["jobs"] if j["stage"] in stages}
@@ -496,7 +498,10 @@ def check_controls(w, f, q, bundle, ids, seen):
     campaign = Campaign(revision, bundle, f["assignment"], seen)
     for row in result["jobs"]:
         spec = specs.pop(row["job"]["slot"], None)
-        require(spec == row["job"], "missing, repeated or changed control slot")
+        require(
+            spec is not None and fingerprint(spec) == fingerprint(row["job"]),
+            "missing, repeated or changed control slot",
+        )
         grade = campaign.regrade(
             spec,
             builds[spec["stage"], spec["profile"]],
@@ -673,7 +678,8 @@ def qualify(w, cid, f, q, bundle, ids, errors, verdict):
     jobs = schedule(w / "freeze" / cid / "campaign", f)
     require(
         jobs
-        and jobs == json.loads((ROOT / f["case_plan"]).read_text())
+        and fingerprint(jobs)
+        == fingerprint(json.loads((ROOT / f["case_plan"]).read_text()))
         and [j["slot"] for j in jobs] == [r["slot"] for r in q["cases"]],
         "missing or changed mandatory slots",
     )

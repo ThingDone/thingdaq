@@ -23,6 +23,7 @@ from firmware.tools.release140_cases import (
     restored,
     stimulus_patterns,
 )
+from firmware.tools.release140_plan import check_vcc_policy
 from firmware.tools.release140_static import authorization
 from firmware.tools.run_input_isolation import digest, verify_hex
 
@@ -83,6 +84,7 @@ def assignment(working, service):
 
 
 def permissions(owner, spec, manifest):
+    check_vcc_policy(owner, spec)
     mode = spec["experiment"]
     opts = {
         "budget": spec["planned_program_seconds"],

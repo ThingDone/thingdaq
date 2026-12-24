@@ -2,9 +2,11 @@
 
 import shlex
 
+from firmware.tools.experiment_evidence import load_json_object
 from firmware.tools.native_transitions import INPUTS, transition_cases
 from firmware.tools.release140_cases import fingerprint, settings_for
 from firmware.tools.release140_static import CELL
+from firmware.tools.run_input_isolation import vcc_logging_disabled
 
 PAGES = {1: 4, 2: 5, 4: 0, 8: 6, 12: 7, 16: 8, 20: 9, 24: 10}
 STIMULI = (
@@ -174,9 +176,44 @@ def schedule():
     return rows
 
 
+def assigned_vcc_pause(owner, row):
+    """Return None for campaigns without the USB140 fixture policy."""
+    scope = owner.get("release_scope", {})
+    if scope.get("playbook") != "USB140":
+        return None
+    policy = scope.get("vcc_logging")
+    if (
+        not isinstance(policy, dict)
+        or policy.get("require_job_option") != "vcc_logging"
+        or policy.get("unrelated") != "omit"
+        or not isinstance(policy.get("affected_high_bandwidth_jobs"), dict)
+        or not vcc_logging_disabled(policy["affected_high_bandwidth_jobs"])
+    ):
+        raise ValueError("missing or invalid USB140 vcc_logging policy")
+    return (
+        row["stage"] in ("control", "candidate", "final")
+        and row["profile"] == row["transport"] == "usb"
+        and row["stimulus"] == "unstimulated"
+        and row["experiment"] in ("baseline", "rle")
+        and row["cells"] == [cell(8)]
+    )
+
+
+def check_vcc_policy(owner, spec):
+    expected = assigned_vcc_pause(owner, spec)
+    if expected is not None and vcc_logging_disabled(spec) != expected:
+        raise ValueError("vcc_logging differs from assignment")
+
+
 def plan(root, revision, simulated):
+    assignment = root / "assignment.json"
+    owner = (
+        load_json_object(assignment) if not simulated and assignment.exists() else {}
+    )
     rows = schedule()
     for row in rows:
+        if assigned_vcc_pause(owner, row):
+            row["vcc_logging"] = False
         if row["experiment"] != "transitions":
             row["settings"] = [settings_for(c).to_bytes().hex() for c in row["cells"]]
         row["slot"] = fingerprint([revision, simulated, row])

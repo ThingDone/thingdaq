@@ -39,9 +39,13 @@ and [completed campaign](../results/native-usb-campaign-20261208.md) supersede
 the December 2 recovery instructions below.
 
 For a standalone high-bandwidth diagnostic, add `--no-vcc-logging` at
-preparation only. A campaign must specify `"vcc_logging": false` in the job
-before sealing. Otherwise the runner omits the field and voltage sampling
-continues. The runner requires `vcc_logging` in `/version` job options before
+preparation only. For USB140 host delivery, place the verified
+`assignment.json` in each root **before** planning. Its
+`release_scope.playbook` must be `USB140`. The planner checks the assigned
+`vcc_logging` policy and binds `"vcc_logging": false` before computing the
+slots for unstimulated GPIO8 RAW 8 MS/s controls, candidates, finals and
+endurance runs. Other rows omit the field and retain voltage sampling.
+The runner requires `vcc_logging` in `/version` job options before
 each affected admission. It saves that response in `admission-version.json`
 and sends a top-level JSON false on `/start`. Resume by retained ID or tag
 without changing the option. Avoid `/health` during capture because it reads
