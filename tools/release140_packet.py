@@ -206,8 +206,8 @@ def schedule(root, f):
     scope = f.get("qualification_scope", "full")
     require(scope in ("full", DELIVERY), "unknown qualification scope")
     if scope == DELIVERY:
-        # The stock pair offers exactly the previously released configurations.
-        # Keep physical regression, recovery and 8 MS/s endurance on those bytes.
+        # The planner defines the supported stock cases for this release.
+        # Keep physical regression, recovery and 8 MS/s endurance on that pair.
         require(
             set(f["images"]) == {"serial", "composite"},
             "research image in host delivery",

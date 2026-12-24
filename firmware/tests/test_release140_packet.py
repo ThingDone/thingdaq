@@ -337,7 +337,7 @@ def run(w, q):
 def test_host_delivery_keeps_physical_jobs_and_reports_limits(tmp_path, monkeypatch):
     f, q = campaign(tmp_path, monkeypatch, scope=packet.DELIVERY, trials=())
     specs = packet.schedule(tmp_path, f)
-    assert len(specs) == 33
+    assert len(specs) == 29
     assert {j["stimulus"] for j in specs} == {"unstimulated", "synthetic"}
     assert {j["name"] for j in specs} >= {
         "serial-transitions",
@@ -350,7 +350,7 @@ def test_host_delivery_keeps_physical_jobs_and_reports_limits(tmp_path, monkeypa
     verdict, sources = run(tmp_path, q)
     assert verdict["verdict"] == "GO", verdict
     validation = json.loads(packet.render(verdict, sources)["release-validation.json"])
-    assert validation["physical_jobs"] == validation["restorations"] == 33
+    assert validation["physical_jobs"] == validation["restorations"] == 29
     assert validation["qualification_scope"] == packet.DELIVERY
     assert all(
         validation[k] == "UNVERIFIED"

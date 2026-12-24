@@ -99,22 +99,19 @@ def test_host_delivery_workloads(tmp_path, stage):
             )
         for mode in RECOVERY:
             check(mode, [dict(cell(1, 16), source="synthetic")], 10, mode=mode)
-    if stage == "control":
-        assert not jobs
+    assert not jobs, sorted(jobs)
 
 
-@pytest.fixture
-def reduced_schedule(monkeypatch):
-    # Exercise the packet against the proposed plan before the generator changes.
-    schedule = planner.schedule
-    monkeypatch.setattr(
-        planner, "schedule", lambda: [r for r in schedule() if r["name"] not in LEGACY]
-    )
+@pytest.mark.parametrize("stage", ["candidate", "final"])
+def test_bench_excludes_retired_cases(tmp_path, stage):
+    # Check the raw plan as well as packet selection. Static-bank research
+    # uses a separate profile and is outside the stock release schedule.
+    rows = planner.plan(tmp_path, REV, False)["jobs"]
+    names = {r["name"] for r in rows if r["stage"] == stage}
+    assert not names & LEGACY
 
 
-def test_packet_accepts_reduced_host_delivery_plan(
-    tmp_path, monkeypatch, reduced_schedule
-):
+def test_packet_accepts_reduced_host_delivery_plan(tmp_path, monkeypatch):
     _, q = campaign(tmp_path, monkeypatch, scope=packet.DELIVERY, trials=())
     result = packet.read(tmp_path / "controls/results.json")
     assert Counter(r["job"]["stage"] for r in result["jobs"]) == {
@@ -127,7 +124,7 @@ def test_packet_accepts_reduced_host_delivery_plan(
     assert validation["physical_jobs"] == validation["restorations"] == 29
 
 
-def test_packet_rejects_superseded_campaign(tmp_path, monkeypatch, reduced_schedule):
+def test_packet_rejects_superseded_campaign(tmp_path, monkeypatch):
     # Generate a self-consistent old plan with real slots, counts and matching
     # qualification seals. Only the schedule used to collect the jobs differs.
     schedule = planner.schedule

@@ -109,14 +109,14 @@ def schedule():
                     [cell(1, width, streams, codec, adc)],
                     60,
                 )
-        for rate in (2, 4):
-            for codec in ("raw", "compressed"):
-                for adc in (0, 1):
-                    add(
-                        f"combined-{rate}m-{codec}-adc{adc}",
-                        [cell(rate, 8, "combined", codec, adc)],
-                        60,
-                    )
+        # Hardware GPIO8 at 4 MS/s requires ADC off in 1.4.0.
+        for codec in ("raw", "compressed"):
+            for adc in (0, 1):
+                add(
+                    f"combined-2m-{codec}-adc{adc}",
+                    [cell(2, 8, "combined", codec, adc)],
+                    60,
+                )
 
     for stage in ("trial", "final"):
 
