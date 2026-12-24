@@ -452,18 +452,22 @@ def supporting_summary(w, q, name):
     return summary
 
 
-def check_controls(w, f, q, seen):
+def check_controls(w, f, q, bundle, ids, seen):
     result = supporting_summary(w, q, "controls/results.json")
     require(result.get("jobs") and result.get("images"), "missing control campaign")
     require(f["assignment"], "missing control assignment and rollback")
     path = Path(result["images"])
     root = path.parents[1]
     images = read(path)
-    revision = result["revision"]
+    revision = f["revision"]
+    require(
+        result["revision"] == images["revision"] == revision,
+        "comparison revision differs from freeze",
+    )
+    require(images["bundle"] == bundle, "comparison worker differs from freeze")
     specs = supporting_plan(root, revision, ("control", "candidate"))
     require(
-        images["revision"] == revision
-        and images["rollback"] == f["assignment"]["original_serial"]
+        images["rollback"] == f["assignment"]["original_serial"]
         and result["baseline"] == result["transitions"] == "PASS"
         and result["physical_jobs"] == result["verified_restorations"] == len(specs)
         and len(result["jobs"]) == len(specs),
@@ -482,9 +486,14 @@ def check_controls(w, f, q, seen):
                 identity.items() <= f["original"][profile].items(),
                 "wrong baseline image",
             )
+        else:
+            kind = {"serial": "serial", "usb": "composite"}[profile]
+            require(
+                identity == ids[kind], f"candidate {profile} image differs from freeze"
+            )
         builds[stage, profile] = identity
 
-    campaign = Campaign(revision, images["bundle"], f["assignment"], seen)
+    campaign = Campaign(revision, bundle, f["assignment"], seen)
     for row in result["jobs"]:
         spec = specs.pop(row["job"]["slot"], None)
         require(spec == row["job"], "missing, repeated or changed control slot")
@@ -627,7 +636,7 @@ def qualify(w, cid, f, q, bundle, ids, errors, verdict):
         errors["08"] = str(exc)
     seen = set()
     try:
-        refusals = check_controls(w, f, q, seen)
+        refusals = check_controls(w, f, q, bundle, ids, seen)
         if refusals:
             verdict["control_start_refusals"] = refusals
     except EVIDENCE_ERRORS as exc:

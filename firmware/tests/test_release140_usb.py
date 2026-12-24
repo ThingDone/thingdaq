@@ -1,6 +1,7 @@
 """USB release scope is separate from the allocation in the build manifest."""
 
 import json
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
@@ -11,7 +12,14 @@ from firmware.tests.test_composite_usb_descriptors import (
     descriptor_objects,  # noqa: F401
     linked_core,  # noqa: F401
 )
-from firmware.tests.test_release140_packet import REV, campaign, run, save
+from firmware.tests.test_release140_packet import (
+    REV,
+    bind_summary,
+    campaign,
+    run,
+    save,
+    support,
+)
 from firmware.tools import build_composite_usb as usb
 from firmware.tools import build_firmware as base
 from firmware.tools import dump_usb_descriptors as dump
@@ -393,6 +401,38 @@ def test_temporary_keeps_other_gates(tmp_path, delivery, fault):
     v, _ = run(tmp_path, q)
     assert v["verdict"] == "HOLD"
     assert ("13" if fault == "restoration" else "12") in v["reasons"]
+
+
+@pytest.mark.parametrize("allocation", ["temporary", "allocated"])
+@pytest.mark.parametrize("fault", [None, "revision", "image", "worker"])
+def test_delivery_comparisons_match_freeze(
+    tmp_path, monkeypatch, request, allocation, fault
+):
+    if allocation == "temporary":
+        f, q = request.getfixturevalue("delivery")
+    else:
+        f, q = campaign(tmp_path, monkeypatch, scope=packet.DELIVERY, trials=())
+    if fault:
+        support(tmp_path, f, trials=(), comparison_fault=fault)
+    name = "controls/results.json"
+    result = packet.read(tmp_path / name)
+    bind_summary(tmp_path, q, name, result)
+    assert Counter(r["job"]["stage"] for r in result["jobs"]) == {
+        "control": 8,
+        "candidate": 22,
+    }
+    verdict, sources = run(tmp_path, q)
+    if fault:
+        assert verdict["verdict"] == "HOLD"
+        assert "10" in verdict["reasons"]
+        with pytest.raises(ValueError, match="not eligible"):
+            packet.render(verdict, sources)
+    else:
+        assert verdict["verdict"] == "GO", verdict
+        validation = json.loads(
+            packet.render(verdict, sources)["release-validation.json"]
+        )
+        assert validation["physical_jobs"] == validation["restorations"] == 29
 
 
 def check_public_identity(verdict, sources, expected):

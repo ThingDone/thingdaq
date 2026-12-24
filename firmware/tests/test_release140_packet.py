@@ -85,14 +85,14 @@ def assessed(row, summary):
     }
 
 
-def job(spec, build, rollback, revision, *, split=False, failed=False):
+def job(spec, build, rollback, revision, *, bundle="worker", split=False, failed=False):
     directory = Path(spec["evidence"])
     fixture = "B" if split and spec["repetition"] == 2 else "A"
     binding = {
         "board": packet.digest(b"1"),
         "build": build,
         "recovery": rollback,
-        "bundle": "worker",
+        "bundle": bundle,
         "cpus": 2,
         "build_flags": [],
         "options": {"reference": {"fixture_id": fixture}},
@@ -123,21 +123,35 @@ def job(spec, build, rollback, revision, *, split=False, failed=False):
     )
 
 
-def support(w, f, *, split_trial=False, trials=RAW_8, failed_repeat=None):
+def support(
+    w, f, *, comparison_fault=None, split_trial=False, trials=RAW_8, failed_repeat=None
+):
     rollback = f["assignment"]["original_serial"]
-    revision = "b" * 40
+    revision = "b" * 40 if comparison_fault == "revision" else f["revision"]
+    bundle = "other" if comparison_fault == "worker" else "worker"
     root = w / "controls" / revision[:7]
     plan = packet.plan(root, revision, False)
     save(root / "plan.json", plan)
-    images = {"revision": revision, "bundle": "worker", "rollback": rollback}
+    images = {"revision": revision, "bundle": bundle, "rollback": rollback}
     bindings = {}
     for stage in ("control", "candidate"):
         images[stage] = {}
         bindings[stage] = {}
         for profile, kind in (("serial", "serial"), ("usb", "composite")):
-            build = dict(f["images"][kind], git_commit=revision)
             if stage == "control":
                 build = f["original"][profile]
+            else:
+                build = f["images"][kind]
+                if comparison_fault == "revision":
+                    build = dict(build, git_commit=revision)
+                elif comparison_fault == "image":
+                    digest = packet.fingerprint(["other", kind])
+                    build = dict(
+                        build,
+                        build_id="thingdaq-" + digest[:16],
+                        hex_sha256=digest,
+                        manifest_sha256=packet.fingerprint(["manifest", kind]),
+                    )
             images[stage][profile] = build
             bindings[stage][profile] = str(save(root / stage / profile, build))
     save(root / "bindings.json", bindings)
@@ -145,7 +159,7 @@ def support(w, f, *, split_trial=False, trials=RAW_8, failed_repeat=None):
     for spec in plan["jobs"]:
         if spec["stage"] in bindings:
             build = images[spec["stage"]][spec["profile"]]
-            grade = job(spec, build, rollback, revision)
+            grade = job(spec, build, rollback, revision, bundle=bundle)
             records.append(
                 {"job": spec, "grade": grade, "physical": "PASS", "restoration": "PASS"}
             )
