@@ -24,6 +24,7 @@ from thingdone_daq.reader import (
 )
 from thingdone_daq.simulator_v3 import SimulatedV3Device
 from thingdone_daq.synthetic import SyntheticPatternError, validate_synthetic_block
+from thingdone_daq.transport import TransportDisconnectedError
 from thingdone_daq.usb_bulk import UsbBulkTransport
 
 from firmware.tests.rig_composite_preflight import linux_usb_node
@@ -719,7 +720,8 @@ def capture_native(req, raw, *, transition=None, peer=None):
             latency = soak.BoundedLatency()
             consume(timed_items(req["duration"]))
             raw["end"] = snapshot()
-        except DeviceDisconnectedError:
+        except (DeviceDisconnectedError, TransportDisconnectedError):
+            # The facade can observe a USB failure before the reader wraps it.
             # Host counters only. Never issue a new command on a failed link
             # or let a partial capture stand in for the end or STOP snapshot.
             if isinstance(daq.transport, UsbBulkTransport):

@@ -867,10 +867,17 @@ class BackgroundReader:
                 if reusable_chunk is not None:
                     reusable_chunk.release()
                 if not self._transport.is_open:
-                    self._terminate(
-                        DeviceDisconnectedError("device transport closed"),
-                        disconnected=True,
-                    )
+                    # A USB callback can fail after an idle read returned zero.
+                    # Recover the latched cause without issuing another read.
+                    from .usb_bulk import UsbBulkTransport
+
+                    closed = DeviceDisconnectedError("device transport closed")
+                    if isinstance(self._transport, UsbBulkTransport):
+                        try:
+                            self._transport.check_open()
+                        except TransportError as exc:
+                            closed.cause = exc
+                    self._terminate(closed, disconnected=True)
                     return
                 self._stop_event.wait(self._idle_sleep)
                 continue

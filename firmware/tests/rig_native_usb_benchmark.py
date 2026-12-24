@@ -255,7 +255,8 @@ def measure(request, case):
             raw["reader_cause"] = f"{type(cause).__name__}: {cause}"
         raw["traceback"] = traceback.format_exc()
     raw["container_after"] = container_limits()
-    if req.get("webusb_release"):
+    # A disconnect during STOP can leave both snapshots on a failed capture.
+    if req.get("webusb_release") or raw["errors"]:
         return raw
     if "begin" in raw and "end" in raw:
         begin, end = raw["begin"], raw["end"]

@@ -8,11 +8,16 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from thingdone_daq import _usb_contract as usb
+from thingdone_daq import usb_simulator
 from thingdone_daq._generated import protocol_v2_constants as v2
 from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq.outputs import Outputs
 from thingdone_daq.protocol_v2 import decode_v2_frame, encode_v2_frame
+from thingdone_daq.transport import TransportDisconnectedError
+from thingdone_daq.usb_bulk import _Status
 
+from firmware.tests import rig_native_usb_benchmark as worker
 from firmware.tests.rig_native_usb_benchmark import capture_request, case_settings
 from firmware.tools import collect_composite_benchmark as collector
 from firmware.tools import composite_usb_native_window as window
@@ -21,6 +26,7 @@ from firmware.tools.composite_usb_benchmark import make_plan
 from firmware.tools.composite_usb_tuning import select_buffers
 from firmware.tools.native_transitions import transition_cell
 from firmware.tools.release140_grade import check_reader
+from firmware.tools.release140_plan import cell as plan_cell
 from firmware.tools.release140_static import CELL, check_bank
 from firmware.tools.transition_peer import TransitionPeer
 
@@ -103,7 +109,10 @@ def test_campaign_diagnostics_outside_window(monkeypatch, seconds, refuse):
 
 
 @pytest.mark.parametrize("warmup", [0, 5])
-def test_disconnect_preserves_only_partial_usb_counters(monkeypatch, warmup):
+@pytest.mark.parametrize(
+    "error", [window.DeviceDisconnectedError, TransportDisconnectedError]
+)
+def test_disconnect_preserves_only_partial_usb_counters(monkeypatch, warmup, error):
     peer = TransitionPeer()
     request = {
         "hardware_serial": peer.info().hardware_serial,
@@ -117,13 +126,13 @@ def test_disconnect_preserves_only_partial_usb_counters(monkeypatch, warmup):
     req = capture_request(request, transition_cell("gpio8"))
     req["simulate"] = True
     raw = {"errors": []}
-    failure = window.DeviceDisconnectedError("disconnected", OSError("link lost"))
+    failure = error("disconnected")
 
     def disconnect(*args, **kwargs):
         raise failure
 
     monkeypatch.setattr(window.ThingDAQ, "read_block", disconnect)
-    with pytest.raises(window.DeviceDisconnectedError) as caught:
+    with pytest.raises(error) as caught:
         window.capture_native(req, raw, peer=peer)
     assert caught.value is failure
     assert ("begin" in raw) == (warmup == 0)
@@ -132,6 +141,94 @@ def test_disconnect_preserves_only_partial_usb_counters(monkeypatch, warmup):
     assert partial["time_ns"] >= raw["started_ns"]
     assert partial["transfers"]["in_bytes"] >= partial["reader"]["bytes_read"] > 0
     assert partial["parser"]["corruption_events"] == 0
+
+
+def burst_clock(monkeypatch, interval):
+    """Advance only the worker clock, one interval per simulated burst."""
+    clock = Mock(wraps=time)
+    clock.monotonic.return_value = 0
+    clock.monotonic_ns.side_effect = lambda: clock.monotonic() * 10**9
+    grant = window.SimulatedBulkTransport.grant_burst
+
+    def advance(link, frames):
+        clock.monotonic.return_value += interval()
+        grant(link, frames)
+
+    monkeypatch.setattr(window, "time", clock)
+    monkeypatch.setattr(window.SimulatedBulkTransport, "grant_burst", advance)
+    return clock
+
+
+@pytest.mark.parametrize("phase", ["warmup", "measurement"])
+@pytest.mark.parametrize("direction", ["IN", "OUT"])
+@pytest.mark.parametrize(
+    "failure", [_Status.ERROR, _Status.STALL, _Status.NO_DEVICE], ids=lambda s: s.name
+)
+def test_failed_bulk_completion_in_native_worker(
+    monkeypatch, phase, direction, failure
+):
+    peer = window.SeededDevice(140, experimental_rates=True, gpio8_index=True)
+    request = {
+        "hardware_serial": peer.info().hardware_serial,
+        "build_id": "test",
+        "transport": "usb",
+        "in_transfers": 8,
+        "transfer_bytes": 16384,
+        "warmup": 5,
+        "duration": 60,
+    }
+
+    def capture(req, raw):
+        req["simulate"] = True
+        window.capture_native(req, raw, peer=peer)
+
+    # The first grant of each phase delivers IN data, then a STATUS write.
+    clock = burst_clock(monkeypatch, lambda: 1)
+    target = 1 if phase == "warmup" else request["warmup"] + 1
+    get_status = usb_simulator._Transfer.getStatus
+    accepted = {"IN": 0, "OUT": 0}
+    injected = []
+
+    def status(transfer):
+        result = get_status(transfer)
+        if result != _Status.COMPLETED or not transfer.actual:
+            return result
+        endpoint = "IN" if transfer.endpoint == usb.BULK_IN else "OUT"
+        if (
+            clock.monotonic.return_value == target
+            and endpoint == direction
+            and not injected
+        ):
+            injected.append(transfer.actual)
+            return failure
+        accepted[endpoint] += transfer.actual
+        return result
+
+    monkeypatch.setattr(worker, "capture_native", capture)
+    monkeypatch.setattr(usb_simulator._Transfer, "getStatus", status)
+    raw = worker.measure(request, plan_cell(8))
+    (length,) = injected
+    assert raw["board"]["simulated"]
+    assert ("begin" in raw) == (phase == "measurement")
+    (error,) = raw["errors"]
+    assert ("read_block" if direction == "IN" else "daq.status()") in raw["traceback"]
+    partial = raw["usb_failure"]
+    transfers = partial["transfers"]
+    # The foreground open check can beat the reader to the same IN failure.
+    if error.startswith("DeviceDisconnectedError:"):
+        assert partial["reader"]["disconnects"] == 1
+        error = raw["reader_cause"]
+    else:
+        assert direction == "IN"
+    assert error == (
+        f"TransportDisconnectedError: USB transfer ended with {failure.name} "
+        f"(bulk {direction}, generation {transfers['generation']}, reported bytes {length})"
+    )
+    assert transfers["out_bytes"] == accepted["OUT"]
+    assert transfers["in_bytes"] == accepted["IN"] == partial["reader"]["bytes_read"]
+    assert partial["parser"]["bytes_received"] == accepted["IN"]
+    assert not {"end", "metrics", "stop_counters", "stop_tail_items"}.intersection(raw)
+    assert not any(key.startswith("final_") for key in raw)
 
 
 @pytest.mark.parametrize("seconds", [10, 60, 600])
@@ -170,21 +267,12 @@ def campaign_window(monkeypatch, seconds, refuse=None, *, walk=False):
     req["simulate"] = True
     case["settings_hex"] = req["case"]["v3_settings_hex"]
     raw = {"errors": [], "request": req}
-    # Advance the worker clock by one interval per real SDK block.
-    clock = Mock(wraps=time)
-    clock.monotonic.return_value = 0
-    clock.monotonic_ns.side_effect = lambda: clock.monotonic() * 10**9
-    grant = window.SimulatedBulkTransport.grant_burst
 
-    def advance(link, frames):
+    def interval():
         # Warm up both streams and allow all nine measured writes.
         if walk:
-            clock.monotonic.return_value += seconds // 10 if "begin" in raw else 1
-        else:
-            clock.monotonic.return_value += (
-                seconds if "begin" in raw else case["warmup"]
-            )
-        grant(link, frames)
+            return seconds // 10 if "begin" in raw else 1
+        return seconds if "begin" in raw else case["warmup"]
 
     calls = []
     receive = peer.legacy.receive
@@ -216,8 +304,7 @@ def campaign_window(monkeypatch, seconds, refuse=None, *, walk=False):
             ),
         )
 
-    monkeypatch.setattr(window, "time", clock)
-    monkeypatch.setattr(window.SimulatedBulkTransport, "grant_burst", advance)
+    burst_clock(monkeypatch, interval)
     monkeypatch.setattr(peer.legacy, "receive", diagnostic)
     window.capture_native(req, raw, peer=peer)
     assert not raw["errors"] and raw["board"]["simulated"]

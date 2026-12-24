@@ -131,10 +131,24 @@ def test_metric_window_excludes_warmup(worker, monkeypatch, explicit_rate):
     }
 
 
-def test_failed_window_retains_reader_cause(worker, monkeypatch):
+@pytest.mark.parametrize("during_stop", [False, True])
+def test_failed_window_retains_reader_cause(worker, monkeypatch, during_stop):
     from thingdone_daq.reader import DeviceDisconnectedError
 
     def disconnect(req, raw):
+        if during_stop:
+            # Both snapshots can be valid even though STOP never replied.
+            point = {
+                "time_ns": 0,
+                "wire_bytes": 0,
+                "decoded_bytes": 0,
+                "cpu_ns": 0,
+                "rss_bytes": 0,
+            }
+            raw.update(
+                begin=point,
+                end=dict(point, time_ns=60 * 10**9, wire_bytes=64, decoded_bytes=32),
+            )
         raise DeviceDisconnectedError(
             "device transport disconnected", OSError("link lost")
         )
@@ -160,6 +174,7 @@ def test_failed_window_retains_reader_cause(worker, monkeypatch):
     )
     assert raw["errors"] == ["DeviceDisconnectedError: device transport disconnected"]
     assert raw["reader_cause"] == "OSError: link lost"
+    assert ("end" in raw) == during_stop
     assert "metrics" not in raw
 
 

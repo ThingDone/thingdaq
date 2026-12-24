@@ -9,6 +9,7 @@ from threading import Event, get_ident
 import pytest
 from test_usb_backend import _device, _reply, _scan, make_backend
 from thingdone_daq import _usb_contract as usb
+from thingdone_daq.reader import BackgroundReader, DeviceDisconnectedError
 from thingdone_daq.transport import (
     ByteTransport,
     TransportBufferError,
@@ -219,6 +220,29 @@ def test_uncertain_input_stops_stream_and_drains_other_slots(
     assert transport.transfer_stats.in_bytes == 0
     transport.close()
     assert first.cancelled.is_set()
+    bus.assert_released()
+
+
+def test_failed_completion_between_idle_read_and_open_check(monkeypatch):
+    bus = Bus()
+    transport = bus.open(in_transfers=1, read_timeout=0.01)
+    incoming = bus.submitted()
+    readinto = transport.readinto
+
+    def idle_read(buffer):
+        count = readinto(buffer)
+        assert count == 0
+        assert incoming.complete(b"bad", status=1).wait(1)
+        return count
+
+    monkeypatch.setattr(transport, "readinto", idle_read)
+    with BackgroundReader(transport) as reader:
+        with pytest.raises(DeviceDisconnectedError) as caught:
+            reader.get_event(timeout=1)
+        assert isinstance(caught.value.cause, TransportDisconnectedError)
+        assert "ERROR (bulk IN" in str(caught.value.cause)
+        assert reader.counters.disconnects == 1
+        assert reader.counters.bytes_read == transport.transfer_stats.in_bytes == 0
     bus.assert_released()
 
 
