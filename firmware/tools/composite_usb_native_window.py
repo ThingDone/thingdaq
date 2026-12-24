@@ -17,6 +17,7 @@ from thingdone_daq.client import BlockTimeoutError
 from thingdone_daq.identity import ExpectedDeviceIdentity
 from thingdone_daq.models import HostQueueLoss
 from thingdone_daq.models_v3 import V3Rate, V3Settings
+from thingdone_daq.protocol_v2 import TemperatureReading
 from thingdone_daq.reader import (
     DeviceDisconnectedError,
     QueueWaitTimeoutError,
@@ -46,7 +47,14 @@ from firmware.tools.composite_usb_workloads import (
     check_capacity_block,
     vendor_speed,
 )
-from firmware.tools.protocol_v3_qualification import legacy_stop_tail, valid_counter
+from firmware.tools.protocol_v3_qualification import (
+    TEMPERATURE_MAX_ATTEMPTS,
+    TEMPERATURE_READY_SECONDS,
+    THERMAL_LIMIT_C,
+    legacy_stop_tail,
+    temperature_retry_ns,
+    valid_counter,
+)
 from firmware.tools.release140_replay import FULL
 
 
@@ -62,19 +70,102 @@ def host_load():
     return list(os.getloadavg()) if hasattr(os, "getloadavg") else None
 
 
-def legacy_observation(daq, kind, raw):
+def legacy_observation(daq, kind, raw, *, timeout=1, trace=None):
     # The standard v3 facade shares its reader with the v2 diagnostic commands.
     try:
-        response = daq._reader.request(kind, protocol_version=2, timeout=1)
+        response = daq._reader.request(kind, protocol_version=2, timeout=timeout)
     except RequestTimeoutError as exc:
+        if trace is not None:
+            trace.update(request_id=exc.request_id, error="timeout")
         raw.setdefault("diagnostics_unavailable", []).append(str(exc))
         return None
+    if trace is not None:
+        trace["request_id"] = response.request_id
     if not response.ok:
+        if trace is not None:
+            trace["error"] = response.kind.name
         raw.setdefault("diagnostics_unavailable", []).append(
             f"{kind.name}: {response.error_code}"
         )
         return None
     return response.value
+
+
+def _diagnostic_point(daq):
+    reader = daq.reader_counters
+    return {
+        "time_ns": time.monotonic_ns(),
+        "responses_matched": reader.responses_matched,
+        "bytes_read": reader.bytes_read,
+    }
+
+
+def _temperature(daq, raw, probe, consume):
+    """Only retry an explicit, value-less NOT_READY within this checkpoint."""
+    phase = probe["phase"]
+    attempts = probe["attempts"]
+    deadline = time.monotonic_ns() + TEMPERATURE_READY_SECONDS * 10**9
+    sample = None
+    for i in range(TEMPERATURE_MAX_ATTEMPTS):
+        issue = time.monotonic_ns()
+        if issue >= deadline:
+            break
+        attempt = {"issue_ns": issue}
+        attempts.append(attempt)
+        reading = legacy_observation(
+            daq,
+            v2.FrameKind.GET_TEMPERATURE_REQUEST,
+            raw,
+            timeout=(deadline - issue) / 1e9,
+            trace=attempt,
+        )
+        ack = attempt["ack_ns"] = time.monotonic_ns()
+        if reading is None:
+            # Refusal or timeout. Preserve the missing sample and its reason.
+            return None
+        if not isinstance(reading, TemperatureReading) or not isinstance(
+            reading.status, v2.TemperatureStatus
+        ):
+            raise TypeError(f"malformed {phase} temperature")
+        value = reading.millidegrees_c
+        if value is not None and (
+            type(value) is not int or not -40000 <= value <= 150000
+        ):
+            raise ValueError(f"malformed {phase} temperature value")
+        attempt.update(status=reading.status.name, celsius=reading.celsius)
+        if ack >= deadline:
+            sample = None  # A late reply belongs in the trace only.
+            break
+        sample = {
+            "phase": phase,
+            "status": reading.status.name,
+            "celsius": reading.celsius,
+        }
+        if (
+            reading.status is v2.TemperatureStatus.VALID
+            and value is not None
+            and value < THERMAL_LIMIT_C * 1000
+        ):
+            return sample
+        if reading.status is not v2.TemperatureStatus.NOT_READY or value is not None:
+            raw["errors"].append(f"invalid or unsafe {phase} temperature")
+            return sample
+        if i + 1 == TEMPERATURE_MAX_ATTEMPTS:
+            break
+        retry_at = min(deadline, ack + temperature_retry_ns(i))
+        while (remaining := retry_at - time.monotonic_ns()) > 0:
+            if phase != "running":
+                time.sleep(remaining / 1e9)
+                break
+            # The measurement has ended, but delivery through STOP still
+            # matters. A 37 ms sleep can overflow the 64-block queue.
+            try:
+                item = daq.read_block(timeout=remaining / 1e9)
+            except BlockTimeoutError:
+                break
+            consume((item,))
+    raw["errors"].append(f"{phase} temperature readiness budget exhausted")
+    return sample
 
 
 def read_stop_tail(daq, raw):
@@ -674,8 +765,20 @@ def capture_native(req, raw, *, transition=None, peer=None):
         endurance = req.get("qualification_role") == "endurance"
 
         def record_health(phase):
+            health_trace = {}
+            if endurance:
+                probe = {
+                    "phase": phase,
+                    "begin": _diagnostic_point(daq),
+                    "health": health_trace,
+                    "attempts": [],
+                }
+                raw.setdefault("temperature_probes", []).append(probe)
             health = legacy_observation(
-                daq, v2.FrameKind.GET_RUNTIME_HEALTH_REQUEST, raw
+                daq,
+                v2.FrameKind.GET_RUNTIME_HEALTH_REQUEST,
+                raw,
+                trace=health_trace if endurance else None,
             )
             raw.setdefault("health_samples", []).append(
                 asdict(health) if health else None
@@ -683,18 +786,18 @@ def capture_native(req, raw, *, transition=None, peer=None):
             # RuntimeHealth carries stack and watchdog data only. Keep the
             # calibrated die reading separate, as in public-v3 qualification.
             if endurance:
-                reading = legacy_observation(
-                    daq, v2.FrameKind.GET_TEMPERATURE_REQUEST, raw
-                )
-                raw.setdefault("temperatures", []).append(
-                    {
-                        "phase": phase,
-                        "status": reading.status.name,
-                        "celsius": reading.celsius,
-                    }
-                    if reading is not None
-                    else None
-                )
+                sample = _temperature(daq, raw, probe, consume)
+                raw.setdefault("temperatures", []).append(sample)
+                probe["end"] = _diagnostic_point(daq)
+                if phase == "before" and (
+                    health is None
+                    or sample is None
+                    or sample["status"] != "VALID"
+                    or raw["errors"]
+                ):
+                    raise ValueError(
+                        "missing or invalid pre-START health or temperature"
+                    )
 
         if endurance:
             # Take the baseline before enabling outputs or starting acquisition.
@@ -707,6 +810,8 @@ def capture_native(req, raw, *, transition=None, peer=None):
                 raise ValueError("bank requires owned vendor GPIO8")
             walk = Walk(daq, req["bank"]["mode"], raw.setdefault("bank", {}))
             walk.prepare(daq, req["bank"])
+        if endurance:
+            raw["start_requested_ns"] = time.monotonic_ns()
         raw["run_id"] = daq.start()
         if (
             workload in RECOVERY[1:]
@@ -750,6 +855,8 @@ def capture_native(req, raw, *, transition=None, peer=None):
         # Fault injection uses a separate session. This fresh acquisition
         # must deliver every published frame, including those in flight at STOP.
         with _defer_stop_boundary(daq.reader) if owned else nullcontext():
+            if endurance:
+                raw["stop_requested_ns"] = time.monotonic_ns()
             start = time.perf_counter()
             state = daq.stop()
             raw["stop_latency_seconds"] = time.perf_counter() - start
@@ -778,6 +885,8 @@ def capture_native(req, raw, *, transition=None, peer=None):
             peak_process_rss_bytes=soak._peak_rss_bytes(),
         )
         # The tail and post-STOP health replies follow the final reader snapshot.
+        if endurance:
+            raw["drained_ns"] = time.monotonic_ns()
         if (
             owned
             or req.get("qualification_role")

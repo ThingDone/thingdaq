@@ -17,6 +17,8 @@ from thingdone_daq.models_v3 import V3Capabilities, V3Settings
 
 POLICY = "public-v3-qualification-1"
 THERMAL_LIMIT_C = 80
+TEMPERATURE_MAX_ATTEMPTS = 64
+TEMPERATURE_READY_SECONDS = 1
 HEALTH_FIELDS = (
     "parser_errors",
     "transport_errors",
@@ -28,6 +30,11 @@ HEALTH_FIELDS = (
     "packet_invalid_operations",
     "packet_encoding_rejections",
 )
+
+
+def temperature_retry_ns(index):
+    """Vary the delay to avoid repeatedly sampling the same monitor phase."""
+    return (7, 13, 23, 37)[index % 4] * 1_000_000
 
 
 def json_hash(value):

@@ -13,7 +13,12 @@ from thingdone_daq import usb_simulator
 from thingdone_daq._generated import protocol_v2_constants as v2
 from thingdone_daq._generated import protocol_v3_constants as v3
 from thingdone_daq.outputs import Outputs
-from thingdone_daq.protocol_v2 import decode_v2_frame, encode_v2_frame
+from thingdone_daq.protocol_v2 import (
+    TemperatureReading,
+    decode_v2_frame,
+    encode_v2_frame,
+)
+from thingdone_daq.reader import BackgroundReader
 from thingdone_daq.transport import TransportDisconnectedError
 from thingdone_daq.usb_bulk import _Status
 
@@ -147,10 +152,11 @@ def burst_clock(monkeypatch, interval):
     """Advance only the worker clock, one interval per simulated burst."""
     clock = Mock(wraps=time)
     clock.monotonic.return_value = 0
-    clock.monotonic_ns.side_effect = lambda: clock.monotonic() * 10**9
+    clock.monotonic_ns.side_effect = lambda: round(clock.monotonic() * 10**9)
     grant = window.SimulatedBulkTransport.grant_burst
 
     def advance(link, frames):
+        clock.link = link
         clock.monotonic.return_value += interval()
         grant(link, frames)
 
@@ -236,7 +242,145 @@ def test_walk_diagnostics_outside_window(monkeypatch, seconds):
     campaign_window(monkeypatch, seconds, walk=True)
 
 
-def campaign_window(monkeypatch, seconds, refuse=None, *, walk=False):
+@pytest.mark.parametrize("phase", ["before", "running", "after"])
+def test_native_temperature_ready_before_start(monkeypatch, phase):
+    with monkeypatch.context() as m:
+        immediate = campaign_window(m, 600)
+    raw = campaign_window(monkeypatch, 600, delayed=phase)
+    for key in ("begin", "end", "final_reader"):
+        original, delayed = immediate[key], raw[key]
+        if key != "final_reader":
+            original, delayed = original["reader"], delayed["reader"]
+        extra = int(phase == "before" or (phase == "running" and key == "final_reader"))
+        assert delayed["responses_matched"] - original["responses_matched"] == extra
+        data = (
+            delayed["gpio_wire_bytes_received"] - original["gpio_wire_bytes_received"]
+        )
+        assert delayed["bytes_read"] - original["bytes_read"] == data + extra * 60
+    probe = next(p for p in raw["temperature_probes"] if p["phase"] == phase)
+    a, b = probe["attempts"]
+    assert (a["status"], a["celsius"]) == ("NOT_READY", None)
+    assert (b["status"], b["celsius"]) == ("VALID", 53.125)
+    assert b["issue_ns"] - a["ack_ns"] == 7_000_000
+    assert probe["end"]["responses_matched"] - probe["begin"]["responses_matched"] == 3
+    assert raw["begin"]["time_ns"] - raw["started_ns"] == 5 * 10**9
+    assert raw["status_latency"]["count"] == 1
+    count = 3 if phase == "running" else 2
+    assert raw["final_decoded"]["gpio"]["frames"] == count
+    assert raw["final_status"]["gpio_frames_produced"] == count
+    assert raw["stop_tail_items"] == {"gpio": 0, "adc": 0}
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "attempts",
+        "deadline",
+        "late",
+        "timeout",
+        "refused",
+        "health",
+        "malformed",
+        "invalid",
+        "unsafe",
+        "unavailable",
+        "not-ready-value",
+        "missing-value",
+    ],
+)
+def test_native_temperature_blocks_start(monkeypatch, fault):
+    peer = TransitionPeer()
+    request = {
+        "hardware_serial": peer.info().hardware_serial,
+        "build_id": "test",
+        "transport": "usb",
+        "in_transfers": 8,
+        "transfer_bytes": 16384,
+        "warmup": 5,
+        "duration": 600,
+        "campaign": {"mode": "rle"},
+    }
+    req = capture_request(request, transition_cell("gpio8"))
+    req["simulate"] = True
+    raw = {"errors": [], "request": req}
+    clock = burst_clock(monkeypatch, lambda: 1)
+    start = Mock(side_effect=AssertionError("unexpected START"))
+    monkeypatch.setattr(window.ThingDAQ, "start", start)
+    timeouts = []
+    original = BackgroundReader.request
+
+    def observe(reader, kind, *args, **kwargs):
+        if kind == v2.FrameKind.GET_RUNTIME_HEALTH_REQUEST and fault == "health":
+            raise window.RequestTimeoutError(kind, 1, kwargs["timeout"])
+        if kind != v2.FrameKind.GET_TEMPERATURE_REQUEST:
+            return original(reader, kind, *args, **kwargs)
+        timeouts.append(kwargs["timeout"])
+        if fault == "timeout":
+            raise window.RequestTimeoutError(kind, 2, kwargs["timeout"])
+        if fault == "refused":
+            return Mock(
+                ok=False,
+                request_id=2,
+                kind=v2.FrameKind.GET_TEMPERATURE_RESPONSE,
+                error_code=v2.ErrorCode.BUSY,
+            )
+        if fault == "late":
+            clock.monotonic.return_value = 1
+        sensor = v2.TemperatureStatus
+        value = {
+            "health": TemperatureReading(sensor.VALID, 42500),
+            "late": TemperatureReading(sensor.VALID, 42500),
+            "malformed": object(),
+            "invalid": TemperatureReading(sensor.INVALID_CALIBRATION, None),
+            "unsafe": TemperatureReading(sensor.VALID, 80000),
+            "unavailable": TemperatureReading(sensor.UNAVAILABLE, None),
+            "not-ready-value": TemperatureReading(sensor.NOT_READY, 42500),
+            "missing-value": TemperatureReading(sensor.VALID, None),
+        }.get(fault, TemperatureReading(sensor.NOT_READY, None))
+        return Mock(ok=True, request_id=len(timeouts), value=value)
+
+    def advance(seconds):
+        # Independently exercise the count cap with a frozen clock.
+        if fault != "attempts":
+            clock.monotonic.return_value += seconds
+
+    clock.sleep.side_effect = advance
+    monkeypatch.setattr(BackgroundReader, "request", observe)
+    with pytest.raises((TypeError, ValueError), match="pre-START|malformed before"):
+        window.capture_native(req, raw, peer=peer)
+    start.assert_not_called()
+    assert "started_ns" not in raw and "begin" not in raw
+    (probe,) = raw["temperature_probes"]
+    assert len(probe["attempts"]) == len(timeouts)
+    if fault == "attempts":
+        assert len(timeouts) == 64 and clock.sleep.call_count == 63
+    elif fault == "deadline":
+        assert 1 < len(timeouts) < 64
+        assert clock.monotonic_ns() == 10**9
+        for attempt, timeout in zip(probe["attempts"], timeouts, strict=True):
+            assert 0 < timeout <= 1
+            assert attempt["issue_ns"] + round(timeout * 1e9) == 10**9
+    else:
+        assert timeouts == [1]
+        clock.sleep.assert_not_called()
+    if fault in ("timeout", "refused", "health"):
+        assert len(raw["diagnostics_unavailable"]) == 1
+    if fault == "late":
+        assert probe["attempts"][0]["celsius"] == 42.5
+        assert raw["temperatures"] == [None]
+
+
+def test_temperature_readiness_does_not_retry_start(monkeypatch):
+    failure = ValueError("refused START")
+    start = Mock(side_effect=failure)
+    monkeypatch.setattr(window.ThingDAQ, "start", start)
+    with pytest.raises(ValueError) as caught:
+        campaign_window(monkeypatch, 600, delayed="before")
+    assert caught.value is failure
+    start.assert_called_once()
+
+
+def campaign_window(monkeypatch, seconds, refuse=None, *, walk=False, delayed=None):
     peer = TransitionPeer(static_bank=walk)
     cell = dict(CELL, bank="walk") if walk else transition_cell("gpio8")
     campaign = {"mode": "static" if walk else "rle"}
@@ -275,6 +419,14 @@ def campaign_window(monkeypatch, seconds, refuse=None, *, walk=False):
         return seconds if "begin" in raw else case["warmup"]
 
     calls = []
+    starts = []
+    start = window.ThingDAQ.start
+
+    def observed_start(daq):
+        starts.append(deepcopy(raw.get("temperatures")))
+        return start(daq)
+
+    monkeypatch.setattr(window.ThingDAQ, "start", observed_start)
     receive = peer.legacy.receive
     health = v2.FrameKind.GET_RUNTIME_HEALTH_REQUEST
     temperature = v2.FrameKind.GET_TEMPERATURE_REQUEST
@@ -293,25 +445,56 @@ def campaign_window(monkeypatch, seconds, refuse=None, *, walk=False):
             return (peer.legacy._typed_error(frame, v2.ErrorCode.BUSY),)
         if kind != temperature:
             return receive(data)
+        phase = ("before", "running", "after")[len(raw["health_samples"]) - 1]
+        status, value = v2.TemperatureStatus.VALID, 42500
+        if delayed == phase:
+            if calls[-2][0] == health:
+                status, value = v2.TemperatureStatus.NOT_READY, 0
+            else:
+                value = 53125
         return (
             encode_v2_frame(
                 v2.FrameKind.GET_TEMPERATURE_RESPONSE,
-                struct.pack(
-                    "<BBHBBHi", 0, 0, 0, v2.TemperatureStatus.VALID, 0, 0, 42500
-                ),
+                struct.pack("<BBHBBHi", 0, 0, 0, status, 0, 0, value),
                 request_id=frame.header.request_id,
                 run_id=peer.run_id,
             ),
         )
 
-    burst_clock(monkeypatch, interval)
+    clock = burst_clock(monkeypatch, interval)
+
+    def advance(seconds):
+        clock.monotonic.return_value += seconds
+
+    clock.sleep.side_effect = advance
+    read_block = window.ThingDAQ.read_block
+
+    def read_during_wait(daq, *, timeout=None):
+        if "end" in raw:
+            # Supply a real frame while the sensor is busy, outside the window.
+            advance(timeout)
+            clock.link.request_stream_frame()
+            timeout = 1
+        return read_block(daq, timeout=timeout)
+
+    if delayed == "running":
+        monkeypatch.setattr(window.ThingDAQ, "read_block", read_during_wait)
     monkeypatch.setattr(peer.legacy, "receive", diagnostic)
     window.capture_native(req, raw, peer=peer)
     assert not raw["errors"] and raw["board"]["simulated"]
     assert raw["end"]["time_ns"] - raw["begin"]["time_ns"] == seconds * 10**9
     tail = (v2.FrameKind.GET_STATUS_REQUEST, "STOPPED", True, True)
     if seconds == 600:
-        assert calls == [
+        assert starts == [
+            [
+                {
+                    "phase": "before",
+                    "status": "VALID",
+                    "celsius": 53.125 if delayed == "before" else 42.5,
+                }
+            ]
+        ]
+        expected_calls = [
             (health, "STOPPED", False, False),
             (temperature, "STOPPED", False, False),
             (health, "RUNNING", True, False),
@@ -320,6 +503,10 @@ def campaign_window(monkeypatch, seconds, refuse=None, *, walk=False):
             (health, "STOPPED", True, True),
             (temperature, "STOPPED", True, True),
         ]
+        if delayed:
+            index = {"before": 1, "running": 3, "after": 6}[delayed]
+            expected_calls.insert(index, expected_calls[index])
+        assert calls == expected_calls
         assert [bool(h) for h in raw["health_samples"]] == [
             True,
             refuse != "both",
@@ -328,12 +515,17 @@ def campaign_window(monkeypatch, seconds, refuse=None, *, walk=False):
         assert raw["temperatures"] == [
             None
             if refuse and phase == "running"
-            else {"phase": phase, "status": "VALID", "celsius": 42.5}
+            else {
+                "phase": phase,
+                "status": "VALID",
+                "celsius": 53.125 if delayed == phase else 42.5,
+            }
             for phase in ("before", "running", "after")
         ]
     else:
         assert calls == [tail]
         assert "health_samples" not in raw and "temperatures" not in raw
+        assert "temperature_probes" not in raw
 
     def expect(record, key, value):
         assert record[key] == value

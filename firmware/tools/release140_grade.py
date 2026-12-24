@@ -17,8 +17,11 @@ from firmware.tools.experiment_evidence import (
     sha256_file,
 )
 from firmware.tools.protocol_v3_qualification import (
+    TEMPERATURE_MAX_ATTEMPTS,
+    TEMPERATURE_READY_SECONDS,
     THERMAL_LIMIT_C,
     finite,
+    temperature_retry_ns,
     valid_counter,
 )
 from firmware.tools.release140_cases import (
@@ -33,6 +36,7 @@ from firmware.tools.release140_replay import FULL
 
 FRAME_OVERHEAD = v3.MIN_FRAME_BYTES + v3.DATA_PREFIX_BYTES
 STATUS_BYTES = v3.MIN_FRAME_BYTES + v3.STATUS_RESPONSE_PAYLOAD_SIZE
+TEMPERATURE_PHASES = ("before", "running", "after")
 STOP_BYTES = v3.MIN_FRAME_BYTES + v3.STOP_RESPONSE_PAYLOAD_SIZE
 BANK_BYTES = v3.MIN_FRAME_BYTES + v3.STATIC_BANK_RESPONSE_PAYLOAD_SIZE
 STATUS_ZERO = (
@@ -352,7 +356,7 @@ def valid_payload(case, stream, capacity, frames, items, encoded, fallbacks=None
 
 def check_temperatures(raw, failures, missing):
     """Each endurance checkpoint needs both runtime health and a valid die reading."""
-    phases = ("before", "running", "after")
+    phases = TEMPERATURE_PHASES
     health = raw.get("health_samples")
     if not (
         isinstance(health, list)
@@ -382,7 +386,7 @@ def check_temperatures(raw, failures, missing):
 
 
 def diagnostic_bytes(raw, index):
-    """A refused v2 read returns just the response prefix, still one matched reply."""
+    """Legacy single-shot evidence. A typed refusal returns just the prefix."""
     total = 2 * v2.MIN_FRAME_BYTES
     for key, size in (
         ("health_samples", v2.RUNTIME_HEALTH_RESPONSE_PAYLOAD_SIZE),
@@ -398,6 +402,158 @@ def diagnostic_bytes(raw, index):
             size = v2.RESPONSE_PREFIX_PAYLOAD_SIZE
         total += size
     return total
+
+
+def _probe_reply(row, kind, size, sample):
+    """A request timeout has no matched reply. A refusal still has wire bytes."""
+    if not valid_run_id(row["request_id"]):
+        raise ValueError("invalid diagnostic request ID")
+    if "error" in row:
+        if sample is not None:
+            raise ValueError("failed diagnostic has a sample")
+        if row["error"] == "timeout":
+            return 0
+        if row["error"] == v2.FrameKind.ERROR_RESPONSE.name:
+            size = v2.ERROR_RESPONSE_PAYLOAD_SIZE
+        elif row["error"] == kind.name:
+            size = v2.RESPONSE_PREFIX_PAYLOAD_SIZE
+        else:
+            raise ValueError("unknown diagnostic error")
+    elif not isinstance(sample, dict) or not sample:
+        raise ValueError("missing diagnostic sample")
+    return v2.MIN_FRAME_BYTES + size
+
+
+def _phase_traffic(probe, phase, health_sample, sample):
+    """Validate one health command followed by a bounded temperature sequence."""
+    begin, end = probe["begin"], probe["end"]
+    attempts = probe["attempts"]
+    if (
+        probe["phase"] != phase
+        or not isinstance(attempts, list)
+        or not 1 <= len(attempts) <= TEMPERATURE_MAX_ATTEMPTS
+        or not all(
+            valid_counter(p[k])
+            for p in (begin, end)
+            for k in ("time_ns", "responses_matched", "bytes_read")
+        )
+    ):
+        raise ValueError("invalid diagnostic phase")
+    health = probe["health"]
+    sizes = [
+        _probe_reply(
+            health,
+            v2.FrameKind.GET_RUNTIME_HEALTH_RESPONSE,
+            v2.RUNTIME_HEALTH_RESPONSE_PAYLOAD_SIZE,
+            health_sample,
+        )
+    ]
+    earliest = begin["time_ns"]
+    first = attempts[0]["issue_ns"]
+    for i, row in enumerate(attempts):
+        issue, ack = row["issue_ns"], row["ack_ns"]
+        if (
+            not valid_counter(issue)
+            or not valid_counter(ack)
+            or not earliest <= issue <= ack <= end["time_ns"]
+            or ack - first >= TEMPERATURE_READY_SECONDS * 10**9
+            or not valid_run_id(row["request_id"])
+            or row["request_id"] != (health["request_id"] + i) % 0xFFFFFFFF + 1
+        ):
+            raise ValueError("invalid temperature request or deadline")
+        if i < len(attempts) - 1:
+            if (
+                "error" in row
+                or row["status"] != "NOT_READY"
+                or row["celsius"] is not None
+            ):
+                raise ValueError("non-transient retry")
+            earliest = ack + temperature_retry_ns(i)
+            sizes.append(v2.MIN_FRAME_BYTES + v2.TEMPERATURE_RESPONSE_PAYLOAD_SIZE)
+        else:
+            sizes.append(
+                _probe_reply(
+                    row,
+                    v2.FrameKind.GET_TEMPERATURE_RESPONSE,
+                    v2.TEMPERATURE_RESPONSE_PAYLOAD_SIZE,
+                    sample,
+                )
+            )
+            if sample is not None and (
+                sample["phase"] != phase
+                or row["status"] != sample["status"]
+                or not finite(row["celsius"])
+                or row["celsius"] != sample["celsius"]
+            ):
+                raise ValueError("temperature differs from last attempt")
+    replies, wire = sum(bool(n) for n in sizes), sum(sizes)
+    observed = end["bytes_read"] - begin["bytes_read"]
+    if (
+        end["responses_matched"] - begin["responses_matched"] != replies
+        or observed < wire
+        or (phase != "running" and observed != wire)
+    ):
+        raise ValueError("diagnostic reader delta")
+    return replies, wire
+
+
+def _probe_traffic(raw, readers):
+    """Bind each ordered retry to its own phase, sample and reader counters."""
+    probes = raw["temperature_probes"]
+    if not isinstance(probes, list) or len(probes) != len(TEMPERATURE_PHASES):
+        raise ValueError("wrong probe count")
+    before, running, after = probes
+    times = [
+        before["end"]["time_ns"],
+        raw["start_requested_ns"],
+        raw["started_ns"],
+        raw["begin"]["time_ns"],
+        raw["end"]["time_ns"],
+        running["begin"]["time_ns"],
+        running["end"]["time_ns"],
+        raw["stop_requested_ns"],
+        raw["drained_ns"],
+        after["begin"]["time_ns"],
+    ]
+    if not all(map(valid_counter, times)) or times != sorted(times):
+        raise ValueError("diagnostic timing")
+    traffic = []
+    # The dedicated reader assigns sequential nonzero uint32 request IDs.
+    # A timeout consumes an ID but adds no reply to responses_matched.
+    timeouts = 0
+    for i, phase in enumerate(TEMPERATURE_PHASES):
+        probe = probes[i]
+        replies, wire = _phase_traffic(
+            probe, phase, raw["health_samples"][i], raw["temperatures"][i]
+        )
+        offset = (
+            probe["begin"]["responses_matched"]
+            - before["begin"]["responses_matched"]
+            + timeouts
+        )
+        if (
+            probe["health"]["request_id"]
+            != (before["health"]["request_id"] - 1 + offset) % 0xFFFFFFFF + 1
+        ):
+            raise ValueError("discontinuous diagnostic request IDs")
+        timeouts += 1 + len(probe["attempts"]) - replies
+        traffic.append((replies, wire))
+    # The running pair follows end without any intervening commands. The
+    # post-drain pair follows exactly one legacy STOP-tail STATUS.
+    if (
+        running["begin"]["responses_matched"] != readers[1]["responses_matched"]
+        or running["begin"]["bytes_read"] < readers[1]["bytes_read"]
+        or running["end"]["bytes_read"] > readers[2]["bytes_read"]
+        or after["begin"]["responses_matched"] != readers[2]["responses_matched"] + 1
+        or after["begin"]["bytes_read"]
+        != readers[2]["bytes_read"]
+        + v2.MIN_FRAME_BYTES
+        + v2.STATUS_RESPONSE_PAYLOAD_SIZE
+    ):
+        raise ValueError("diagnostic boundary")
+    # Include setup traffic in the pre-START lower bound. Only the running
+    # checkpoint contributes to the measured-end to drained-reader delta.
+    return before["end"], traffic[1]
 
 
 def check_control_bytes(case, raw, readers, data, failures, missing):
@@ -424,8 +580,27 @@ def check_control_bytes(case, raw, readers, data, failures, missing):
         raw.get("request", {}).get("qualification_role") == "endurance"
         or "temperatures" in raw
     )
-    before_bytes = diagnostic_bytes(raw, 0) if endurance else 0
-    if endurance:
+    before_count = before_bytes = running_count = 0
+    if {
+        "temperature_probes",
+        "start_requested_ns",
+        "stop_requested_ns",
+        "drained_ns",
+    }.intersection(raw):
+        if not endurance:
+            failures.append("unexpected temperature probes")
+            return
+        try:
+            baseline, (running_count, running_bytes) = _probe_traffic(raw, readers)
+            before_count = baseline["responses_matched"]
+            before_bytes = baseline["bytes_read"]
+        except (KeyError, IndexError, TypeError, ValueError, OverflowError):
+            failures.append("temperature probe evidence")
+            return
+        tail_bytes += running_bytes
+    elif endurance:
+        before_count = running_count = 2
+        before_bytes = diagnostic_bytes(raw, 0)
         tail_bytes += diagnostic_bytes(raw, 1)
     writes = 0
     if endurance or any("responses_matched" in r for r in readers):
@@ -439,9 +614,9 @@ def check_control_bytes(case, raw, readers, data, failures, missing):
         begin_count, end_count, final_count = replies
         extra = final_count - end_count - 2 - int(packed)
         if endurance:
-            if begin_count < 3 + int(packed):
+            if begin_count < before_count + 1 + int(packed):
                 failures.append("responses_matched")
-            extra -= 2
+            extra -= running_count
         measured = end_count - begin_count - int(packed)
         if case["experiment"] == "static":
             # Walk.step writes nine times in the measured interval. After

@@ -103,7 +103,7 @@ def check_transitions(spec, rows, b, *, simulated=False):
 
 
 def observations(raw):
-    return {
+    result = {
         "host_load": raw.get("end", {}).get("load"),
         "health": raw.get("health_samples"),
         "temperatures": raw.get("temperatures"),
@@ -119,6 +119,9 @@ def observations(raw):
         "mismatches": raw.get("final_mismatches"),
         "hashes": raw.get("payload_sha256"),
     }
+    if "temperature_probes" in raw:
+        result["temperature_probes"] = raw["temperature_probes"]
+    return result
 
 
 def physical(meta, data, rows, summaries):

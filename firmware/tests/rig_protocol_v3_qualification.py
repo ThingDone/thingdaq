@@ -12,8 +12,11 @@ import zlib
 from dataclasses import asdict
 
 from protocol_v3_qualification import (
+    TEMPERATURE_MAX_ATTEMPTS,
+    TEMPERATURE_READY_SECONDS,
     THERMAL_LIMIT_C,
     json_hash,
+    temperature_retry_ns,
     validate_capture,
 )
 from rig_release_sdk import host_cpu
@@ -302,8 +305,8 @@ class WireTap:
 
 
 def temperature(daq, samples, phase):
-    deadline = time.monotonic() + 1
-    for attempt in range(64):
+    deadline = time.monotonic() + TEMPERATURE_READY_SECONDS
+    for attempt in range(TEMPERATURE_MAX_ATTEMPTS):
         # Temperature remains a read-only v2 diagnostic on the firmware. The
         # facade intentionally rejects legacy methods inside a v3 session;
         # its shared reader still decodes this explicit public-v2 request.
@@ -320,7 +323,7 @@ def temperature(daq, samples, phase):
         if reading.status.name == "NOT_READY" and time.monotonic() < deadline:
             time.sleep(
                 min(
-                    (0.007, 0.013, 0.023, 0.037)[attempt % 4],
+                    temperature_retry_ns(attempt) / 1e9,
                     max(0, deadline - time.monotonic()),
                 )
             )

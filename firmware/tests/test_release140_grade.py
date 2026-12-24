@@ -394,6 +394,71 @@ def test_soak_temperature_and_diagnostic_accounting(soak_capture):
         raw["final_reader"][key] += 1
 
 
+@pytest.mark.parametrize("delayed", [None, "before"])
+def test_soak_native_temperature_probes(soak_capture, monkeypatch, delayed):
+    from firmware.tests.test_composite_usb_window import campaign_window
+
+    case, summary, raw = soak_capture
+    window = campaign_window(monkeypatch, 600, delayed=delayed)
+    # Keep the accelerated peer's real control traffic and timing. Substitute
+    # only the fixture's full-rate stream counts at the three boundaries.
+    for key in (
+        "start_requested_ns",
+        "started_ns",
+        "stop_requested_ns",
+        "drained_ns",
+        "health_samples",
+        "temperatures",
+        "temperature_probes",
+        "status_latency",
+    ):
+        raw[key] = window[key]
+    for key, probe in zip(
+        ("begin", "end", "final_reader"), raw["temperature_probes"], strict=True
+    ):
+        if key == "final_reader":
+            reader, peer = raw[key], window[key]
+        else:
+            reader, peer = raw[key]["reader"], window[key]["reader"]
+            raw[key]["time_ns"] = window[key]["time_ns"]
+        added = reader["gpio_wire_bytes_received"] - peer["gpio_wire_bytes_received"]
+        reader["bytes_read"] = peer["bytes_read"] + added
+        reader["responses_matched"] = peer["responses_matched"]
+        reader["frames_received"] = (
+            reader["gpio_frames_received"] + reader["responses_matched"]
+        )
+        if key != "final_reader":
+            raw[key]["wire_bytes"] = reader["bytes_read"]
+            raw[key]["transfers"]["in_bytes"] = reader["bytes_read"] + 32
+        if key != "begin":
+            for point in ("begin", "end"):
+                probe[point]["bytes_read"] += added
+    result = grade(case, summary)
+    assert result["rankable"] and result["delivery"] == "PASS", result
+    assert observations(raw)["temperature_probes"] == window["temperature_probes"]
+    if delayed:
+        before, running, after = raw["temperature_probes"]
+        first, last = before["attempts"]
+        for row, key, bad in (
+            (first, "status", "UNAVAILABLE"),
+            (first, "celsius", 10),
+            (last, "request_id", first["request_id"]),
+            (last, "issue_ns", first["ack_ns"]),
+            (last, "celsius", raw["temperatures"][1]["celsius"]),
+            (before, "attempts", [last]),
+            (before["end"], "bytes_read", before["end"]["bytes_read"] - 60),
+            (running["begin"], "responses_matched", 0),
+            (after["end"], "bytes_read", after["end"]["bytes_read"] + 60),
+            (raw, "temperature_probes", [before, after, running]),
+        ):
+            original = row[key]
+            row[key] = bad
+            assert "temperature probe evidence" in grade(case, summary)["failures"], key
+            row[key] = original
+    del raw["temperature_probes"]
+    assert "temperature probe evidence" in grade(case, summary)["failures"]
+
+
 def test_soak_keeps_packed_readbacks_separate_from_health(capture):
     cell = dict(cases.DEFAULT_CELL, width=4)
     settings = cases.settings_for(cell).to_bytes().hex()
