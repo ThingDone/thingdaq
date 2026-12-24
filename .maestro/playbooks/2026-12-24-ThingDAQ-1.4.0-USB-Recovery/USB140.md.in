@@ -44,18 +44,23 @@ OLD=$P/Working/rig140-53a3126
 
 Bill's 02:28 EST update via a_PM resolves the path request. The cable on
 hub 0 port 15 is already short. Keep it in place and do not wait for a swap.
-Read `$W/fixture-direction.md` and any subsequent deployment handoff from
-a_PM. The designated intervention is disabling fixture voltage logging
-per run to reduce competing USB traffic. Keep the default for unrelated jobs.
-Do not guess an API field, change global settings or treat a planned deployment
-as live. Only independent diagnostics may proceed before deployment.
+Read `$W/fixture-api-handoff.md`. a_PM confirmed fixture PR #80, merge
+`7cd540d`, deployed. Version 1.2.0 is unchanged. Before each affected
+admission require `vcc_logging` in `/version` job_options through the runner.
+Older services silently ignore this option. Supply the JSON boolean
+`"vcc_logging": false` at the top level of `POST /start` for the diagnostic
+and affected high-bandwidth jobs. Keep unrelated defaults unchanged.
+Complete preflight before submission. Avoid `/health` polling during the
+run because it triggers hub reads. Follow retained jobs via `/status`.
+Require the result's `vcc_logging.enabled` to be exactly false. Record the
+block with its reason and paused_seconds. Reject missing or inconsistent
+evidence. This suppresses 1 Hz voltage reads on both hubs, while TFT
+traffic every 5 s and reads triggered by other health checks can remain.
 
-Do not start a fresh campaign until the exact parameter, usage and deployed
-version are recorded, live support is verified, a separate logging-disabled
-8 MS/s diagnostic passes and the USB140-01 remediation gate is satisfied.
-Retain request and service evidence of the applied setting. Bind the verified
-option for affected high-bandwidth jobs before sealing the campaign and
-check it on admission, resume and replay. Never silently fall back to defaults.
+Require live capability evidence, a separate passing 60 s logging-disabled
+8 MS/s diagnostic and verified USB140-01 remediation before starting fresh
+qualification. Bind the option for affected jobs before sealing and check
+it on admission, resume and replay. Never silently fall back to defaults.
 
 Create `$W` privately as needed. Read prior task notes and verify retained
 inputs before resuming. Save commands, hashes, receipts, exact paths, results
@@ -118,8 +123,8 @@ STOP totals exist for that window. Its grade remains FAIL.
 
 - [ ] Independently audit the handoff from disk. Match the original job in `$D/incident.md`, failed grade, freeze, assignment, comparison seal, 38 receipts and eight final records to `first-finals-HOLD.json` (SHA-256 `9860629e995ac27a9a93124dd97543bb911bcfc24c944c2e1bda0504dc82591e`). Verify `$D/checksums.sha256` and all three raw jobs against `$D/report.json` (SHA-256 `9d5bd0bae72a792868e280ab21a20f84ec1f9d1b894f396d864b2c58214dd394`). Confirm disjoint IDs, valid drains, rollback and no outstanding submissions. Save an independent `$W/handoff.json` with findings, review range, evidence links and current a_PM decision status. Do not run prior clients.
 - [ ] Review the actual `4192238` diff and reproduce the error propagation offline through the simulated USB backend, SDK reader and native measurement worker. Exercise nonempty IN ERROR, OUT ERROR, STALL and NO_DEVICE, distinguishing warmup from measurement. Reuse existing tests and the injection evidence. Check that no uncertain bytes, success metrics or fabricated STOP enter a failed window. Add targeted regression coverage for any demonstrated gap and run the affected SDK, native window, admission and grading suites. Record evidence and any pushed changes in `$W/diagnostic-tests.md`.
-- [ ] Correlate retained libusb traces, device and host counters, kernel timing and board-follow logs. Record Bill's 02:28 update and the matched USB bandwidth experiment in `$W/isolation.md`. Review the current runner's per-job options, request seals, journal reconciliation and rollback. Finish independent analysis while deployment is pending. If a_PM's exact parameter, usage and deployed version are still outstanding, pause before the logging-disabled retry and record that sole deployment dependency. No cable change is pending.
-- [ ] After a_PM supplies the deployed fixture details, verify the live service version and support through `run_input_isolation`. Record the contract in `$W/fixture-deployment.md`. Reuse or extend current runner support for the explicit per-run option. Test default compatibility, disabled logging, unsupported service rejection, request provenance, tampering and resume without duplicate admission. Validate and push any changes before use. Recheck board, owner, assignment and independent Serial rollback per [[SHIP140-03]] item 1. Bind a fresh bounded diagnostic assignment if needed. Retry hardware GPIO8 RAW 8 MS/s with 5 s warmup and 60 s measurement, voltage logging disabled, on the same port under a distinct diagnostic root outside all sealed campaigns. Match the original transfer geometry and settings. Verify effective logging state, receipt, errors, timing, counters, STOP and exact restoration. Preserve all results in `$W/diagnosis.md`. Never use a qualification slot for this diagnostic.
+- [ ] Correlate retained libusb traces, device and host counters, kernel timing and board-follow logs. Record Bill's 02:28 update and the matched USB bandwidth experiment in `$W/isolation.md`. Review the current runner's per-job options, request seals, journal reconciliation and rollback. Use the confirmed contract in `$W/fixture-api-handoff.md`. Treat the earlier pending status as historical. Proceed directly to the diagnostic task once this analysis is complete.
+- [ ] Verify live `job_options` support through `run_input_isolation`, independent of the unchanged version number. Record the contract in `$W/fixture-deployment.md`. Reuse or extend current runner support for the explicit per-run option. Test default compatibility, disabled logging, unsupported service rejection, request provenance, tampering and resume without duplicate admission. Validate and push any changes before use. Recheck board, owner, assignment and independent Serial rollback per [[SHIP140-03]] item 1. Bind a fresh bounded diagnostic assignment if needed. Retry hardware GPIO8 RAW 8 MS/s with 5 s warmup and 60 s measurement, voltage logging disabled, on the same port under a distinct diagnostic root outside all sealed campaigns. Match the original normal bulk-IN path, image, settings, eight 16,384-byte transfers and 65,536-byte reader. Collect the effective `vcc_logging` block in the raw evidence. Verify effective logging state, receipt, errors, timing, counters, STOP and exact restoration. Preserve all results in `$W/diagnosis.md`. Never use a qualification slot for this diagnostic.
 - [ ] Evaluate the verified fixture change against the earlier matched evidence. Distinguish measured mitigation from unproven historical causality. Address any remaining diagnosed fault within scope. For a software fault add a failing regression, implement the correction, validate and push. For a rig fault verify the owner-confirmed correction and installation. Verify the affected path under sustained 8 MS/s load with separate diagnostics including the normal untraced worker, clean delivery, STOP accounting and exact Serial rollback. Record the change, evidence digests and residual limitations in `$W/remediation.json`. Require a supported diagnosis and verified corrective action before declaring readiness. Instrumentation, non-recurrence, cycling power or retrying alone cannot satisfy this gate.
 
 <!-- USB140-02.md -->
