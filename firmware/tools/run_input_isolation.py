@@ -331,6 +331,8 @@ def submit_program(
 
     With a sealed request, only an independently bound tag and creation time
     can authorize a POST. Older requests can still track an acceptance.
+    For a campaign opting out of VCC logging, authorize_start returns the
+    /version response used for the CPU binding after rechecking ownership.
     """
 
     identity = {
@@ -439,11 +441,14 @@ def submit_program(
 
             def authorize_post():
                 if "vcc_logging" in options:
-                    version = request_json(service, "version")
+                    version = (
+                        authorize_start()
+                        if authorize_start is not None
+                        else request_json(service, "version")
+                    )
                     require_vcc_option(version)
                     save_record(evidence_dir / "admission-version.json", version)
-                # Recheck the assignment after any capability discovery retries.
-                if authorize_start is not None:
+                elif authorize_start is not None:
                     authorize_start()
 
             started = request_json(

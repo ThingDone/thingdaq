@@ -175,6 +175,12 @@ def worker_inputs(revision):
 
 
 def bind(root, spec, revision):
+    binding, _ = _bind_with_version(root, spec, revision)
+    return binding
+
+
+def _bind_with_version(root, spec, revision):
+    """Keep the live capability response separate from the sealed binding."""
     members = worker_inputs(revision)
     owner = load_json_object(root / "assignment.json")
     service = os.environ.get("FW_RIG_SERVICE") or owner["service"]
@@ -235,8 +241,10 @@ def bind(root, spec, revision):
             },
         }
         options["capture"] = capture
-    cpus, _ = native.cpu_limit(service)
-    return {
+    cpus, version = native.cpu_limit(service)
+    if native.rig.vcc_logging_disabled(spec):
+        native.rig.require_vcc_option(version)
+    binding = {
         "service": service,
         "board": digest(owner["hardware_serial"].encode()),
         "recovery": owner["original_serial"],
@@ -252,6 +260,7 @@ def bind(root, spec, revision):
         "worker_blob": members["firmware/tests/rig_native_usb_benchmark.py"],
         "bundle": fingerprint(members),
     }
+    return binding, version
 
 
 def verify(meta):
@@ -381,11 +390,13 @@ def follow(root, meta, allow):
             raise ValueError("admission suspended")
         if not seal.is_file():
             raise ValueError("unsealed job requires reconciliation")
-        if bind(root, spec, meta["revision"]) != b:
+        binding, version = _bind_with_version(root, spec, meta["revision"])
+        if binding != b:
             raise ValueError("assignment changed")
         if verify(meta) != load_json_object(seal):
             raise ValueError("job changed before admission")
         assignment(root, b["service"])
+        return version
 
     # A kill during --prepare-only can leave anything from an empty directory
     # to a complete archive. Never replace or reseal a possible submission.

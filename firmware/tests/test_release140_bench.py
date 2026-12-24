@@ -352,7 +352,8 @@ VCC_OFF = {
 }
 
 
-def test_sealed_vcc_admission_and_replay(tmp_path, service):
+@pytest.fixture
+def vcc_attempt(tmp_path, service):
     service["pause"] = VCC_OFF
     plan = bench.read(tmp_path / "plan.json")
     (row,) = [
@@ -360,6 +361,12 @@ def test_sealed_vcc_admission_and_replay(tmp_path, service):
     ]
     spec = dict(row, vcc_logging=False)
     meta = bench.prepare_attempt(tmp_path, spec, plan["revision"], False)
+    service["calls"].clear()
+    return row, meta
+
+
+def test_sealed_vcc_admission_and_replay(tmp_path, service, vcc_attempt):
+    row, meta = vcc_attempt
     summary = admission.follow(tmp_path, meta, True)
     assert summary["vcc_logging"] == service["pause"] and summary["outcome"] == "PASS"
     request, receipt = admission.validate_result(meta, summary)
@@ -382,6 +389,88 @@ def test_sealed_vcc_admission_and_replay(tmp_path, service):
             admission.validate_result(meta, summary)
         bench.native.save(path, original)
     assert service["calls"].count("http://fake/start") == 1
+
+
+def test_sealed_vcc_downgrade(tmp_path, service, vcc_attempt, monkeypatch):
+    _, meta = vcc_attempt
+    calls = service["calls"]
+    admission.follow(tmp_path, meta, True)
+    before = calls[: calls.index("http://fake/start")]
+    count = before.count("http://fake/version")
+    assert count > 0
+    get = requests.get
+
+    def downgrade(url, **kwargs):
+        response = get(url, **kwargs)
+        if url.endswith("/version") and calls.count(url) >= k:
+            body = response.json()
+            body.pop("job_options")
+            return reply(body=body)
+        return response
+
+    # Repeat with a fresh attempt for every possible point of capability loss.
+    for k in range(1, count + 1):
+        print(f"Withdrawing vcc_logging from /version {k} of {count}")
+        Path(meta["spec"]["evidence"]).rename(tmp_path / f"previous-{k}")
+        meta = bench.prepare_attempt(tmp_path, meta["spec"], meta["revision"], False)
+        calls.clear()
+        with monkeypatch.context() as patch:
+            patch.setattr(requests, "get", downgrade)
+            with pytest.raises(ValueError, match="vcc_logging"):
+                admission.follow(tmp_path, meta, True)
+        assert "http://fake/start" not in calls
+
+
+@pytest.mark.parametrize("scenario", ["admit", "retry", "cpu", "expire"])
+def test_sealed_vcc_version(tmp_path, service, vcc_attempt, monkeypatch, scenario):
+    _, meta = vcc_attempt
+    calls = service["calls"]
+    versions = []
+    get = requests.get
+
+    def version(url, **kwargs):
+        response = get(url, **kwargs)
+        if not url.endswith("/version"):
+            return response
+        body = dict(response.json(), sequence=len(versions) + 1)
+        if scenario == "retry" and "http://fake/start" in calls:
+            body.pop("job_options")
+        if "http://fake/health" in calls:
+            if scenario == "cpu":
+                body["job_limits"]["cpus_max"] = 1
+            if scenario == "expire":
+                bench.native.save(
+                    tmp_path / "assignment.json", dict(service["owner"], expires_at=1)
+                )
+        versions.append(body)
+        return reply(body=body)
+
+    monkeypatch.setattr(requests, "get", version)
+    if scenario == "retry":
+        post = requests.post
+
+        def fail_first_start(url, **kwargs):
+            response = post(url, **kwargs)
+            if url.endswith("/start") and calls.count(url) == 1:
+                return reply(503)
+            return response
+
+        monkeypatch.setattr(requests, "post", fail_first_start)
+        with pytest.raises(ValueError, match="vcc_logging"):
+            admission.follow(tmp_path, meta, True)
+        assert calls.count("http://fake/start") == 1
+    elif scenario in ("cpu", "expire"):
+        with pytest.raises(ValueError, match="assignment"):
+            admission.follow(tmp_path, meta, True)
+        assert "http://fake/start" not in calls
+    else:
+        admission.follow(tmp_path, meta, True)
+        assert calls.count("http://fake/health") == 1
+        start = calls.index("http://fake/start")
+        assert calls.index("http://fake/health") < start
+        assert calls[start - 1] == "http://fake/version"
+        job = Path(meta["spec"]["evidence"]) / "job"
+        assert bench.read(job / "admission-version.json") == versions[-1]
 
 
 def test_write_once_preserves_original(tmp_path):
