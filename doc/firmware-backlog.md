@@ -3,27 +3,28 @@ type: note
 title: ThingDAQ firmware backlog
 created: 2026-12-21
 tags: [firmware, gpio, usb]
-related: ['[[release-1.4.0-rig]]', '[[release-1.3.1]]', '[[firmware-builds]]', '[[composite-usb-browser]]']
+related: ['[[release-1.4.0]]', '[[release-1.4.0-rig]]', '[[release-1.3.1]]', '[[firmware-builds]]', '[[composite-usb-browser]]']
 ---
 
 # Firmware backlog
 
 ## 1.4.0 release scope
 
-The 2026-12-23 decision excludes **hardware ADC + GPIO8 at 4 MS/s** from
-1.4.0 for every pairing of GPIO RAW or RLE_AUTO with ADC RAW or PACK12.
-Keep all four combined 2 MS/s cases and standalone GPIO8 at 4 and 8 MS/s.
+The [published pair](results/release-1.4.0.md) at `589211c` passed all 22
+candidates and 29 finals. It excludes **hardware ADC + GPIO8 at 4 MS/s**
+for every pairing of GPIO RAW or RLE_AUTO with ADC RAW or PACK12.
+It retains all four combined 2 MS/s cases and standalone GPIO8 at 4 and 8 MS/s.
 See the [hardware capture modes](guides/composite-usb-native-guide.md#140-hardware-capture-modes).
 
 ### Release gates
 
-- [ ] **08 · Temporary USB identity.** Verify the
+- [x] **08 · Temporary USB identity.** Verified the
   [1.4.0 policy and linked descriptors](architecture/composite-usb-descriptors.md#device-identity-and-allocation)
   on the new pair. Composite `16c0:04f2` is temporary for 1.4.0 only.
   Serial stays `16c0:0483`. Ordinary production still requires an allocation.
-- [ ] **12 · Fresh freeze.** Rebuild and seal both images under the temporary
-  policy. Qualify the exact pair and verify restoration of the original
-  Serial image after each of the 59 jobs.
+- [x] **12 · Fresh freeze.** Rebuilt, sealed and qualified both images under
+  the temporary policy. All 59 jobs restored the original Serial image and
+  verified the same board.
 
 ### Host delivery
 
@@ -74,12 +75,12 @@ High-rate GPIO remains Composite-only. CR-002 for Serial is out of scope.
   and first STARTs with the web app's `webusb` branch before retiring the
   site's retry. The 1.3.0 web checkpoint `50a77185-fc62-490c-9a30-9fcac7e3a6f7`
   reported eight retries, as did firmware 1.2.0 on 2026-12-12.
-- [ ] **Bench measurements.** All four combined 2 MS/s finals passed host
-  delivery. The four combined 4 MS/s finals remain **UNRESOLVED**.
+- [ ] **Bench measurements.** All four combined GPIO8 2 MS/s finals passed
+  host delivery. The earlier combined GPIO8 4 MS/s results remain **UNRESOLVED**.
   Verify pin mapping and values with external stimulus,
   measure sampling cadence against an independent clock and check electrical
   performance and signal quality. No new rate is qualified.
 
 GPIO8 at 12 MS/s, adaptive RLE endurance, bare FlexIO4 and static drive
 remain deferred. Run `python daq_api/examples/static_bank.py` with the
-candidate SDK to exercise simulated outputs only.
+1.4.0 SDK to exercise simulated outputs only.

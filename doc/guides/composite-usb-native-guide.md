@@ -11,8 +11,8 @@ related:
 
 # Native composite USB acquisition
 
-The 1.4.0 Composite candidate in [[firmware-builds]] is for internal bench work.
-Physical delivery and first START remain unverified.
+The [1.4.0 release](../results/release-1.4.0.md) passed native host delivery
+and all 40 first START transition pairs over USB.
 Revision 2 of [[composite-usb-descriptors]] temporarily shares the v1.3.1 pair
 `16c0:04f2`. Verify the decimal hardware serial and expected INFO build ID
 when migrating or restoring a board. CDC supports identification and read-only
@@ -24,8 +24,8 @@ To switch back, [return from composite USB to Serial](firmware-builds.md#return-
 bare Teensy uses either pin, [build from source with `--carrier bare`](firmware-builds.md#optional-thing-done-daq-rev-c-carrier).
 Rev C bench qualification is pending.
 
-Use Python 3.10–3.14. For frozen v1.3.1, install its wheel with
-`python -m pip install "./thingdone_daq-1.3.1-py3-none-any.whl[usb]"`.
+Use Python 3.10–3.14. Install the downloaded 1.4.0 wheel with
+`python -m pip install "./thingdone_daq-1.4.0-py3-none-any.whl[usb]"`.
 For source builds, run these commands from the repository root in an activated virtual environment.
 
 ## Build and capture RAW data
@@ -73,7 +73,7 @@ python firmware/tools/composite_usb_probe.py --simulate --fake-libusb --seed 0 -
 
 ## Physical device
 
-Use a Teensy running the experimental composite firmware and a data-capable USB cable. Install the USB extra into the same environment.
+Use a Teensy running the Composite firmware and a data-capable USB cable. For a source install, add the USB extra in the same environment.
 
 ```bash
 python -m pip install './daq_api[usb]'

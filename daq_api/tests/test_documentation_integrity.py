@@ -94,6 +94,28 @@ class DocumentationIntegrityTests(unittest.TestCase):
         ):
             self.assertIn(detail, guide)
 
+    def test_release_downloads_match_install_and_recovery_guides(self) -> None:
+        report = (DOC_ROOT / "results/release-1.4.0.md").read_text()
+        release = "https://github.com/ThingDone/thingdaq/releases"
+        wheel = "thingdone_daq-1.4.0-py3-none-any.whl"
+        for path in (
+            REPOSITORY_ROOT / "README.md",
+            REPOSITORY_ROOT / "daq_api/README.md",
+        ):
+            with self.subTest(path=path):
+                text = path.read_text()
+                self.assertIn(f"{release}/tag/v1.4.0", MARKDOWN_LINK.findall(text))
+                self.assertIn(f"pip install ./{wheel}", text)
+                self.assertIn(f'pip install "./{wheel}[usb]"', text)
+        for filename, usb_id, build in (
+            ("firmware.ino.hex", "16c0:0483", "thingdaq-a1b9e79284a7ef05"),
+            ("firmware-composite.ino.hex", "16c0:04f2", "thingdaq-a988efdd5f700748"),
+        ):
+            self.assertIn(
+                f"({release}/download/v1.4.0/{filename}) | `{usb_id}` | `{build}`",
+                report,
+            )
+
     def test_serial_recovery_links_and_procedure(self) -> None:
         guide = DOC_ROOT / "guides/firmware-builds.md"
         heading = "Return from composite USB to Serial"
@@ -105,6 +127,7 @@ class DocumentationIntegrityTests(unittest.TestCase):
             REPOSITORY_ROOT / "README.md",
             DOC_ROOT / "guides/composite-usb-native-guide.md",
             DOC_ROOT / "guides/composite-usb-browser-guide.md",
+            DOC_ROOT / "results/release-1.4.0.md",
         ):
             with self.subTest(document=document):
                 links = MARKDOWN_LINK.findall(document.read_text(encoding="utf-8"))
@@ -124,7 +147,7 @@ class DocumentationIntegrityTests(unittest.TestCase):
         self.assertEqual(args.action, "probe")
         self.assertEqual(args.transport, "serial")
         self.assertIsNotNone(args.hardware_serial)
-        self.assertEqual(args.expect_build_id, "thingdaq-ccc054958b7f55a3")
+        self.assertEqual(args.expect_build_id, "thingdaq-a1b9e79284a7ef05")
 
     def test_every_relative_markdown_link_targets_an_existing_file(self) -> None:
         for document in MARKDOWN_FILES:

@@ -13,7 +13,7 @@ related:
 
 # Browser composite USB acquisition
 
-The 1.4.0 Composite candidate in [[firmware-builds]] is for internal bench work.
+Use the Composite image from the [1.4.0 release](../results/release-1.4.0.md).
 Mock browser tests leave physical ownership and rediscovery unverified.
 Revision 2 of [[composite-usb-descriptors]] temporarily shares the v1.3.1 pair
 `16c0:04f2`. Verify the decimal hardware serial and expected INFO build ID

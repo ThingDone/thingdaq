@@ -11,7 +11,7 @@ related:
 
 # Composite USB descriptor contract
 
-Revision 2 of `usb_descriptors` in `experiments/composite-usb.json` defines the wire identity for [[composite-usb-experiment]]. JSON stores descriptor fields as integers. The tables below use hexadecimal for class codes, addresses and setup fields. Hardware enumeration is unverified.
+Revision 2 of `usb_descriptors` in `experiments/composite-usb.json` defines the wire identity for [[composite-usb-experiment]]. JSON stores descriptor fields as integers. The tables below use hexadecimal for class codes, addresses and setup fields. Native USB capture passed on the release rig. Physical WebUSB remains unverified.
 
 ## Device identity and allocation
 
@@ -23,7 +23,7 @@ The internal experiment used the same Composite pair. The pinned package's board
 
 For the i.MX RT1062, [NXP's PID program](https://community.nxp.com/t5/Kinetis-Microcontrollers/NXP-USB-VID-PID-Program/ta-p/1124867) offers free PIDs under its VID for approved products up to 10,000 units. Confirm how downloadable firmware and downstream builds are covered before distribution. [pid.codes](https://pid.codes/howto/) is another application route for open source projects. Neither option allocates an ID automatically.
 
-The [internal 1.4.0 freeze](../results/release-1.4.0-rig.md) remains on **HOLD**. Its contract has `identity_scope=internal-experiment` and `allocation=null`. The temporary policy requires a fresh freeze and qualification.
+The [internal 1.4.0 freeze](../results/release-1.4.0-rig.md) remains on **HOLD**. Its contract has `identity_scope=internal-experiment` and `allocation=null`. The [published 1.4.0 pair](../results/release-1.4.0.md) passed a fresh host-delivery qualification under the temporary policy.
 
 For the temporary release, use `firmware.tools.release140_freeze.temporary_usb_release()` to read the digest-pinned policy. Store its result as `usb_release` in both independently sealed records.
 

@@ -1,14 +1,15 @@
 # Python SDK changelog
 
-## 1.4.0 — internal candidate
+## 1.4.0 — [2026-12-24](https://github.com/ThingDone/thingdaq/releases/tag/v1.4.0)
 
 - Retain protocol v3 and the 1 MHz Serial default. Composite supports 2 and
   4 MS/s GPIO and standalone 8 MS/s RAW GPIO8 on the vendor interface.
 - Exclude hardware ADC + GPIO8 at 4 MS/s for all codec pairs on firmware
   1.4.0. Keep v1.3.1 settings when advertised and preserve historical decoding.
 - Keep 12 MS/s GPIO8, high-rate adaptive encoding, packed inputs, bare-only
-  FlexIO and static drive out of the candidate. Research peers require
-  explicit discovery. Physical qualification and USB allocation are pending.
+  FlexIO and static drive out of the release. Research peers require
+  explicit discovery. The release passed host delivery with a temporary
+  Composite ID. Check INFO on reconnect because v1.3.1 shares that ID.
 - Report indexed GPIO `StreamAnomaly` positions through `indexed_span` and
   `expected_first_sample_index`, leaving both 8 MHz tick fields unset.
 

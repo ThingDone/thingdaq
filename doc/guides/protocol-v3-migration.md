@@ -19,14 +19,13 @@ related:
 
 # Public v3 SDK and firmware migration
 
-The supported 1.2.0 release defaults to fixed 600 MHz CPU, both streams at
+The 1.4.0 release defaults to fixed 600 MHz CPU, both streams at
 1 MHz, 12-bit ADC PACK12, GPIO RLE_AUTO and auxiliary DISABLED (8 GPIO inputs).
-INPUT selects 16 bits. Firmware version 1.2.0, SDK version 1.2.0 and wire version
-3 are independent identities. Exact-artifact physical qualification is
-**PASS (62/62 cells)** plus supplemental identity, metadata/reset, isolated
-pre-upgrade SDK and mixed-version checks. See [[release-1.2.0]] for supported
-artifact hashes and [[protocol-v3-hardware]] for evidence and measurement limits.
-Install from the checkout or retained local wheel; remote publication is separate.
+INPUT selects 16 bits. Firmware version 1.4.0, SDK version 1.4.0 and wire version
+3 are independent identities. See [[release-1.4.0]] for downloads, host delivery
+and supported settings. Read INFO and capabilities again after reconnecting.
+When migrating from 1.3.1, choose 1 or 2 MS/s for hardware ADC + GPIO8.
+The historical 62-cell [[protocol-v3-hardware]] result applies to [[release-1.2.0]].
 
 ## Compatibility matrix
 

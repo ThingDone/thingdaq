@@ -7,7 +7,7 @@ tags:
   - build
   - protocol-v3
 related:
-  - '[[release-1.3.1]]'
+  - '[[release-1.4.0]]'
   - '[[protocol-v3-migration]]'
   - '[[protocol-v3-upgrade]]'
   - '[[protocol-v3]]'
@@ -19,17 +19,14 @@ related:
 
 ## Release images and standard build
 
-Local builds target the 1.4.0 candidate. Production USB allocation, first START
-on hardware and rollback verification remain open. Use the published pair
-for recovery and match the expected build ID to the image you selected.
-
-Download the [v1.3.1 firmware and SDK](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.1)
+Download the [v1.4.0 firmware and SDK](https://github.com/ThingDone/thingdaq/releases/tag/v1.4.0)
 and verify the files against `SHA256SUMS`. Choose `firmware.ino.hex` for
 Serial or `firmware-composite.ino.hex` for native USB, WebUSB and high-rate
 GPIO. See [[composite-usb-native-guide]] for the composite build.
 
-Compare the INFO build ID with [[release-1.3.1]] to identify the installed
-image. For local builds, use the build ID in the matching manifest.
+Compare the INFO build ID with [[release-1.4.0]] to identify the installed
+image. Composite shares its temporary USB ID with v1.3.1. For local builds,
+use the build ID in the matching manifest.
 
 For a Serial build, install Arduino CLI, Teensy core 1.62.0 and Arm GNU
 15.2.1, then run this command from the repository root.
@@ -94,9 +91,11 @@ manifest=$(echo "$working"/composite/teensy-core-*/artifacts/build-manifest.json
 ```
 
 The first command verifies the ELF hash and prints the descriptors. The second
-is the Composite release gate. It currently exits 1 with
+checks ordinary production eligibility. It currently exits 1 with
 `HOLD: no production VID/PID allocation for ThingDAQ 16c0:04f2`.
-Internal builds remain usable. Check `usb_profile.eligibility.production`
+The [temporary 1.4.0 policy](../architecture/composite-usb-descriptors.md#device-identity-and-allocation)
+binds the published pair to its own freeze and qualification.
+For local builds check `usb_profile.eligibility.production`
 and `usb_profile.descriptor_contract.identity_scope` in the manifest.
 The build ID covers the descriptor contract, patch series, verification code
 and any pinned allocation file. Rebuild after changing these inputs.
@@ -135,7 +134,7 @@ headroom and allocation ownership checks remain required.
 `binary_inspection.legacy_v2_packet_retention` describes only legacy layouts.
 It is not a public-v3 retention estimate: public frames include a prefix and
 use different logical item counts. V3 STATUS exposes the selected layout's
-retention. Published firmware **1.3.1**, wire protocol **3**, and SDK **1.3.1** are
+retention. Published firmware **1.4.0**, wire protocol **3**, and SDK **1.4.0** are
 independently versioned. The 62-cell [[protocol-v3-hardware]] results and
 `firmware/soak/protocol-v3-release.json` apply to [[release-1.2.0]].
 
@@ -184,7 +183,7 @@ per remaining page, the worst advertised aggregate RAW byte rates of 6 and
 12 MB/s give 133728 and 66864 µs of empty-pool capacity. The shortest
 GPIO raw ring coverage is 8064 and 2016 µs respectively. These are storage
 bounds. They do not establish physical timing or sustainable USB throughput.
-See [[protocol-v3]] for rate selection and [[release-1.3.1]] for the baseline.
+See [[protocol-v3]] for rate selection and [[release-1.4.0]] for host delivery.
 
 ## Return from composite USB to Serial
 
@@ -196,7 +195,7 @@ is visible. Use the board's PROGRAM button to enter the bootloader directly.
    for the stream to drain. In the browser, **Stop** releases interface 2.
    In Python, close the session after STOP. Close any serial monitors and
    disconnect other Teensy boards.
-2. For [v1.3.1](../results/release-1.3.1.md), select the Serial download
+2. For [v1.4.0](../results/release-1.4.0.md), select the Serial download
    `firmware.ino.hex` and verify its SHA-256 against `SHA256SUMS`.
    `firmware-composite.ino.hex` would reinstall composite. If other wiring
    uses D4 or D5, [build Serial with `--carrier bare`](#optional-thing-done-daq-rev-c-carrier)
@@ -211,16 +210,16 @@ is visible. Use the board's PROGRAM button to enter the bootloader directly.
    may change. Use the SDK to verify that INFO reports the same hardware
    serial and the expected Serial build ID before resuming capture.
 
-For the published v1.3.1 Serial image, replace `123456` with the recorded
+For the published v1.4.0 Serial image, replace `123456` with the recorded
 serial. For a source build, also substitute the build ID from its manifest.
 
 ```bash
-thingdone-daq probe --transport serial --hardware-serial 123456 --expect-build-id thingdaq-ccc054958b7f55a3
+thingdone-daq probe --transport serial --hardware-serial 123456 --expect-build-id thingdaq-a1b9e79284a7ef05
 ```
 
 ## Optional Thing Done DAQ Rev C carrier
 
-Use the standard 1.3.1 Serial or [composite USB](composite-usb-native-guide.md)
+Use the standard 1.4.0 Serial or [composite USB](composite-usb-native-guide.md)
 build on either a bare Teensy 4.0 or Rev C. Both default to `--carrier auto`.
 Firmware 1.2.0 leaves the carrier's digital buffers disabled.
 

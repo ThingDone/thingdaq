@@ -6,15 +6,20 @@ and latched control faults. The default Serial configuration uses fixed
 **600 MHz**, **1 MHz ADC pairs/GPIO**, **12-bit ADC PACK12**, **GPIO RLE_AUTO**,
 and auxiliary **DISABLED** (8 inputs). INPUT selects 16 inputs. Firmware,
 Python and wire versions are independent. The
-[v1.3.1 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.1)
+[v1.4.0 release](https://github.com/ThingDone/thingdaq/releases/tag/v1.4.0)
 includes the Serial and composite firmware images and matching Python wheel.
 
-Install the published 1.3.1 wheel with
-`python -m pip install ./thingdone_daq-1.3.1-py3-none-any.whl`. For native
-USB use `python -m pip install "./thingdone_daq-1.3.1-py3-none-any.whl[usb]"`
-and the composite firmware. From the repository root you can also install
-the 1.4.0 candidate with `python -m pip install ./daq_api`. The PyPI version may differ from the
-GitHub release. Run these checks without hardware.
+Verify `SHA256SUMS` and install the downloaded wheel with
+`python -m pip install ./thingdone_daq-1.4.0-py3-none-any.whl`. For native
+USB use `python -m pip install "./thingdone_daq-1.4.0-py3-none-any.whl[usb]"`
+and the Composite firmware. Its temporary USB ID `16c0:04f2` is shared with
+v1.3.1. Check INFO and the advertised settings on reconnect. For hardware
+ADC + GPIO8 use 1 or 2 MS/s. All four codec combinations at 4 MS/s are
+disabled in 1.4.0. GPIO8 alone retains 4 MS/s and 8 MS/s RAW.
+
+For a source install run `python -m pip install ./daq_api` from the repository
+root. The PyPI version may differ from the GitHub release. Run these checks
+without hardware.
 
 ```bash
 python -m thingdone_daq.protocol_upgrade

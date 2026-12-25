@@ -23,14 +23,14 @@ related:
 # ThingDAQ quickstart
 
 > [!IMPORTANT]
-> The checkout builds the 1.4.0 candidate. For hardware use the published release.
-> [ThingDAQ 1.3.1](https://github.com/ThingDone/thingdaq/releases/tag/v1.3.1)
+> [ThingDAQ 1.4.0](https://github.com/ThingDone/thingdaq/releases/tag/v1.4.0)
 > defaults to [[protocol-v3]] with a fixed 600 MHz CPU,
 > 1 MHz ADC pairs and GPIO, 12-bit ADC PACK12, GPIO RLE_AUTO, and auxiliary
 > DISABLED (8 inputs). Select INPUT for 16 GPIO inputs. Query metadata before
 > configuring an exact advertised tuple while STOPPED. Flash `firmware.ino.hex`
 > for Serial or `firmware-composite.ino.hex` for [[composite-usb-native-guide]]
-> and [[composite-usb-browser-guide]].
+> and [[composite-usb-browser-guide]]. Verify the INFO build ID against
+> [[release-1.4.0]] because v1.3.1 shares the temporary Composite USB ID.
 > Use block sample timestamps; `TimestampAligner` does not support these layouts.
 > See [[protocol-v3-migration]] and [[protocol-v3-upgrade]].
 

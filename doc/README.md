@@ -2,7 +2,7 @@
 type: reference
 title: ThingDAQ Documentation Index
 created: 2026-08-27
-updated: 2026-10-20
+updated: 2026-12-24
 tags:
   - thingdaq
   - documentation
@@ -57,12 +57,11 @@ related:
 # ThingDAQ documentation
 
 > [!IMPORTANT]
-> The supported 1.2.0 release uses [[protocol-v3]]: fixed 600 MHz CPU,
+> [ThingDAQ 1.4.0](results/release-1.4.0.md) uses [[protocol-v3]] with a fixed 600 MHz CPU,
 > 1 MHz ADC pairs and GPIO, 12-bit ADC PACK12, GPIO RLE_AUTO, and auxiliary
 > DISABLED (8 inputs). Select INPUT for 16 GPIO inputs. Query metadata before
-> configuring an exact advertised tuple while STOPPED. Exact-artifact physical
-> qualification passed all 62 cells plus supplemental checks; see
-> [[release-1.2.0]] and [[protocol-v3-hardware]]. Package publication is separate.
+> configuring an exact advertised tuple while STOPPED. The release passed
+> all 29 host-delivery finals. Physical WebUSB remains unverified.
 > Use block sample timestamps; `TimestampAligner` does not support these layouts.
 > See [[protocol-v3-migration]] and [[protocol-v3-upgrade]].
 
@@ -70,8 +69,8 @@ The historical 1.1.0 artifact and validation record is [[Release-1.1.0]].
 Start the supported release with [[Quickstart]], build it with [[firmware-builds]],
 and use [[protocol-v3-migration]] for client/firmware compatibility.
 The exact-candidate rig runner and evidence gate are documented in
-[[protocol-v3-qualification]]. Current supported hashes and limits are in
-[[release-1.2.0]]; [[protocol-v3-release-candidate]] retains the historical Phase 05
+[[protocol-v3-qualification]]. Current build IDs and limits are in
+[[release-1.4.0]]. [[protocol-v3-release-candidate]] retains the historical Phase 05
 freeze and setup.
 
 After installing this checkout (`python -m pip install ./daq_api`), run:
